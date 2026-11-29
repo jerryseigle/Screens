@@ -63,7 +63,7 @@ final class OutputRouter: NSObject, ObservableObject {
             return state
         }
         store.registerNativeTool(name: "open_output",
-                                 description: "Show a configured output on a physical screen or in the operator preview. On Mac, this reserves the chosen physical display exclusively until the output closes.",
+                                 description: "Show a configured output on a physical screen or in the operator preview. Each physical screen carries one output. On Mac it stays above ordinary windows while system screenshot shortcuts remain available.",
                                  inputs: route, outputSchema: route) { [weak store, self] args in
             guard let store, let id = args["output_id"] as? String,
                   let target = args["destination_id"] as? String,
@@ -127,13 +127,12 @@ final class OutputRouter: NSObject, ObservableObject {
             window.center()
         } else if let previous = routes.first(where: { $0.value == target })?.key,
                   let existing = windows[previous] as? AudienceWindow {
-            // Reassigning this display keeps its window and its exclusive reservation.
+            // Reuse the audience window so reassignment never reveals the desktop.
             window = existing
             windows.removeValue(forKey: previous)
             routes.removeValue(forKey: previous)
-        } else if let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }),
-                  let displayID = Self.displayID(screen) {
-            window = try AudienceWindow(screen: screen, displayID: displayID)
+        } else if let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }) {
+            window = AudienceWindow(screen: screen)
         } else {
             throw StudioError("That display has disconnected.")
         }

@@ -95,6 +95,8 @@ struct DisplayPanel: View {
                         }
                     }
                     Divider()
+                    Button("Configure Look…") { run("open_workspace_view", ["view": "looks", "look_output_id": output.id]) }
+                        .accessibilityIdentifier("output-look-" + output.id)
                     Button("Rename display") { show(.renameOutput(output)) }
                     Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
                         .disabled(store.outputs.count <= 1)
@@ -121,25 +123,11 @@ struct DisplayPanel: View {
                 OutputWindowButton(outputID: output.id, store: store)
                     .controlSize(.small)
             }
-            HStack(spacing: 5) {
-                Button {
-                    run("open_workspace_view", ["view": "looks", "look_output_id": output.id])
-                } label: {
-                    Label(output.displayLook.followsService ? "Follow service" : "Independent",
-                          systemImage: output.displayLook.followsService ? "link" : "display")
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain).foregroundStyle(Desk.accent)
-                .accessibilityLabel("Configure Look for " + output.name)
-                .accessibilityValue(output.displayLook.followsService ? "Follow service" : "Independent")
-                .accessibilityIdentifier("output-look-" + output.id)
-                Spacer(minLength: 0)
-                if let route, let destination = router.destinations.first(where: { $0.id == route }) {
-                    Label(destination.name, systemImage: "cable.connector")
-                        .foregroundStyle(Desk.quiet).lineLimit(1)
-                }
+            if let route, let destination = router.destinations.first(where: { $0.id == route }) {
+                Label(destination.name, systemImage: "cable.connector")
+                    .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .font(Desk.font(size: 10))
         }.padding(.horizontal, 12).padding(.vertical, 12)
     }
 
