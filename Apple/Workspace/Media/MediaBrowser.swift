@@ -50,8 +50,12 @@ struct MediaBrowser: View {
                 DeskRule()
                 VStack(alignment: .leading, spacing: 8) {
                     Text(entry.name).font(.headline).lineLimit(1)
-                    Button("Attach to slide") { place(entry, append: false) }.disabled(store.selectedSlide == nil)
-                    Button("Add as slide") { place(entry, append: true) }.disabled(store.selectedItem == nil)
+                    Button("Attach to slide") {
+                        if let slide = store.selectedSlide { place(entry, at: .background(slide.id)) }
+                    }.disabled(store.selectedSlide == nil)
+                    Button("Add as slide") {
+                        if let item = store.selectedItem { place(entry, at: .append(item.id)) }
+                    }.disabled(store.selectedItem == nil)
                     if case .asset(let asset) = entry {
                         Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
                     }
@@ -82,17 +86,22 @@ struct MediaBrowser: View {
         .help("Play " + entry.name + " on " + targetName)
         .onDrag { DeskDrag.provider(type: DeskDrag.asset, value: entry.id) }
         .contextMenu {
-            Button("Attach to selected slide") { place(entry, append: false) }.disabled(store.selectedSlide == nil)
-            Button("Create slide from media") { place(entry, append: true) }.disabled(store.selectedItem == nil)
+            if let slide = store.selectedSlide {
+                Button("Attach to selected slide") { place(entry, at: .background(slide.id)) }
+            }
+            if let item = store.selectedItem {
+                if let slide = store.selectedSlide,
+                   let next = item.slides.drop(while: { $0.id != slide.id }).dropFirst().first {
+                    Button("Insert slide after selection") { place(entry, at: .insert(item: item.id, before: next.id)) }
+                }
+                Button("Create slide from media") { place(entry, at: .append(item.id)) }
+            }
             if case .asset(let asset) = entry {
                 Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
             }
         }
     }
-    private func place(_ entry: MediaLibraryItem, append: Bool) {
-        let target: DeskDropTarget
-        if append, let item = store.selectedItem { target = .append(item.id) }
-        else if let slide = store.selectedSlide { target = .background(slide.id) } else { return }
+    private func place(_ entry: MediaLibraryItem, at target: DeskDropTarget) {
         do { try DeskMediaFiles.apply([entry.commandFields], to: target, store: store) }
         catch { ServiceFiles.shared.issue = error.localizedDescription }
     }

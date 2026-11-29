@@ -5,6 +5,7 @@ struct SlideEditorWorkspace: View {
     @ObservedObject var store: StudioStore
     let done: () -> Void
     @ObservedObject private var editor = EditorWorkspaceState.shared
+    @State private var dropPreview = SlideDropPreview()
 
     var body: some View {
         Group {
@@ -23,6 +24,8 @@ struct SlideEditorWorkspace: View {
             }
         }
         .environment(\.slideObjectMedia, store.service.media)
+        .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
+        .onDisappear { dropPreview.clear() }
         .foregroundStyle(Desk.primary)
         .background(Desk.canvas)
 
@@ -147,7 +150,7 @@ struct SlideEditorWorkspace: View {
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: 0) {
                         ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, cue in
                             let active = slide.id == cue.id
                             Button { run("select_slide", ["slide_id": cue.id]) } label: {
@@ -165,10 +168,11 @@ struct SlideEditorWorkspace: View {
                             .accessibilityAddTraits(active ? .isSelected : [])
                             .slideCopyPaste(store: store, item: item, slide: cue, report: { editor.message = $0 })
                             .deskSlideDrag(cue.id)
-                            .deskMediaDrop(store: store, target: .cue(item: item.id, slide: cue.id))
                             .contextMenu { slideActions(cue, item: item, shortcuts: false) }
+                            .padding(.horizontal, 4)
+                            .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal, preview: dropPreview)
                         }
-                    }.padding(.horizontal, 11).padding(.vertical, 7)
+                    }.padding(.horizontal, 7).padding(.vertical, 7)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: slide.id, initial: true) { proxy.scrollTo(slide.id, anchor: .center) }

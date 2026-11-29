@@ -32,9 +32,10 @@ struct ServiceLibraryBrowser: View {
                 }.padding(.horizontal, 8).padding(.vertical, 10)
             }
             if scope == .presentations {
-                Text("Drop into \(store.service.title)")
+                Image(systemName: "plus.rectangle.on.rectangle")
                     .font(.caption.weight(.medium)).foregroundStyle(hovering ? Desk.accent : Desk.secondary)
-                    .lineLimit(2).padding(10).frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
+                    .accessibilityLabel("Add to \(store.service.title)")
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Desk.accent.opacity(hovering ? 1 : 0.32), style: StrokeStyle(lineWidth: 1, dash: [4])))
                     .padding(9)
                     .dropDestination(for: ServiceItemDrag.self) { values, _ in
@@ -102,8 +103,10 @@ struct ServiceLibraryBrowser: View {
         if !saved.isEmpty || query.isEmpty {
             SectionCaption(label: "Saved items").padding(.horizontal, 5).padding(.vertical, 5)
             if saved.isEmpty {
-                Text("Drop an item here to save a copy").font(.caption).foregroundStyle(Desk.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                Image(systemName: "bookmark")
+                    .font(.caption).foregroundStyle(Desk.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+                    .accessibilityLabel("Saved items")
                     .background(Desk.inset, in: RoundedRectangle(cornerRadius: 5))
                     .dropDestination(for: ServiceItemDrag.self) { entries, _ in saveDrop(entries, before: nil) }
             }

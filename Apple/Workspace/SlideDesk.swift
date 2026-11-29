@@ -5,6 +5,7 @@ struct SlideDesk: View {
     let phoneLayout: Bool
     @Binding var showTransparency: Bool
     @ObservedObject private var layout = SlideViewSettings.shared
+    @State private var dropPreview = SlideDropPreview()
     let run: DeskRun
     let show: ShowDeskSheet
 
@@ -28,13 +29,16 @@ struct SlideDesk: View {
                     } else {
                         ScrollView {
                             let row = scale.row(at: layout.sliderPosition(in: scale))
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: row.gutter), count: row.columns),
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
                                       alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
                                 ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, slide in
                                     tile(item: item, slide: slide, index: index, cues: cues)
+                                        .padding(.horizontal, row.gutter / 2)
+                                        .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal,
+                                                       columns: row.columns, preview: dropPreview)
                                 }
-                            }.padding(.horizontal, margin + row.inset).padding(.top, 2)
-                            dropLane(item).padding(12)
+                            }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 2)
+                            dropLane(item).padding(.horizontal, margin + row.inset)
                         }
                         .accessibilityIdentifier("run-slide-grid")
                     }
@@ -46,7 +50,11 @@ struct SlideDesk: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .onChange(of: scale.available, initial: true) { _, width in layout.setAvailableWidth(width) }
-        }.background(Desk.canvas)
+        }
+        .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
+        .onChange(of: useList) { _, _ in dropPreview.clear() }
+        .onDisappear { dropPreview.clear() }
+        .background(Desk.canvas)
     }
 
     private func itemHeading(_ item: ServiceItem, tight: Bool) -> some View {
@@ -156,8 +164,8 @@ struct SlideDesk: View {
                     }
                     .buttonStyle(.plain)
                     .deskSlideDrag(slide.id)
-                    .deskMediaDrop(store: store, target: .cue(item: item.id, slide: slide.id))
                     .padding(.bottom, 4)
+                    .deskSlideDrop(store: store, item: item, index: index, axis: .vertical, preview: dropPreview)
                     .accessibilityLabel("Slide \(index + 1), \(slide.label)")
                     .accessibilityValue(cue?.title ?? (selected ? "Selected" : ""))
                     .accessibilityHint(slide.text)
@@ -213,7 +221,6 @@ struct SlideDesk: View {
         .accessibilityValue(cue?.title ?? (selected ? "Selected" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .deskSlideDrag(slide.id)
-        .deskMediaDrop(store: store, target: .cue(item: item.id, slide: slide.id))
         .contextMenu {
             Button("Edit slide") { show(.editSlide(slide)) }
             Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
@@ -250,11 +257,9 @@ struct SlideDesk: View {
     }
 
     private func dropLane(_ item: ServiceItem) -> some View {
-        Label("Drop media to add slides", systemImage: "rectangle.stack.badge.plus")
-            .font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.quiet)
-            .frame(maxWidth: .infinity, minHeight: 37).contentShape(Rectangle())
-            .background(Desk.inset.opacity(0.35), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Desk.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        Color.clear
+            .frame(maxWidth: .infinity, minHeight: 26).contentShape(Rectangle())
+            .accessibilityLabel("End of presentation")
             .accessibilityIdentifier("media-add-slides")
             .deskMediaDrop(store: store, target: .append(item.id))
     }

@@ -39,7 +39,7 @@ enum SidebarFiles {
     private static func lyrics(_ bytes: Data) throws -> SidebarDropContent {
         guard !bytes.isEmpty, bytes.count <= lyricLimit else { throw StudioError("Choose a nonempty lyric text file under 4 MiB.") }
         let encoding: String.Encoding = bytes.starts(with:[0xff,0xfe]) || bytes.starts(with:[0xfe,0xff]) ? .utf16 : .utf8
-        guard var text = String(data:bytes, encoding:encoding) else { throw StudioError("Save the lyrics as UTF-8 or UTF-16 text and drop the file again.") }
+        guard var text = String(data:bytes, encoding:encoding) else { throw StudioError("Save the lyrics as UTF-8 or UTF-16 text and try again.") }
         if text.first == "\u{feff}" { text.removeFirst() }
         _ = try LyricSheet.parse(text, section:"Worship")
         return .lyrics(text)
@@ -52,7 +52,7 @@ enum SidebarFiles {
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             let data = try await representation(provider, type:.fileURL)
-            guard let url = URL(dataRepresentation:data, relativeTo:nil), url.isFileURL else { throw StudioError("The dragged file is unavailable.") }
+            guard let url = URL(dataRepresentation:data, relativeTo:nil), url.isFileURL else { throw StudioError("The file is unavailable.") }
             return try read(url)
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.screensService.identifier) {
@@ -68,7 +68,7 @@ enum SidebarFiles {
         try await withCheckedThrowingContinuation { next in
             provider.loadDataRepresentation(forTypeIdentifier:type.identifier) { data,error in
                 if let data { next.resume(returning:data) }
-                else { next.resume(throwing:error ?? StudioError("The dropped file is unavailable.")) }
+                else { next.resume(throwing:error ?? StudioError("The file is unavailable.")) }
             }
         }
     }
@@ -84,7 +84,7 @@ enum SidebarFiles {
             try DeskMediaFiles.apply(media, to:target, store:store)
             return
         }
-        guard entries.count == 1 else { throw StudioError("Drop one service or lyric sheet at a time. You can drop several media files together.") }
+        guard entries.count == 1 else { throw StudioError("Import one service or lyric sheet at a time. Media files can be imported together.") }
         switch entries[0] {
         case .plan(let plan):
             if store.scheduledServices.contains(where: { $0.id == plan.id }) {
@@ -96,7 +96,7 @@ enum SidebarFiles {
             try store.perform("open_workspace_view", ["view":"lyrics"])
             try store.perform("set_lyric_import_draft", ["text": lyrics, "section": section, "include_credits_slide": false])
         case .presentation(let item):
-            guard presentation?(item) == true else { throw StudioError("Drop the presentation into a service order or the saved-items list.") }
+            guard presentation?(item) == true else { throw StudioError("Choose a service order or the saved-items list for the presentation.") }
         case .media: break
         }
     }
@@ -122,7 +122,7 @@ private struct SidebarDropZone: ViewModifier {
                 do {
                     var entries: [SidebarDropContent] = []
                     for provider in providers { entries.append(try await SidebarFiles.resolve(provider)) }
-                    guard original == store.service.id else { throw StudioError("The active service changed. Drop the file again in the intended service.") }
+                    guard original == store.service.id else { throw StudioError("The active service changed. Choose the intended service and try again.") }
                     try SidebarFiles.apply(entries, store:store, target:target, section:section, presentation:presentation)
                 } catch { ServiceFiles.shared.issue = error.localizedDescription }
             }

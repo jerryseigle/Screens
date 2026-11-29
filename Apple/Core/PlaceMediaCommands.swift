@@ -10,9 +10,10 @@ extension PresentationCommands {
     ]
 
     static let placementCommands: [CommandDefinition] = [
-        CommandDefinition("place_media", "Assign media to a draft slide, append new media slides to a presentation, insert an image object, or import into the library. A batch is one undoable edit.", [
+        CommandDefinition("place_media", "Assign media to a draft slide, insert or append new media slides, insert an image object, or import into the library. A batch is one undoable edit.", [
             CommandField("target", "string", "Destination.", choices: ["background", "image_object", "append", "library"]),
             CommandField("item_id", "string", "Presentation for new slides.", required: false),
+            CommandField("before_slide_id", "string", "With target append, insert before this slide in the presentation. Omit to add at the end.", required: false),
             CommandField("slide_id", "string", "Slide to update.", required: false),
             CommandField("assets", "array", "Ordered media references or files. Supply one for a background or image object.", items: CommandField.structure(placementFields))
         ], result: CommandField.structure([
@@ -22,12 +23,20 @@ extension PresentationCommands {
         ]), draftEdit: true) { state, args in
             let target = args.string("target")
             guard let records = args.raw["assets"] as? [JSONRecord], !records.isEmpty, records.count <= 100,
-                  !["background", "image_object"].contains(target) || records.count == 1 else { throw StudioError("Choose one background per slide or drop a group into the presentation.") }
+                  !["background", "image_object"].contains(target) || records.count == 1 else { throw StudioError("Choose one asset for an existing slide, or create new slides for several assets.") }
             var ids: [String] = []
             var mediaIDs: [String] = []
             var result: JSONRecord = [:]
             let parent = target == "append" ? try state.session.itemIndex(args.string("item_id")) : nil
             let existing = target == "background" ? try state.session.slideLocation(args.string("slide_id")) : nil
+            var insertion = parent.map { state.session.service.items[$0].slides.count } ?? 0
+            if let anchor = args.raw["before_slide_id"] as? String {
+                guard let parent else { throw StudioError("Choose a presentation when inserting new slides.") }
+                guard let index = state.session.service.items[parent].slides.firstIndex(where: { $0.id == anchor }) else {
+                    throw StudioError("The destination slide is no longer in that presentation.")
+                }
+                insertion = index
+            }
             for record in records {
                 let placement = try state.session.service.resolvePlacement(record)
                 if let mediaID = placement.mediaID { mediaIDs.append(mediaID) }
@@ -39,7 +48,8 @@ extension PresentationCommands {
                     ids.append(slideID)
                 } else if let parent {
                     let slide = StudioSlide(label: placement.name, theme: placement.theme ?? .ink, objects: [], backgroundMediaID: placement.mediaID)
-                    state.session.service.items[parent].slides.append(slide)
+                    state.session.service.items[parent].slides.insert(slide, at: insertion)
+                    insertion += 1
                     state.session.selectedItemID = state.session.service.items[parent].id
                     state.session.selectedSlideID = slide.id
                     ids.append(slide.id)
