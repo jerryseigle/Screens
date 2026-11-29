@@ -162,15 +162,16 @@ extension StudioSession {
                        backgroundMedia: asset, transitionOverrides: asset?.transition.map { CueTransitionOverrides(media: $0) })
     }
 
-    func snapshot(item: ServiceItem, slide: StudioSlide, backgroundOnly: Bool) -> LiveCue {
+    func snapshot(item: ServiceItem, slide: StudioSlide, backgroundOnly: Bool, in plan: ServicePlan? = nil) -> LiveCue {
+        let source = plan ?? service
         let objectIDs = Set(slide.objects.compactMap(\.mediaID))
-        let media = service.media.first { $0.id == slide.backgroundMediaID }
+        let media = source.media.first { $0.id == slide.backgroundMediaID }
         let transitions = CueTransitionOverrides(
             slide: slide.resolvedTransition(for: .slide, in: item, asset: media),
             media: slide.hasAssignedMedia ? slide.resolvedTransition(for: .media, in: item, asset: media) : nil)
         return LiveCue(
-            serviceID: service.id, itemID: item.id, itemTitle: item.title, slide: slide, backgroundOnly: backgroundOnly,
-            backgroundMedia: media, objectMedia: objectIDs.isEmpty ? nil : service.media.filter { objectIDs.contains($0.id) },
+            serviceID: source.id, itemID: item.id, itemTitle: item.title, slide: slide, backgroundOnly: backgroundOnly,
+            backgroundMedia: media, objectMedia: objectIDs.isEmpty ? nil : source.media.filter { objectIDs.contains($0.id) },
             transitionOverrides: transitions.nonempty, itemKind: item.kind)
     }
 }

@@ -65,6 +65,7 @@ struct ScreensApp: App {
             }
             CommandMenu("Live") {
                 Button("Broadcast studio…") { openView("broadcast") }
+                WebRemoteMenu(store: store)
                 Divider()
                 Button("Next slide") {
                     execute("step_workspace_playback", ["action": "next_slide"])

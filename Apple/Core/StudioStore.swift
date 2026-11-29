@@ -42,7 +42,8 @@ final class StudioStore: ObservableObject {
             }
         }
         didSet {
-            if state.session.outputs != oldValue.session.outputs || state.session.service != oldValue.session.service {
+            if state.session.outputs != oldValue.session.outputs || state.session.service != oldValue.session.service
+                || state.session.savedPresentations != oldValue.session.savedPresentations {
                 slideTimers.synchronize(with: state.session.slideTimerPlans()) { [weak self] key in
                     self?.advanceTimedSlide(key)
                 }
@@ -146,7 +147,7 @@ final class StudioStore: ObservableObject {
     var servicePlaybackTakeID: String? { state.session.servicePlayback?.takeID }
     func nextTimedSlideID(outputID: String, channel: LiveChannel = .slide) -> String? {
         guard let plan = state.session.timedSlidePlan(outputID: outputID, channel: channel) else { return nil }
-        return service.items[plan.itemIndex].slides[plan.nextIndex].id
+        return plan.nextSlide.id
     }
     var serviceFollowerIDs: [String] { state.session.serviceFollowerIDs }
     func lookPreview(outputID: String, slideID: String) throws -> StudioOutput {
@@ -217,6 +218,12 @@ final class StudioStore: ObservableObject {
         guard let command = PresentationCommands.named[name] else {
             throw StudioError("Unknown Screens command: \(name).")
         }
+        return try perform(command, args)
+    }
+
+    /// Registered platform commands can edit the session through the normal atomic commit.
+    @discardableResult
+    func perform(_ command: CommandDefinition, _ args: JSONRecord) throws -> JSONRecord {
         let values = try command.validate(args)
         var next = state
         let result = try command.handle(&next, values)

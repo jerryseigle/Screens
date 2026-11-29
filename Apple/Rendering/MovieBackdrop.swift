@@ -4,8 +4,13 @@ import SwiftUI
 
 private struct PlaysDeskMediaKey: EnvironmentKey { static let defaultValue = false }
 private struct CapturesDeskMediaKey: EnvironmentKey { static let defaultValue = false }
+private struct MoviePosterOnlyKey: EnvironmentKey { static let defaultValue = false }
 private struct MediaPlaybackIDKey: EnvironmentKey { static let defaultValue: String? = nil }
 extension EnvironmentValues {
+    var moviePosterOnly: Bool {
+        get { self[MoviePosterOnlyKey.self] }
+        set { self[MoviePosterOnlyKey.self] = newValue }
+    }
     var mediaPlaybackID: String? {
         get { self[MediaPlaybackIDKey.self] }
         set { self[MediaPlaybackIDKey.self] = newValue }
@@ -89,9 +94,12 @@ struct MovieBackdrop: View {
     let asset: MediaAsset
     @Environment(\.playsDeskMedia) private var play
     @Environment(\.capturesDeskMedia) private var capture
+    @Environment(\.moviePosterOnly) private var posterOnly
     @Environment(\.mediaPlaybackID) private var playbackID
     var body: some View {
-        if play && !capture {
+        if posterOnly {
+            picture(moving: false)
+        } else if play && !capture {
             TimelineView(.periodic(from: .now, by: 1/30)) { _ in picture(moving: true) }
         } else { picture(moving: play || capture) }
     }

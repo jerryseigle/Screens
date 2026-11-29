@@ -18,6 +18,12 @@ open build/mac/Build/Products/Debug/Screens.app
 
 ## Run a service
 
+### Control slides from a browser
+
+On the `web-remote` branch, opening Screens on the booth Mac automatically starts the web remote. Choose **Live → Web Remote** to see and copy its address. Open that address in a browser on a phone, tablet or computer connected to the same local network. If macOS asks to allow local network access or incoming connections, choose **Allow**. Anyone who can reach the address on that network can run slides.
+
+Tap **Browse**, choose **Service** or **Library**, and select a presentation. The drawer closes and the slides fill the page, three across on a tablet and two across on a phone. Tap a slide to send it to the displays following the service. **Live** and **Up Next** follow the booth’s playback. Each browser has its own drawer and selection.
+
 Open **Service** to work through the current order. The arrows next to the service date move between plans. Use the plus at the top of the sidebar to schedule a service and **Add service item** to add a song or presentation to it. **Library** holds saved presentations and services. You can drag a presentation into the service and reorder its items.
 
 In **Run**, the destination beside **Next** tells you which displays will advance when you click a slide or press **Next**. **All Displays** means every configured display follows the service. **Following Displays (2 of 3)** means two follow it and one runs independently. **No Following Displays** means all are independent. Each display uses its own Look.

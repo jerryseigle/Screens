@@ -9,8 +9,9 @@ struct SlideTimerKey: Hashable {
 struct SlideTimerPlan {
     let seconds: Double
     let cue: LiveCue
-    let itemIndex: Int
-    let nextIndex: Int
+    let source: ServicePlan
+    let item: ServiceItem
+    let nextSlide: StudioSlide
     var outputs: [Int]
 }
 
@@ -20,15 +21,22 @@ extension StudioSession {
         for (index, output) in outputs.enumerated() {
             for channel in [LiveChannel.slide, .announcement] {
                 let candidate = channel == .slide ? output.live : output.channels?.announcement
-                guard let cue = candidate, cue.serviceID == service.id, cue.restoreTextOnStep != true,
+                guard let cue = candidate, cue.restoreTextOnStep != true,
                       cue.followsServiceTiming != true || output.displayLook.followsService else { continue }
                 let key = SlideTimerKey(takeID: cue.takeID, channel: channel)
                 if plans[key] != nil {
                     plans[key]?.outputs.append(index)
                     continue
                 }
-                guard let itemIndex = service.items.firstIndex(where: { $0.id == cue.itemID }) else { continue }
-                let item = service.items[itemIndex]
+                let source: ServicePlan
+                if let libraryID = cue.librarySourceID {
+                    guard let entry = savedPresentations?.first(where: { $0.id == libraryID }) else { continue }
+                    source = entry.playbackPlan
+                } else {
+                    guard cue.serviceID == service.id else { continue }
+                    source = service
+                }
+                guard let item = source.items.first(where: { $0.id == cue.itemID }) else { continue }
                 guard let current = item.slides.firstIndex(where: { $0.id == cue.slide.id }),
                       let seconds = item.slides[current].autoAdvanceSeconds else { continue }
                 // A marked announcement sequence can run alongside the song on the same display.
@@ -40,19 +48,19 @@ extension StudioSession {
                 let next = item.slides.indices.dropFirst(current + 1).first(where: eligible)
                     ?? (item.loopsSlides ? item.slides.indices.prefix(current).first(where: eligible) : nil)
                 guard let next else { continue }
-                plans[key] = SlideTimerPlan(seconds: seconds, cue: cue, itemIndex: itemIndex, nextIndex: next, outputs: [index])
+                plans[key] = SlideTimerPlan(seconds: seconds, cue: cue, source: source, item: item, nextSlide: item.slides[next], outputs: [index])
             }
         }
         return plans
     }
 
     mutating func advanceTimer(_ key: SlideTimerKey, plan: SlideTimerPlan) {
-        let item = service.items[plan.itemIndex]
-        let slide = item.slides[plan.nextIndex]
-        var cue = snapshot(item: item, slide: slide, backgroundOnly: plan.cue.backgroundOnly)
+        let slide = plan.nextSlide
+        var cue = snapshot(item: plan.item, slide: slide, backgroundOnly: plan.cue.backgroundOnly, in: plan.source)
+        cue.librarySourceID = plan.cue.librarySourceID
         cue.followsServiceTiming = plan.cue.followsServiceTiming
         cue.hasExplicitDestination = plan.cue.hasExplicitDestination
-        let position = ServicePlaybackPosition(serviceID: service.id, slideID: slide.id, takeID: cue.takeID)
+        let position = ServicePlaybackPosition(serviceID: plan.source.id, slideID: slide.id, takeID: cue.takeID)
         for index in plan.outputs {
             let ownsAnnouncementPosition = outputs[index].announcementPlayback?.takeID == key.takeID
             switch key.channel {

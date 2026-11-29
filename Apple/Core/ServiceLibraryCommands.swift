@@ -26,6 +26,10 @@ struct LibraryPresentation: Codable, Equatable, Identifiable {
     var sourceServiceID: String
     var item: ServiceItem
     var media: [MediaAsset]
+
+    var playbackPlan: ServicePlan {
+        ServicePlan(id: "saved-presentation/" + id, title: item.title, items: [item], media: media)
+    }
 }
 
 extension ServiceItem {

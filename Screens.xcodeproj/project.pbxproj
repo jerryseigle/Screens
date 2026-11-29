@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		776562000000000000000003 /* Site in Resources */ = {isa = PBXBuildFile; fileRef = 776562000000000000000002 /* Site */; platformFilter = macos; };
 		DD1E00000000000000000003 /* RTMPHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = DD1E00000000000000000002 /* RTMPHaishinKit */; };
 		524EA5262B402674D98BC99C /* OperatorWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D81D228CDC26879043D32 /* OperatorWorkflowTests.swift */; };
 /* End PBXBuildFile section */
@@ -22,6 +23,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		776562000000000000000002 /* Site */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Site; sourceTree = "<group>"; };
 		22F64EE2C0F234AFB057774A /* ScreensUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ScreensUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		633AE9DA0DDD405B0D39B7EC /* macOS.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = macOS.plist; sourceTree = "<group>"; };
 		639C3E9A07AA52F6BEE7D122 /* iOS.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = iOS.plist; sourceTree = "<group>"; };
@@ -31,6 +33,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		776562000000000000000001 /* Mac */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Mac; sourceTree = "<group>"; };
 		0C1D82C477B5942AD73780E2 /* Apple */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -59,6 +62,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		776562000000000000000004 /* WebRemote */ = {
+			isa = PBXGroup;
+			children = (
+				776562000000000000000001 /* Mac */,
+				776562000000000000000002 /* Site */,
+			);
+			path = WebRemote;
+			sourceTree = "<group>";
+		};
 		2EFC18862024292F54374C77 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -72,6 +84,7 @@
 			children = (
 				6EF71C5F3E207B51101612FD /* Products */,
 				0C1D82C477B5942AD73780E2 /* Apple */,
+				776562000000000000000004 /* WebRemote */,
 				646BF99D22605A27ED62DF79 /* Config */,
 				2EFC18862024292F54374C77 /* Frameworks */,
 				7218F6730583841A3D57D880 /* Interface Tests */,
@@ -149,6 +162,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				0C1D82C477B5942AD73780E2 /* Apple */,
+				776562000000000000000001 /* Mac */,
 			);
 			name = Screens;
 			packageProductDependencies = (DD1E00000000000000000002 /* RTMPHaishinKit */,);
@@ -192,6 +206,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				776562000000000000000003 /* Site in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

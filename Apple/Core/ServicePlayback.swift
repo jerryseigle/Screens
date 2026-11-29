@@ -25,12 +25,13 @@ extension StudioSession {
         return followers
     }
 
-    mutating func takeServiceSlide(_ slideID: String, forceSlide: Bool = false) throws -> JSONRecord {
+    mutating func takeServiceSlide(_ slideID: String, forceSlide: Bool = false, librarySourceID: String? = nil) throws -> JSONRecord {
         let followers = try followingOutputIndices()
         let location = try slideLocation(slideID)
         let item = service.items[location.item]
         let slide = item.slides[location.slide]
         var cue = snapshot(item: item, slide: slide, backgroundOnly: false)
+        cue.librarySourceID = librarySourceID
         cue.followsServiceTiming = true
         if forceSlide { cue.hasExplicitDestination = true }
         let asAnnouncement = !forceSlide && item.playsAsAnnouncement(slide)

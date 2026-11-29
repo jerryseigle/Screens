@@ -4,12 +4,12 @@ import SwiftUI
 enum ScreensSession {
     static let store: StudioStore = {
         let testing = ProcessInfo.processInfo.arguments.contains("--screens-ui-test")
-        let store = configured(testing ? StudioStore(storageURL: nil) : StudioStore())
+        let store = configured(testing ? StudioStore(storageURL: nil) : StudioStore(), serveWebRemote: !testing)
         if !testing { AssistantBridge.shared.start(store: store) }
         return store
     }()
 
-    static func configured(_ store: StudioStore) -> StudioStore {
+    static func configured(_ store: StudioStore, serveWebRemote: Bool = false) -> StudioStore {
         OutputRouter.shared.registerCommands(in: store)
         ServiceFiles.shared.registerCommands(in: store)
         ScriptureLibrary.registerCommands(in: store)
@@ -30,6 +30,9 @@ enum ScreensSession {
         TransitionSettings.shared.register(in: store)
         TransitionWorkspace.shared.register(in: store)
         BroadcastCoordinator.shared.register(in: store)
+        #if os(macOS)
+        WebRemoteHost.configure(store, serve: serveWebRemote)
+        #endif
         return store
     }
 }

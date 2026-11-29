@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Let phones and tablets on your local network connect to the Screens web remote and control slides.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Include your selected microphone or mixer input when recording or streaming a service.</string>
 	<key>CFBundleDevelopmentRegion</key>

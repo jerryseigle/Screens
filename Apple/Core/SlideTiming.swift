@@ -47,7 +47,7 @@ extension PresentationCommands {
             _ = try state.session.outputIndex(id)
             let channel: LiveChannel = args.string("channel") == "announcement" ? .announcement : .slide
             guard let plan = state.session.timedSlidePlan(outputID: id, channel: channel) else { return ["running": false] }
-            return ["running": true, "next_slide_id": state.session.service.items[plan.itemIndex].slides[plan.nextIndex].id, "seconds": plan.seconds]
+            return ["running": true, "next_slide_id": plan.nextSlide.id, "seconds": plan.seconds]
         },
         CommandDefinition("get_slide_auto_advance", "Read the hold time of one slide. Zero means it waits for the operator.", [slideID], result: slideHoldResult, readOnly: true) { state, args in
             let location = try state.session.slideLocation(args.string("slide_id"))

@@ -2,6 +2,10 @@
 
 These instructions apply throughout the Screens repository. Keep this file current as Jerry Seigle makes project decisions.
 
+## Strict branch rule for `web-remote`
+
+This branch is for the local browser remote. Make changes here only when the remote requires them. If Jerry requests a general Screens change, stop before editing and say, “We’re on the web-remote branch. That change belongs on the main Screens branch.” Wait for Jerry’s direction before switching branches. Keep the remote in `WebRemote/` and limit changes elsewhere to the Mac app’s integration. Start the remote automatically whenever the Mac app launches.
+
 ## Product and brand
 
 - **Screens** is the church presentation app from **Create It for Church**. ProPresenter is the baseline for the capabilities a church team should have in Screens. Keep the Screens interface and brand original, and follow Jerry’s choices about how volunteers perform those tasks.

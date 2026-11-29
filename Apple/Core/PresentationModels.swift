@@ -198,6 +198,7 @@ struct ServicePlan: Identifiable, Codable, Equatable {
 /// Sending a slide takes a value snapshot. Editing the service afterwards cannot alter the output.
 struct LiveCue: Codable, Equatable {
     var serviceID: String?
+    var librarySourceID: String?
     var itemID: String
     var itemTitle: String
     var slide: StudioSlide
