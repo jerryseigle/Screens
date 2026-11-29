@@ -10,6 +10,7 @@ struct WebRemoteAddresses {
         let address: Data
         let mask: Data
         let host: String
+        let name: String
     }
 
     private let interfaces: [Interface]
@@ -25,17 +26,21 @@ struct WebRemoteAddresses {
             while let current = cursor {
                 cursor = current.pointee.ifa_next
                 let entry = current.pointee
-                guard entry.ifa_flags & UInt32(IFF_UP) != 0,
+                guard entry.ifa_flags & UInt32(IFF_UP) != 0, entry.ifa_flags & UInt32(IFF_RUNNING) != 0,
                       entry.ifa_flags & UInt32(IFF_LOOPBACK | IFF_POINTOPOINT) == 0,
                       let addr = entry.ifa_addr, let netmask = entry.ifa_netmask,
                       let address = Self.octets(addr), let mask = Self.octets(netmask),
                       address.count == mask.count else { continue }
                 if address.count == 16, address[0] == 0xfe, address[1] & 0xc0 == 0x80 { continue }
                 let name = address.count == 4 ? IPv4Address(address)?.debugDescription : IPv6Address(address)?.debugDescription
-                if let name { result.append(Interface(address: address, mask: mask, host: name)) }
+                if let name { result.append(Interface(address: address, mask: mask, host: name, name: String(cString: entry.ifa_name))) }
             }
         }
-        interfaces = result
+        // Prefer the interface macOS uses to reach the local network over virtual adapters.
+        let store = SCDynamicStoreCreate(nil, "Screens Web Remote" as CFString, nil, nil)
+        let network = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any]
+        let primary = network?[kSCDynamicStorePropNetPrimaryInterface as String] as? String
+        interfaces = result.filter { $0.name == primary } + result.filter { $0.name != primary }
     }
 
     func urls(port: UInt16) -> [URL] {

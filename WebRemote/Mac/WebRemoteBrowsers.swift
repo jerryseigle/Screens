@@ -12,11 +12,17 @@ final class WebRemoteBrowsers {
         var serviceId: String?
         var itemId: String?
         var search = ""
+        var previewSize = 50.0
+        var maximumPreviewColumns: Int?
         var lastSeen = Date()
 
         func record(_ id: UUID) -> JSONRecord {
-            ["clientId": id.uuidString, "instance": instance, "revision": revision, "drawerOpen": drawerOpen, "source": source,
-             "serviceId": serviceId as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(), "search": search]
+            let columns = maximumPreviewColumns.map { maximum in
+                max(1, maximum - Int(Double(maximum) * previewSize / 100))
+            }
+            return ["clientId": id.uuidString, "instance": instance, "revision": revision, "drawerOpen": drawerOpen, "source": source,
+                    "serviceId": serviceId as Any? ?? NSNull(), "itemId": itemId as Any? ?? NSNull(), "search": search,
+                    "previewSize": previewSize, "previewColumns": columns as Any? ?? NSNull()]
         }
     }
 
@@ -40,6 +46,7 @@ final class WebRemoteBrowsers {
             CommandField("serviceId", schema: nullableID.merging(["description": "Service to browse, or null for a saved presentation."]) { $1 }, required: false),
             CommandField("itemId", schema: nullableID.merging(["description": "Presentation to browse, or null to clear the selection."]) { $1 }, required: false),
             CommandField("search", "string", "Filter the drawer by title.", required: false),
+            CommandField("previewSize", "number", "Slide preview size from 0 (smallest) to 100 (largest). Use 50 for the default responsive grid.", required: false, min: 0, max: 100),
             CommandField("instance", "string", "Optional session instance from the last read. Rejects an edit after the host restarts.", required: false),
             CommandField("baseRevision", "integer", "Optional revision from the last read. Rejects a stale edit.", required: false, min: 0)
         ]
@@ -47,13 +54,13 @@ final class WebRemoteBrowsers {
 
     func register(in store: StudioStore) {
         store.registerNativeTool(name: "list_web_remote_browsers",
-                                 description: "List recently connected browser tabs and their drawer and presentation selections.",
+                                 description: "List recently connected browser tabs, their drawer and presentation selections, and their slide preview sizes and column counts.",
                                  inputs: CommandField.structure([]), readOnly: true) { [self] _ in
             pruneIdleBrowsers()
             return ["browsers": browsers.sorted { $0.value.lastSeen > $1.value.lastSeen }.map { $0.value.record($0.key) }]
         }
         store.registerNativeTool(name: "set_web_remote_browser",
-                                 description: "Change one browser’s drawer, search or selected presentation. Browsing leaves the live slides alone.",
+                                 description: "Change one browser’s drawer, search, selected presentation or slide preview size.",
                                  inputs: CommandField.structure([clientField] + fields)) { [self] args in
             guard let id = UUID(uuidString: args["clientId"] as? String ?? ""), browsers[id] != nil else {
                 throw StudioError("That browser is no longer connected.")
@@ -75,6 +82,9 @@ final class WebRemoteBrowsers {
             }
             guard var browser = browsers[id] else { throw StudioError("The browser session has expired.") }
             browser.lastSeen = .now
+            if let header = request.headers["x-screens-max-columns"], let maximum = Int(header), [3, 5].contains(maximum) {
+                browser.maximumPreviewColumns = maximum
+            }
             browsers[id] = browser
             let result: JSONRecord
             if request.method == "POST" {
@@ -102,6 +112,7 @@ final class WebRemoteBrowsers {
         if let revision = changes["baseRevision"] as? NSNumber, revision.intValue != browser.revision { throw BrowserError.stale }
         if let open = changes["drawerOpen"] as? Bool { browser.drawerOpen = open }
         if let source = changes["source"] as? String { browser.source = source }
+        if let size = changes["previewSize"] as? NSNumber { browser.previewSize = size.doubleValue }
         if let search = changes["search"] as? String {
             guard search.count <= 512 else { throw StudioError("Search accepts up to 512 characters.") }
             browser.search = search

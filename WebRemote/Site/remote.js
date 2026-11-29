@@ -4,8 +4,10 @@ const byId = id => document.getElementById(id);
 const dialog = byId("browser");
 const grid = byId("slides");
 const browseButton = byId("browse");
+const previewSlider = byId("preview-size");
+const compactLayout = matchMedia("(max-width: 640px), (max-height: 480px) and (pointer: coarse)");
 const clientId = browserSessionId();
-const defaults = { drawerOpen: false, source: "service", serviceId: null, itemId: null, search: "" };
+const defaults = { drawerOpen: false, source: "service", serviceId: null, itemId: null, search: "", previewSize: 50 };
 
 let state = null;
 let navigation = { ...defaults };
@@ -17,6 +19,7 @@ let navigationTimer;
 let pollTimer;
 let pollNumber = 0;
 let lastConnected = 0;
+let connectionLost = false;
 let sendingCue = false;
 let gridSignature = null;
 let drawerSignature = null;
@@ -43,7 +46,10 @@ async function request(path, { method = "GET", body, client = false } = {}) {
   const timeout = setTimeout(() => controller.abort(), 4500);
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (client) headers["X-Screens-Client"] = clientId;
+  if (client) {
+    headers["X-Screens-Client"] = clientId;
+    headers["X-Screens-Max-Columns"] = String(previewBands());
+  }
   try {
     const response = await fetch(path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
@@ -61,10 +67,10 @@ async function request(path, { method = "GET", body, client = false } = {}) {
   }
 }
 
-function updateNavigation(change, delay = 0) {
+function updateNavigation(change, delay = 0, redraw = render) {
   navigation = { ...navigation, ...change };
   Object.assign(pendingNavigation, change);
-  render();
+  redraw();
   clearTimeout(navigationTimer);
   navigationTimer = setTimeout(saveNavigation, delay);
 }
@@ -123,11 +129,13 @@ async function poll() {
     if (!lastConnected) gridSignature = null;
     adoptNavigation(client, true);
     lastConnected = Date.now();
+    connectionLost = false;
     render();
     void saveNavigation();
   } catch {
     if (number !== pollNumber) return;
     lastConnected = 0;
+    connectionLost = true;
     render();
   } finally {
     if (number === pollNumber && !document.hidden) pollTimer = setTimeout(poll, lastConnected ? 950 : 1800);
@@ -197,11 +205,36 @@ function slideButton(slide, index, entry) {
   return button;
 }
 
+function previewBands() {
+  return compactLayout.matches ? 3 : 5;
+}
+
+function renderPreviewSize() {
+  const size = navigation.previewSize;
+  const bands = previewBands();
+  const position = bands * size / 100;
+  const band = Math.min(bands - 1, Math.floor(position));
+  const columns = bands - band;
+  // Tighten the gutters while sliding within a band so the thumbnails also grow between column changes.
+  const spacing = 1 - (position - band);
+  grid.style.setProperty("--preview-columns", String(columns));
+  grid.style.setProperty("--preview-gap", (4 + 18 * spacing) + "px");
+  grid.style.setProperty("--preview-inset", (10 * spacing) + "px");
+  previewSlider.value = size;
+  previewSlider.setAttribute("aria-valuetext", size + "%, " + columns + (columns === 1 ? " column" : " columns"));
+  byId("smaller-previews").disabled = size <= 0;
+  byId("larger-previews").disabled = size >= 100;
+}
+
+function setPreviewSize(value) {
+  const size = Math.max(0, Math.min(100, Math.round(value * 10) / 10));
+  updateNavigation({ previewSize: size }, 150, renderPreviewSize);
+}
+
 function renderGrid() {
   const entry = sourceEntry();
   const item = entry?.item;
   const slides = item?.slides ?? [];
-  byId("source-name").textContent = navigation.source === "library" ? "Library" : drawerService()?.name ?? "";
   byId("item-title").textContent = item?.title || "Slides";
   byId("slide-count").textContent = item ? slides.length + (slides.length === 1 ? " slide" : " slides") : "";
   const signature = JSON.stringify([entry?.serviceId, item?.id, slides]);
@@ -221,9 +254,9 @@ function renderGrid() {
     button.disabled = !connected || sendingCue;
   });
   const empty = byId("empty");
-  empty.hidden = slides.length > 0;
-  empty.textContent = !state ? (pollNumber > 1 ? "Waiting for the booth Mac to reconnect…" : "Connecting to Screens…") :
-    item ? "This presentation has no slides." : "Open Browse to choose a presentation.";
+  empty.hidden = slides.length > 0 || (!state && connectionLost);
+  empty.textContent = !state ? "Loading slides…" :
+    item ? "This presentation has no slides." : "Open the menu to choose a presentation.";
 }
 
 async function takeSlide(entry, slide) {
@@ -326,17 +359,17 @@ function renderDrawer() {
 }
 
 function render() {
-  const connected = isConnected();
-  const connection = byId("connection");
-  connection.dataset.status = connected ? "online" : lastConnected || state || pollNumber > 1 ? "offline" : "connecting";
-  const label = connected ? state.host || "Connected" : connection.dataset.status === "connecting" ? "Connecting…" : "Reconnecting…";
-  byId("connection-name").textContent = label;
-  connection.setAttribute("aria-label", connected ? "Connected to " + label : label);
+  byId("connection").hidden = !connectionLost;
+  renderPreviewSize();
   renderGrid();
   renderDrawer();
 }
 
 browseButton.addEventListener("click", () => updateNavigation({ drawerOpen: true }));
+previewSlider.addEventListener("input", () => setPreviewSize(previewSlider.valueAsNumber));
+byId("smaller-previews").addEventListener("click", () => setPreviewSize(navigation.previewSize - 100 / previewBands()));
+byId("larger-previews").addEventListener("click", () => setPreviewSize(navigation.previewSize + 100 / previewBands()));
+compactLayout.addEventListener("change", renderPreviewSize);
 byId("close-browser").addEventListener("click", () => updateNavigation({ drawerOpen: false }));
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
@@ -358,6 +391,6 @@ document.addEventListener("visibilitychange", () => {
   void poll();
 });
 window.addEventListener("online", poll);
-window.addEventListener("offline", () => { lastConnected = 0; render(); });
+window.addEventListener("offline", () => { lastConnected = 0; connectionLost = true; render(); });
 window.addEventListener("pageshow", event => { if (event.persisted) void poll(); });
 void poll();

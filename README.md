@@ -20,9 +20,9 @@ open build/mac/Build/Products/Debug/Screens.app
 
 ### Control slides from a browser
 
-On the `web-remote` branch, opening Screens on the booth Mac automatically starts the web remote. Choose **Live → Web Remote** to see and copy its address. Open that address in a browser on a phone, tablet or computer connected to the same local network. If macOS asks to allow local network access or incoming connections, choose **Allow**. Anyone who can reach the address on that network can run slides.
+On the `web-remote` branch, opening Screens on the booth Mac automatically starts the web remote. Choose **Live → Web Remote** and scan the QR code with a phone or tablet connected to the same network. You can also enter the displayed IP address and port in a browser, or click **Copy Address**. If the Mac has several network addresses, choose the one on the volunteers’ network under **Network Address**. The QR code updates to match. If macOS asks to allow local network access or incoming connections, choose **Allow**. Anyone who can reach the address on that network can run slides.
 
-Tap **Browse**, choose **Service** or **Library**, and select a presentation. The drawer closes and the slides fill the page, three across on a tablet and two across on a phone. Tap a slide to send it to the displays following the service. **Live** and **Up Next** follow the booth’s playback. Each browser has its own drawer and selection.
+Tap the menu beside the presentation title, choose **Service** or **Library**, and select a presentation. The drawer closes and the slides fill the page. The default grid shows three slides across on a tablet and two on a phone. Use **−**, **+**, or the size slider to resize the previews in that browser tab. At the largest size, one slide fills the row. Tap a slide to send it to the displays following the service. **Live** and **Up Next** follow the booth’s playback.
 
 Open **Service** to work through the current order. The arrows next to the service date move between plans. Use the plus at the top of the sidebar to schedule a service and **Add service item** to add a song or presentation to it. **Library** holds saved presentations and services. You can drag a presentation into the service and reorder its items.
 

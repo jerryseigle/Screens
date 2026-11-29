@@ -11,25 +11,22 @@
   <script defer src="/remote.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="bar-content">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Screens <span class="brand-detail">Remote</span></div>
-      <div class="connection" id="connection" role="status" data-status="connecting">
-        <span class="status-light" aria-hidden="true"></span><span id="connection-name">Connecting…</span>
+  <main class="workspace">
+    <div class="presentation-heading">
+      <button class="browse-button" id="browse" type="button" aria-label="Browse services and library" title="Browse services and library" aria-haspopup="dialog" aria-controls="browser" aria-expanded="false">
+        <span class="drawer-icon" aria-hidden="true"></span>
+      </button>
+      <div class="heading-content">
+        <h1 id="item-title" tabindex="-1">Slides</h1>
+        <span id="slide-count" class="slide-count"></span>
+      </div>
+      <div class="preview-sizing" role="group" aria-label="Slide preview size">
+        <button id="smaller-previews" type="button" aria-label="Smaller slide previews" title="Smaller slide previews">−</button>
+        <input id="preview-size" type="range" min="0" max="100" step="0.1" value="50" aria-label="Slide preview size">
+        <button id="larger-previews" type="button" aria-label="Larger slide previews" title="Larger slide previews">+</button>
       </div>
     </div>
-  </header>
-  <main class="workspace">
-    <div class="navigation">
-      <button class="browse-button" id="browse" type="button" aria-haspopup="dialog" aria-controls="browser" aria-expanded="false">
-        <span class="drawer-icon" aria-hidden="true"></span>Browse
-      </button>
-      <span id="source-name" class="source-name"></span>
-    </div>
-    <div class="presentation-heading">
-      <h1 id="item-title" tabindex="-1">Slides</h1>
-      <span id="slide-count" class="slide-count"></span>
-    </div>
+    <p id="connection" class="notice" role="status" hidden>Connection lost. Reconnecting to Screens…</p>
     <p id="notice" class="notice" role="status" hidden></p>
     <div class="slides" id="slides" aria-labelledby="item-title"></div>
     <p id="empty" class="empty">Connecting to Screens…</p>
@@ -51,6 +48,7 @@
       <select id="services"></select>
     </div>
     <div class="drawer-list" id="drawer-list"></div>
+    <a class="source-link" href="https://github.com/jerryseigle/Screens/tree/v0.1.0-web-remote.1" target="_blank" rel="noopener noreferrer">Screens source code</a>
   </dialog>
 </body>
 </html>

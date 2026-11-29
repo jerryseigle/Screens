@@ -10,10 +10,24 @@ enum WebRemoteHost {
         clients.register(in: store)
 
         let server = WebRemoteServer.shared
+        let connection = WebRemoteConnectionWindow()
         store.registerNativeTool(name: "get_web_remote_address",
-                                 description: "Read the browser remote’s current status and local network addresses.",
+                                 description: "Read the browser remote’s status, advertised URLs, selectable IP addresses, the URL encoded by the QR code, and whether the connection window is visible.",
                                  inputs: CommandField.structure([]), readOnly: true) { _ in
-            ["status": server.status, "urls": server.urls.map(\.absoluteString)]
+            connection.state(server)
+        }
+        store.registerNativeTool(name: "set_web_remote_connection_window",
+                                 description: "Show or close the Mac window with the remote's IP address and scannable QR code.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Show the connection window when true.")])) { [weak store] args in
+            guard let store else { throw StudioError("The Screens session has ended.") }
+            connection.show(args["visible"] as? Bool == true, store: store, server: server)
+            return connection.state(server)
+        }
+        store.registerNativeTool(name: "set_web_remote_connection_address",
+                                 description: "Choose the local IP address to display and encode in the remote’s QR code.",
+                                 inputs: CommandField.structure([CommandField("url", "string", "One of the ip_urls returned by get_web_remote_address.")])) { args in
+            try connection.select(args["url"] as? String ?? "", server: server)
+            return connection.state(server)
         }
         store.registerNativeTool(name: "copy_web_remote_address",
                                  description: "Copy a running web remote address to the Mac clipboard. Defaults to the first advertised address.",
@@ -40,20 +54,11 @@ enum WebRemoteHost {
 
 struct WebRemoteMenu: View {
     let store: StudioStore
-    @ObservedObject private var server = WebRemoteServer.shared
 
     var body: some View {
-        Menu("Web Remote") {
-            if server.urls.isEmpty {
-                Text(server.status)
-            } else {
-                ForEach(server.urls, id: \.self) { url in
-                    Button("Copy " + url.absoluteString) {
-                        do { try store.perform("copy_web_remote_address", ["url": url.absoluteString]) }
-                        catch { ServiceFiles.shared.issue = error.localizedDescription }
-                    }
-                }
-            }
+        Button("Web Remote…") {
+            do { try store.perform("set_web_remote_connection_window", ["visible": true]) }
+            catch { ServiceFiles.shared.issue = error.localizedDescription }
         }
     }
 }
