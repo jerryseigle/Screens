@@ -2,11 +2,7 @@ import SwiftUI
 import Combine
 #if os(macOS)
 import AppKit
-
-private final class AudienceWindow: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
+import CoreGraphics
 #else
 import UIKit
 #endif
@@ -25,6 +21,7 @@ final class OutputRouter: NSObject, ObservableObject {
     #if os(macOS)
     private var windows: [String: NSWindow] = [:]
     private let pointerGuard = AudiencePointerGuard()
+    private let mainDisplayEscape = MainDisplayEscape()
     #else
     private var externalWindows: [String: UIWindow] = [:]
     #endif
@@ -49,16 +46,24 @@ final class OutputRouter: NSObject, ObservableObject {
         let destinationID = CommandField("destination_id", "string", "Destination ID returned by list_output_destinations.")
         let route = CommandField.structure([outputID, destinationID])
         let dest = CommandField.structure([CommandField("id", "string", "Session destination ID."), CommandField("name", "string", "Display name.")])
+        var destinationState = [
+            CommandField("destinations", "array", "Displays and preview windows.", items: dest),
+            CommandField("routes", schema: ["type": "object", "description": "Open output IDs mapped to their destination IDs.", "additionalProperties": ["type": "string"]])
+        ]
+        #if os(macOS)
+        destinationState.append(CommandField("main_destination_id", "string", "Mac system main display. Escape releases only the output on this destination."))
+        #endif
         store.registerNativeTool(name: "list_output_destinations",
                                  description: "List physical audience destinations, the local preview, and each open output's destination.",
-                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([
-                                    CommandField("destinations", "array", "Displays and preview windows.", items: dest),
-                                    CommandField("routes", schema: ["type": "object", "description": "Open output IDs mapped to their destination IDs.", "additionalProperties": ["type": "string"]])
-                                 ]), readOnly: true) { [self] _ in
-            ["destinations": destinations.map { ["id": $0.id, "name": $0.name] }, "routes": routes]
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(destinationState), readOnly: true) { [self] _ in
+            var state: JSONRecord = ["destinations": destinations.map { ["id": $0.id, "name": $0.name] }, "routes": routes]
+            #if os(macOS)
+            state["main_destination_id"] = Self.destinationID(CGMainDisplayID())
+            #endif
+            return state
         }
         store.registerNativeTool(name: "open_output",
-                                 description: "Show a configured output on a physical screen or in the operator preview. A physical destination shows one output at a time.",
+                                 description: "Show a configured output on a physical screen or in the operator preview. On Mac, this reserves the chosen physical display exclusively until the output closes.",
                                  inputs: route, outputSchema: route) { [weak store, self] args in
             guard let store, let id = args["output_id"] as? String,
                   let target = args["destination_id"] as? String,
@@ -96,39 +101,47 @@ final class OutputRouter: NSObject, ObservableObject {
             }
         }
         #if os(macOS)
+        mainDisplayEscape.register(in: store, router: self)
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(screenConfigurationChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSApplication.willTerminateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(closeWindowsOnQuit),
+                                               name: NSApplication.willTerminateNotification, object: nil)
         #endif
     }
 
     private func present(_ output: StudioOutput, at target: String, store: StudioStore) throws {
         let id = output.id
-        if target != "preview" {
-            for other in routes.keys.filter({ $0 != id && routes[$0] == target }) { close(other) }
-        }
-        if routes[id] != nil { close(id) }
         #if os(macOS)
         let window: NSWindow
-        let host = NSHostingController(rootView: AudienceView(store: store, outputID: id))
+        if routes[id] == target, let current = windows[id] {
+            current.orderFrontRegardless()
+            if mainDisplayOutputID == id { NSApp.activate() }
+            return
+        }
         if target == "preview" {
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 864, height: 486),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            window.contentViewController = host
             window.contentAspectRatio = NSSize(width: 16, height: 9)
             window.center()
+        } else if let previous = routes.first(where: { $0.value == target })?.key,
+                  let existing = windows[previous] as? AudienceWindow {
+            // Reassigning this display keeps its window and its exclusive reservation.
+            window = existing
+            windows.removeValue(forKey: previous)
+            routes.removeValue(forKey: previous)
+        } else if let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }),
+                  let displayID = Self.displayID(screen) {
+            window = try AudienceWindow(screen: screen, displayID: displayID)
         } else {
-            guard let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }) else {
-                throw StudioError("That display has disconnected.")
-            }
-            let audience = AudienceWindow(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                          backing: .buffered, defer: false, screen: screen)
-            audience.hidesOnDeactivate = false
-            audience.isExcludedFromWindowsMenu = true
-            window = audience
-            window.contentViewController = host
-            window.setFrame(screen.frame, display: true)
-            window.level = .mainMenu + 1
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            throw StudioError("That display has disconnected.")
+        }
+        // Acquire the new destination before releasing the output's previous one.
+        if routes[id] != nil { close(id) }
+        window.contentViewController = NSHostingController(rootView: AudienceView(store: store, outputID: id))
+        if let audience = window as? AudienceWindow, let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }) {
+            audience.setFrame(screen.frame, display: false)
         }
         window.backgroundColor = .black
         window.title = "Screens • " + output.name
@@ -137,6 +150,10 @@ final class OutputRouter: NSObject, ObservableObject {
         windows[id] = window
         window.orderFrontRegardless()
         #else
+        if target != "preview" {
+            for other in routes.keys.filter({ $0 != id && routes[$0] == target }) { close(other) }
+        }
+        if routes[id] != nil { close(id) }
         if target == "preview" {
             if let old = localPreview { close(old) }
             localPreview = id
@@ -150,6 +167,7 @@ final class OutputRouter: NSObject, ObservableObject {
         routes[id] = target
         #if os(macOS)
         updatePointerGuard()
+        if mainDisplayOutputID == id { NSApp.activate() }
         #endif
     }
 
@@ -170,8 +188,18 @@ final class OutputRouter: NSObject, ObservableObject {
     }
 
     #if os(macOS)
+    static func destinationID(_ display: CGDirectDisplayID) -> String { "monitor-\(display)" }
+
+    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
     static func screenID(_ screen: NSScreen) -> String? {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { "monitor-" + $0.stringValue }
+        displayID(screen).map(destinationID)
+    }
+
+    @objc private func closeWindowsOnQuit() {
+        for id in Array(windows.keys) { close(id) }
     }
     @objc private func screenConfigurationChanged() {
         let screens = NSScreen.screens

@@ -17,8 +17,6 @@ final class AudiencePointerGuard: NSObject {
         notifications.addObserver(self, selector: #selector(resume),
                                   name: NSApplication.didBecomeActiveNotification, object: nil)
         notifications.addObserver(self, selector: #selector(suspend),
-                                  name: NSApplication.willResignActiveNotification, object: nil)
-        notifications.addObserver(self, selector: #selector(suspend),
                                   name: NSApplication.willTerminateNotification, object: nil)
     }
 
@@ -38,7 +36,7 @@ final class AudiencePointerGuard: NSObject {
     }
 
     @objc private func resume() {
-        guard !audienceFrames.isEmpty, NSApp?.isActive == true else { suspend(); return }
+        guard !audienceFrames.isEmpty else { suspend(); return }
         if timer == nil {
             // Passive windows do not reliably receive movement events during menus and drags.
             let watch = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(updatePointer), userInfo: nil, repeats: true)
