@@ -20,8 +20,6 @@ struct WorkspaceView: View {
             let medium = !wide && size.size.width >= 640 && size.size.height > 440
             let compact = !wide && !medium
             VStack(spacing: 0) {
-                header(compact: compact, wide: wide, medium: medium)
-                DeskRule()
                 if !compact || navigation.page == .slides {
                     liveBar(compact: compact)
                     DeskRule()
@@ -64,6 +62,13 @@ struct WorkspaceView: View {
                     }.padding(.horizontal, 5).background(Desk.panel)
                 }
             }
+            #if os(macOS)
+            .background {
+                MacWorkspaceToolbar(store: store, showsSidebarToggle: medium, showsClock: wide)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+            #endif
         }
         .background(Desk.canvas).foregroundStyle(Desk.primary).tint(Desk.accent).preferredColorScheme(.dark)
         .transitionEditor(store: store)
@@ -129,43 +134,6 @@ struct WorkspaceView: View {
             case .themes: PresentationThemeDesk(store: store, done: { open(.run) })
             }
         }
-    }
-
-    private func header(compact: Bool, wide: Bool, medium: Bool) -> some View {
-        HStack(spacing: compact ? 5 : 12) {
-            if wide {
-                HStack(spacing: 8) { ScreenMark(); Text("Screens").font(Desk.font(size: 20, weight: .bold)).tracking(-0.85) }
-                    .frame(minWidth: 139, alignment: .leading)
-            } else if medium {
-                Button { run("set_workspace_panel", ["panel": navigation.serviceOnly ? "displays" : "service"]) } label: { Image(systemName: "sidebar.left") }.deskIcon("Service sidebar")
-            }
-            HStack(spacing: 2) {
-                tab("Run", "play.fill", active: navigation.destination == .run && navigation.form == nil && navigation.composer == nil) { open(.run) }
-                tab("Edit", "pencil", active: navigation.destination == .edit && navigation.form == nil) { open(.edit) }
-            }.padding(3).background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 7))
-            tab("Bible", "book", active: navigation.destination == .bible) { open(.bible) }
-            tab("Media", "photo.on.rectangle", active: navigation.mediaOpen) { toggleMedia() }
-            Spacer(minLength: 0)
-            if compact { CompactBroadcastControl { open(.broadcast) } }
-            if !compact {
-                Button { open(.broadcast) } label: { BroadcastBadge() }.buttonStyle(.plain).deskIcon("Broadcast studio")
-                if wide {
-                    TimelineView(.periodic(from: .now, by: 1)) { time in
-                        Text(time.date.formatted(date: .omitted, time: .standard)).font(Desk.font(size: 11, design: .monospaced)).foregroundStyle(Desk.quiet)
-                    }.accessibilityHidden(true)
-                }
-                DeskRule(vertical: true).frame(height: 16)
-            }
-            WorkspaceTools(store: store, compact: compact)
-        }.padding(.horizontal, compact ? 6 : 14).frame(height: compact ? 44 : 48).background(Desk.header)
-    }
-
-    private func tab(_ label: String, _ icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(label, systemImage: icon).font(Desk.font(size: 12, weight: .semibold))
-                .foregroundStyle(active ? Desk.primary : Desk.secondary)
-                .padding(.horizontal, 7).frame(minHeight: 29).background(active ? Desk.edge : .clear, in: RoundedRectangle(cornerRadius: 5))
-        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier("workspace-" + label.lowercased()).accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func liveBar(compact: Bool) -> some View {
@@ -246,21 +214,6 @@ struct WorkspaceView: View {
     }
     private func run(_ command: String, _ args: JSONRecord) {
         do { try store.perform(command,args) } catch { ServiceFiles.shared.issue = error.localizedDescription }
-    }
-}
-private struct CompactBroadcastControl: View {
-    @ObservedObject private var broadcast = BroadcastCoordinator.shared
-    let open: () -> Void
-
-    var body: some View {
-        if broadcast.state != .offline || broadcast.recording {
-            Button(action: open) {
-                Image(systemName: broadcast.recording ? "record.circle" : "antenna.radiowaves.left.and.right")
-                    .font(Desk.font(size: 14, weight: .bold))
-                    .foregroundStyle(broadcast.state == .offline ? Desk.live : broadcast.state.tint)
-                    .frame(width: 27, height: 32)
-            }.buttonStyle(.plain).accessibilityLabel("Broadcast " + broadcast.state.rawValue + (broadcast.recording ? ", recording" : ""))
-        }
     }
 }
 enum DeskPage: String, CaseIterable {

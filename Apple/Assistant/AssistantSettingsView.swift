@@ -81,26 +81,51 @@ struct AssistantSettingsView: View {
     }
 }
 
+extension ChatAppSettings {
+    static let toolbarTitle = "Ask AI"
+    var toolbarHelp: String { name.isEmpty ? "Choose your preferred chat app" : "Open \(name)" }
+
+    func launchFromToolbar(store: StudioStore) {
+        guard !app.isEmpty else {
+            showSettings(in: store)
+            return
+        }
+        Task {
+            do { try await store.performAsync("open_chat_app") }
+            catch {
+                #if os(macOS)
+                AssistantBridge.shared.launchMessage = error.localizedDescription
+                #endif
+                showSettings(in: store)
+            }
+        }
+    }
+
+    private func showSettings(in store: StudioStore) {
+        do { try store.perform("open_workspace_view", ["view": DeskDestination.assistant.rawValue]) }
+        catch { ServiceFiles.shared.issue = error.localizedDescription }
+    }
+}
+
+#if os(iOS)
 struct AssistantLaunchButton: View {
     let store: StudioStore
-    var openSettings: () -> Void
+    var showsTitleInToolbar = false
     @ObservedObject private var chat = ChatAppSettings.shared
 
     var body: some View {
-        Button {
-            guard !chat.app.isEmpty else { openSettings(); return }
-            Task {
-                do { try await store.performAsync("open_chat_app") }
-                catch {
-                    #if os(macOS)
-                    AssistantBridge.shared.launchMessage = error.localizedDescription
-                    #endif
-                    openSettings()
-                }
+        Button { chat.launchFromToolbar(store: store) } label: {
+            if showsTitleInToolbar {
+                MobileToolbarLabel(ChatAppSettings.toolbarTitle, icon: "sparkles", showsTitle: true)
+            } else {
+                Label(ChatAppSettings.toolbarTitle, systemImage: "sparkles")
             }
-        } label: { Label(chat.name.isEmpty ? "Choose Chat App…" : "Open \(chat.name)", systemImage: "sparkles") }
+        }
+        .accessibilityIdentifier("workspace-chat")
+        .help(chat.toolbarHelp)
     }
 }
+#endif
 
 #if os(macOS)
 @MainActor

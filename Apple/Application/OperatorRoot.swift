@@ -41,6 +41,10 @@ struct OperatorRoot: View {
 
     var body: some View {
         WorkspaceView(store: store)
+            #if os(iOS)
+            .modifier(MobileWorkspaceToolbar(store: store))
+            #endif
+            .modifier(WorkspaceFileDialogs(store: store))
             .background { OperatorWindowAnchor().accessibilityHidden(true) }
             .environment(\.accessibilityEnabled, true)
             .onAppear {

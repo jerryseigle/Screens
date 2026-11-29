@@ -28,6 +28,21 @@ enum PlaybackAction: String, CaseIterable {
 enum PlaybackScope: String, CaseIterable {
     case service
     case selectedOutput = "selected_output"
+
+    @MainActor
+    func destination(in store: StudioStore) -> (label: String, outputIDs: [String]) {
+        switch self {
+        case .selectedOutput:
+            guard let output = store.selectedOutput else { return ("No Display Selected", []) }
+            return (output.name, [output.id])
+        case .service:
+            let ids = store.serviceFollowerIDs
+            let total = store.outputs.count
+            if ids.isEmpty { return ("No Following Displays", []) }
+            if ids.count == total { return ("All Displays", ids) }
+            return ("Following Displays (\(ids.count) of \(total))", ids)
+        }
+    }
 }
 
 extension ServicePlan {
@@ -73,15 +88,25 @@ final class PlaybackButtonSettings: ObservableObject {
             defaults.set(value, forKey: key)
             return ["action": value]
         }
-        let scopeSchema = CommandField.structure([CommandField("scope", "string", "Send slide clicks, Media bin clicks and transport actions to following displays or only the selected display.", choices: PlaybackScope.allCases.map(\.rawValue))])
-        store.registerNativeTool(name: "get_playback_scope", description: "Read who receives operator playback actions.", inputs: empty, outputSchema: scopeSchema, readOnly: true) { [self] _ in
-            ["scope": scope.rawValue]
+        let scopeField = CommandField("scope", "string", "Send slide clicks, Media bin clicks and transport actions to following displays or only the selected display.", choices: PlaybackScope.allCases.map(\.rawValue))
+        let scopeResult = CommandField.structure([
+            scopeField,
+            CommandField("label", "string", "Current playback destination shown beside Next."),
+            CommandField("output_ids", "array", "Configured displays that will receive the next playback action.", items: ["type": "string"])
+        ])
+        let scopeState = { [self, weak store] () throws -> JSONRecord in
+            guard let store else { throw StudioError("Open the operator workspace.") }
+            let target = scope.destination(in: store)
+            return ["scope": scope.rawValue, "label": target.label, "output_ids": target.outputIDs]
         }
-        store.registerNativeTool(name: "set_playback_scope", description: "Switch between service playback and direct playback on the selected display. Takes effect on the next action.", inputs: scopeSchema, outputSchema: scopeSchema) { [self] args in
+        store.registerNativeTool(name: "get_playback_scope", description: "Read the current playback destination label and the IDs of the displays it targets.", inputs: empty, outputSchema: scopeResult, readOnly: true) { _ in
+            try scopeState()
+        }
+        store.registerNativeTool(name: "set_playback_scope", description: "Switch between service playback and direct playback on the selected display. Takes effect on the next action.", inputs: CommandField.structure([scopeField]), outputSchema: scopeResult) { [self] args in
             guard let next = PlaybackScope(rawValue: args["scope"] as? String ?? "") else { throw StudioError("Choose a playback destination.") }
             scope = next
             defaults.set(next.rawValue, forKey: scopeKey)
-            return ["scope": next.rawValue]
+            return try scopeState()
         }
         store.registerNativeTool(name: "step_workspace_playback", description: "Advance or step back using the operator’s current playback destination.", inputs: actionSchema, outputSchema: PresentationCommands.ack) { [self, weak store] args in
             guard let store, let choice = PlaybackAction(rawValue: args["action"] as? String ?? "") else { throw StudioError("Choose a playback action.") }
@@ -122,11 +147,13 @@ struct PlaybackScopePicker: View {
 
     var body: some View {
         let oneDisplay = playback.scope == .selectedOutput
+        let serviceLabel = PlaybackScope.service.destination(in: store).label
+        let currentLabel = oneDisplay ? playback.scope.destination(in: store).label : serviceLabel
         Menu {
             Button {
                 run("set_playback_scope", ["scope": PlaybackScope.service.rawValue])
             } label: {
-                Label("Following displays", systemImage: oneDisplay ? "rectangle.on.rectangle" : "checkmark")
+                Label(serviceLabel, systemImage: oneDisplay ? "rectangle.on.rectangle" : "checkmark")
             }
             Section("Send only to") {
                 ForEach(store.outputs) { output in
@@ -142,11 +169,11 @@ struct PlaybackScopePicker: View {
             Divider()
             Button("Configure display looks…") { run("open_workspace_view", ["view": "looks"]) }
         } label: {
-            Label(oneDisplay ? (store.selectedOutput?.name ?? "Selected display") : "Following displays",
+            Label(currentLabel,
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
                 .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
         }.menuStyle(.borderlessButton)
-            .fixedSize().deskIcon("Playback destination")
+            .fixedSize().deskIcon("Playback destination").accessibilityValue(currentLabel)
     }
 }
 
@@ -162,7 +189,7 @@ struct PrimaryPlaybackButton: View {
             }
             .accessibilityLabel(settings.action.menuTitle).accessibilityIdentifier("primary-playback")
             .keyboardShortcut(.return, modifiers: .command)
-            Rectangle().fill(Desk.canvas.opacity(0.28)).frame(width: 1, height: 15)
+            Rectangle().fill(Desk.canvas.opacity(0.22)).frame(width: 1, height: 13)
             Menu {
                 ForEach(PlaybackAction.allCases, id: \.self) { action in
                     Button { run("set_playback_button", ["action": action.rawValue]) } label: {
@@ -171,10 +198,21 @@ struct PrimaryPlaybackButton: View {
                     }
                 }
             } label: {
-                Image(systemName: "chevron.down").font(Desk.font(size: 9, weight: .bold))
-                    .frame(width: 23, height: 27).contentShape(Rectangle())
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Assign playback button").accessibilityIdentifier("assign-playback")
+                Color.clear.contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Assign playback button")
+                    .accessibilityIdentifier("assign-playback")
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .frame(width: 24, height: 27)
+            .overlay {
+                Image(systemName: "chevron.down")
+                    .font(Desk.font(size: 9, weight: .medium))
+                    .foregroundStyle(Desk.canvas.opacity(0.85))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .help("Choose what the playback button does")
         }
         .buttonStyle(.plain).font(Desk.font(size: 12, weight: .bold)).foregroundStyle(Desk.canvas)
         .background(Desk.accent, in: RoundedRectangle(cornerRadius: 5))

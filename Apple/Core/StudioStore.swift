@@ -127,6 +127,7 @@ final class StudioStore: ObservableObject {
     var lookPresets: [DisplayLookPreset] { state.session.savedLooks ?? [] }
     var activeLookPresetID: String? { state.session.activeLookPresetID }
     var servicePlaybackSlideID: String? { state.session.currentServicePlaybackSlideID }
+    var serviceFollowerIDs: [String] { state.session.serviceFollowerIDs }
     func lookPreview(outputID: String, slideID: String) throws -> StudioOutput {
         try state.session.lookPreview(outputID: outputID, slideID: slideID)
     }

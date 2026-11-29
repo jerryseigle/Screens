@@ -29,6 +29,8 @@ The vendor’s Media Bin guide says the media transition also plays when an oper
 
 ## What I verified in the running app
 
+In the supplied screenshot of the Mac operator window, Show, Edit, Reflow and Bible each have an icon and a caption in the same group near the left window controls. Media, Live, Audience and Stage sit on the right. The gap between the groups grows across a wide window. This was the spacing reference for the Screens operator toolbar.
+
 I opened the installed 21.4 app and used its option to skip activation. I inspected the main menus in Show mode and the additional menus that appear in the editor, lyric reflow workspace and calendar. I also visited all 14 named settings pages and the four provider detail pages under Integrations. A visible or enabled command below is evidence of the control. The individual checks describe what happened when I used it.
 
 | Area | Observed on this Mac |

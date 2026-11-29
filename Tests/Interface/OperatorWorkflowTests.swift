@@ -1,6 +1,60 @@
 import XCTest
 
 final class OperatorWorkflowTests: XCTestCase {
+    #if os(iOS)
+    func testTrailingToolbarOrderAtDifferentWindowWidths() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let originalOrientation = device.orientation
+        defer { device.orientation = originalOrientation == .unknown ? .portrait : originalOrientation }
+        device.orientation = .landscapeLeft
+
+        let app = XCUIApplication()
+        app.launchArguments = ["--screens-ui-test"]
+        app.launch()
+        let bar = app.navigationBars.firstMatch
+        let broadcast = bar.buttons["workspace-broadcast"].firstMatch
+        let assistant = bar.buttons["workspace-chat"].firstMatch
+        let more = bar.buttons["workspace-options"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        XCTAssertTrue(broadcast.isHittable && assistant.isHittable && more.isHittable)
+        XCTAssertEqual(assistant.label, "Ask AI")
+        XCTAssertLessThan(broadcast.frame.midX, assistant.frame.midX)
+        XCTAssertLessThan(assistant.frame.midX, more.frame.midX)
+
+        let clock = bar.descendants(matching: .any)["workspace-clock"].firstMatch
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height)
+        if window.width >= 970 && window.height > 440 {
+            XCTAssertTrue(clock.waitForExistence(timeout: 4))
+            XCTAssertLessThan(more.frame.midX, clock.frame.minX)
+            let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+            screenshot.name = "Wide iPad toolbar"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        } else {
+            XCTAssertFalse(clock.exists)
+        }
+    }
+
+    func testNativeToolbarOpensAndDismissesLyricImport() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--screens-ui-test"]
+        app.launch()
+
+        let more = app.buttons["workspace-options"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.activate()
+        app.buttons["Import lyrics…"].firstMatch.activate()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.activate()
+        XCTAssertTrue(app.buttons["Slide 1, Title"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(more.exists)
+    }
+    #endif
+
     func testToolbarClearsOnlyActiveContentOnTheSelectedDisplay() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -121,7 +175,7 @@ final class OperatorWorkflowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--screens-ui-test"]
         app.launch()
-        let bible = app.buttons["workspace-bible"].firstMatch
+        let bible = app.workspaceControl("Bible")
         XCTAssertTrue(bible.waitForExistence(timeout: 10))
         bible.activate()
         let add = app.buttons["Add to service"].firstMatch
@@ -144,7 +198,7 @@ final class OperatorWorkflowTests: XCTestCase {
             app.menuItems["Play selected slide’s media"].firstMatch.activate()
         }
         #endif
-        let edit = app.buttons["workspace-edit"].firstMatch
+        let edit = app.workspaceControl("Edit")
         XCTAssertTrue(edit.waitForExistence(timeout: 8))
         edit.activate()
         let addText = app.buttons["editor-add-text"].firstMatch
@@ -157,7 +211,7 @@ final class OperatorWorkflowTests: XCTestCase {
         let done = app.buttons["finish-slide-editor"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 4), app.debugDescription)
         done.activate()
-        app.buttons["workspace-media"].firstMatch.activate()
+        app.workspaceControl("Media").activate()
         XCTAssertTrue(app.buttons["Close media browser"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Close media browser"].firstMatch.activate()
         app.buttons["List view"].firstMatch.activate()
@@ -170,6 +224,20 @@ final class OperatorWorkflowTests: XCTestCase {
         app.buttons["Done"].firstMatch.activate()
     }
 
+}
+
+private extension XCUIApplication {
+    func workspaceControl(_ title: String) -> XCUIElement {
+        let identifier = "workspace-" + title.lowercased()
+        #if os(macOS)
+        // AppKit can expose a native toolbar segment as a radio button instead of a button.
+        return toolbars.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", identifier, title)
+        ).firstMatch
+        #else
+        return descendants(matching: .any).matching(identifier: identifier).firstMatch
+        #endif
+    }
 }
 
 private extension XCUIElement {
@@ -323,7 +391,7 @@ extension OperatorWorkflowTests {
         }
 
         // Opening the media bin takes width from the grid while the window stays put.
-        app.buttons["workspace-media"].firstMatch.activate()
+        app.workspaceControl("Media").activate()
         let narrowPane = grid.frame.width
         XCTAssertLessThan(narrowPane, widePane - 100)
         slider.adjust(toNormalizedSliderPosition: 0)
@@ -395,7 +463,7 @@ extension OperatorWorkflowTests {
         XCTAssertTrue(inheritedMedia.hasPrefix("Presentation default · Fade"))
         close.activate()
 
-        app.buttons["workspace-edit"].firstMatch.activate()
+        app.workspaceControl("Edit").activate()
         app.buttons["Edit slide 1, Title"].firstMatch.activate()
         let editCue = app.buttons["editor-slide-transitions"].firstMatch
         editCue.activate()
@@ -470,7 +538,7 @@ extension OperatorWorkflowTests {
         let app = XCUIApplication()
         app.launchArguments = ["--screens-ui-test"]
         app.launch()
-        app.buttons["workspace-media"].firstMatch.activate()
+        app.workspaceControl("Media").activate()
         let search = app.textFields["Search media"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.activate()
@@ -481,9 +549,9 @@ extension OperatorWorkflowTests {
         XCTAssertTrue(target.exists)
         asset.click(forDuration: 0.24, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.25)
         XCTAssertFalse(app.buttons["channel-media"].firstMatch.isEnabled, "Attaching media by dragging must not play it.")
-        app.buttons["workspace-edit"].firstMatch.activate()
+        app.workspaceControl("Edit").activate()
         XCTAssertTrue(app.buttons["Media, Forest"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["workspace-run"].firstMatch.activate()
+        app.workspaceControl("Run").activate()
         app.buttons["List view"].firstMatch.activate()
         if (search.value as? String) != "Forest" { search.activate(); search.typeText("Forest") }
         let lane = app.descendants(matching: .any)["media-add-slides"].firstMatch
@@ -540,7 +608,7 @@ extension OperatorWorkflowTests {
         let app = XCUIApplication()
         app.launchArguments = ["--screens-ui-test"]
         app.launch()
-        let edit = app.buttons["workspace-edit"].firstMatch
+        let edit = app.workspaceControl("Edit")
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         edit.activate()
         XCTAssertTrue(app.buttons["editor-add-text"].firstMatch.waitForExistence(timeout: 6))

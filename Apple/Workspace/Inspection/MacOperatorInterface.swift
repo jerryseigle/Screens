@@ -87,14 +87,16 @@ extension OperatorInterface {
             let container = ["AXGroup", "AXScrollArea", "AXList", "AXOutline", "AXSplitGroup", "AXTable", "AXLayoutArea", "AXUnknown", ""].contains(role)
             if !container || !children.isEmpty && role != "" {
                 var record: JSONRecord = ["role": role]
-                record["identifier"] = displayText(node.accessibilityIdentifier?())
+                // SwiftUI can return attributed text even for AppKit getters declared to return a string.
+                func text(_ selector: Selector) -> String? {
+                    guard object.responds(to: selector) else { return nil }
+                    return displayText(object.perform(selector)?.takeUnretainedValue())
+                }
+                record["identifier"] = text(#selector(NSAccessibilityProtocol.accessibilityIdentifier))
                 // A container can synthesize a label from the text fields it contains.
                 if !container {
-                    record["label"] = displayText(node.accessibilityLabel?()) ?? displayText(node.accessibilityTitle?())
-                    let valueGetter = #selector(NSAccessibilityProtocol.accessibilityValue)
-                    if object.responds(to: valueGetter) {
-                        record["value"] = displayText(object.perform(valueGetter)?.takeUnretainedValue())
-                    }
+                    record["label"] = text(#selector(NSAccessibilityProtocol.accessibilityLabel)) ?? text(#selector(NSAccessibilityProtocol.accessibilityTitle))
+                    record["value"] = text(#selector(NSAccessibilityProtocol.accessibilityValue))
                     record["enabled"] = (node.isAccessibilityEnabled?() ?? false)
                     if (node.isAccessibilitySelected?() ?? false) { record["selected"] = true }
                 }
@@ -120,6 +122,18 @@ extension OperatorInterface {
             for child in children { inspect(child, within: nextClip) }
         }
         inspect(root, within: bounds)
+        // The title toolbar is a sibling of the content view in the window's accessibility tree.
+        if window.toolbar?.isVisible == true {
+            for child in window.accessibilityChildren() ?? [] where (child as AnyObject).accessibilityRole?() == .toolbar {
+                inspect(child, within: window.frame)
+            }
+            for accessory in window.titlebarAccessoryViewControllers {
+                let view = accessory.view
+                if ["workspace-title", "workspace-clock"].contains(view.accessibilityIdentifier()) {
+                    inspect(view, within: window.frame)
+                }
+            }
+        }
         // These menus are defined by ScreensApp. The system's Services and recent-document menus are excluded.
         func appendMenu(_ menu: NSMenu, path: String, allowed: Set<String>? = nil, enabled: Bool = true) {
             for item in menu.items where !item.isHidden && !item.isSeparatorItem {

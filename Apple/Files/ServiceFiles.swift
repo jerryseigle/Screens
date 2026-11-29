@@ -266,71 +266,20 @@ final class ServiceFiles: ObservableObject {
     }
 }
 
-struct WorkspaceTools: View {
-    @ObservedObject var store: StudioStore
+struct WorkspaceFileDialogs: ViewModifier {
+    let store: StudioStore
     @ObservedObject private var files = ServiceFiles.shared
-    var compact: Bool = false
 
-    var body: some View {
-        HStack(spacing: 9) {
-            if !compact {
-                AssistantLaunchButton(store: store) { open(.assistant) }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-            }
-            options
-        }
-    }
-
-    private func open(_ view: DeskDestination) {
-        do { try store.perform("open_workspace_view", ["view":view.rawValue]) }
-        catch { files.issue = error.localizedDescription }
-    }
-
-    private var options: some View {
+    func body(content: Content) -> some View {
         let id = files.operation?.id
-        return Menu {
-            Button { execute("choose_service_file") } label: { Label("Open service…", systemImage: "folder") }
-                .keyboardShortcut("o")
-            Button { execute("export_service_file") } label: { Label("Export service…", systemImage: "square.and.arrow.up") }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
-            Divider()
-            Button { open(.bible) } label: { Label("Find Scripture…", systemImage: "book") }
-                .accessibilityIdentifier("find-scripture")
-            Button { open(.lyrics) } label: { Label("Import lyrics…", systemImage: "music.note.list") }
-            Button { open(.connections) } label: { Label("Connections…", systemImage: "link") }
-            Divider()
-            Button { open(.displays) } label: { Label("Display setup…", systemImage: "display.2") }
-            Button { open(.looks) } label: { Label("Display looks…", systemImage: "rectangle.3.group") }
-            Button { open(.themes) } label: { Label("Presentation themes…", systemImage: "textformat") }
-            Button { open(.broadcast) } label: { Label("Broadcast studio…", systemImage: "dot.radiowaves.left.and.right") }
-            Divider()
-            Button { execute("undo") } label: { Label("Undo edit", systemImage: "arrow.uturn.backward") }
-                .disabled(!store.canUndo)
-            Button { execute("redo") } label: { Label("Redo edit", systemImage: "arrow.uturn.forward") }
-                .disabled(!store.canRedo)
-            Divider()
-            Button { open(.appearance) } label: { Label("Appearance…", systemImage: "paintpalette") }
-            Button { open(.assistant) } label: { Label("Assistant settings…", systemImage: "sparkles") }
-        } label: {
-            Image(systemName: "ellipsis.circle").font(.system(size: 17, weight: .medium)).frame(minWidth: 30, minHeight: 30)
-        }
-        #if os(macOS)
-        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        #endif
-        .accessibilityLabel("Workspace options")
-        .accessibilityIdentifier("workspace-options")
-        .help("Open, export, or connect an assistant")
-        .fileImporter(isPresented: $files.choosing,
-                      allowedContentTypes: files.contentTypes,
-                      allowsMultipleSelection: files.operation?.kind == .media) { result in
-            Task { await files.picked(result, store: store, operationID: id) }
-        } onCancellation: { files.cancelPicker(operationID: id) }
-        .fileExporter(isPresented: $files.saving, document: files.export, contentTypes: [.screensService],
-                      defaultFilename: files.exportTitle, onCompletion: { files.finishExport($0, operationID: id) },
-                      onCancellation: { files.cancelPicker(operationID: id) })
-    }
-
-    private func execute(_ command: String) {
-        do { _ = try store.perform(command) } catch { files.issue = error.localizedDescription }
+        return content
+            .fileImporter(isPresented: $files.choosing,
+                          allowedContentTypes: files.contentTypes,
+                          allowsMultipleSelection: files.operation?.kind == .media) { result in
+                Task { await files.picked(result, store: store, operationID: id) }
+            } onCancellation: { files.cancelPicker(operationID: id) }
+            .fileExporter(isPresented: $files.saving, document: files.export, contentTypes: [.screensService],
+                          defaultFilename: files.exportTitle, onCompletion: { files.finishExport($0, operationID: id) },
+                          onCancellation: { files.cancelPicker(operationID: id) })
     }
 }

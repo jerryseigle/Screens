@@ -4,6 +4,12 @@ enum DeskDestination: String, CaseIterable {
     case run, edit, bible, transitions, connections, broadcast, displays, looks, themes, lyrics, assistant, appearance
 }
 
+enum OperatorClock {
+    static func text(at date: Date) -> String {
+        date.formatted(date: .omitted, time: .standard)
+    }
+}
+
 @MainActor
 final class DeskNavigation: ObservableObject {
     static let shared = DeskNavigation()
@@ -52,6 +58,7 @@ final class DeskNavigation: ObservableObject {
         let scopes = ["services", "presentations"]
         let tabs = ["service", "library"]
         let viewState = CommandField.structure(fields + [
+            CommandField("clock", "string", "Operator clock in the device's local time and preferred format, including seconds."),
             CommandField("theme_chooser_output_id", "string", "Display currently browsing theme previews.", required: false),
             CommandField("expanded_look_theme_outputs", "array", "Displays with the Themes by content section expanded in Looks.", items: ["type": "string"]),
             CommandField("panel", "string", "Page on compact devices.", choices: panels),
@@ -66,7 +73,7 @@ final class DeskNavigation: ObservableObject {
         ])
         let state = { [self, weak store] () -> JSONRecord in
             let outputs = Set(store?.outputs.map(\.id) ?? [])
-            var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen,
+            var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen, "clock": OperatorClock.text(at: .now),
                                       "expanded_look_theme_outputs": expandedLookThemeOutputs.intersection(outputs).sorted(),
                                       "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
                                       "sidebar_tab": library ? "library" : "service",
@@ -78,7 +85,7 @@ final class DeskNavigation: ObservableObject {
             if let form { result["form"] = form.id }
             return result
         }
-        store.registerNativeTool(name: "get_workspace_view", description: "Read the operator's current workspace and media browser state.",
+        store.registerNativeTool(name: "get_workspace_view", description: "Read the operator's current workspace, local clock and media browser state.",
                                  inputs: CommandField.structure([]), outputSchema: viewState, readOnly: true) { _ in state() }
         store.registerNativeTool(name: "set_look_theme_overrides_expanded", description: "Expand or collapse a display's Themes by content section in the Looks workspace.",
                                  inputs: CommandField.structure([PresentationCommands.outputID, CommandField("expanded", "boolean", "Show the theme choices for individual content types.")]),

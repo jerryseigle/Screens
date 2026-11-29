@@ -109,7 +109,7 @@ final class ChatAppSettings: ObservableObject {
             return state()
         }
         #endif
-        store.registerNativeTool(name: "get_chat_app", description: "Read the operator’s chat app preferences on this device.",
+        store.registerNativeTool(name: "get_chat_app", description: "Read which chat app the Ask AI button opens on this device.",
                                  inputs: noInputs, outputSchema: result, readOnly: true) { [self] _ in state() }
         store.registerNativeAsyncTool(name: "open_chat_app", description: "Open the operator’s chosen chat app using the device launcher.",
                                       inputs: noInputs, outputSchema: PresentationCommands.ack) { [self] _ in

@@ -38,18 +38,22 @@ struct SectionCaption: View {
 }
 
 struct ScreenMark: View {
+    var width: CGFloat = 28
+
     var body: some View {
+        let scale = width / 28
         ZStack {
-            RoundedRectangle(cornerRadius: 3)
-                .stroke(Desk.accent.opacity(0.62), lineWidth: 1.6)
-                .frame(width: 18, height: 13).offset(x: -3.5, y: -3)
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 3 * scale)
+                .strokeBorder(Desk.accent.opacity(0.68), lineWidth: 1.8 * scale)
+                .frame(width: 21 * scale, height: 15 * scale)
+                .offset(x: -3.5 * scale, y: -3 * scale)
+            RoundedRectangle(cornerRadius: 3 * scale)
                 .fill(Desk.header)
-                .frame(width: 18, height: 13)
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Desk.accent, lineWidth: 1.8))
-                .offset(x: 2.5, y: 3)
+                .overlay(RoundedRectangle(cornerRadius: 3 * scale).strokeBorder(Desk.accent, lineWidth: 1.8 * scale))
+                .frame(width: 21 * scale, height: 15 * scale)
+                .offset(x: 3.5 * scale, y: 3 * scale)
         }
-        .frame(width: 28, height: 26)
+        .frame(width: width, height: 22 * scale)
         .accessibilityHidden(true)
     }
 }

@@ -32,6 +32,12 @@ struct ScreensApp: App {
         .defaultSize(width: 1400, height: 880)
         .commands {
             EditorSlideCommands(store: store)
+            CommandGroup(after: .newItem) {
+                Button(WorkspaceMenuAction.openFile.title) { WorkspaceMenuAction.openFile.perform(in: store) }
+                    .keyboardShortcut("o")
+                Button(WorkspaceMenuAction.exportFile.title) { WorkspaceMenuAction.exportFile.perform(in: store) }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+            }
             CommandMenu("Presentation") {
                 Button("Run") { openView("run") }.keyboardShortcut("1", modifiers: [.command])
                 Button("Edit") { openView("edit") }.keyboardShortcut("2", modifiers: [.command])

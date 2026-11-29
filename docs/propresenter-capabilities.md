@@ -62,6 +62,7 @@ An installed reference below names a resource in the application bundle. A `.nib
 
 | Area | Available in Screens | Remaining work or verification |
 | --- | --- | --- |
+| Workspace toolbar | Mac groups Run, Edit, Bible and Media beside the title. Broadcast, Ask AI and More sit on the right, with the clock at the end. The native iPhone and iPad toolbar adapts to the window width. | Verify the mobile layout on physical devices. |
 | Service preparation | Dated services, reusable library presentations, service ordering and Planning Center import, offline Bible lookup, SongSelect text-file import | Church-account sign-in verification, other planning providers, direct SongSelect account access, automatic reporting, PowerPoint import |
 | Editing | In-place canvas, slide strip, layers, text, pictures, shapes, grouping, entrance animations, stage notes and song chords | Advanced build sequences, theme collections and richer typography workflows |
 | Running displays | Single-click cues, assignable Next button, Live and Next labels, continuously resizable slide thumbnails, independent media playback and per-display clears | Physical multi-monitor validation, advanced stage layouts, programmable clear groups |

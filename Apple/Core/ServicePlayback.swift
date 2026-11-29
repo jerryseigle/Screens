@@ -12,8 +12,14 @@ extension StudioSession {
         return position.slideID
     }
 
+    private var serviceFollowerIndices: [Int] {
+        outputs.indices.filter { outputs[$0].displayLook.followsService }
+    }
+
+    var serviceFollowerIDs: [String] { serviceFollowerIndices.map { outputs[$0].id } }
+
     func followingOutputIndices() throws -> [Int] {
-        let followers = outputs.indices.filter { outputs[$0].displayLook.followsService }
+        let followers = serviceFollowerIndices
         guard !followers.isEmpty else { throw StudioError("No displays follow the service. Choose a display for a direct send, or turn on Follow service.") }
         return followers
     }
@@ -80,7 +86,7 @@ extension PresentationCommands {
                           [], result: CommandField.structure([
                             CommandField("slide_id", "string", "Current shared slide in the open service.", required: false), followerIDs
                           ]), readOnly: true) { state, _ in
-            var record: JSONRecord = ["output_ids": state.session.outputs.filter { $0.displayLook.followsService }.map(\.id)]
+            var record: JSONRecord = ["output_ids": state.session.serviceFollowerIDs]
             record["slide_id"] = state.session.currentServicePlaybackSlideID
             return record
         }

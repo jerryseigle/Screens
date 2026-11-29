@@ -18,6 +18,21 @@ final class OperatorAppearance {
         }
     }
 
+    #if os(macOS)
+    enum TitleFont: String, CaseIterable {
+        case avenirNext = "avenir_next"
+        case system, rounded
+
+        var label: String {
+            switch self {
+            case .avenirNext: "Avenir Next"
+            case .system: "System"
+            case .rounded: "System Rounded"
+            }
+        }
+    }
+    #endif
+
     enum Tone: String, CaseIterable {
         case canvas, panel, header, inset, edge, primary, secondary, quiet, accent, selected, live, next
         case checkerDark = "checker_dark", checkerLight = "checker_light"
@@ -46,6 +61,10 @@ final class OperatorAppearance {
         case interfaceScale = "interface_scale", serviceWidth = "service_panel_scale", outputWidth = "display_panel_scale"
         case gridMargin = "grid_margin", rowSpacing = "grid_row_spacing", checkerColumns = "checker_columns"
         case insertionSpacing = "slide_insertion_spacing"
+        #if os(macOS)
+        case toolbarBrandSize = "toolbar_brand_size"
+        #endif
+        case toolbarClockSize = "toolbar_clock_size"
         var label: String {
             switch self {
             case .interfaceScale: "Interface scale"
@@ -55,15 +74,23 @@ final class OperatorAppearance {
             case .rowSpacing: "Space between slide rows"
             case .insertionSpacing: "Slide insertion spacing"
             case .checkerColumns: "Transparency squares across"
+            #if os(macOS)
+            case .toolbarBrandSize: "Toolbar logo and name size"
+            #endif
+            case .toolbarClockSize: "Toolbar clock size"
             }
         }
         var detail: String {
             switch self {
-            case .interfaceScale: "Scale the operator interface, including text and controls. 1 is standard."
+            case .interfaceScale: "Scale the workspace beneath the system toolbar. 1 is standard."
             case .serviceWidth, .outputWidth: "Scale this panel's standard width when sidebars are visible. 1 is standard."
             case .gridMargin, .rowSpacing: "Spacing in layout points."
             case .insertionSpacing: "Extra gap in points shown between slides while hovering at an insertion point. Use 0 for the insertion line alone."
             case .checkerColumns: "Target number of squares across a transparent slide preview. Smaller numbers make larger squares."
+            #if os(macOS)
+            case .toolbarBrandSize: "Size of the Screens name in points. The logo scales with it."
+            #endif
+            case .toolbarClockSize: "Size of the local time in points when the toolbar has room for the clock."
             }
         }
         var standard: Double {
@@ -73,6 +100,10 @@ final class OperatorAppearance {
             case .rowSpacing: 14
             case .insertionSpacing: 12
             case .checkerColumns: 48
+            #if os(macOS)
+            case .toolbarBrandSize: 19
+            #endif
+            case .toolbarClockSize: 16
             }
         }
         var range: ClosedRange<Double> {
@@ -83,6 +114,10 @@ final class OperatorAppearance {
             case .rowSpacing: 0...36
             case .insertionSpacing: 0...24
             case .checkerColumns: 12...100
+            #if os(macOS)
+            case .toolbarBrandSize: 16...28
+            #endif
+            case .toolbarClockSize: 14...24
             }
         }
         var step: Double {
@@ -98,11 +133,17 @@ final class OperatorAppearance {
     private var colors: [String: String]
     private var dimensions: [String: Double]
     private(set) var typeface: Typeface
+    #if os(macOS)
+    private(set) var titleFont: TitleFont
+    #endif
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         let saved = defaults.dictionary(forKey: key)
         typeface = Typeface(rawValue: saved?["typeface"] as? String ?? "") ?? .system
+        #if os(macOS)
+        titleFont = TitleFont(rawValue: saved?["toolbar_title_font"] as? String ?? "") ?? .avenirNext
+        #endif
         colors = (saved?["colors"] as? [String: String] ?? [:]).filter {
             Tone(rawValue: $0.key) != nil && Self.rgba($0.value) != nil
         }
@@ -126,9 +167,17 @@ final class OperatorAppearance {
                      blue: Double((value >> 8) & 255) / 255, opacity: Double(value & 255) / 255)
     }
 
+    private func appearanceRecord(colors: [String: String], dimensions: [String: Double]) -> JSONRecord {
+        var record: JSONRecord = ["typeface": typeface.rawValue, "colors": colors, "dimensions": dimensions]
+        #if os(macOS)
+        record["toolbar_title_font"] = titleFont.rawValue
+        #endif
+        return record
+    }
+
     private func state() -> JSONRecord {
-        ["typeface": typeface.rawValue, "colors": Dictionary(uniqueKeysWithValues: Tone.allCases.map { ($0.rawValue, hex($0)) }),
-         "dimensions": Dictionary(uniqueKeysWithValues: Dimension.allCases.map { ($0.rawValue, number($0)) })]
+        appearanceRecord(colors: Dictionary(uniqueKeysWithValues: Tone.allCases.map { ($0.rawValue, hex($0)) }),
+                         dimensions: Dictionary(uniqueKeysWithValues: Dimension.allCases.map { ($0.rawValue, number($0)) }))
     }
 
     @MainActor
@@ -139,29 +188,41 @@ final class OperatorAppearance {
                 CommandField($0.rawValue, "number", $0.label + ". " + $0.detail + " Default " + String($0.standard),
                              required: required, min: $0.range.lowerBound, max: $0.range.upperBound)
             }
-            return CommandField.structure([CommandField("typeface", "string", "Font design for operator controls. Default system.", required: required,
-                                                       choices: Typeface.allCases.map(\.rawValue)),
-                                           CommandField("colors", schema: CommandField.structure(palette), required: required),
-                                           CommandField("dimensions", schema: CommandField.structure(sizing), required: required)])
+            var fields = [
+                CommandField("typeface", "string", "Font design for operator controls. Default system.", required: required, choices: Typeface.allCases.map(\.rawValue)),
+                CommandField("colors", schema: CommandField.structure(palette), required: required),
+                CommandField("dimensions", schema: CommandField.structure(sizing), required: required)
+            ]
+            #if os(macOS)
+            fields.append(CommandField("toolbar_title_font", "string", "Typeface for the Screens name in the Mac toolbar. Default avenir_next.",
+                                       required: required, choices: TitleFont.allCases.map(\.rawValue)))
+            #endif
+            return CommandField.structure(fields)
         }
         let full = schema(required: true)
-        store.registerNativeTool(name: "get_operator_appearance", description: "Read the active operator palette and workspace sizing, including the transparency checkerboard.",
+        store.registerNativeTool(name: "get_operator_appearance", description: "Read the operator fonts, colors and workspace sizing, including the transparency checkerboard.",
                                  inputs: CommandField.structure([]), outputSchema: full, readOnly: true) { [self] _ in state() }
-        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
+        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator fonts, colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
                                  inputs: schema(required: false), outputSchema: full) { [self] args in
             let incoming = args["colors"] as? [String: String] ?? [:]
             for (name, hex) in incoming where Self.rgba(hex) == nil { throw StudioError("Use #RRGGBB or #RRGGBBAA for " + name + ".") }
             colors.merge(incoming.mapValues { $0.uppercased() }) { _, new in new }
             dimensions.merge(args["dimensions"] as? [String: Double] ?? [:]) { _, new in new }
             if let name = args["typeface"] as? String, let choice = Typeface(rawValue: name) { typeface = choice }
-            defaults.set(["colors": colors, "dimensions": dimensions, "typeface": typeface.rawValue] as [String: Any], forKey: key)
+            #if os(macOS)
+            if let name = args["toolbar_title_font"] as? String, let font = TitleFont(rawValue: name) { titleFont = font }
+            #endif
+            defaults.set(appearanceRecord(colors: colors, dimensions: dimensions), forKey: key)
             return state()
         }
-        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the original operator colors and sizing for this device.",
+        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the default operator fonts, colors and sizing for this device.",
                                  inputs: CommandField.structure([]), outputSchema: full) { [self] _ in
             colors = [:]
             dimensions = [:]
             typeface = .system
+            #if os(macOS)
+            titleFont = .avenirNext
+            #endif
             defaults.removeObject(forKey: key)
             return state()
         }
@@ -184,6 +245,13 @@ struct AppearanceDesk: View {
                 })) {
                     ForEach(OperatorAppearance.Typeface.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
+                #if os(macOS)
+                Picker("Screens title font", selection: Binding(get: { appearance.titleFont }, set: {
+                    update(["toolbar_title_font": $0.rawValue])
+                })) {
+                    ForEach(OperatorAppearance.TitleFont.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                #endif
                 Section("Workspace sizing") {
                     ForEach(OperatorAppearance.Dimension.allCases, id: \.self) { setting in
                         VStack(alignment: .leading) {

@@ -17,6 +17,7 @@ struct MediaBrowser: View {
         })
     }
     var body: some View {
+        let targetName = playback.scope.destination(in: store).label
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "photo.stack").foregroundStyle(Desk.accent)
@@ -38,11 +39,11 @@ struct MediaBrowser: View {
             DeskRule()
             if files.operation?.kind == .media, files.operation?.phase == .loading { ProgressView().controlSize(.small).padding(5) }
             if horizontal {
-                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(entries) { entry in card(entry).frame(width: 100) } }.padding(8) }
+                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(entries) { entry in card(entry, targetName: targetName).frame(width: 100) } }.padding(8) }
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 8)], alignment: .leading, spacing: 11) {
-                        ForEach(entries) { card($0) }
+                        ForEach(entries) { card($0, targetName: targetName) }
                     }.padding(9)
                     if entries.isEmpty { Text("No matching media").font(.caption).foregroundStyle(Desk.secondary) }
                 }
@@ -65,9 +66,8 @@ struct MediaBrowser: View {
         }.background(Desk.panel).deskMediaDrop(store: store, target: .library)
 
     }
-    private func card(_ entry: MediaLibraryItem) -> some View {
+    private func card(_ entry: MediaLibraryItem, targetName: String) -> some View {
         let playing = playingID == entry.id
-        let targetName = playback.scope == .service ? "following displays" : store.selectedOutput?.name ?? "selected display"
         return Button {
             do {
                 if playback.scope == .service { try store.perform("play_service_media", entry.commandFields) }

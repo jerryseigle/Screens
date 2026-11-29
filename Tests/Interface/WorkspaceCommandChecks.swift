@@ -10,6 +10,7 @@ struct WorkspaceCommandChecks {
         let suite = "screens-workspace-fixture-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        PlaybackButtonSettings(defaults: defaults).register(in: store)
         let transitionSettings = TransitionSettings(defaults: defaults)
         transitionSettings.register(in: store)
         TransitionWorkspace(settings: transitionSettings).register(in: store)
@@ -26,6 +27,10 @@ struct WorkspaceCommandChecks {
         func expectError(_ name: String, _ args: JSONRecord) {
             do { try checked(name, args); fatalError("Expected rejection from " + name) } catch {}
         }
+
+        let beforeClock = OperatorClock.text(at: .now)
+        let clock = try checked("get_workspace_view")["clock"] as? String
+        precondition(clock == beforeClock || clock == OperatorClock.text(at: .now))
 
         try checked("open_service_form", ["form": "new_service"])
         try checked("set_operator_form_draft", ["location": "sidebar", "title": "Fixture"])
@@ -127,6 +132,33 @@ struct WorkspaceCommandChecks {
         try checked("save_broadcast_draft")
         precondition(broadcast.settings.fps == 24 && broadcast.key == "fixture-secret" && !broadcast.busy)
         expectError("set_recording_share_picker", ["open": true])
-        print("Operator form, removal, panel, live draft, transition, broadcast and picker command checks passed.")
+
+        func expectDestination(_ result: JSONRecord, _ scope: String, _ label: String, _ outputIDs: [String]) {
+            precondition(result["scope"] as? String == scope)
+            precondition(result["label"] as? String == label)
+            precondition(result["output_ids"] as? [String] == outputIDs)
+        }
+        expectDestination(try checked("get_playback_scope"), "service", "All Displays", ["main", "stage"])
+        try checked("set_output_look", ["output_id": "stage", "follows_service": false])
+        let balconyID = try checked("add_output", ["name": "Balcony"])["output_id"] as! String
+        let followers = ["main", balconyID]
+        expectDestination(try checked("get_playback_scope"), "service", "Following Displays (2 of 3)", followers)
+        let recipients = try checked("take_service_slide", ["slide_id": "vision-1"])["output_ids"] as? [String]
+        precondition(recipients == followers)
+        try checked("remove_output", ["output_id": balconyID])
+        expectDestination(try checked("get_playback_scope"), "service", "Following Displays (1 of 2)", ["main"])
+        try checked("set_output_look", ["output_id": "main", "follows_service": false])
+        expectDestination(try checked("get_playback_scope"), "service", "No Following Displays", [])
+        expectError("press_playback_button", [:])
+
+        try checked("select_output", ["output_id": "stage"])
+        expectDestination(try checked("set_playback_scope", ["scope": "selected_output"]), "selected_output", "Stage Display", ["stage"])
+        try checked("rename_output", ["output_id": "stage", "name": "Choir Monitor"])
+        expectDestination(try checked("get_playback_scope"), "selected_output", "Choir Monitor", ["stage"])
+        try checked("show_slide", ["output_id": "stage", "slide_id": "vision-1"])
+        try checked("press_playback_button")
+        precondition(store.selectedOutput?.live?.slide.id == "vision-2" && store.servicePlaybackSlideID == "vision-1")
+        expectDestination(try checked("set_playback_scope", ["scope": "service"]), "service", "No Following Displays", [])
+        print("Operator form, removal, panel, live draft, transition, broadcast, picker and playback destination checks passed.")
     }
 }
