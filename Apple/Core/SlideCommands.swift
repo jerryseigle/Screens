@@ -15,12 +15,13 @@ extension PresentationCommands {
             state.session.selectedItemID = state.session.service.items[i].id
             return selectedResult(state.session)
         },
-        CommandDefinition("edit_slide", "Update a draft slide label or assign a built-in Media cue.", [
-            slideID, CommandField("label", "string", "Slide cue label.", required: false), theme()
+        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media or individual announcement designation.", [
+            slideID, CommandField("label", "string", "Slide cue label.", required: false), theme(), announcementMode("announcement_mode")
         ], result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
             var slide = state.session.service.items[p.item].slides[p.slide]
             slide.label = args.string("label", default: slide.label)
+            if let mode = AnnouncementMode(rawValue: args.string("announcement_mode")) { slide.announcementMode = mode }
             slide.theme = SlideTheme(rawValue: args.string("theme")) ?? slide.theme
             if args.raw["theme"] != nil {
                 slide.backgroundMediaID = nil

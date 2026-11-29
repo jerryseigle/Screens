@@ -124,7 +124,11 @@ struct DisplayThemeChooser: View {
             VStack(alignment: .leading, spacing: 5) {
                 DisplayThemeArtwork(store: store, output: output, theme: theme)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(chosen ? Desk.accent : Desk.edge, lineWidth: chosen ? 2 : 1))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(chosen ? Desk.accent : Desk.edge, lineWidth: chosen ? 2 : 1)
+                            .operatorFeedback(for: chosen)
+                    }
                 HStack(spacing: 4) {
                     Text(name).font(Desk.font(size: 11, weight: chosen ? .semibold : .regular)).lineLimit(2)
                     if assigned {

@@ -17,6 +17,12 @@ For a church moving its songs into Screens, the unit to preserve is more than a 
 
 ## Transitions and thumbnail sizing in Show mode
 
+### Slide timing and announcement destinations
+
+On November 29, the presentation header in ProPresenter 21.4 offered a **Slide Show** menu with None, 5, 10, 15, 20 and Custom. Its separate destination button offered **Presentation** and **Announcements**. Both menus were inspected on this Mac. Renewed Vision also describes a per-slide Go To Next Timer and looping back to the beginning for a repeating announcement deck. [The Announcement Layer](https://support.renewedvision.com/hc/en-us/articles/360041809953-The-Announcement-Layer)
+
+### Transitions and grid size
+
 The Nov. 28 check used the installed Mac app. The slide and media controls each offered Cut, Dissolve and an advanced effect picker. On this installation both initially showed Cut. Choosing Dissolve revealed a seconds field and slider. Changing the media duration from 0.6 to 1.2 seconds updated its field while the slide control stayed on Cut. The media duration and original selections were restored after the check.
 
 The advanced picker had search, a filter, favorites, recent choices and an effect grid. Visible examples included Color Push, Cross Hatch and Cube. Opening the transition control in a presentation header exposed a **Use Default Transition** choice.

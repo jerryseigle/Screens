@@ -85,7 +85,7 @@ struct VerifyConnection {
             ("set_slide_view", ["zoom": 0.625]),
             ("get_slide_view", [:]),
             ("set_slide_view", ["zoom": 1]),
-            ("set_operator_appearance", ["typeface": "rounded", "colors": ["accent": "#1886AB"], "dimensions": ["checker_columns": 32]]),
+            ("set_operator_appearance", ["typeface": "rounded", "motion_enabled": false, "colors": ["accent": "#1886AB"], "dimensions": ["checker_columns": 32]]),
             ("set_operator_appearance", ["colors": ["accent": "invalid"], "dimensions": ["checker_columns": 12]]),
             ("get_operator_appearance", [:]),
             ("open_workspace_view", ["view": "appearance"]),
@@ -115,6 +115,7 @@ struct VerifyConnection {
         precondition(states[0]["media_open"] as? Bool == true && states[11]["media_open"] as? Bool == false)
         precondition(states[2]["zoom"] as? Double == 0.625 && states[3]["columns"] as? Int == 2)
         precondition(states[6]["typeface"] as? String == "rounded" && OperatorAppearance.shared.typeface == .rounded)
+        precondition(states[6]["motion_enabled"] as? Bool == false && !OperatorAppearance.shared.motionEnabled)
         precondition((states[6]["colors"] as? [String: String])?["accent"] == "#1886AB")
         precondition(OperatorAppearance.shared.hex(.accent) == "#1886AB" && OperatorAppearance.shared.number(.checkerColumns) == 32)
         precondition(states[7]["view"] as? String == "appearance" && DeskNavigation.shared.destination == .appearance)
@@ -133,6 +134,7 @@ struct VerifyConnection {
         }
         let adjusted = patternRow()
         _ = try store.perform("reset_operator_appearance")
+        precondition(OperatorAppearance.shared.motionEnabled)
         precondition(OperatorAppearance.shared.hex(.accent) == OperatorAppearance.Tone.accent.standard)
         let original = patternRow()
         func changes(in row: [UInt8]) -> Int { zip(row, row.dropFirst()).filter { $0 != $1 }.count }

@@ -37,7 +37,7 @@ extension PresentationCommands {
             state.session.repairSelection()
             return ["ok": true]
         },
-        CommandDefinition("show_slide", "Take this slide on one display. An assigned Media cue plays. A slide without an assignment keeps that display's current Media, including when it is clear. Earlier slides are never consulted.",
+        CommandDefinition("show_slide", "Take this slide on one display using its designated layer. Announcements preserve the primary slide and Media. A primary slide changes Media only when assigned. For an explicit layer use show_output_slide_channel.",
                           [outputID, slideID, background], result: wrap("output", outputSchema)) { state, args in
             let i = try state.session.take(slideID: args.string("slide_id"), outputID: args.string("output_id"),
                                            backgroundOnly: args.flag("background_only"))
@@ -66,6 +66,7 @@ extension PresentationCommands {
             let i = try state.session.outputIndex(args.string("output_id"))
             state.session.outputs[i].live = nil
             state.session.outputs[i].channels = nil
+            state.session.outputs[i].announcementPlayback = nil
             return ["output": try state.session.outputRecord(i)]
         },
         stepCommand("next_slide", step: 1),
@@ -81,7 +82,7 @@ extension PresentationCommands {
             let live = state.session.outputs[i].live
             let ordered = state.session.service.items.flatMap(\.slides)
             let target: String
-            if let current = state.session.outputs[i].cue(in: state.session.service)?.slide.id,
+            if let current = state.session.outputs[i].playbackSlideID(in: state.session.service),
                let currentIndex = ordered.firstIndex(where: { $0.id == current }) {
                 let index = currentIndex + step
                 guard ordered.indices.contains(index) else { throw StudioError("There is no \(direction) slide in this service.") }
@@ -89,7 +90,8 @@ extension PresentationCommands {
             } else if let selected = state.session.selectedSlideID { target = selected }
             else if let first = ordered.first { target = first.id }
             else { throw StudioError("Add a slide before presenting.") }
-            _ = try state.session.take(slideID: target, outputID: id, backgroundOnly: live?.backgroundOnly == true && live?.restoreTextOnStep != true)
+            let mediaOnly = state.session.outputs[i].announcementPlayback == nil && live?.backgroundOnly == true && live?.restoreTextOnStep != true
+            _ = try state.session.take(slideID: target, outputID: id, backgroundOnly: mediaOnly)
             return ["output": try state.session.outputRecord(i)]
         }
     }
@@ -97,13 +99,14 @@ extension PresentationCommands {
 
 extension StudioSession {
     @discardableResult
-    mutating func take(slideID: String, outputID: String, backgroundOnly: Bool) throws -> Int {
+    mutating func take(slideID: String, outputID: String, backgroundOnly: Bool, forceSlide: Bool = false) throws -> Int {
         let i = try outputIndex(outputID)
         let p = try slideLocation(slideID)
         let item = service.items[p.item]
         let slide = item.slides[p.slide]
-        let cue = snapshot(item: item, slide: slide, backgroundOnly: backgroundOnly)
-        outputs[i].take(cue)
+        var cue = snapshot(item: item, slide: slide, backgroundOnly: backgroundOnly)
+        if forceSlide { cue.hasExplicitDestination = true }
+        outputs[i].take(cue, asAnnouncement: !forceSlide && !backgroundOnly && item.playsAsAnnouncement(slide))
         selectedItemID = item.id
         selectedSlideID = slideID
         selectedOutputID = outputID
@@ -112,8 +115,14 @@ extension StudioSession {
 }
 
 extension StudioOutput {
-    mutating func take(_ cue: LiveCue) {
-        live = cue
-        if cue.slide.hasAssignedMedia { playMedia(cue, sourceSlideID: cue.slide.id) }
+    mutating func take(_ cue: LiveCue, asAnnouncement: Bool = false) {
+        if asAnnouncement, let serviceID = cue.serviceID {
+            takeAnnouncement(cue)
+            announcementPlayback = ServicePlaybackPosition(serviceID: serviceID, slideID: cue.slide.id, takeID: cue.takeID)
+        } else {
+            announcementPlayback = nil
+            live = cue
+            if cue.slide.hasAssignedMedia { playMedia(cue, sourceSlideID: cue.slide.id) }
+        }
     }
 }

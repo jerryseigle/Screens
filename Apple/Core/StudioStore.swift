@@ -41,6 +41,22 @@ final class StudioStore: ObservableObject {
                 outputs = newValue.session.outputs.map(newValue.session.effectiveOutput)
             }
         }
+        didSet {
+            if state.session.outputs != oldValue.session.outputs || state.session.service != oldValue.session.service {
+                slideTimers.synchronize(with: state.session.slideTimerPlans()) { [weak self] key in
+                    self?.advanceTimedSlide(key)
+                }
+            }
+        }
+    }
+    private let slideTimers = SlideTimers()
+
+    private func advanceTimedSlide(_ key: SlideTimerKey) {
+        // Recheck ownership at the deadline. A cleared or manually replaced output cannot be revived.
+        guard let plan = state.session.slideTimerPlans()[key] else { return }
+        var next = state
+        next.session.advanceTimer(key, plan: plan)
+        state = next
     }
     // Broadcast and screen draws read the same styled snapshots for every frame of a take.
     private(set) var outputs: [StudioOutput]
@@ -127,6 +143,11 @@ final class StudioStore: ObservableObject {
     var lookPresets: [DisplayLookPreset] { state.session.savedLooks ?? [] }
     var activeLookPresetID: String? { state.session.activeLookPresetID }
     var servicePlaybackSlideID: String? { state.session.currentServicePlaybackSlideID }
+    var servicePlaybackTakeID: String? { state.session.servicePlayback?.takeID }
+    func nextTimedSlideID(outputID: String, channel: LiveChannel = .slide) -> String? {
+        guard let plan = state.session.timedSlidePlan(outputID: outputID, channel: channel) else { return nil }
+        return service.items[plan.itemIndex].slides[plan.nextIndex].id
+    }
     var serviceFollowerIDs: [String] { state.session.serviceFollowerIDs }
     func lookPreview(outputID: String, slideID: String) throws -> StudioOutput {
         try state.session.lookPreview(outputID: outputID, slideID: slideID)

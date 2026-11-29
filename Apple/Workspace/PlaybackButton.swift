@@ -70,7 +70,7 @@ final class PlaybackButtonSettings: ObservableObject {
     func currentSlideID(in store: StudioStore) -> String? {
         switch scope {
         case .service: store.servicePlaybackSlideID
-        case .selectedOutput: store.selectedOutput?.cue(in: store.service)?.slide.id
+        case .selectedOutput: store.selectedOutput?.playbackSlideID(in: store.service)
         }
     }
 
@@ -131,7 +131,8 @@ final class PlaybackButtonSettings: ObservableObject {
         case .nextSlide, .previousSlide:
             try store.perform(action.rawValue, ["output_id": output.id])
         case .nextItem, .restartItem:
-            let itemID = output.cue(in: store.service)?.itemID ?? store.selectedItem?.id
+            let slideID = output.playbackSlideID(in: store.service)
+            let itemID = store.service.items.first { item in item.slides.contains { $0.id == slideID } }?.id ?? store.selectedItem?.id
             guard let itemID else { throw StudioError("Choose a service item.") }
             let item = action == .nextItem ? store.service.playableItem(after: itemID) : store.service.items.first { $0.id == itemID }
             guard let slide = item?.slides.first else { throw StudioError("There is no slide for this action.") }
@@ -143,6 +144,7 @@ final class PlaybackButtonSettings: ObservableObject {
 struct PlaybackScopePicker: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var playback = PlaybackButtonSettings.shared
+    let nameWidth: CGFloat
     let run: DeskRun
 
     var body: some View {
@@ -172,6 +174,7 @@ struct PlaybackScopePicker: View {
             Label(currentLabel,
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
                 .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
+                .frame(maxWidth: oneDisplay ? nameWidth : nil, alignment: .leading)
         }.menuStyle(.borderlessButton)
             .fixedSize().deskIcon("Playback destination").accessibilityValue(currentLabel)
     }

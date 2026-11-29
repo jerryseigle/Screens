@@ -84,7 +84,8 @@ struct ServicePanel: View {
                 .foregroundStyle(active ? Desk.primary : Desk.secondary)
                 .frame(height: 43)
                 .overlay(alignment: .bottom) {
-                    if active { Capsule().fill(Desk.accent).frame(height: 2) }
+                    Capsule().fill(Desk.accent).frame(height: 2).opacity(active ? 1 : 0)
+                        .operatorFeedback(for: active)
                 }
         }.buttonStyle(.plain).accessibilityIdentifier("sidebar-" + name.lowercased())
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -185,15 +186,23 @@ struct ServicePanel: View {
                     Text(live ? "LIVE" : "NEXT")
                         .font(Desk.font(size: 9, weight: .bold)).tracking(0.4).fixedSize()
                         .foregroundStyle(live ? Desk.live : Desk.next)
+                        .operatorFeedback(for: live)
                 }
             }.padding(.horizontal, 8).frame(minHeight: 32)
-                .background(selected ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Desk.accent.opacity(0.23) : .clear))
+                .background {
+                    RoundedRectangle(cornerRadius: 6).fill(selected ? Desk.selected : .clear)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Desk.accent.opacity(0.23) : .clear))
+                        .operatorFeedback(for: selected)
+                }
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.horizontal, 6).padding(.vertical, 1)
             .contextMenu {
                 Button("Edit item details") { run("open_service_form", ["form": "item_details", "item_id": item.id]) }
                 ApplyThemeMenu(store: store, target: ["item_id": item.id], run: run)
+                Toggle("Play as Announcement", isOn: Binding(get: { item.playsAsAnnouncement }, set: { enabled in
+                    let mode: AnnouncementMode = enabled ? .include : .exclude
+                    run("edit_presentation", ["item_id": item.id, "announcement_mode": mode.rawValue])
+                }))
                 Button("Save to library") { run("save_library_presentation", ["item_id":item.id]) }
                 if let index = store.service.items.firstIndex(where: { $0.id == item.id }) {
                     Button("Move earlier") { run("move_presentation", ["item_id": item.id, "to_index": index - 1]) }.disabled(index == 0)

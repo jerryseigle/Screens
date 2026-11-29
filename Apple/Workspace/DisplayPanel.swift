@@ -55,13 +55,14 @@ struct DisplayPanel: View {
                             .frame(width: 19, height: 17)
                             .background(isSelected ? Desk.accent.opacity(0.12) : Desk.inset,
                                         in: RoundedRectangle(cornerRadius: 3))
+                            .operatorFeedback(for: isSelected)
                         Text(output.name).font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).deskIcon("Target \(output.name)")
                     .accessibilityIdentifier("target-output-" + output.id)
                 Spacer(minLength: 2)
                 HStack(spacing: 4) {
-                    Circle().fill(cueColor).frame(width: 5, height: 5)
+                    Circle().fill(cueColor).frame(width: 5, height: 5).operatorFeedback(for: cueStatus)
                     Text(cueStatus).font(Desk.font(size: 10, weight: .medium))
                         .foregroundStyle(cueColor)
                 }
@@ -80,7 +81,11 @@ struct DisplayPanel: View {
             }
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
             .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(!output.hasContent ? Desk.edge : cueColor.opacity(0.66)))
+            .overlay {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(!output.hasContent ? Desk.edge : cueColor.opacity(0.66))
+                    .operatorFeedback(for: cueStatus)
+            }
             HStack(spacing: 6) {
                 Menu {
                     if let slide = store.selectedSlide {

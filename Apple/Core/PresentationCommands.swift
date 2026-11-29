@@ -2,7 +2,7 @@ import Foundation
 
 enum PresentationCommands {
     static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + transitionOverrideCommands
-        + presentationThemeCommands + serviceChannelCommands
+        + presentationThemeCommands + serviceChannelCommands + slideTimingCommands
     static let named = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     static let itemID = CommandField("item_id", "string", "Stable presentation ID returned by get_service.")
@@ -32,12 +32,17 @@ enum PresentationCommands {
     static func kind(_ required: Bool = false) -> CommandField {
         CommandField("kind", "string", "Presentation type.", required: required, choices: ItemKind.allCases.map(\.rawValue))
     }
+    static func announcementMode(_ name: String) -> CommandField {
+        CommandField(name, "string", "Include plays this content on Announcements during normal playback. Exclude plays it on Slide. Automatic inherits the presentation’s destination for a slide and uses Slide for a presentation. Legacy announcement-type presentations are also suggested in the Announcements picker.",
+                     required: false, choices: AnnouncementMode.allCases.map(\.rawValue))
+    }
     static let slideSchema = CommandField.structure([
         CommandField("id", "string", "Stable slide ID."), CommandField("label", "string", "Cue label."),
         theme(true), CommandField("objects", "array", "Editable text, image and shape objects.", items: textSchema),
         CommandField("backgroundMediaID", "string", "Library media to trigger when this slide is taken.", required: false),
+        CommandField("autoAdvanceSeconds", "number", "Seconds to hold this slide when taken. Omit for manual advance.", required: false, min: SlideTiming.minimum, max: SlideTiming.maximum),
         CommandField("triggersTheme", "boolean", "Whether this slide triggers its built-in Media design when no library media is attached.", required: false),
-        transitionOverridesField,
+        transitionOverridesField, announcementMode("announcementMode"),
         CommandField("stageNotes", "string", "Private stage notes for this slide.", required: false),
         CommandField("chords", "string", "Chord cues for a song slide.", required: false)
     ])
@@ -45,7 +50,8 @@ enum PresentationCommands {
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),
         CommandField("section", "string", "Service section."), kind(true),
         CommandField("slides", "array", "Slides in cue order.", items: slideSchema),
-        transitionOverridesField,
+        CommandField("loopsSlides", "boolean", "A timed last slide returns to the beginning of this presentation.", required: false),
+        transitionOverridesField, announcementMode("announcementMode"),
         CommandField("songCredits", schema: CommandField.structure([
             CommandField("authors", "array", "Writers credited by the song provider.", items: ["type": "string"]),
             CommandField("copyright", "string", "Supplied copyright text.", required: false),
@@ -69,6 +75,7 @@ enum PresentationCommands {
         CommandField("id", "string", "Stable configured output ID."), CommandField("name", "string", "Display name."),
         CommandField("look", schema: lookSchema),
         CommandField("screen_number", "integer", "One-based number for this display."),
+        CommandField("playback_slide_id", "string", "Service cue used by this output’s Next and Previous controls.", required: false),
         CommandField("live", schema: CommandField.structure([
             CommandField("serviceID", "string", "Source service ID for this cue.", required: false),
             CommandField("itemID", "string", "Source presentation ID."), CommandField("itemTitle", "string", "Title when sent live."),
@@ -169,12 +176,16 @@ extension StudioSession {
         var snapshot = effective
         // Discovery and live-state reads never serialize the photo bytes.
         snapshot.channels = nil
+        snapshot.announcementPlayback = nil
         snapshot.live?.backgroundMedia = nil
         snapshot.live?.objectMedia = nil
+        snapshot.live?.followsServiceTiming = nil
+        snapshot.live?.hasExplicitDestination = nil
         var output = try StudioJSON.dictionary(snapshot)
         output["look"] = effective.displayLook.record
         output["channels"] = effective.channelRecord
         output["screen_number"] = index + 1
+        output["playback_slide_id"] = effective.playbackSlideID(in: service)
         return output
     }
 }

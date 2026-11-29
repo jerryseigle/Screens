@@ -4,6 +4,23 @@ enum ItemKind: String, Codable, CaseIterable {
     case song, scripture, announcement, message
 }
 
+enum AnnouncementMode: String, Codable, CaseIterable {
+    case automatic, include, exclude
+
+    init(included: Bool, inheriting defaultValue: Bool) {
+        if included == defaultValue { self = .automatic }
+        else { self = included ? .include : .exclude }
+    }
+
+    func includes(default defaultValue: Bool) -> Bool {
+        switch self {
+        case .automatic: defaultValue
+        case .include: true
+        case .exclude: false
+        }
+    }
+}
+
 enum SlideTheme: String, Codable, CaseIterable {
     case aurora, gathering, ember, ocean, dusk, forest, ink
 }
@@ -83,6 +100,8 @@ struct StudioSlide: Identifiable, Codable, Equatable {
     // Older files stored a theme on every slide, even when it was repeated automatically.
     var triggersTheme: Bool? = true
     var transitionOverrides: CueTransitionOverrides?
+    var announcementMode: AnnouncementMode?
+    var autoAdvanceSeconds: Double?
 
     var hasAssignedMedia: Bool { backgroundMediaID != nil || triggersTheme != false }
     var text: String { objects.filter { $0.elementKind == .text && $0.hidden != true }.map(\.text).joined(separator: "\n") }
@@ -96,6 +115,21 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     var slides: [StudioSlide]
     var songCredits: SongCredits?
     var transitionOverrides: CueTransitionOverrides?
+    var announcementMode: AnnouncementMode?
+    var loopsSlides = false
+
+    var playsAsAnnouncement: Bool { announcementMode == .include }
+
+    func playsAsAnnouncement(_ slide: StudioSlide) -> Bool {
+        (slide.announcementMode ?? .automatic).includes(default: playsAsAnnouncement)
+    }
+
+    func includesInAnnouncements(_ slide: StudioSlide) -> Bool {
+        // Older imports used the announcement content type for generic service items.
+        // Suggest those items in the composer while keeping their original Run destination.
+        let suggested = (announcementMode ?? .automatic).includes(default: kind == .announcement)
+        return (slide.announcementMode ?? .automatic).includes(default: suggested)
+    }
 }
 
 extension ServiceItem {
@@ -107,7 +141,9 @@ extension ServiceItem {
         kind = try fields.decode(ItemKind.self, forKey: .kind)
         slides = try fields.decode([StudioSlide].self, forKey: .slides)
         songCredits = try fields.decodeIfPresent(SongCredits.self, forKey: .songCredits)
+        loopsSlides = try fields.decodeIfPresent(Bool.self, forKey: .loopsSlides) ?? false
         transitionOverrides = try fields.decodeIfPresent(CueTransitionOverrides.self, forKey: .transitionOverrides)
+        announcementMode = try fields.decodeIfPresent(AnnouncementMode.self, forKey: .announcementMode)
         var previousTheme: SlideTheme?
         for index in slides.indices {
             let theme = slides[index].theme
@@ -173,6 +209,8 @@ struct LiveCue: Codable, Equatable {
     var restoreTextOnStep: Bool?
     var transitionOverrides: CueTransitionOverrides?
     var itemKind: ItemKind?
+    var followsServiceTiming: Bool?
+    var hasExplicitDestination: Bool?
 }
 
 struct StudioOutput: Identifiable, Codable, Equatable {
@@ -181,6 +219,12 @@ struct StudioOutput: Identifiable, Codable, Equatable {
     var live: LiveCue?
     var channels: OutputChannels?
     var look: OutputLook?
+    var announcementPlayback: ServicePlaybackPosition?
+
+    func playbackSlideID(in service: ServicePlan) -> String? {
+        if let announcementPlayback, announcementPlayback.serviceID == service.id { return announcementPlayback.slideID }
+        return cue(in: service)?.slide.id
+    }
 
     func cue(in service: ServicePlan) -> LiveCue? {
         live?.serviceID == service.id ? live : nil
@@ -216,6 +260,7 @@ struct StudioSession: Codable, Equatable {
         for index in copy.outputs.indices {
             copy.outputs[index].live = nil
             copy.outputs[index].channels = nil
+            copy.outputs[index].announcementPlayback = nil
         }
         return copy
     }
@@ -286,6 +331,7 @@ extension ServicePlan {
             for slide in item.slides {
                 try claim(slide.id)
                 try StudioValidation.name(slide.label, "Slide label")
+                if let seconds = slide.autoAdvanceSeconds { try SlideTiming.validate(seconds) }
                 try slide.transitionOverrides?.validate()
                 if let mediaID = slide.backgroundMediaID, !mediaIDs.contains(mediaID) {
                     throw StudioError("The slide references a photo that is missing from this service.")

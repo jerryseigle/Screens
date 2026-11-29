@@ -1,6 +1,10 @@
 import SwiftUI
 import Observation
 
+extension EnvironmentValues {
+    @Entry var operatorMotionEnabled = true
+}
+
 /// The operator workspace and its MCP tools use the same named colors and dimensions.
 @Observable
 final class OperatorAppearance {
@@ -133,6 +137,7 @@ final class OperatorAppearance {
     private var colors: [String: String]
     private var dimensions: [String: Double]
     private(set) var typeface: Typeface
+    private(set) var motionEnabled: Bool
     #if os(macOS)
     private(set) var titleFont: TitleFont
     #endif
@@ -140,6 +145,7 @@ final class OperatorAppearance {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         let saved = defaults.dictionary(forKey: key)
+        motionEnabled = saved?["motion_enabled"] as? Bool ?? true
         typeface = Typeface(rawValue: saved?["typeface"] as? String ?? "") ?? .system
         #if os(macOS)
         titleFont = TitleFont(rawValue: saved?["toolbar_title_font"] as? String ?? "") ?? .avenirNext
@@ -168,7 +174,8 @@ final class OperatorAppearance {
     }
 
     private func appearanceRecord(colors: [String: String], dimensions: [String: Double]) -> JSONRecord {
-        var record: JSONRecord = ["typeface": typeface.rawValue, "colors": colors, "dimensions": dimensions]
+        var record: JSONRecord = ["typeface": typeface.rawValue, "colors": colors, "dimensions": dimensions,
+                                  "motion_enabled": motionEnabled]
         #if os(macOS)
         record["toolbar_title_font"] = titleFont.rawValue
         #endif
@@ -189,6 +196,7 @@ final class OperatorAppearance {
                              required: required, min: $0.range.lowerBound, max: $0.range.upperBound)
             }
             var fields = [
+                CommandField("motion_enabled", "boolean", "Animate operator status indicators and selection changes. Defaults to true. System Reduce Motion takes priority. Audience transitions have their own settings.", required: required),
                 CommandField("typeface", "string", "Font design for operator controls. Default system.", required: required, choices: Typeface.allCases.map(\.rawValue)),
                 CommandField("colors", schema: CommandField.structure(palette), required: required),
                 CommandField("dimensions", schema: CommandField.structure(sizing), required: required)
@@ -200,26 +208,28 @@ final class OperatorAppearance {
             return CommandField.structure(fields)
         }
         let full = schema(required: true)
-        store.registerNativeTool(name: "get_operator_appearance", description: "Read the operator fonts, colors and workspace sizing, including the transparency checkerboard.",
+        store.registerNativeTool(name: "get_operator_appearance", description: "Read the operator motion preference, fonts, colors and workspace sizing, including the transparency checkerboard.",
                                  inputs: CommandField.structure([]), outputSchema: full, readOnly: true) { [self] _ in state() }
-        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator fonts, colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
+        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator motion preference, fonts, colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
                                  inputs: schema(required: false), outputSchema: full) { [self] args in
             let incoming = args["colors"] as? [String: String] ?? [:]
             for (name, hex) in incoming where Self.rgba(hex) == nil { throw StudioError("Use #RRGGBB or #RRGGBBAA for " + name + ".") }
             colors.merge(incoming.mapValues { $0.uppercased() }) { _, new in new }
             dimensions.merge(args["dimensions"] as? [String: Double] ?? [:]) { _, new in new }
             if let name = args["typeface"] as? String, let choice = Typeface(rawValue: name) { typeface = choice }
+            if let enabled = args["motion_enabled"] as? Bool { motionEnabled = enabled }
             #if os(macOS)
             if let name = args["toolbar_title_font"] as? String, let font = TitleFont(rawValue: name) { titleFont = font }
             #endif
             defaults.set(appearanceRecord(colors: colors, dimensions: dimensions), forKey: key)
             return state()
         }
-        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the default operator fonts, colors and sizing for this device.",
+        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the default operator motion preference, fonts, colors and sizing for this device.",
                                  inputs: CommandField.structure([]), outputSchema: full) { [self] _ in
             colors = [:]
             dimensions = [:]
             typeface = .system
+            motionEnabled = true
             #if os(macOS)
             titleFont = .avenirNext
             #endif
@@ -240,6 +250,9 @@ struct AppearanceDesk: View {
         VStack(spacing: 0) {
             DeskHeading(title: "Appearance", symbol: "paintpalette", done: done)
             Form {
+                Toggle("Animate operator controls", isOn: Binding(get: { appearance.motionEnabled }, set: {
+                    update(["motion_enabled": $0])
+                }))
                 Picker("Operator typeface", selection: Binding(get: { appearance.typeface }, set: {
                     update(["typeface": $0.rawValue])
                 })) {

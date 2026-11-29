@@ -30,6 +30,12 @@ macOS controls the green camera and orange microphone indicators. Apple provides
 
 The row beside **Next** shows which layers are active on the named display. Red means you can click once to clear that layer. Gray means the layer is empty and its button is disabled. Clearing **Slide** takes the lyrics down while the media and church logo continue. **Clear All** clears every layer on the selected display, including audio. To prepare a message, logo, audio clip or other content, open the content menu beneath that display’s preview and choose **Prepare content**.
 
+## Play announcements and time slides
+
+To run announcements alongside a song, open the menu beside the presentation title and choose **Announcements**. To make an exception for one slide, right-click it on Mac or touch and hold it on iPhone or iPad, then choose **Play as Announcement**. In Run, taking a marked slide sends it to the Announcements layer. Clearing **Announcements** brings the underlying slide and media back into view.
+
+The timer button above the slides sets **Slide timing**. Choose a hold time for the selected slide or for every slide in the presentation. **Custom** accepts fractional seconds. Choose **Loop after last slide** for a repeating sequence, then take the first slide to start. For a lobby loop, send the announcements to the lobby display and continue running the main service. Choosing **Off** returns the selected timing scope to manual advance.
+
 ## Assign looks and themes
 
 Open **Looks** in the Display panel. Each screen has a preview and its own playback, layer and theme settings. Choose **Follow service** for screens that advance with slide clicks and **Independent** for a screen that runs its own content. The display card’s content menu can also send a slide to just that screen. A following display rejoins on the next service cue.

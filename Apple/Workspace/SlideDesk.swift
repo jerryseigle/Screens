@@ -7,6 +7,8 @@ struct SlideDesk: View {
     @ObservedObject private var layout = SlideViewSettings.shared
     @ObservedObject private var playback = PlaybackButtonSettings.shared
     @State private var dropPreview = SlideDropPreview()
+    @State private var customTiming: SlideTimingTarget?
+    @State private var customSeconds = ""
     let run: DeskRun
     let show: ShowDeskSheet
 
@@ -15,7 +17,7 @@ struct SlideDesk: View {
             let tight = geo.size.width < 500
             let margin = OperatorAppearance.shared.number(.gridMargin)
             let scale = SlideGridScale(available: max(1, geo.size.width - 2 * margin))
-            let cues = CueHighlights(store: store, current: playback.currentSlideID(in: store))
+            let cues = CueHighlights(store: store, playback: playback)
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
                     itemHeading(item, tight: tight)
@@ -55,7 +57,38 @@ struct SlideDesk: View {
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onChange(of: useList) { _, _ in dropPreview.clear() }
         .onDisappear { dropPreview.clear() }
+        .alert("Custom slide timing", isPresented: Binding(
+            get: { customTiming != nil }, set: { if !$0 { customTiming = nil } }
+        ), presenting: customTiming) { target in
+            TextField("Seconds", text: $customSeconds)
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+                .accessibilityLabel("Seconds before advancing")
+            Button("Cancel", role: .cancel) {}
+            Button("Apply") {
+                if let seconds = validCustomSeconds { target.set(seconds: seconds, run: run) }
+            }.disabled(validCustomSeconds == nil)
+        } message: { target in
+            switch target {
+            case .slide: Text("Set how many seconds this slide stays on screen (0.1–3,600).")
+            case .presentation: Text("Set how many seconds each slide in this presentation stays on screen (0.1–3,600).")
+            }
+        }
         .background(Desk.canvas)
+    }
+
+    private var validCustomSeconds: Double? {
+        let input = customSeconds.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let seconds = input.wholeMatch(of: FloatingPointFormatStyle<Double>.number)?.output,
+              (SlideTiming.minimum...SlideTiming.maximum).contains(seconds) else { return nil }
+        return seconds
+    }
+
+    private func enterCustomTiming(_ target: SlideTimingTarget, _ seconds: Double?) {
+        let initial = seconds.flatMap { $0 > 0 ? $0 : nil } ?? 10
+        customSeconds = initial.formatted(.number.grouping(.never).precision(.fractionLength(0...15)))
+        customTiming = target
     }
 
     private func itemHeading(_ item: ServiceItem, tight: Bool) -> some View {
@@ -69,12 +102,29 @@ struct SlideDesk: View {
                 HStack(spacing: 8) {
                     Text(item.title).font(Desk.font(size: tight ? 22 : 27, weight: .bold))
                         .tracking(-0.85).lineLimit(2).minimumScaleFactor(0.78)
-                    if !tight {
-                        Label(item.kind.rawValue.capitalized, systemImage: itemSymbol(item.kind))
-                            .font(Desk.font(size: 10, weight: .medium)).foregroundStyle(itemTint(item.kind))
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(itemTint(item.kind).opacity(0.09), in: Capsule())
+                    Menu {
+                        Picker("Playback layer", selection: Binding(get: { item.playsAsAnnouncement }, set: { enabled in
+                            run("edit_presentation", ["item_id": item.id, "announcement_mode": enabled ? "include" : "exclude"])
+                        })) {
+                            Text("Slide").tag(false)
+                            Text("Announcements").tag(true)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: item.playsAsAnnouncement ? "megaphone" : itemSymbol(item.kind))
+                            if !tight {
+                                Text(item.playsAsAnnouncement ? "Announcements" : (item.kind == .announcement ? "Slide" : item.kind.rawValue.capitalized))
+                            }
+                            Image(systemName: "chevron.down").font(Desk.font(size: 8))
+                        }
+                        .font(Desk.font(size: 10, weight: .medium)).foregroundStyle(itemTint(item.kind))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(itemTint(item.kind).opacity(0.09), in: Capsule())
                     }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Presentation playback layer")
+                    .accessibilityValue(item.playsAsAnnouncement ? "Announcements" : "Slide")
+                    .help("Choose this presentation’s playback layer")
                 }
             }
             Spacer(minLength: 4)
@@ -100,6 +150,7 @@ struct SlideDesk: View {
             Text("Slides").font(Desk.font(size: 12, weight: .semibold))
             Text("\(item.slides.count)").font(Desk.font(size: 11, design: .monospaced)).foregroundStyle(Desk.quiet)
             Spacer()
+            SlideTimingMenu(item: item, slide: store.selectedSlide, run: run, enterCustom: enterCustomTiming)
             Button { show(.addSlide(item)) } label: {
                 Image(systemName: "plus").frame(width: 24, height: 27)
             }.buttonStyle(.plain).deskIcon("Add slide")
@@ -145,12 +196,16 @@ struct SlideDesk: View {
                                 .frame(width: 24)
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 7) {
+                                    if item.playsAsAnnouncement(slide) {
+                                        Image(systemName: "megaphone").foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
+                                    }
                                     Text(slide.label).font(Desk.font(size: 10, weight: .semibold))
                                         .foregroundStyle(selected ? Desk.accent : Desk.secondary)
                                     if let cue {
                                         Text(cue.title.uppercased()).font(Desk.font(size: 9, weight: .bold))
                                             .foregroundStyle(cue.color)
                                     }
+                                    SlideTimingLabel(slide: slide)
                                 }
                                 Text(slide.text.isEmpty ? (slide.hasAssignedMedia ? "Media cue" : slide.label) : slide.text.replacingOccurrences(of: "\n", with: " "))
                                     .font(Desk.font(size: 14, weight: selected ? .semibold : .regular)).lineLimit(2)
@@ -160,7 +215,10 @@ struct SlideDesk: View {
                             if selected { Image(systemName: "checkmark").font(Desk.font(size: 10, weight: .bold)).foregroundStyle(Desk.accent) }
                         }.padding(.horizontal, 10).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                        .background(selected ? Desk.selected : Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+                        .background {
+                            RoundedRectangle(cornerRadius: 5).fill(selected ? Desk.selected : Desk.inset)
+                                .operatorFeedback(for: selected)
+                        }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -174,7 +232,9 @@ struct SlideDesk: View {
                     .contextMenu {
                         Button("Edit slide") { show(.editSlide(slide)) }
                         ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
+                        announcementToggle(item: item, slide: slide)
                         Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
+                        slideTimingMenu(slide)
                         Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
                             .disabled(index == 0)
                         Button("Move later") { run("move_slide", ["slide_id": slide.id, "to_index": index + 1]) }
@@ -205,6 +265,7 @@ struct SlideDesk: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: 5)
                                 .strokeBorder(outline, lineWidth: cue != nil || selected ? 2 : 1)
+                                .operatorFeedback(for: outline)
                         }
                     if let cue { badge(cue.title.uppercased(), color: cue.color) }
                     else if selected { badge("SELECTED", color: Desk.accent) }
@@ -213,8 +274,13 @@ struct SlideDesk: View {
                     Text(String(format: "%02d", index + 1))
                         .font(Desk.font(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Desk.quiet)
                     RoundedRectangle(cornerRadius: 1).fill(itemTint(item.kind).opacity(0.75)).frame(width: 2, height: 9)
+                    if item.playsAsAnnouncement(slide) {
+                        Image(systemName: "megaphone").font(Desk.font(size: 10))
+                            .foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
+                    }
                     Text(slide.label).font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.secondary).lineLimit(1)
                     Spacer(minLength: 0)
+                    SlideTimingLabel(slide: slide)
                 }.padding(.horizontal, 2)
             }.contentShape(Rectangle())
         }
@@ -226,12 +292,28 @@ struct SlideDesk: View {
         .contextMenu {
             Button("Edit slide") { show(.editSlide(slide)) }
             ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
+            announcementToggle(item: item, slide: slide)
             Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
+            slideTimingMenu(slide)
             Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
                 .disabled(index == 0)
             Button("Move later") { run("move_slide", ["slide_id": slide.id, "to_index": index + 1]) }
                 .disabled(index + 1 == item.slides.count)
         }
+    }
+
+    private func slideTimingMenu(_ slide: StudioSlide) -> some View {
+        Menu("Auto-advance") {
+            SlideTimingOptions(target: .slide(slide.id), seconds: slide.autoAdvanceSeconds ?? 0,
+                              run: run, enterCustom: enterCustomTiming)
+        }
+    }
+
+    private func announcementToggle(item: ServiceItem, slide: StudioSlide) -> some View {
+        Toggle("Play as Announcement", isOn: Binding(get: { item.playsAsAnnouncement(slide) }, set: { enabled in
+            let mode = AnnouncementMode(included: enabled, inheriting: item.playsAsAnnouncement)
+            run("edit_slide", ["slide_id": slide.id, "announcement_mode": mode.rawValue])
+        }))
     }
 
     private func take(_ slide: StudioSlide) {
@@ -294,14 +376,42 @@ private struct CueHighlights {
     let next: String?
 
     @MainActor
-    init(store: StudioStore, current: String?) {
+    init(store: StudioStore, playback: PlaybackButtonSettings) {
+        let current = playback.currentSlideID(in: store)
         self.current = current
+        if let timed = Self.nextTimedSlide(in: store, scope: playback.scope) {
+            next = timed
+            return
+        }
         let ordered = store.service.items.flatMap(\.slides)
         if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
             next = ordered[index + 1].id
         } else {
             next = nil
         }
+    }
+
+    @MainActor
+    private static func nextTimedSlide(in store: StudioStore, scope: PlaybackScope) -> String? {
+        let targets = scope == .service ? store.outputs.filter { $0.displayLook.followsService } : [store.selectedOutput].compactMap { $0 }
+        for output in targets {
+            let takeID: String?
+            if scope == .service {
+                takeID = store.servicePlaybackTakeID
+            } else if let position = output.announcementPlayback, position.serviceID == store.service.id {
+                takeID = position.takeID
+            } else {
+                takeID = output.cue(in: store.service)?.takeID
+            }
+            guard let takeID else { continue }
+            let channel: LiveChannel
+            if output.channels?.announcement?.takeID == takeID { channel = .announcement }
+            else if output.live?.takeID == takeID { channel = .slide }
+            else { continue }
+            if output.displayLook.visibleLayers.contains(channel),
+               let next = store.nextTimedSlideID(outputID: output.id, channel: channel) { return next }
+        }
+        return nil
     }
 
     func marker(for id: String) -> (title: String, color: Color)? {

@@ -20,6 +20,7 @@ extension StudioSession {
         var announcements = item("announcements", "Community announcements", "Gathering", .announcement, .gathering, [
             ("Community", "This week in our community"), ("Invitation", "Join us after the service")
         ])
+        announcements.announcementMode = .include
         // An editable announcement demonstrates how headings, accents and copy fit on one slide.
         let announcementID = announcements.slides[0].id
         announcements.slides[0].objects = [

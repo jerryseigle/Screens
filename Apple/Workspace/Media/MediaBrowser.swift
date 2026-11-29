@@ -79,7 +79,11 @@ struct MediaBrowser: View {
                 Color.clear.aspectRatio(16/9, contentMode: .fit).overlay {
                     switch entry { case .asset(let asset): MediaBackdrop(asset: asset); case .theme(let theme): ThemeBackdrop(theme: theme) }
                 }.clipShape(RoundedRectangle(cornerRadius: 4))
-                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(playing ? Desk.live : Desk.edge, lineWidth: playing ? 2 : 1))
+                 .overlay {
+                     RoundedRectangle(cornerRadius: 4)
+                         .strokeBorder(playing ? Desk.live : Desk.edge, lineWidth: playing ? 2 : 1)
+                         .operatorFeedback(for: playing)
+                 }
                 Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: 10, weight: .medium)).lineLimit(1)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)

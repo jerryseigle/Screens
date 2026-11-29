@@ -21,7 +21,7 @@ struct WorkspaceView: View {
             let compact = !wide && !medium
             VStack(spacing: 0) {
                 if !compact || navigation.page == .slides {
-                    liveBar(compact: compact)
+                    liveBar(compact: compact, width: size.size.width)
                     DeskRule()
                 }
                 if wide {
@@ -136,26 +136,33 @@ struct WorkspaceView: View {
         }
     }
 
-    private func liveBar(compact: Bool) -> some View {
-        VStack(spacing: 0) {
+    private func liveBar(compact: Bool, width: CGFloat) -> some View {
+        #if os(iOS)
+        let clearRowHeight: CGFloat = 52
+        #else
+        let clearRowHeight: CGFloat = 41
+        #endif
+        // Leave room for the scrollable layers and Clear All even when a display has a long name.
+        let nameWidth = compact ? min(width / 3, 160) : min(width * 0.18, 240)
+        return VStack(spacing: 0) {
             HStack(spacing: compact ? 6 : 9) {
-                PlaybackScopePicker(store: store, run: run)
+                PlaybackScopePicker(store: store, nameWidth: nameWidth, run: run)
                 if compact { Spacer(minLength: 0) }
                 transport
                 if !compact {
                     DeskRule(vertical: true).frame(height: 19).padding(.horizontal, 4)
-                    outputPicker
+                    outputPicker(nameWidth: nameWidth)
                     clearStrip
                     clearDisplay
                 }
-            }.frame(height: compact ? 39 : 41)
+            }.frame(height: compact ? 39 : clearRowHeight)
             if compact {
                 HStack(spacing: 8) {
-                    outputPicker
+                    outputPicker(nameWidth: nameWidth)
                     clearStrip
                     DeskRule(vertical: true).frame(height: 18)
                     clearDisplay
-                }.frame(height: 32)
+                }.frame(height: clearRowHeight)
             }
         }.padding(.horizontal, compact ? 8 : 14).padding(.bottom, compact ? 2 : 0).background(Desk.panel)
     }
@@ -173,15 +180,14 @@ struct WorkspaceView: View {
     }
 
     private func clearAllButton(output: StudioOutput?, active: Bool) -> some View {
-        return Button { if let output { run("clear_output", ["output_id": output.id]) } } label: {
-            Label("Clear All", systemImage: "xmark.circle").foregroundStyle(active ? Desk.live : Desk.secondary)
-                .font(Desk.font(size: 11, weight: .semibold)).fixedSize()
-        }.buttonStyle(.plain)
-            .disabled(!active)
-            .accessibilityIdentifier("clear-selected-output")
-            .accessibilityLabel("Clear all on " + (output?.name ?? "display"))
+        ClearAllButton(active: active) {
+            if let output { run("clear_output", ["output_id": output.id]) }
+        }
+        .accessibilityIdentifier("clear-selected-output")
+        .accessibilityLabel("Clear all on " + (output?.name ?? "display"))
+        .help("Clear every layer on " + (output?.name ?? "the selected display"))
     }
-    private var outputPicker: some View {
+    private func outputPicker(nameWidth: CGFloat) -> some View {
         Menu {
             ForEach(store.outputs) { output in
                 Button { run("select_output", ["output_id":output.id]) } label: {
@@ -191,7 +197,9 @@ struct WorkspaceView: View {
         } label: {
             Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
                 .foregroundStyle(Desk.accent).lineLimit(1)
+                .frame(maxWidth: nameWidth, alignment: .leading)
         }.menuStyle(.borderlessButton).fixedSize().deskIcon("Display for layer controls and direct sends")
+            .accessibilityValue(store.selectedOutput?.name ?? "No Display Selected")
     }
     private var transport: some View {
         HStack(spacing: 4) {

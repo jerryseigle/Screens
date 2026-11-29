@@ -4,3 +4,8 @@
 
 - [ ] Improve the Themes screen so volunteers can recognize and compare designs using a slide from their service.
 - [ ] Make it clear how to apply a theme to a display in a Look. Show which display will change, which theme it uses now, and how the slide will look before the volunteer applies it.
+
+## Hands-on control
+
+- [ ] Let operators assign a letter or number to a slide, view and change the assignment, and trigger that slide in Run. Handle duplicate assignments and leave text entry and system shortcuts available. Expose the same assignments through MCP.
+- [ ] Build a Stream Deck integration that calls Screens commands directly. Let operators bind a physical button to a slide, display or live action and show its current state on the key. Bindings should work while another app has keyboard focus.

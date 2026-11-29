@@ -6,31 +6,135 @@ struct LiveClearStrip: View {
     let run: DeskRun
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                if let output = store.selectedOutput {
-                    ForEach(LiveChannel.allCases) { channel in
-                        let active = output.isActive(channel)
-                        Button {
-                            run("clear_output_channel", ["output_id": output.id, "channel": channel.rawValue])
-                        } label: {
-                            Label(channel.title, systemImage: channel.symbol)
-                                .font(.system(size: 11, weight: active ? .bold : .medium))
-                                .padding(.horizontal, 8).frame(height: 28)
-                                .foregroundStyle(active ? Desk.live : Desk.secondary)
-                                .background(
-                                    active ? Desk.live.opacity(0.13) : Desk.inset, in: RoundedRectangle(cornerRadius: 5)
-                                )
-                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Desk.live.opacity(0.65) : Desk.edge))
-                        }.buttonStyle(.plain)
-                            .disabled(!active)
-                            .accessibilityIdentifier("channel-" + channel.rawValue)
-                            .accessibilityLabel("Clear \(channel.title) on \(output.name)")
-                            .accessibilityValue(active ? "Active" : "Inactive")
-                            .help(active ? "Clear \(channel.title.lowercased()) on \(output.name)" : "No active \(channel.title.lowercased()) on \(output.name)")
-                    }
+        if let output = store.selectedOutput {
+            ViewThatFits(in: .horizontal) {
+                segments(on: output).modifier(LayerControlSurface())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    segments(on: output)
                 }
-            }.padding(.vertical, 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(LayerControlSurface())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 3)
+        }
+    }
+
+    private func segments(on output: StudioOutput) -> some View {
+        HStack(spacing: 0) {
+            ForEach(LiveChannel.allCases) { channel in
+                if channel != LiveChannel.allCases.first {
+                    Divider().frame(height: 15).accessibilityHidden(true)
+                }
+                layerButton(channel, on: output)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func layerButton(_ channel: LiveChannel, on output: StudioOutput) -> some View {
+        let active = output.isActive(channel)
+        return Button {
+            run("clear_output_channel", ["output_id": output.id, "channel": channel.rawValue])
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: channel.symbol)
+                    .overlay(alignment: .topLeading) {
+                        if active {
+                            ActiveLayerLight().frame(width: 4, height: 4)
+                                .offset(x: -5, y: -1).accessibilityHidden(true)
+                        }
+                    }
+                Text(channel.title).lineLimit(1)
+            }
+            .font(Desk.font(size: 12, weight: .semibold))
+            .foregroundStyle(active ? Desk.live : Desk.secondary)
+            .padding(.horizontal, 12)
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #else
+            .frame(minHeight: 25)
+            #endif
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(LayerSegmentStyle())
+        .background {
+            if active { Rectangle().fill(Desk.live.opacity(0.11)).allowsHitTesting(false) }
+        }
+        .disabled(!active)
+        .accessibilityIdentifier("channel-" + channel.rawValue)
+        .accessibilityLabel("Clear \(channel.title) on \(output.name)")
+        .accessibilityValue(active ? "Active" : "Inactive")
+        .help(active ? "Clear \(channel.title.lowercased()) on \(output.name)" : "No active \(channel.title.lowercased()) on \(output.name)")
+    }
+}
+
+private struct LayerSegmentStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private struct LayerControlSurface: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 26, iOS 26, *) {
+            content.clipShape(Capsule()).glassEffect(.regular, in: Capsule())
+        } else {
+            content.clipShape(Capsule())
+                .background(.regularMaterial, in: Capsule())
+                .overlay { Capsule().strokeBorder(.quaternary, lineWidth: 1).allowsHitTesting(false) }
+        }
+    }
+}
+
+struct ClearAllButton: View {
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        styledButton
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+            .disabled(!active)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var styledButton: some View {
+        if #available(macOS 26, iOS 26, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered).tint(active ? Desk.live : .gray)
+        }
+    }
+
+    private var button: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "xmark.circle")
+                Text("Clear All").lineLimit(1)
+            }
+            .font(Desk.font(size: 12, weight: .semibold))
+            .foregroundStyle(active ? Desk.live : Desk.secondary)
+            #if os(iOS)
+            .frame(minHeight: 32)
+            #endif
+        }
+    }
+}
+
+private struct ActiveLayerLight: View {
+    @Environment(\.operatorMotionEnabled) private var motionEnabled
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        if motionEnabled && scenePhase == .active {
+            Circle().fill(Desk.live)
+                .phaseAnimator([false, true]) { light, dimmed in
+                    light.opacity(dimmed ? 0.6 : 1)
+                } animation: { _ in .easeInOut(duration: 1.5) }
+        } else {
+            Circle().fill(Desk.live)
         }
     }
 }
@@ -44,7 +148,7 @@ struct LiveComposer: View {
     @State private var problem: String?
 
     private var draft: LiveComposerDraft { navigation.liveDraft ?? LiveComposerDraft(channel: channel, store: store) }
-    private var choices: [ServiceItem] { LiveComposerDraft.presentations(for: channel, in: store.service) }
+    private var choices: [ServiceItem] { draft.presentations(in: store.service) }
     private func binding<T>(_ field: String, _ key: KeyPath<LiveComposerDraft, T>) -> Binding<T> {
         Binding(get: { draft[keyPath: key] }, set: { run("set_live_draft", [field: $0]) })
     }
@@ -98,6 +202,16 @@ struct LiveComposer: View {
                     Text("Audio plays on this device’s selected sound output.").font(.caption).foregroundStyle(Desk.secondary)
                 } else {
                     Text(channel == .announcement ? "Announcement slide" : "Choose a slide").font(.headline)
+                    if channel == .announcement {
+                        Picker("Announcement slides", selection: binding("show_all_slides", \.showAllSlides)) {
+                            Text("Announcements").tag(false)
+                            Text("All slides").tag(true)
+                        }.pickerStyle(.segmented)
+                        if choices.isEmpty && !draft.showAllSlides {
+                            Text("Choose All slides or use Play as Announcement on a slide or service item.")
+                                .font(.callout).foregroundStyle(Desk.secondary)
+                        }
+                    }
                     ForEach(choices) { item in
                         VStack(alignment: .leading, spacing: 5) {
                             Text(item.title).font(.subheadline.bold())

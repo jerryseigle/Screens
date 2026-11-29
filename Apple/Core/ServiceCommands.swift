@@ -22,10 +22,12 @@ extension PresentationCommands {
         },
         CommandDefinition("create_presentation", "Create an empty presentation at the end of its service section and select it for preparation.", [
             CommandField("title", "string", "New presentation title."),
-            CommandField("section", "string", "Service section such as Worship. Defaults to Service.", required: false), kind()
+            CommandField("section", "string", "Service section such as Worship. Defaults to Service.", required: false), kind(), announcementMode("announcement_mode")
         ], result: draftResult, draftEdit: true) { state, args in
+            let kind = ItemKind(rawValue: args.string("kind"))
             let item = ServiceItem(title: args.string("title"), section: args.string("section", default: "Service"),
-                                   kind: ItemKind(rawValue: args.string("kind")) ?? .announcement, slides: [])
+                                   kind: kind ?? .announcement, slides: [],
+                                   announcementMode: AnnouncementMode(rawValue: args.string("announcement_mode")) ?? (kind == .announcement ? .include : nil))
             state.session.appendPresentation(item)
             return ["item_id": item.id]
         },
@@ -35,15 +37,16 @@ extension PresentationCommands {
             state.session.appendPresentation(item)
             return selectedResult(state.session)
         },
-        CommandDefinition("edit_presentation", "Change the selected properties of a draft presentation.", [
+        CommandDefinition("edit_presentation", "Edit a draft presentation or mark it for Announcements while keeping its content type.", [
             itemID, CommandField("title", "string", "New presentation title.", required: false),
-            CommandField("section", "string", "Service section.", required: false), kind()
+            CommandField("section", "string", "Service section.", required: false), kind(), announcementMode("announcement_mode")
         ], result: ack, draftEdit: true) { state, args in
             let i = try state.session.itemIndex(args.string("item_id"))
             var item = state.session.service.items[i]
             item.title = args.string("title", default: item.title)
             item.section = args.string("section", default: item.section)
             item.kind = ItemKind(rawValue: args.string("kind")) ?? item.kind
+            if let mode = AnnouncementMode(rawValue: args.string("announcement_mode")) { item.announcementMode = mode }
             state.session.service.items[i] = item
             return ["ok": true]
         },

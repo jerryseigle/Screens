@@ -3,6 +3,7 @@ import Foundation
 struct ServicePlaybackPosition: Codable, Equatable {
     let serviceID: String
     let slideID: String
+    var takeID: String? = nil
 }
 
 extension StudioSession {
@@ -24,13 +25,17 @@ extension StudioSession {
         return followers
     }
 
-    mutating func takeServiceSlide(_ slideID: String) throws -> JSONRecord {
+    mutating func takeServiceSlide(_ slideID: String, forceSlide: Bool = false) throws -> JSONRecord {
         let followers = try followingOutputIndices()
         let location = try slideLocation(slideID)
         let item = service.items[location.item]
-        let cue = snapshot(item: item, slide: item.slides[location.slide], backgroundOnly: false)
-        for index in followers { outputs[index].take(cue) }
-        servicePlayback = ServicePlaybackPosition(serviceID: service.id, slideID: slideID)
+        let slide = item.slides[location.slide]
+        var cue = snapshot(item: item, slide: slide, backgroundOnly: false)
+        cue.followsServiceTiming = true
+        if forceSlide { cue.hasExplicitDestination = true }
+        let asAnnouncement = !forceSlide && item.playsAsAnnouncement(slide)
+        for index in followers { outputs[index].take(cue, asAnnouncement: asAnnouncement) }
+        servicePlayback = ServicePlaybackPosition(serviceID: service.id, slideID: slideID, takeID: cue.takeID)
         selectedItemID = item.id
         selectedSlideID = slideID
         return ["slide_id": slideID, "output_ids": followers.map { outputs[$0].id }]

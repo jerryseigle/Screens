@@ -35,12 +35,14 @@ enum ScreensSession {
 }
 
 struct OperatorRoot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: StudioStore
     @ObservedObject private var files = ServiceFiles.shared
     @ObservedObject private var router = OutputRouter.shared
 
     var body: some View {
         WorkspaceView(store: store)
+            .environment(\.operatorMotionEnabled, OperatorAppearance.shared.motionEnabled && !reduceMotion)
             #if os(iOS)
             .modifier(MobileWorkspaceToolbar(store: store))
             #endif

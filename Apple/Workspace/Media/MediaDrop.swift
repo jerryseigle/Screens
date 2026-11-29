@@ -130,7 +130,12 @@ private struct DeskDropModifier: ViewModifier {
     @State private var targeted = false
     func body(content: Content) -> some View {
         content.overlay {
-            if targeted { RoundedRectangle(cornerRadius: 6).strokeBorder(Desk.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 3])).allowsHitTesting(false) }
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Desk.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
+                .opacity(targeted ? 1 : 0)
+                .operatorFeedback(for: targeted)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }.onDrop(of: DeskDrag.accepted.map(\.identifier), isTargeted: $targeted) { providers in
             DeskMediaFiles.receive(providers, at: target, store: store)
         }
@@ -233,15 +238,14 @@ private struct SlideDropModifier: ViewModifier {
     let columns: Int?
     let preview: SlideDropPreview
     @State private var size = CGSize.zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.operatorMotionEnabled) private var motionEnabled
 
     private var slideID: String { item.slides[index].id }
 
     func body(content: Content) -> some View {
         let offset = displacement
         content
-            .offset(offset)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: offset)
+            .animation(motionEnabled ? .easeInOut(duration: 0.16) : nil) { $0.offset(offset) }
             .contentShape(Rectangle())
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
             .overlay { indicator.allowsHitTesting(false).accessibilityHidden(true) }

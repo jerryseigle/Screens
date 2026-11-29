@@ -92,8 +92,8 @@ extension StudioSession {
     /// Project the signal at the display edge. Filtering a layer never clears its source.
     func effectiveOutput(_ source: StudioOutput) -> StudioOutput {
         guard let look = source.look else { return source }
-        func styled(_ cue: LiveCue) -> LiveCue {
-            guard let id = look.effectiveThemeID(for: cue.itemKind),
+        func styled(_ cue: LiveCue, as kind: ItemKind?) -> LiveCue {
+            guard let id = look.effectiveThemeID(for: kind),
                   let theme = availablePresentationThemes.first(where: { $0.id == id }) else { return cue }
             return theme.applying(to: cue)
         }
@@ -101,7 +101,7 @@ extension StudioSession {
         if !look.visibleLayers.contains(.slide) {
             result.live?.backgroundOnly = true
         } else if let cue = source.visibleForeground {
-            result.live = styled(cue)
+            result.live = styled(cue, as: cue.itemKind)
         }
         if !look.visibleLayers.contains(.media) {
             result.channels?.media = nil
@@ -117,7 +117,7 @@ extension StudioSession {
         if !look.visibleLayers.contains(.announcement) {
             result.channels?.announcement = nil
         } else if let announcement = source.channels?.announcement {
-            result.channels?.announcement = styled(announcement)
+            result.channels?.announcement = styled(announcement, as: .announcement)
         }
         if !look.visibleLayers.contains(.stage) { result.channels?.stage = nil }
         if !look.visibleLayers.contains(.audio) { result.channels?.audio = nil }

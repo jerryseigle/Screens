@@ -209,6 +209,7 @@ final class DeskNavigation: ObservableObject {
         let fields = [
             CommandField("text", "string", "Audience message, stage direction, or overlay text.", required: false),
             CommandField("slide_id", "string", "Slide or announcement cue ID. Empty clears the choice.", required: false),
+            CommandField("show_all_slides", "boolean", "In Announcements, choose from all service slides instead of just marked slides.", required: false),
             CommandField("media_id", "string", "Media asset ID or bundled theme:<name>. Empty clears the choice.", required: false),
             CommandField("image_id", "string", "Image overlay asset ID. Empty uses corner text.", required: false),
             CommandField("audio_id", "string", "Clip ID from list_audio_clips. Empty clears the choice.", required: false),
@@ -218,6 +219,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("channel", "string", "The open live composer.", choices: LiveChannel.allCases.map(\.rawValue)),
             CommandField("audio_picker_open", "boolean", "Whether the system audio file chooser is presented."),
             CommandField("ready", "boolean", "The draft is ready to send."),
+            CommandField("available_slide_ids", "array", "Slides available in this composer in service order.", required: false, items: ["type": "string"]),
             CommandField("output_id", "string", "Display targeted by Send.", required: false)
         ])
         func snapshot(_ draft: LiveComposerDraft, store: StudioStore) -> JSONRecord {
@@ -226,7 +228,10 @@ final class DeskNavigation: ObservableObject {
             switch draft.channel {
             case .message, .stage: result["text"] = draft.text
             case .overlay: result["text"] = draft.text; result["image_id"] = draft.photoID
-            case .slide, .announcement: result["slide_id"] = draft.slideID
+            case .slide, .announcement:
+                result["slide_id"] = draft.slideID
+                result["available_slide_ids"] = draft.presentations(in: store.service).flatMap { $0.slides.map(\.id) }
+                if draft.channel == .announcement { result["show_all_slides"] = draft.showAllSlides }
             case .media: result["media_id"] = draft.mediaID
             case .audio: result["audio_id"] = draft.audioID; result["volume"] = draft.volume
             }
@@ -265,7 +270,6 @@ final class DeskNavigation: ObservableObject {
             fields.removeValue(forKey: "output_id")
             let command: String
             switch action.name {
-            case "show_slide": command = "take_service_slide"
             case "show_media": command = "play_service_media"
             case "show_output_text": command = "show_service_text"
             case "show_output_overlay_image": command = "show_service_overlay_image"

@@ -5,6 +5,7 @@ struct BroadcastBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(coordinator.state.tint).frame(width: 7, height: 7)
+                .operatorFeedback(for: coordinator.state)
             Text(coordinator.state == .offline ? "Broadcast" : coordinator.state.rawValue)
             if coordinator.recording { Label("REC", systemImage: "record.circle.fill").foregroundStyle(Desk.live) }
         }.font(.system(size: 11, weight: .semibold)).fixedSize()

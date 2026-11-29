@@ -118,7 +118,9 @@ extension StudioOutput {
             channels?.overlayText = nil
             channels?.overlayImage = nil
         case .message: channels?.message = nil
-        case .announcement: channels?.announcement = nil
+        case .announcement:
+            if announcementPlayback?.takeID == channels?.announcement?.takeID { announcementPlayback = nil }
+            channels?.announcement = nil
         case .stage: channels?.stage = nil
         case .audio: channels?.audio = nil
         }
@@ -131,6 +133,12 @@ extension StudioOutput {
         channels.clearingMedia = nil
         self.channels = channels
         live?.mediaHidden = nil
+    }
+
+    mutating func takeAnnouncement(_ cue: LiveCue) {
+        var layers = channels ?? OutputChannels()
+        layers.announcement = cue
+        channels = layers
     }
 }
 
@@ -245,24 +253,28 @@ extension PresentationCommands {
         },
         CommandDefinition(
             "show_output_slide_channel",
-            "Take an independent announcement or play just the Media assigned to a slide.",
+            "Send a slide to a specific layer on one display, overriding its usual destination. An announcement leaves primary Slide and Media untouched.",
             [
-                outputID, slideID, CommandField("channel", "string", "Channel to change.", choices: ["announcement", "media"])
+                outputID, slideID, CommandField("channel", "string", "Channel to change.", choices: ["announcement", "media", "slide"])
             ], result: ack
         ) { state, args in
+            let destination = args.string("channel")
+            if destination == "slide" {
+                try state.session.take(slideID: args.string("slide_id"), outputID: args.string("output_id"), backgroundOnly: false, forceSlide: true)
+                return ["ok": true]
+            }
             let i = try state.session.outputIndex(args.string("output_id"))
             let p = try state.session.slideLocation(args.string("slide_id"))
             let item = state.session.service.items[p.item]
-            let mediaOnly = args.string("channel") == "media"
+            let mediaOnly = destination == "media"
             let slide = item.slides[p.slide]
-            let cue = state.session.snapshot(item: item, slide: slide, backgroundOnly: mediaOnly)
+            var cue = state.session.snapshot(item: item, slide: slide, backgroundOnly: mediaOnly)
             if mediaOnly {
                 guard slide.hasAssignedMedia else { throw StudioError("This slide has no Media cue.") }
                 state.session.outputs[i].playMedia(cue, sourceSlideID: slide.id)
             } else {
-                var channels = state.session.outputs[i].channels ?? OutputChannels()
-                channels.announcement = cue
-                state.session.outputs[i].channels = channels
+                cue.hasExplicitDestination = true
+                state.session.outputs[i].takeAnnouncement(cue)
             }
             return ["ok": true]
         }
