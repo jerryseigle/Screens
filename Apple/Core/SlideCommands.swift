@@ -1,0 +1,85 @@
+import Foundation
+
+extension PresentationCommands {
+    static let slideCommands: [CommandDefinition] = [
+        CommandDefinition("add_slide", "Append a slide to a presentation, optionally with one text object. Selects the new draft slide.", [
+            itemID, CommandField("label", "string", "Slide cue label. Defaults to Slide.", required: false),
+            CommandField("text", "string", "Initial slide text. Omitting the theme leaves the Media layer untouched.", required: false), theme()
+        ], result: draftResult, draftEdit: true) { state, args in
+            let i = try state.session.itemIndex(args.string("item_id"))
+            let content = args.string("text")
+            let slide = StudioSlide(label: args.string("label", default: "Slide"), theme: SlideTheme(rawValue: args.string("theme")) ?? .aurora,
+                                    objects: content.isEmpty ? [] : [TextObject(text: content)], triggersTheme: args.raw["theme"] != nil)
+            state.session.service.items[i].slides.append(slide)
+            state.session.selectedSlideID = slide.id
+            state.session.selectedItemID = state.session.service.items[i].id
+            return selectedResult(state.session)
+        },
+        CommandDefinition("edit_slide", "Update a draft slide label or assign a built-in Media cue.", [
+            slideID, CommandField("label", "string", "Slide cue label.", required: false), theme()
+        ], result: ack, draftEdit: true) { state, args in
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            var slide = state.session.service.items[p.item].slides[p.slide]
+            slide.label = args.string("label", default: slide.label)
+            slide.theme = SlideTheme(rawValue: args.string("theme")) ?? slide.theme
+            if args.raw["theme"] != nil {
+                slide.backgroundMediaID = nil
+                slide.triggersTheme = true
+            }
+            state.session.service.items[p.item].slides[p.slide] = slide
+            return ["ok": true]
+        },
+        CommandDefinition("update_slide", "Save one complete slide edit in one undo step. Supply all text objects in their desired order. The existing live snapshot is unaffected.", [
+            slideID, CommandField("label", "string", "Slide cue label."), theme(true),
+            CommandField("media_id", "string", "Optional background photo ID. An empty string clears a photo and omission preserves it.", required: false),
+            CommandField("objects", "array", "Complete text objects with stable IDs. Supply a new unique ID for each new object.", items: textSchema)
+        ], result: ack, draftEdit: true) { state, args in
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            let objects = try StudioJSON.decode([TextObject].self, from: args.raw["objects"] ?? [])
+            var slide = state.session.service.items[p.item].slides[p.slide]
+            slide.label = args.string("label")
+            if let theme = SlideTheme(rawValue: args.string("theme")), theme != slide.theme {
+                slide.theme = theme
+                slide.triggersTheme = true
+            }
+            slide.objects = objects
+            if let mediaID = args.raw["media_id"] as? String {
+                slide.backgroundMediaID = mediaID.isEmpty ? nil : mediaID
+                if mediaID.isEmpty { slide.triggersTheme = false }
+            }
+            state.session.service.items[p.item].slides[p.slide] = slide
+            return ["ok": true]
+        },
+        CommandDefinition("delete_slide", "Remove a draft slide. Its live snapshot stays on screen until another cue is sent.",
+                          [slideID], result: ack, draftEdit: true) { state, args in
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            state.session.service.items[p.item].slides.remove(at: p.slide)
+            state.session.repairSelection()
+            return ["ok": true]
+        },
+        CommandDefinition("move_slide", "Move a draft slide within its presentation. The next live take follows the updated order.", [
+            slideID, CommandField("to_index", "integer", "Final zero-based position in this presentation.", min: 0)
+        ], result: ack, draftEdit: true) { state, args in
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            let target = args.integer("to_index", default: 0)
+            guard state.session.service.items[p.item].slides.indices.contains(target) else { throw StudioError("The destination must be in this presentation.") }
+            let slide = state.session.service.items[p.item].slides.remove(at: p.slide)
+            state.session.service.items[p.item].slides.insert(slide, at: target)
+            return ["ok": true]
+        },
+        CommandDefinition("add_text", "Add a centered text object to a draft slide and return its ID for precise editing.", [
+            slideID, CommandField("text", "string", "Initial text.")
+        ], result: objectResult, draftEdit: true) { state, args in
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            let object = TextObject(text: args.string("text"))
+            state.session.service.items[p.item].slides[p.slide].objects.append(object)
+            return ["object_id": object.id]
+        },
+        CommandDefinition("edit_text", "Change any supplied text properties. Coordinates refer to the 1920 × 1080 slide canvas. This edits the draft.",
+                          [objectID] + textFields, result: objectResult, draftEdit: true) { state, args in
+            let p = try state.session.objectLocation(args.string("object_id"))
+            try state.session.service.items[p.item].slides[p.slide].objects[p.object].applyEditorValues(args)
+            return ["object_id": args.string("object_id")]
+        }
+    ]
+}

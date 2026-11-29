@@ -1,0 +1,102 @@
+"""Verify local Apple capture and, when FFmpeg is installed, an interrupted RTMP feed."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "build" / "broadcast-tests"
+
+
+def build_driver(work):
+    subprocess.run([
+        "xcodebuild", "-project", "Screens.xcodeproj", "-scheme", "Screens",
+        "-configuration", "Debug", "-destination", f"platform=macOS,arch={os.uname().machine}",
+        "-derivedDataPath", BUILD, "-clonedSourcePackagesDirPath", ROOT / "build" / "packages",
+        "-quiet", "build",
+    ], cwd=ROOT, check=True)
+    products = BUILD / "Build/Products/Debug"
+    binaries = products / "Screens.app/Contents/MacOS"
+    driver = work / "verify"
+    architecture = os.uname().machine
+    subprocess.run([
+        "xcrun", "swiftc", "-parse-as-library", "-target", f"{architecture}-apple-macos14",
+        "-I", products, "-Xlinker", "-rpath", "-Xlinker", binaries,
+        ROOT / "Tests/Live/BroadcastChecks.swift", binaries / "Screens.debug.dylib", "-o", driver,
+    ], check=True)
+    return driver
+
+
+def receive(server, folder, name, interrupted):
+    options = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning",
+        "-listen", "1", "-analyzeduration", "200000", "-probesize", "32768",
+        "-i", f"{server}/local-check",
+    ]
+    if interrupted:
+        options.extend(["-frames:v", "120"])
+    with (folder / f"{name}.log").open("w") as log:
+        return subprocess.Popen([*options, "-c", "copy", "-y", folder / f"{name}.flv"], stderr=log)
+
+
+def verify_stream(driver, work, preset, width, reconnect=False):
+    folder = work / preset
+    folder.mkdir()
+    with socket.socket() as free_port:
+        free_port.bind(("127.0.0.1", 0))
+        port = free_port.getsockname()[1]
+    server = f"rtmp://127.0.0.1:{port}/live"
+    receiver = receive(server, folder, "first", reconnect)
+    test = None
+    try:
+        with (folder / "driver.log").open("w") as log:
+            options = [driver, folder, server, f"--resolution={preset}"]
+            if reconnect:
+                options.append("--reconnect")
+            test = subprocess.Popen(options, stdout=log, stderr=log)
+            output = "first"
+            if reconnect:
+                deadline = time.monotonic() + 28
+                while receiver.poll() is None and test.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                if receiver.poll() == 0 and test.poll() is None:
+                    output = "restored"
+                    receiver = receive(server, folder, output, False)
+            if test.wait(timeout=55):
+                raise RuntimeError((folder / "driver.log").read_text())
+        receiver.wait(timeout=8)
+        info = subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-of", "json", folder / f"{output}.flv",
+        ])
+        tracks = json.loads(info)["streams"]
+        assert any(t.get("codec_name") == "h264" and t.get("width") == width for t in tracks)
+        assert any(t.get("codec_name") == "aac" for t in tracks)
+        print(f"Verified {preset} H.264/AAC ingest" + (" and reconnection." if reconnect else "."))
+    finally:
+        for process in [test, receiver]:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="screens-capture-check-") as directory:
+        work = Path(directory)
+        driver = build_driver(work)
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            verify_stream(driver, work, "720p", 1280, reconnect=True)
+            verify_stream(driver, work, "1080p", 1920)
+            verify_stream(driver, work, "4K", 3840)
+        else:
+            subprocess.run([driver, work], check=True)
+            print("Recording passed. Install FFmpeg to run the optional local RTMP tests.")
+
+
+if __name__ == "__main__":
+    main()

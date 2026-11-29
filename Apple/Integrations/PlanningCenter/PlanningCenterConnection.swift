@@ -1,0 +1,487 @@
+import Foundation
+import Combine
+
+struct PlanningChoice: Codable, Identifiable {
+    var id: String
+    var name: String
+    var dates: String?
+
+    init(_ record: PlanningRecord) {
+        id = record.id
+        name = record.name
+        dates = record.attributes.dates
+    }
+
+    var fields: JSONRecord {
+        var result: JSONRecord = ["id": id, "name": name]
+        if let dates { result["dates"] = dates }
+        return result
+    }
+}
+
+struct PlanningPreview: Codable {
+    struct Row: Codable, Identifiable {
+        var id: String
+        var title: String
+        var section: String
+    }
+    var preview_id: String
+    var title: String
+    var items: [Row]
+}
+
+struct ScheduledService: Identifiable {
+    let id: String
+    let title: String
+    let day: String?
+    let source: String
+    var typeID: String?
+    var planID: String?
+}
+
+/// App-session credentials are established by the operator and never enter the tool registry.
+@MainActor
+final class PlanningCenterConnection: ObservableObject {
+    static let shared = PlanningCenterConnection()
+    private let defaults: UserDefaults
+    private let clientKey = "screens.planning.publicClientID"
+    let bundledClientID: String
+    @Published private(set) var publicClientID: String
+    enum SignInPhase: String { case idle, requested, signingIn, cancelled, failed }
+    @Published private(set) var browserSignIn = SignInPhase.idle
+    private var browserRequestID: UUID?
+    @Published private(set) var editingSetup = false
+    @Published private(set) var draftClientID = ""
+    @Published private(set) var showingToken = false
+    @Published private(set) var tokenReady = false
+    @Published private(set) var connectingToken = false
+    private var pendingTokenClient: PlanningCenterClient?
+
+    enum AccountPage: String { case applications, personalTokens = "personal_tokens"
+        var url: URL {
+            switch self {
+            case .applications: URL(string: "https://api.planningcenteronline.com/oauth/applications")!
+            case .personalTokens: URL(string: "https://api.planningcenteronline.com/personal_access_tokens")!
+            }
+        }
+    }
+    struct LinkRequest: Identifiable { let id = UUID(); let page: AccountPage }
+    @Published private(set) var accountLink: LinkRequest?
+    func takeAccountLink() -> URL? {
+        defer { accountLink = nil }
+        return accountLink?.page.url
+    }
+
+    // Only the native secure form supplies a credential. The command can submit it but cannot read it.
+    func stageToken(_ value: PlanningCenterClient?) {
+        pendingTokenClient = value
+        tokenReady = value != nil
+    }
+
+    init(defaults: UserDefaults = .standard,
+         bundledClientID: String = Bundle.main.object(forInfoDictionaryKey: "ScreensPlanningCenterClientID") as? String ?? "") {
+        self.defaults = defaults
+        self.bundledClientID = bundledClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        publicClientID = self.bundledClientID.isEmpty ? (defaults.string(forKey: clientKey) ?? "") : self.bundledClientID
+    }
+
+    func beginBrowserSignIn() -> UUID? {
+        guard browserSignIn == .requested, let id = browserRequestID else { return nil }
+        browserSignIn = .signingIn
+        return id
+    }
+
+    func finishBrowserSignIn(_ id: UUID, cancelled: Bool) {
+        guard browserRequestID == id else { return }
+        browserRequestID = nil
+        browserSignIn = cancelled ? .cancelled : .failed
+    }
+    enum BrowserPage: String { case connection, serviceTypes = "service_types", plans, preview }
+
+    struct Browser {
+        var page = BrowserPage.connection
+        var serviceTypes: [PlanningChoice] = []
+        var selectedType: PlanningChoice?
+        var plans: [PlanningChoice] = []
+        var cursor: String?
+        var seenCursors: Set<String> = []
+        var preview: PlanningPreview?
+    }
+    @Published private(set) var browser = Browser()
+    private var browserRevision = UUID()
+
+    @Published private(set) var connected = false
+    @Published private(set) var calendar: [ScheduledService] = []
+    private(set) var scheduleLoaded = false
+    private var client: PlanningCenterClient?
+    private var generation = UUID()
+    private var types: [String: PlanningRecord] = [:]
+    private var plans: [String: [String: PlanningRecord]] = [:]
+    private struct Preview {
+        var id: String
+        var source: ServicePlan
+        var previousImport: ServicePlan?
+        var draft: ServicePlan
+    }
+    private var previews: [Preview] = []
+
+    func connect(_ newClient: PlanningCenterClient, using store: StudioStore, browserRequest: UUID? = nil) async throws -> JSONRecord {
+        if let browserRequest, browserRequest != browserRequestID { throw CancellationError() }
+        disconnect(resetBrowser: browserRequest == nil)
+        client = newClient
+        let attempt = generation
+        do {
+            let result = try await store.performAsync("list_planning_service_types")
+            try check(attempt)
+            connected = true
+            editingSetup = false
+            showingToken = false
+            stageToken(nil)
+            browserRequestID = nil
+            browserSignIn = .idle
+            return result
+        } catch {
+            if attempt == generation { disconnect(resetBrowser: browserRequest == nil) }
+            throw error
+        }
+    }
+
+    private func disconnect(resetBrowser: Bool = true) {
+        generation = UUID()
+        browserRevision = UUID()
+        browser = Browser()
+        client = nil
+        types.removeAll()
+        plans.removeAll()
+        previews.removeAll()
+        calendar = []
+        scheduleLoaded = false
+        connected = false
+        if resetBrowser {
+            browserRequestID = nil
+            browserSignIn = .idle
+        }
+    }
+
+    private func authorized() throws -> (PlanningCenterClient, UUID) {
+        guard let client else { throw StudioError("Connect your Planning Center account in Connections first.") }
+        return (client, generation)
+    }
+
+    private func check(_ id: UUID) throws {
+        try Task.checkCancellation()
+        guard id == generation else { throw StudioError("The Planning Center connection changed. Connect and try again.") }
+    }
+
+    func serviceChoices(_ local: [ServicePlan]) -> [ScheduledService] {
+        let localIDs = Set(local.map(\.id))
+        let localChoices = local.map { ScheduledService(id: $0.id, title: $0.title, day: $0.scheduledDate, source: $0.providerName) }
+        return (localChoices + calendar.filter { !localIDs.contains($0.id) }).sorted {
+            if $0.day != $1.day { return ($0.day ?? "") < ($1.day ?? "") }
+            let order = $0.title.localizedStandardCompare($1.title)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    private func updateCalendar() {
+        calendar = plans.flatMap { key, records in records.values.map { record in
+            let name = [record.attributes.title ?? types[key]?.name ?? record.name, record.attributes.dates ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return ScheduledService(id: PlanningCenterDraft.id(serviceType: key, plan: record.id), title: name,
+                                    day: record.attributes.sortDate.map { String($0.prefix(10)) },
+                                    source: "Planning Center", typeID: key, planID: record.id)
+        }}
+    }
+
+    func registerCommands(in store: StudioStore) {
+        registerSetup(in: store)
+        let empty = CommandField.structure([])
+        let typeID = CommandField("service_type_id", "string", "ID from list_planning_service_types.")
+        let planID = CommandField("plan_id", "string", "ID from list_planning_plans for this service type.")
+        let choice = CommandField.structure([CommandField("id", "string", "Planning Center ID."),
+                                            CommandField("name", "string", "Display title."),
+                                            CommandField("dates", "string", "Scheduled service dates.", required: false)])
+        let connectionInfo = CommandField.structure([
+            CommandField("connected", "boolean", "Signed in for this session."),
+            CommandField("public_client_id", "string", "Public OAuth application ID. Empty until configured."),
+            CommandField("can_edit_client_id", "boolean", "The public ID can be set when this build has no bundled ID and the account is disconnected."),
+            CommandField("browser_sign_in", "string", "Browser sign-in activity. Check connected for the final connection state.",
+                         choices: ["idle", "requested", "signingIn", "cancelled", "failed"])
+        ])
+        store.registerNativeTool(name: "get_planning_connection", description: "Read Planning Center session status and public sign-in setup. Credentials stay with the operator.",
+                                 inputs: empty, outputSchema: connectionInfo, readOnly: true) { [self] _ in
+            ["connected": connected, "public_client_id": publicClientID,
+             "can_edit_client_id": canSetClientID, "browser_sign_in": browserSignIn.rawValue]
+        }
+        store.registerNativeTool(name: "set_planning_public_client_id", description: "Configure the public Planning Center application ID used by browser sign-in.",
+                                 inputs: CommandField.structure([CommandField("public_client_id", "string", "The registered public application ID. Never supply a client secret.")]),
+                                 outputSchema: PresentationCommands.ack) { [self] args in
+            guard canSetClientID else { throw StudioError("The public client ID cannot be changed while signing in, while connected, or in a build with a bundled ID.") }
+            let id = (args["public_client_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty else { throw StudioError("Enter a public Planning Center application ID.") }
+            defaults.set(id, forKey: clientKey)
+            publicClientID = id
+            editingSetup = false
+            draftClientID = id
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "request_planning_sign_in", description: "Open Connections and request native browser sign-in. The operator completes authorization. Poll get_planning_connection for progress.",
+                                 inputs: empty, outputSchema: PresentationCommands.ack) { [self, weak store] _ in
+            guard !connected, !connectingToken else { throw StudioError("A Planning Center connection is active.") }
+            guard !publicClientID.isEmpty else { throw StudioError("Set the public Planning Center client ID before requesting browser sign-in.") }
+            if browserSignIn != .requested && browserSignIn != .signingIn {
+                guard let store else { throw StudioError("The service workspace has closed.") }
+                try store.perform("open_workspace_view", ["view": "connections"])
+                browserRequestID = UUID()
+                browserSignIn = .requested
+            }
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "list_planning_service_types", description: "List available service types from the operator's connected Planning Center organization.",
+                                      inputs: empty, outputSchema: CommandField.structure([CommandField("service_types", "array", "Service types.", items: choice)]), readOnly: true) { [self] _ in
+            let (connection, session) = try authorized()
+            let records = try await connection.serviceTypes()
+            try check(session)
+            types = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            return ["service_types": records.map { PlanningChoice($0).fields }]
+        }
+        store.registerNativeAsyncTool(name: "list_planning_plans", description: "List plans for a service type. Use next_cursor to request another page.",
+                                      inputs: CommandField.structure([typeID, CommandField("cursor", "string", "next_cursor from the previous page.", required: false)]),
+                                      outputSchema: CommandField.structure([CommandField("plans", "array", "Plans in date order.", items: choice),
+                                        CommandField("next_cursor", "string", "Cursor for more plans.", required: false)]), readOnly: true) { [self] args in
+            let (connection, session) = try authorized()
+            let type = args["service_type_id"] as? String ?? ""
+            guard types[type] != nil else { throw StudioError("List service types before choosing a plan.") }
+            var next: URL?
+            if let cursor = args["cursor"] as? String {
+                guard let url = URL(string: cursor) else { throw StudioError("Use the cursor from the returned plan list.") }
+                next = url
+            }
+            let page = try await connection.plans(serviceType: type, next: next)
+            try check(session)
+            for record in page.data { plans[type, default: [:]][record.id] = record }
+            updateCalendar()
+            var result: JSONRecord = ["plans": page.data.map { PlanningChoice($0).fields }]
+            if let url = page.links?.next { result["next_cursor"] = url.absoluteString }
+            return result
+        }
+        store.registerNativeAsyncTool(name: "refresh_planning_schedule", description: "Read the latest page of up to 50 plans for each connected service type into the calendar. Older pages can be added using list_planning_plans. Saved plans stay available offline.", inputs: empty, outputSchema: CommandField.structure([CommandField("count","integer","Number of remote plans in the calendar.")]), readOnly: true) { [self] _ in
+            let (client, generation) = try authorized()
+            let serviceTypes = try await client.serviceTypes()
+            var refreshed: [String:[String:PlanningRecord]] = [:]
+            for serviceType in serviceTypes {
+                try check(generation)
+                let records = try await client.plans(serviceType: serviceType.id).data
+                refreshed[serviceType.id] = Dictionary(records.map { ($0.id,$0) }, uniquingKeysWith: { _, latest in latest })
+            }
+            try check(generation)
+            types = Dictionary(serviceTypes.map { ($0.id,$0) }, uniquingKeysWith: { _, latest in latest })
+            plans = refreshed
+            updateCalendar()
+            scheduleLoaded = true
+            return ["count":calendar.count]
+        }
+        let scheduledID = CommandField("service_id","string","ID from list_scheduled_services.")
+        store.registerNativeTool(name: "list_scheduled_services", description: "List the same date-ordered local and connected plans as the service arrows. Use refresh_planning_schedule to fetch remote plans.",
+                                 inputs: empty, outputSchema: PresentationCommands.wrap("services", ["type":"array", "items":CommandField.structure([
+                                    scheduledID, CommandField("title","string","Service name."), CommandField("source","string","Planning provider."),
+                                    CommandField("available_offline","boolean","Plan is saved locally."), CommandField("scheduled_date","string","Local service date.",required:false)
+                                 ])]), readOnly:true) { [self, weak store] _ in
+            guard let store else { throw StudioError("The service workspace has closed.") }
+            return ["services":serviceChoices(store.scheduledServices).map { entry -> JSONRecord in
+                var row: JSONRecord = ["service_id":entry.id,"title":entry.title,"source":entry.source,"available_offline":entry.planID == nil]
+                if let day = entry.day { row["scheduled_date"] = day }
+                return row
+            }]
+        }
+        store.registerNativeAsyncTool(name: "open_scheduled_service", description: "Open the chosen local service or fetch its Planning Center order into a new editable library copy. Existing local edits and live outputs are preserved.",
+                                      inputs: CommandField.structure([scheduledID]), outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store else { throw StudioError("The service workspace has closed.") }
+            let id = args["service_id"] as? String ?? ""
+            if store.scheduledServices.contains(where: { $0.id == id }) { return try store.perform("open_library_service", ["service_id":id]) }
+            guard let entry = calendar.first(where: { $0.id == id }), let plan = entry.planID, let type = entry.typeID else {
+                throw StudioError("Refresh the service calendar and try again.")
+            }
+            let current = store.service
+            let preview = try await store.performAsync("preview_planning_plan", ["service_type_id":type, "plan_id":plan])
+            try Task.checkCancellation()
+            guard store.service == current, let previewID = preview["preview_id"] else { throw StudioError("The selected service changed while the plan was loading. Select it again.") }
+            return try store.perform("import_planning_plan", ["preview_id":previewID])
+        }
+        let row = CommandField.structure([CommandField("id", "string", "Draft presentation ID."),
+            CommandField("title", "string", "Item title."), CommandField("section", "string", "Order-of-service section.")])
+        registerBrowser(in: store, choice: choice, previewRow: row)
+        store.registerNativeAsyncTool(name: "preview_planning_plan", description: "Fetch the plan's ordered items and prepare a draft preview. Matching locally edited slides stay attached. Previewing leaves the service and outputs untouched.",
+                                      inputs: CommandField.structure([typeID, planID]), outputSchema: CommandField.structure([
+                                        CommandField("preview_id", "string", "ID for accepting this preview."),
+                                        CommandField("title", "string", "Draft service title."), CommandField("items", "array", "Draft service order.", items: row)
+                                      ]), readOnly: true) { [self, weak store] args in
+            let (connection, session) = try authorized()
+            let type = args["service_type_id"] as? String ?? "", planID = args["plan_id"] as? String ?? ""
+            guard let serviceType = types[type], let plan = plans[type]?[planID] else { throw StudioError("List the service type's plans before requesting a preview.") }
+            let records = try await connection.planItems(serviceType: type, plan: planID)
+            try check(session)
+            guard let store else { throw StudioError("The service workspace has closed.") }
+            let libraryPlanID = PlanningCenterDraft.id(serviceType: type, plan: plan.id)
+            let matching = store.scheduledServices.first { $0.id == libraryPlanID }
+            let draft = try PlanningCenterDraft.make(serviceType: serviceType, plan: plan, records: records, matching: matching ?? store.service)
+            let preview = Preview(id: UUID().uuidString, source: store.service, previousImport: matching, draft: draft)
+            previews.append(preview)
+            if previews.count > 4, let expired = previews.firstIndex(where: { $0.id != browser.preview?.preview_id }) { previews.remove(at: expired) }
+            return ["preview_id": preview.id, "title": draft.title,
+                    "items": draft.items.map { ["id": $0.id, "title": $0.title, "section": $0.section] }]
+        }
+        store.registerNativeTool(name: "import_planning_plan", description: "Add the previewed plan to the service library or update a previous import of the same plan. Select it for editing and preserve live displays.",
+                                 inputs: CommandField.structure([CommandField("preview_id", "string", "ID from preview_planning_plan.")]),
+                                 outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store, let entry = previews.first(where: { $0.id == args["preview_id"] as? String }) else {
+                throw StudioError("Get a new Planning Center preview before importing.")
+            }
+            guard store.service == entry.source, store.scheduledServices.first(where: { $0.id == entry.draft.id }) == entry.previousImport else {
+                throw StudioError("The service changed. Preview the Planning Center plan again to use the latest edits.")
+            }
+            try store.perform("import_service", ["document": try StudioJSON.dictionary(entry.draft)])
+            previews.removeAll { $0.id == entry.id }
+            if browser.preview?.preview_id == entry.id {
+                browserRevision = UUID()
+                browser = Browser()
+            }
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "disconnect_planning_center", description: "Forget the Planning Center credentials and pending previews for this app session.",
+                                 inputs: empty, outputSchema: PresentationCommands.ack) { [self] _ in
+            disconnect()
+            stageToken(nil)
+            return ["ok": true]
+        }
+    }
+
+    private func registerSetup(in store: StudioStore) {
+        let editFields = [
+            CommandField("editing_public_id", "boolean", "Show or close public application ID setup.", required: false),
+            CommandField("public_id_draft", "string", "Public application ID being edited.", required: false),
+            CommandField("show_personal_token", "boolean", "Expand or collapse the private token form.", required: false)
+        ]
+        store.registerNativeTool(name: "get_planning_setup_form", description: "Read the public sign-in form state and whether the operator has supplied a personal token for this session.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(editFields + [
+                                    CommandField("token_ready", "boolean", "Operator-entered token fields are ready to submit."),
+                                    CommandField("connecting_token", "boolean", "An operator-entered token is being verified.")
+                                 ]), readOnly: true) { [self] _ in
+            ["editing_public_id": publicClientID.isEmpty || editingSetup, "public_id_draft": draftClientID,
+             "show_personal_token": showingToken, "token_ready": tokenReady, "connecting_token": connectingToken]
+        }
+        store.registerNativeTool(name: "set_planning_setup_form", description: "Change the public fields and disclosures in the Planning Center connection form. Use set_planning_public_client_id to save setup.",
+                                 inputs: CommandField.structure(editFields), outputSchema: PresentationCommands.ack) { [self] args in
+            guard !connected, !connectingToken else { throw StudioError("The connection form is unavailable.") }
+            if args["editing_public_id"] != nil || args["public_id_draft"] != nil {
+                guard canSetClientID else { throw StudioError("This public ID cannot be edited.") }
+                if let editing = args["editing_public_id"] as? Bool {
+                    if editing && !editingSetup { draftClientID = publicClientID }
+                    editingSetup = editing
+                }
+                if let draft = args["public_id_draft"] as? String { draftClientID = draft }
+            }
+            if let expanded = args["show_personal_token"] as? Bool { showingToken = expanded }
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "connect_planning_personal_token", description: "Connect using credentials the operator has entered into the private token form. Use get_planning_setup_form to check readiness.",
+                                      inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { [self, weak store] _ in
+            guard let store, !connected, !connectingToken, browserSignIn != .requested, browserSignIn != .signingIn,
+                  showingToken, let client = pendingTokenClient else { throw StudioError("Open the personal token form and enter the credentials in Screens first.") }
+            connectingToken = true
+            defer { connectingToken = false }
+            _ = try await connect(client, using: store)
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "open_planning_account_page", description: "Open the official Planning Center applications or personal tokens page in the operator's browser.",
+                                 inputs: CommandField.structure([CommandField("page", "string", "Account page to open.", choices: ["applications", "personal_tokens"])]),
+                                 outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store, let name = args["page"] as? String, let page = AccountPage(rawValue: name) else { throw StudioError("Choose a Planning Center account page.") }
+            try store.perform("open_workspace_view", ["view": "connections"])
+            accountLink = LinkRequest(page: page)
+            return ["ok": true]
+        }
+    }
+
+    private func registerBrowser(in store: StudioStore, choice: JSONRecord, previewRow: JSONRecord) {
+        let pages = ["connection", "service_types", "plans", "preview"]
+        let page = CommandField("page", "string", "Panel in the Planning Center workspace.", choices: pages)
+        let type = CommandField("service_type_id", "string", "ID from the displayed service types.", required: false)
+        let plan = CommandField("plan_id", "string", "Plan ID from the displayed list.", required: false)
+        let selectedPreview = CommandField.structure([
+            CommandField("preview_id", "string", "Use with import_planning_plan."),
+            CommandField("title", "string", "Draft service title."), CommandField("items", "array", "Draft service order.", items: previewRow)
+        ])
+        store.registerNativeTool(name: "get_planning_browser", description: "Read the operator's current Planning Center page, plan choices and selected import preview.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([
+                                    page, type, CommandField("service_types", "array", "Service types on this account.", items: choice),
+                                    CommandField("plans", "array", "Current list of plans.", items: choice),
+                                    CommandField("has_more", "boolean", "Another page of plans is available."),
+                                    CommandField("preview", schema: selectedPreview, required: false)
+                                 ]), readOnly: true) { [self] _ in
+            var result: JSONRecord = ["page": browser.page.rawValue, "service_types": browser.serviceTypes.map(\.fields),
+                                      "plans": browser.plans.map(\.fields), "has_more": browser.cursor != nil]
+            if let id = browser.selectedType?.id { result["service_type_id"] = id }
+            if let preview = browser.preview { result["preview"] = try StudioJSON.dictionary(preview) }
+            return result
+        }
+        store.registerNativeAsyncTool(name: "set_planning_browser", description: "Navigate the operator's Planning Center import pages. Open the connections workspace to show them. Choose plans with a service type ID, preview with a plan ID, or more_plans to append the next page.",
+                                      inputs: CommandField.structure([CommandField("page", "string", "Destination page or pagination action.", choices: pages + ["more_plans"]), type, plan]),
+                                      outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store else { throw StudioError("The service workspace has closed.") }
+            let destination = args["page"] as? String
+            if destination != "connection", !connected { throw StudioError("Connect your Planning Center account first.") }
+            let revision = UUID()
+            browserRevision = revision
+            var next = browser
+            switch destination {
+            case "connection":
+                next = Browser()
+            case "service_types":
+                let result = try await store.performAsync("list_planning_service_types")
+                next = Browser(page: .serviceTypes, serviceTypes: try StudioJSON.decode([PlanningChoice].self, from: result["service_types"] ?? []))
+            case "plans", "more_plans":
+                let typeID = args["service_type_id"] as? String ?? browser.selectedType?.id ?? ""
+                guard let record = types[typeID] else { throw StudioError("Choose a listed service type first.") }
+                let isMore = destination == "more_plans"
+                var inputs: JSONRecord = ["service_type_id": typeID]
+                if isMore {
+                    guard browser.page == .plans, browser.selectedType?.id == typeID, let cursor = browser.cursor else {
+                        throw StudioError("There are no more plans on this page.")
+                    }
+                    inputs["cursor"] = cursor
+                    next.seenCursors.insert(cursor)
+                } else if browser.page == .preview && browser.selectedType?.id == typeID {
+                    next.page = .plans
+                    next.preview = nil
+                    break
+                } else {
+                    next.plans = []
+                    next.seenCursors = []
+                }
+                let result = try await store.performAsync("list_planning_plans", inputs)
+                let rows = try StudioJSON.decode([PlanningChoice].self, from: result["plans"] ?? [])
+                var seen = Set(next.plans.map(\.id))
+                next.plans += rows.filter { seen.insert($0.id).inserted }
+                next.selectedType = PlanningChoice(record)
+                next.cursor = (result["next_cursor"] as? String).flatMap { next.seenCursors.contains($0) ? nil : $0 }
+                next.preview = nil
+                next.page = .plans
+            case "preview":
+                guard let type = browser.selectedType?.id, let plan = args["plan_id"] as? String else { throw StudioError("Choose a service type and plan first.") }
+                let result = try await store.performAsync("preview_planning_plan", ["service_type_id": type, "plan_id": plan])
+                next.preview = try StudioJSON.decode(PlanningPreview.self, from: result)
+                next.page = .preview
+            default: throw StudioError("Choose a Planning Center page.")
+            }
+            try Task.checkCancellation()
+            guard browserRevision == revision else { throw StudioError("The Planning Center page changed while loading.") }
+            browser = next
+            return ["ok": true]
+        }
+    }
+
+    private var canSetClientID: Bool {
+        bundledClientID.isEmpty && !connected && !connectingToken && browserSignIn != .requested && browserSignIn != .signingIn
+    }
+}

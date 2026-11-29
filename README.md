@@ -1,0 +1,82 @@
+# Screens
+
+Screens is native church presentation software from Create It for Church. The first build runs on Mac, iPhone and iPad. It opens with a sample Sunday service so an operator can try the workflow immediately.
+
+## Run the Apple app
+
+1. Open `Screens.xcodeproj` in Xcode and choose the **Screens** scheme.
+2. Select **My Mac**, an iPhone simulator or an iPad simulator. Choose **Product → Run**.
+3. To run on your own iPhone or iPad, select your device and choose your development team under **Signing & Capabilities**.
+
+The deployment targets are macOS 14 and iOS/iPadOS 17 or later. A build from the command line on Mac is also available.
+
+```sh
+xcodebuild -project Screens.xcodeproj -scheme Screens -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/mac build
+open build/mac/Build/Products/Debug/Screens.app
+```
+
+## Run a service
+
+Open **Service** to work through the current order. The arrows next to the service date move between plans. Use the plus at the top of the sidebar to schedule a service and **Add service item** to add a song or presentation to it. **Library** holds saved presentations and services. You can drag a presentation into the service and reorder its items.
+
+In **Run**, choose the target display beside **Next**. Click or tap any slide to put it on that display immediately. **Next** advances one slide. Use the arrow on the button to assign a different action, including returning to the first slide of the current item or taking the next service item. The service list marks the live item and the next item with **Live** and **Next**. The panel on the right previews each output. Its window button opens a preview or sends the output to a connected display. On iPhone, the bottom tabs switch between the service, slides and displays. On Mac, Escape leaves a full-screen audience window.
+
+The row beside **Next** shows which layers are active on the named display. Red means you can click once to clear that layer. Gray means the layer is empty and its button is disabled. Clearing **Slide** takes the lyrics down while the media and church logo continue. **Clear All** clears every layer on the selected display, including audio. To prepare a message, logo, audio clip or other content, open the content menu beneath that display’s preview and choose **Prepare content**.
+
+Use the grid or list button to change how you see the cues. A desktop-sized slide pane starts with three previews across. Drag the thumbnail slider to the right to enlarge the previews and their contents. A wide pane gives five, four, three and two columns a quarter of the slider each. A narrower pane splits the slider evenly among the column counts that fit. The largest size shows two previews across. Choose **Reset thumbnail size** in **Slide view options** to return to the starting size.
+
+The footer has independent **Slide** and **Media** transition controls. Choose a cut for an immediate change or a dissolve for a blend. Open the gallery to choose from 21 effects, set the duration, and choose a direction for effects that move across the screen. Use **Preview** to play the change or drag across the picture to inspect a particular moment. Star and name a favorite to recall its exact settings.
+
+The presentation header opens its own transition settings. Right-click a slide on Mac or touch and hold it on iPhone or iPad for **Slide transitions**. Leave **Use default** selected to follow the parent settings. Clearing **Media** by itself plays its transition out. **Clear All** cuts immediately, including during a media fade.
+
+## Design slides and place media
+
+**Edit** opens the slide canvas in the center of the workspace. Select a slide from the thumbnail strip below it. Add text, photos and shapes, move them on the canvas, set their exact position and size, arrange or group them, and set entrance animation. The inspector includes stage notes and adds chords for songs. Editing a slide preserves the version the audience is seeing until you send the edit live.
+
+Open **Media** and click an image or movie to play it on the selected display. To attach it to a cue for later, drag it onto that slide, or use the asset’s assignment action. Dropping it in the add-slides area creates a slide. If slide 1 holds a movie and slides 2–5 hold only text, clicking slide 3 first leaves the display’s current media alone. Clicking slide 1 starts the movie. Taking slide 3 after that keeps the same movie playing. Clearing **Media** removes it until the operator triggers media again.
+
+Screens embeds JPEG and PNG images up to 12 MiB and MOV and MP4 clips up to 64 MiB in the portable `.screens` service. Media clips play silently. Choose **Audio** under **Prepare content** to play a separate audio clip. Older service files stored a built-in color or design on every slide. When opening those files, Screens treats the first of consecutive matching designs within a presentation as the media cue and keeps explicitly attached files.
+
+Drafts save automatically. Use the workspace menu to export a service to another Apple device, or drop a `.screens` file into the sidebar to open it.
+
+## Bring in service content
+
+- **Bible** looks up passages in the bundled 66-book World English Bible, Protestant Edition, and lets you add a passage to your draft. Internet access is optional for this workflow. The publisher notice is bundled with the text.
+- **Import lyrics** accepts pasted lyrics or a plain-text lyric sheet, including SongSelect text exports. Review the slides and supplied credits before adding them. The import preserves the song's CCLI number and the church's license number separately, and can add an editable credits slide.
+- **Connections** offers browser sign-in to Planning Center Services. For your build, register a public Planning Center application with redirect address `church.createit.screens://planning-center/authorized`. Enter its public client ID in Connections or set `SCREENS_PLANNING_CENTER_CLIENT_ID` when building. A church operator can then sign in, review a plan and import it. Matching items retain their prepared slides on reimport. The private build can also connect with a personal access token. Credentials last for the connected session. MultiTracks and Loop Community are planned sources. [Planning Center authentication](https://api.planningcenteronline.com/docs/overview/authentication)
+
+## Stream or record a display
+
+Open **Broadcast Studio** from the broadcast indicator or workspace menu. Choose a display, 720p, 1080p or 4K resolution, frame rate, bitrate and audio source. For a stream, enter the destination’s RTMP or RTMPS server address and stream key. Streaming and recording have separate start and stop controls. The key stays in memory. Choose the system microphone or mixer for a room feed, or use the selected display’s audio.
+
+The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The studio shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings** on Mac and **Documents/Screens Recordings** in the app on iPhone and iPad.
+
+## Connect a chatbot
+
+On Mac, use the assistant control in the workspace to choose an installed chat app. Screens can launch it and arrange the two windows side by side when macOS Accessibility permission is granted.
+
+For direct control, open **Assistant settings**, enable the local connection, and copy the displayed configuration into a chatbot that supports local MCP servers. Keep Screens open. The connection works through a private socket on the Mac, using the operator's account. The chatbot discovers commands directly from Screens. It can read the service, prepare slides and route content to individual displays. Its own account and usage rules apply.
+
+You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Appearance** in the workspace menu to change the same colors, sizing, and typeface by hand. These settings belong to the operator's device.
+
+On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
+
+## Verify a change
+
+Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
+
+On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
+
+To check a change to the Mac command catalog, capture it from each build being compared. The output is generated using the same registrations that the operator session uses.
+
+```sh
+build/mac/Build/Products/Debug/Screens.app/Contents/MacOS/Screens --list-commands > /tmp/screens-after.json
+python3 Scripts/compare-commands.py /tmp/screens-before.json /tmp/screens-after.json --native-sources Apple
+```
+
+Live SongSelect sign-in, automatic copyright reporting, additional platform implementations and advanced production hardware workflows remain future work. The [ProPresenter feature comparison](docs/propresenter-capabilities.md) tracks the broader scope.
+
+## License
+
+Screens is free to use and its source is public under the [Screens Source-Available License 1.0](LICENSE). You may study and modify the app. If you distribute it, offer network access to it, or put a modified version or software incorporating covered Screens code into use, publish the corresponding source under the same license. The license prohibits resale and charging for access to Screens or covered versions. Third-party components retain their own terms. See the [third-party notices](Apple/Resources/ThirdPartyNotices.txt) and the [World English Bible notice](Apple/Integrations/Scripture/WorldEnglishBible-Notice.html).

@@ -1,0 +1,157 @@
+import SwiftUI
+#if os(macOS)
+import AppKit
+import ApplicationServices
+import UniformTypeIdentifiers
+#endif
+
+struct AssistantSettingsView: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var chat = ChatAppSettings.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.deskClose) private var deskClose
+    private func finish() { if let deskClose { deskClose() } else { dismiss() } }
+    #if os(macOS)
+    @ObservedObject private var bridge = AssistantBridge.shared
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Label("Assistant", systemImage: "sparkles").font(.title2.weight(.semibold))
+                Spacer()
+                Button("Done") { finish() }.keyboardShortcut(.cancelAction)
+            }
+            #if os(macOS)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Chat app").font(.headline)
+                HStack {
+                    Button(chat.name.isEmpty ? "Choose an installed app…" : chat.name) { run("choose_chat_app") }
+                    Button("Open") { run("open_chat_app", closeOnSuccess: true) }
+                        .disabled(chat.app.isEmpty)
+                    Spacer()
+                }
+                Toggle("Arrange windows side by side", isOn: Binding(get: { chat.arrange }, set: { run("set_chat_app", ["arrange": $0]) }))
+                if chat.arrange {
+                    Text("Allow Screens in System Settings → Privacy & Security → Accessibility to position the two windows.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let message = bridge.launchMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 9) {
+                Toggle("Allow local assistant control", isOn: Binding(get: { bridge.isEnabled }, set: { run("set_local_assistant_control", ["enabled": $0]) }))
+                    .font(.headline)
+                Text("Compatible apps running under your Mac account can read this service, edit slides and change live displays while this is on.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if bridge.isEnabled {
+                    Label(bridge.clientCount == 0 ? "Waiting for a local client" : "Local clients connected: \(bridge.clientCount)",
+                          systemImage: "circle.fill").font(.caption).foregroundStyle(bridge.clientCount == 0 ? Color.secondary : .green)
+                    Text("Add this configuration to a chatbot that supports local MCP servers. Reconnect the client with Screens open.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button(bridge.configurationCopied ? "Copied" : "Copy MCP configuration") { run("copy_assistant_configuration") }
+                }
+                if let problem = bridge.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            }
+            #else
+            Picker("Chat app", selection: Binding(get: { chat.app }, set: { run("set_chat_app", ["name": $0]) })) {
+                Text("ChatGPT").tag("ChatGPT")
+                Text("Claude").tag("Claude")
+            }
+            .pickerStyle(.segmented)
+            Button("Open \(chat.name)") { run("open_chat_app") }.buttonStyle(.borderedProminent)
+            Text("The link opens in the app or browser. Local chatbot control is available in Screens for Mac.")
+                .font(.callout).foregroundStyle(.secondary)
+            #endif
+        }
+        .padding(24)
+        #if os(macOS)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onAppear { bridge.start(store: store) }
+        #endif
+    }
+
+    private func run(_ name: String, _ args: JSONRecord = [:], closeOnSuccess: Bool = false) {
+        Task {
+            do {
+                try await store.performAsync(name, args)
+                if closeOnSuccess { finish() }
+            } catch { ServiceFiles.shared.issue = error.localizedDescription }
+        }
+    }
+}
+
+struct AssistantLaunchButton: View {
+    let store: StudioStore
+    var openSettings: () -> Void
+    @ObservedObject private var chat = ChatAppSettings.shared
+
+    var body: some View {
+        Button {
+            guard !chat.app.isEmpty else { openSettings(); return }
+            Task {
+                do { try await store.performAsync("open_chat_app") }
+                catch {
+                    #if os(macOS)
+                    AssistantBridge.shared.launchMessage = error.localizedDescription
+                    #endif
+                    openSettings()
+                }
+            }
+        } label: { Label(chat.name.isEmpty ? "Choose Chat App…" : "Open \(chat.name)", systemImage: "sparkles") }
+    }
+}
+
+#if os(macOS)
+@MainActor
+enum MacAssistantLauncher {
+    static func open(path: String, arrange: Bool, completion: @escaping @MainActor (String?) -> Void) {
+        guard FileManager.default.fileExists(atPath: path) else {
+            completion("Choose the app again. Its saved location has changed.")
+            return
+        }
+        let window = NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow
+        let canArrange = arrange && AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init()) { app, error in
+            DispatchQueue.main.async {
+                guard let app else { completion(error?.localizedDescription ?? "The chat app could not be opened."); return }
+                if canArrange, let window {
+                    Task { @MainActor in
+                        let arranged = await AssistantWindowLayout.arrange(window, beside: app)
+                        completion(arranged ? nil : "The app opened. Open a resizable window in each app to arrange them together.")
+                    }
+                } else if arrange {
+                    completion("The app opened. After allowing Accessibility access, choose Open again to arrange the windows.")
+                } else { completion(nil) }
+            }
+        }
+    }
+}
+
+@MainActor
+private enum AssistantWindowLayout {
+    static func arrange(_ operatorWindow: NSWindow, beside app: NSRunningApplication) async -> Bool {
+        guard !operatorWindow.styleMask.contains(.fullScreen), let screen = operatorWindow.screen,
+              let primary = NSScreen.screens.first, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return false }
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        let area = screen.visibleFrame
+        let split = max(operatorWindow.minSize.width, floor(area.width * 0.65))
+        guard area.width - split >= 320 else { return false }
+        for _ in 0..<12 {
+            var windows: CFTypeRef?
+            if AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &windows) == .success,
+               let target = (windows as? [AXUIElement])?.first {
+                var size = CGSize(width: area.width - split, height: area.height)
+                var point = CGPoint(x: area.minX + split, y: primary.frame.maxY - area.maxY)
+                guard let s = AXValueCreate(.cgSize, &size), let p = AXValueCreate(.cgPoint, &point),
+                      AXUIElementSetAttributeValue(target, kAXSizeAttribute as CFString, s) == .success,
+                      AXUIElementSetAttributeValue(target, kAXPositionAttribute as CFString, p) == .success else { return false }
+                operatorWindow.setFrame(CGRect(x: area.minX, y: area.minY, width: split, height: area.height), display: true, animate: true)
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        return false
+    }
+}
+#endif

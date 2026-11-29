@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// Used by the display thumbnails, audience windows and video capture. Overlays belong to the output.
+struct LiveProgramView: View {
+    let output: StudioOutput
+    var animate = true
+    var captureMoment: CaptureMoment?
+
+    var body: some View {
+        Color.black.aspectRatio(16.0 / 9, contentMode: .fit).overlay {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack {
+                    if let frame = captureMoment {
+                        frame.content(at: frame.time)
+                    } else if animate {
+                        LiveTransitionLayers(output: output, size: geometry.size)
+                    } else {
+                        if let cue = output.visibleMedia { cueView(cue, backgroundOnly: true) }
+                        if let cue = output.visibleForeground { foreground(cue) }
+                        if let announcement = output.channels?.announcement { cueView(announcement, backgroundOnly: false) }
+                    }
+                    if let photo = output.channels?.overlayImage {
+                        MediaBackdrop(asset: photo, matte: false, fitContents: true)
+                            .aspectRatio(16.0 / 9, contentMode: .fit)
+                            .frame(width: width * 0.20)
+                            .padding(width * 0.035)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    } else if let text = output.channels?.overlayText {
+                        Text(text).font(.system(size: width * 0.036, weight: .bold))
+                            .foregroundStyle(.white).shadow(radius: width * 0.005)
+                            .padding(width * 0.035)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    }
+                    VStack(spacing: width * 0.012) {
+                        Spacer()
+                        if let message = output.channels?.message { banner(message, width: width, color: .white) }
+                        if let stage = output.channels?.stage { banner(stage, width: width, color: .yellow) }
+                    }.padding(width * 0.032)
+                }.frame(width: geometry.size.width, height: geometry.size.height)
+            }
+        }.clipped()
+            .environment(\.playsDeskMedia, true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(output.channels?.announcement?.slide.text ?? output.visibleForeground?.slide.text ?? output.contentSummary)
+    }
+
+    private func foreground(_ cue: LiveCue) -> some View {
+        SlideCanvas(slide: cue.slide, animate: animate, hideBackdrop: true)
+            .environment(\.slideObjectMedia, cue.objectMedia ?? [])
+            .environment(\.mediaPlaybackID, cue.takeID)
+    }
+    private func cueView(_ cue: LiveCue, backgroundOnly: Bool) -> some View {
+        SlideCanvas(slide: cue.slide, media: cue.backgroundMedia, backgroundOnly: backgroundOnly, animate: animate)
+            .environment(\.slideObjectMedia, cue.objectMedia ?? [])
+            .environment(\.mediaPlaybackID, cue.takeID)
+    }
+    private func banner(_ text: String, width: CGFloat, color: Color) -> some View {
+        Text(text).font(.system(size: width * 0.039, weight: .semibold))
+            .multilineTextAlignment(.center).foregroundStyle(color)
+            .padding(.vertical, width * 0.011).padding(.horizontal, width * 0.025)
+            .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: width * 0.012))
+    }
+}

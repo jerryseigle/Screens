@@ -1,0 +1,158 @@
+import AVFoundation
+import SwiftUI
+
+enum FeedSize: String, CaseIterable, Codable {
+    case hd = "720p"
+    case fullHD = "1080p"
+    case ultraHD = "4K"
+    var width: Int {
+        switch self {
+        case .hd: 1280
+        case .fullHD: 1920
+        case .ultraHD: 3840
+        }
+    }
+    var height: Int { width * 9 / 16 }
+    var size: CGSize { CGSize(width: width, height: height) }
+}
+
+@MainActor
+final class FeedCapture {
+    let size: FeedSize
+    private let pool: CVPixelBufferPool
+    private var lastOutput: StudioOutput?
+    private var cached: CVPixelBuffer?
+    private var moment = CaptureMoment()
+    private var lastFrameWasChanging = false
+
+    init(size: FeedSize) throws {
+        self.size = size
+        let attributes: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: size.width, kCVPixelBufferHeightKey as String: size.height,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+        ]
+        var created: CVPixelBufferPool?
+        guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &created) == kCVReturnSuccess, let created else {
+            throw StudioError("The requested capture size is unavailable.")
+        }
+        pool = created
+    }
+
+    func image(for output: StudioOutput) -> CVPixelBuffer? {
+        let movie =
+            output.visibleMedia?.backgroundMedia?.mimeType.hasPrefix("video/") == true
+            || output.channels?.announcement?.backgroundMedia?.mimeType.hasPrefix("video/") == true
+        moment.update(output, size: size.size)
+        let changing = moment.changing
+        defer { lastFrameWasChanging = changing }
+        if !movie, !changing, !lastFrameWasChanging, let cached, lastOutput == output { return cached }
+        var pixelBuffer: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess, let pixelBuffer else {
+            return nil
+        }
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        let bitmap = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard
+            let context = CGContext(
+                data: CVPixelBufferGetBaseAddress(pixelBuffer), width: size.width, height: size.height,
+                bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: bitmap)
+        else { return nil }
+        let canvas = LiveProgramView(output: output, animate: false, captureMoment: moment)
+            .environment(\.capturesDeskMedia, true).frame(width: CGFloat(size.width), height: CGFloat(size.height))
+        let renderer = ImageRenderer(content: canvas)
+        renderer.proposedSize = ProposedViewSize(size.size)
+        renderer.isOpaque = true
+        renderer.render { _, draw in draw(context) }
+        cached = pixelBuffer
+        lastOutput = output
+        return pixelBuffer
+    }
+
+    func videoSample(_ image: CVPixelBuffer, at time: CMTime, fps: Int) -> CMSampleBuffer? {
+        var format: CMVideoFormatDescription?
+        guard
+            CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &format)
+                == noErr,
+            let format
+        else { return nil }
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: Int32(fps)), presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        let result = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: nil, imageBuffer: image, formatDescription: format,
+            sampleTiming: &timing, sampleBufferOut: &sample)
+        return result == noErr ? sample : nil
+    }
+}
+
+/// All writer access is serialized by the coordinator on the main actor. Compression runs in AVFoundation.
+@MainActor
+final class FeedRecording {
+    let file: URL
+    let start: CMTime
+    private let writer: AVAssetWriter
+    private let video: AVAssetWriterInput
+    private let audio: AVAssetWriterInput?
+    private(set) var frameCount = 0
+    var error: Error? { writer.error }
+
+    init(file: URL, size: FeedSize, fps: Int, rate: Int, microphone: Bool) throws {
+        self.file = file
+        writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        video = AVAssetWriterInput(
+            mediaType: .video,
+            outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
+                AVVideoCompressionPropertiesKey: [
+                    AVVideoAverageBitRateKey: rate, AVVideoExpectedSourceFrameRateKey: fps,
+                    AVVideoMaxKeyFrameIntervalKey: fps * 2, AVVideoAllowFrameReorderingKey: false
+                ]
+            ])
+        video.expectsMediaDataInRealTime = true
+        guard writer.canAdd(video) else { throw StudioError("The video encoder does not support this preset.") }
+        writer.add(video)
+        if microphone {
+            let track = AVAssetWriterInput(
+                mediaType: .audio,
+                outputSettings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1,
+                    AVEncoderBitRateKey: 96000
+                ])
+            track.expectsMediaDataInRealTime = true
+            guard writer.canAdd(track) else { throw StudioError("The audio encoder is unavailable.") }
+            writer.add(track)
+            audio = track
+        } else {
+            audio = nil
+        }
+        guard writer.startWriting() else { throw writer.error ?? StudioError("Recording could not start.") }
+        start = CMClockGetTime(CMClockGetHostTimeClock())
+        writer.startSession(atSourceTime: start)
+    }
+    func append(_ sample: CMSampleBuffer) -> Bool {
+        guard writer.status == .writing, sample.presentationTimeStamp >= start else { return false }
+        if sample.formatDescription?.mediaType == .audio {
+            guard let audio, audio.isReadyForMoreMediaData else { return false }
+            return audio.append(sample)
+        }
+        guard video.isReadyForMoreMediaData, video.append(sample) else { return false }
+        frameCount += 1
+        return true
+    }
+    func finish() async throws {
+        guard writer.status == .writing else { throw writer.error ?? StudioError("The recording stopped unexpectedly.") }
+        guard frameCount > 0 else {
+            writer.cancelWriting()
+            throw StudioError("No video frames were recorded.")
+        }
+        writer.endSession(atSourceTime: CMClockGetTime(CMClockGetHostTimeClock()))
+        video.markAsFinished()
+        audio?.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? StudioError("Could not finish saving this recording.") }
+    }
+}

@@ -1,0 +1,197 @@
+import Foundation
+import Combine
+
+struct DraftCheckpoint: Equatable {
+    let service: ServicePlan
+    let archivedServices: [ServicePlan]?
+    let savedPresentations: [LibraryPresentation]?
+    let selectedItemID: String?
+    let selectedSlideID: String?
+
+    init(_ session: StudioSession) {
+        service = session.service
+        archivedServices = session.archivedServices
+        savedPresentations = session.savedPresentations
+        selectedItemID = session.selectedItemID
+        selectedSlideID = session.selectedSlideID
+    }
+}
+
+struct CommandState {
+    var session: StudioSession
+    var undo: [DraftCheckpoint] = []
+    var redo: [DraftCheckpoint] = []
+
+    mutating func restore(_ checkpoint: DraftCheckpoint) {
+        session.service = checkpoint.service
+        session.archivedServices = checkpoint.archivedServices
+        session.savedPresentations = checkpoint.savedPresentations
+        session.selectedItemID = checkpoint.selectedItemID
+        session.selectedSlideID = checkpoint.selectedSlideID
+        session.repairSelection()
+    }
+}
+
+/// Keeps native actions and MCP calls on the same serial executor.
+@MainActor
+final class StudioStore: ObservableObject {
+    @Published private var state: CommandState
+    let recoveryMessage: String?
+    private let storageURL: URL?
+    private let writeBlocked: Bool
+    private enum NativeHandler {
+        case immediate((JSONRecord) throws -> JSONRecord)
+        case asynchronous((JSONRecord) async throws -> JSONRecord)
+    }
+    private struct NativeTool {
+        var metadata: JSONRecord
+        var inputs: JSONRecord
+        var handler: NativeHandler
+    }
+    private var nativeTools: [String: NativeTool] = [:]
+
+    static var defaultStorageURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Create It for Church/Screens/session-v1.json")
+    }
+
+    convenience init() { self.init(storageURL: Self.defaultStorageURL) }
+
+    /// A nil URL creates an isolated session for previews and tests.
+    init(storageURL: URL?) {
+        self.storageURL = storageURL
+        var session = StudioSession.sample
+        var recovery: String?
+        var blocked = false
+        if let url = storageURL, FileManager.default.fileExists(atPath: url.path) {
+            do {
+                let loaded = try JSONDecoder().decode(StudioSession.self, from: Data(contentsOf: url))
+                try loaded.service.validate()
+                try loaded.validateServiceLibrary()
+                var ids = Set<String>()
+                guard !loaded.outputs.isEmpty, loaded.outputs.allSatisfy({
+                    !$0.id.isEmpty && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ids.insert($0.id).inserted
+                }) else { throw StudioError("The saved display setup is invalid.") }
+                session = loaded.persisted()
+                session.repairSelection()
+            } catch {
+                // Preserve the unreadable file before allowing an edit to replace the autosave.
+                let backup = url.deletingLastPathComponent().appendingPathComponent("recovery-\(UUID().uuidString).json")
+                do {
+                    try FileManager.default.copyItem(at: url, to: backup)
+                    recovery = "The saved service could not be opened. A recovery copy is in \(backup.path)."
+                } catch {
+                    blocked = true
+                    recovery = "Screens could not read or back up the saved service at \(url.path)."
+                }
+            }
+        }
+        recoveryMessage = recovery
+        writeBlocked = blocked
+        state = CommandState(session: session)
+    }
+
+    func markPlayingAudio(_ clip: String?, outputID: String) throws {
+        let index = try state.session.outputIndex(outputID)
+        var channels = state.session.outputs[index].channels ?? OutputChannels()
+        channels.audio = clip
+        state.session.outputs[index].channels = channels
+    }
+
+    var service: ServicePlan { state.session.service }
+    var scheduledServices: [ServicePlan] { state.session.scheduledServices }
+    var savedPresentations: [LibraryPresentation] { state.session.savedPresentations ?? [] }
+    var outputs: [StudioOutput] { state.session.outputs }
+    var outputChanges: AnyPublisher<[StudioOutput], Never> {
+        $state.map(\.session.outputs).eraseToAnyPublisher()
+    }
+    var selectedItem: ServiceItem? { service.items.first { $0.id == state.session.selectedItemID } }
+    var selectedSlide: StudioSlide? { selectedItem?.slides.first { $0.id == state.session.selectedSlideID } }
+    var selectedOutput: StudioOutput? { outputs.first { $0.id == state.session.selectedOutputID } }
+    func media(for slide: StudioSlide) -> MediaAsset? {
+        guard let id = slide.backgroundMediaID else { return nil }
+        return service.media.first { $0.id == id }
+    }
+    var canUndo: Bool { !state.undo.isEmpty }
+    var canRedo: Bool { !state.redo.isEmpty }
+    var tools: [[String: Any]] {
+        PresentationCommands.all.map(\.tool) + nativeTools.keys.sorted().compactMap { nativeTools[$0]?.metadata }
+    }
+
+    func hasCommand(_ name: String) -> Bool {
+        PresentationCommands.named[name] != nil || nativeTools[name] != nil
+    }
+
+    /// Platform coordinators register handlers for actions such as opening a physical audience window.
+    func registerNativeTool(name: String, description: String, inputs: JSONRecord,
+                            outputSchema: JSONRecord = ["type": "object"], readOnly: Bool = false,
+                            handler: @escaping (JSONRecord) throws -> JSONRecord) {
+        register(name: name, description: description, inputs: inputs, result: outputSchema, readOnly: readOnly, handler: .immediate(handler))
+    }
+
+    func registerNativeAsyncTool(name: String, description: String, inputs: JSONRecord,
+                                 outputSchema: JSONRecord = ["type": "object"], readOnly: Bool = false,
+                                 handler: @escaping (JSONRecord) async throws -> JSONRecord) {
+        register(name: name, description: description, inputs: inputs, result: outputSchema, readOnly: readOnly, handler: .asynchronous(handler))
+    }
+
+    private func register(name: String, description: String, inputs: JSONRecord, result: JSONRecord, readOnly: Bool, handler: NativeHandler) {
+        precondition(PresentationCommands.named[name] == nil && nativeTools[name] == nil, "Duplicate tool registration: \(name)")
+        let metadata: JSONRecord = ["name": name, "description": description, "inputSchema": inputs,
+                                    "outputSchema": result, "annotations": ["readOnlyHint": readOnly]]
+        nativeTools[name] = NativeTool(metadata: metadata, inputs: inputs, handler: handler)
+    }
+
+    /// Async providers suspend while reading the network. Local service edits remain atomic.
+    @discardableResult
+    func performAsync(_ name: String, _ args: JSONRecord = [:]) async throws -> JSONRecord {
+        if let native = nativeTools[name], case let .asynchronous(handle) = native.handler {
+            try CommandValidation.validate(args, schema: native.inputs, key: name)
+            return try await handle(args)
+        }
+        return try perform(name, args)
+    }
+
+    @discardableResult
+    func perform(_ name: String, _ args: [String: Any] = [:]) throws -> [String: Any] {
+        if let native = nativeTools[name] {
+            try CommandValidation.validate(args, schema: native.inputs, key: name)
+            guard case let .immediate(handle) = native.handler else {
+                throw StudioError("Use asynchronous dispatch for \(name).")
+            }
+            return try handle(args)
+        }
+        guard let command = PresentationCommands.named[name] else {
+            throw StudioError("Unknown Screens command: \(name).")
+        }
+        let values = try command.validate(args)
+        var next = state
+        let result = try command.handle(&next, values)
+        if command.readOnly { return result }
+        let serviceChanged = next.session.service != state.session.service
+        let libraryChanged = next.session.archivedServices != state.session.archivedServices
+            || next.session.savedPresentations != state.session.savedPresentations
+        if command.draftEdit, serviceChanged || libraryChanged {
+            if serviceChanged { try next.session.service.validate(previousMedia: state.session.service.media) }
+            next.undo.append(DraftCheckpoint(state.session))
+            if next.undo.count > 64 { next.undo.removeFirst() }
+            next.redo.removeAll()
+        }
+        guard next.session != state.session || next.undo != state.undo || next.redo != state.redo else { return result }
+        let outputSetupChanged = !next.session.outputs.elementsEqual(state.session.outputs) {
+            $0.id == $1.id && $0.name == $1.name
+        }
+        // Taking a live cue or browsing drafts should never block on writing a photo library.
+        if (serviceChanged || libraryChanged || outputSetupChanged), let url = storageURL {
+            guard !writeBlocked else { throw StudioError(recoveryMessage ?? "The saved service is unavailable.") }
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(next.session.persisted()).write(to: url, options: .atomic)
+            } catch {
+                throw StudioError("Screens could not save the service. \(error.localizedDescription)")
+            }
+        }
+        state = next
+        return result
+    }
+}

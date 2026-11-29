@@ -1,0 +1,471 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum EditorInspectorPage: String, CaseIterable {
+    case layers = "Layers", format = "Format", notes = "Stage notes", chords = "Chords"
+
+    var symbol: String {
+        switch self {
+        case .layers: return "square.3.layers.3d"
+        case .format: return "slider.horizontal.3"
+        case .notes: return "note.text"
+        case .chords: return "music.note.list"
+        }
+    }
+}
+
+struct EditorInspector: View {
+    @ObservedObject var store: StudioStore
+    let item: ServiceItem
+    let slide: StudioSlide
+    let selected: SlideObject?
+    @Binding var selection: String?
+    @Binding var page: EditorInspectorPage
+    @Binding var arranging: Bool
+    @Binding var arrangeIDs: Set<String>
+    let run: DeskRun
+    let selectNew: (String, JSONRecord) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 17) {
+                    ForEach(EditorInspectorPage.allCases.filter { $0 != .chords || item.kind == .song }, id: \.self) { tab in
+                        Button {
+                            page = tab
+                        } label: {
+                            Label(tab.rawValue, systemImage: tab.symbol)
+                                .font(.system(size: 12, weight: page == tab ? .bold : .medium))
+                                .foregroundStyle(page == tab ? Desk.primary : Desk.secondary)
+                                .fixedSize().frame(height: 34)
+                                .overlay(alignment: .bottom) {
+                                    if page == tab { Capsule().fill(Desk.accent).frame(height: 2) }
+                                }
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(page == tab ? .isSelected : [])
+                        .accessibilityIdentifier("editor-tab-" + tab.rawValue)
+                    }
+                }.padding(.horizontal, 14)
+            }.scrollIndicators(.hidden).background(Desk.panel)
+            DeskRule()
+            switch page {
+            case .layers:
+                layers
+            case .format:
+                ScrollView {
+                    if let selected {
+                        EditorObjectFormat(store: store, object: selected, media: store.service.media, run: run) { fields in
+                            run("edit_slide_object", fields.merging(["object_id": selected.id]) { _, id in id })
+                        }.id(selected.id).padding(12)
+                    } else { slideProperties }
+                }
+            case .notes, .chords:
+                EditorStageNotes(store: store, slide: slide, chord: page == .chords, run: run)
+                    .id(slide.id + page.rawValue)
+
+            }
+        }.background(Desk.canvas)
+    }
+
+    private var layers: some View {
+        ScrollView {
+            VStack(spacing: 2) {
+                let objects = slide.objects.sorted { $0.z < $1.z }
+                if !objects.isEmpty {
+                    HStack {
+                        Button {
+                            arranging.toggle()
+                        } label: {
+                            Label(arranging ? "Finish arrangement" : "Arrange", systemImage: "align.horizontal.center")
+                        }.buttonStyle(.plain).foregroundStyle(arranging ? Desk.accent : Desk.secondary)
+                        if arranging {
+                            Menu("Align or distribute") {
+                                ForEach(ObjectArrangement.allCases, id: \.self) { mode in
+                                    Button(mode.name) {
+                                        run("arrange_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs), "mode": mode.rawValue])
+                                    }.disabled(arrangeIDs.count < mode.minimumObjects)
+                                }
+                            }.fixedSize()
+                            Menu {
+                                Button("Duplicate selection") {
+                                    do {
+                                        let reply = try store.perform("duplicate_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
+                                        let ids = reply["object_ids"] as? [String] ?? []
+                                        arrangeIDs = Set(ids)
+                                        selection = ids.last
+                                    } catch { ServiceFiles.shared.issue = error.localizedDescription }
+                                }.disabled(arrangeIDs.isEmpty)
+                                Button("Group selection") {
+                                    run("group_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
+                                }.disabled(arrangeIDs.count < 2)
+                                Button("Ungroup selection") {
+                                    run("ungroup_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
+                                }.disabled(!slide.objects.contains(where: { arrangeIDs.contains($0.id) && $0.groupID != nil }))
+                            } label: { Image(systemName: "square.on.square.dashed") }
+                            .fixedSize().deskIcon("Selection actions")
+                        }
+                        Spacer()
+                    }.font(.caption.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 24)
+                }
+                ForEach(Array(objects.enumerated().reversed()), id: \.element.id) { index, object in
+                    HStack(spacing: 4) {
+                        Button {
+                            if arranging {
+                                if arrangeIDs.contains(object.id) { arrangeIDs.remove(object.id) } else { arrangeIDs.insert(object.id) }
+                            } else { selection = object.id }
+                        } label: {
+                            HStack(spacing: 9) {
+                                if arranging {
+                                    Image(systemName: arrangeIDs.contains(object.id) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(Desk.accent)
+                                }
+                                Image(systemName: object.editorSymbol).frame(width: 17).foregroundStyle(Desk.accent)
+                                Text(object.editorName(media: store.service.media)).lineLimit(1)
+                                if object.groupID != nil { Image(systemName: "link").font(.caption2).foregroundStyle(Desk.quiet) }
+                                Spacer(minLength: 1)
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Select " + object.editorName(media: store.service.media))
+                        Button {
+                            run("edit_slide_object", ["object_id": object.id, "hidden": object.hidden != true])
+                        } label: { Image(systemName: object.hidden == true ? "eye.slash" : "eye") }
+                            .buttonStyle(EditorIconButton()).deskIcon(object.hidden == true ? "Show object" : "Hide object")
+                        Button { selection = object.id; page = .format } label: { Image(systemName: "slider.horizontal.3") }
+                            .buttonStyle(EditorIconButton()).deskIcon("Format object")
+                        Menu {
+                            Button("Bring forward") { run("reorder_slide_object", ["object_id": object.id, "to_index": index + 1]) }
+                                .disabled(index == objects.count - 1)
+                            Button("Send backward") { run("reorder_slide_object", ["object_id": object.id, "to_index": index - 1]) }
+                                .disabled(index == 0)
+                            Divider()
+                            Button("Duplicate object") { selectNew("duplicate_slide_object", ["object_id": object.id]) }
+                            Button("Delete object", role: .destructive) { run("delete_slide_object", ["object_id": object.id]) }
+                        } label: { Image(systemName: "ellipsis").frame(minWidth: 24, minHeight: 24) }
+                        .menuStyle(.borderlessButton).fixedSize().deskIcon("Object actions")
+                    }
+                    .font(.system(size: 12, weight: .medium)).padding(.horizontal, 8)
+                    .background(selection == object.id ? Desk.selected.opacity(0.67) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                    .draggable(EditorLayerDrag(slideID: slide.id, objectID: object.id))
+                    .dropDestination(for: EditorLayerDrag.self) { entries, _ in
+                        guard entries.count == 1, let entry = entries.first, entry.slideID == slide.id,
+                              entry.objectID != object.id else { return false }
+                        run("reorder_slide_object", ["object_id": entry.objectID, "to_index": index])
+                        return true
+                    }
+                }
+                Button { selection = nil; page = .format } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "photo").frame(width: 17).foregroundStyle(Desk.quiet)
+                        Text("Media").font(.system(size: 12, weight: .medium))
+                        Text(slide.hasAssignedMedia ? (store.media(for: slide)?.name ?? slide.theme.rawValue.capitalized) : "Keep playing")
+                            .font(.caption).foregroundStyle(Desk.secondary).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "slider.horizontal.3").foregroundStyle(Desk.secondary)
+                    }.padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.padding(.horizontal, 8).padding(.vertical, 6)
+        }
+    }
+
+    private var slideProperties: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            EditorWritingField(name: "Slide name", value: slide.label) { text in
+                run("edit_slide", ["slide_id": slide.id, "label": text])
+            }.id(slide.id)
+            HStack(spacing: 12) {
+                SlideMediaMenu(store: store, slide: slide, run: run)
+                PhotoImportButton(store: store, slideID: slide.id, usage: "media")
+                Spacer()
+                Button("Delete slide", role: .destructive) { run("delete_slide", ["slide_id": slide.id]) }
+            }.font(.callout)
+        }.padding(12)
+    }
+}
+
+private struct EditorLayerDrag: Codable, Transferable {
+    let slideID: String
+    let objectID: String
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "church.createit.screens.slide-object"))
+    }
+}
+
+private struct EditorStageNotes: View {
+    @ObservedObject var store: StudioStore
+    let slide: StudioSlide
+    let chord: Bool
+    let run: DeskRun
+    @State private var writing: String?
+    private var saved: String { (chord ? slide.chords : slide.stageNotes) ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            EditorWritingField(name: chord ? "Chord cues" : "Stage notes", value: saved, multiline: true,
+                               emptyHint: chord ? "Enter chord cues for the band…" : "Enter a note for the stage display…",
+                               changed: { writing = $0 }) { text in
+                run("set_slide_notes", ["slide_id": slide.id, chord ? "chords" : "stage_notes": text])
+            }
+            HStack {
+                Spacer()
+                Menu {
+                    ForEach(store.outputs) { output in
+                        Button(output.name) { run("show_output_text", ["output_id": output.id, "channel": "stage", "text": writing ?? saved]) }
+                    }
+                } label: { Label("Send to display", systemImage: "display") }
+                .fixedSize().font(.caption.weight(.semibold))
+                .disabled((writing ?? saved).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .onChange(of: saved) { if writing == saved { writing = nil } }
+    }
+}
+
+extension SlideObject {
+    var editorSymbol: String {
+        switch elementKind {
+        case .text: return "textformat"
+        case .rectangle: return "rectangle"
+        case .ellipse: return "circle"
+        case .image: return "photo"
+        }
+    }
+    func editorName(media: [MediaAsset]) -> String {
+        switch elementKind {
+        case .text: return text.split(separator: "\n").first.map(String.init) ?? "Text"
+        case .image: return media.first { $0.id == mediaID }?.name ?? "Image"
+        default: return elementKind.rawValue.capitalized
+        }
+    }
+}
+
+/// Stage text and slide copy commit on a typing pause, Return, or when the operator changes slides.
+struct EditorWritingField: View {
+    let name: String
+    let value: String
+    var multiline = false
+    var emptyHint = ""
+    var changed: ((String) -> Void)?
+    let commit: (String) -> Void
+    @State private var draft: String
+    @State private var dirty = false
+    @FocusState private var focused: Bool
+
+    init(name: String, value: String, multiline: Bool = false, emptyHint: String = "", changed: ((String) -> Void)? = nil, commit: @escaping (String) -> Void) {
+        self.name = name; self.value = value; self.multiline = multiline; self.emptyHint = emptyHint; self.changed = changed; self.commit = commit
+        _draft = State(initialValue: value)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name).font(.caption.weight(.semibold)).foregroundStyle(Desk.secondary)
+            if multiline {
+                TextEditor(text: binding).font(.system(size: 13))
+                    .scrollContentBackground(.hidden).focused($focused)
+                    .padding(4).frame(minHeight: 47)
+                    .background(Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(alignment: .topLeading) {
+                        if draft.isEmpty && !focused {
+                            Text(emptyHint).font(.system(size: 13)).foregroundStyle(Desk.quiet)
+                                .padding(.horizontal, 9).padding(.vertical, 7).allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel(name)
+            } else {
+                TextField(name, text: binding).focused($focused)
+                    .textFieldStyle(.roundedBorder).onSubmit { save() }
+            }
+        }
+        .task(id: draft) {
+            guard dirty else { return }
+            try? await Task.sleep(for: .milliseconds(430))
+            if !Task.isCancelled { save() }
+        }
+        .onChange(of: value) { if !dirty { draft = value } }
+        .onChange(of: focused) { if !focused { save() } }
+        .onDisappear { save() }
+    }
+
+    private var binding: Binding<String> {
+        Binding(get: { draft }, set: { draft = $0; dirty = true; changed?($0) })
+    }
+    private func save() {
+        guard dirty else { return }
+        dirty = false
+        if draft != value { commit(draft) }
+    }
+}
+
+private struct EditorObjectFormat: View {
+    let store: StudioStore
+    let object: SlideObject
+    let media: [MediaAsset]
+    let run: DeskRun
+    let apply: (JSONRecord) -> Void
+    @Environment(\.self) private var environment
+    @ObservedObject private var editor = EditorWorkspaceState.shared
+    private var browsingFonts: Bool { editor.selection(in: store).fontBrowserOpen }
+    private var fontQuery: String { editor.selection(in: store).fontQuery }
+
+    private func setFontBrowser(_ fields: JSONRecord) {
+        guard let slide = store.selectedSlide else { return }
+        run("set_slide_editor", fields.merging(["slide_id": slide.id, "object_id": object.id]) { _, value in value })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if object.elementKind == .text {
+                EditorWritingField(name: "Text", value: object.text, multiline: true, emptyHint: "Enter slide text…") { apply(["text": $0]) }
+                    .frame(minHeight: 68)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { fontFields; alignment }
+                    VStack(alignment: .leading, spacing: 10) { fontFields; alignment }
+                }
+            }
+            if object.elementKind == .text && browsingFonts {
+                fontBrowser
+            }
+            if object.elementKind == .image {
+                Picker("Image", selection: Binding(get: { object.mediaID ?? "" }, set: { apply(["media_id": $0]) })) {
+                    ForEach(media) { asset in Text(asset.name).tag(asset.id) }
+                }.fixedSize()
+            }
+            geometry
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { paint; entrance }
+                VStack(alignment: .leading, spacing: 10) { paint; entrance }
+            }
+        }
+    }
+
+    private var geometry: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { position; dimensions; rotation }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) { position; rotation }
+                HStack(spacing: 8) { dimensions }
+            }
+        }
+    }
+    @ViewBuilder private var position: some View {
+        number("X", object.x * 1920, "Horizontal position") { apply(["x": $0 / 1920]) }
+        number("Y", object.y * 1080, "Vertical position") { apply(["y": $0 / 1080]) }
+    }
+    @ViewBuilder private var dimensions: some View {
+        number("W", object.boxWidth * 1920, "Object width") { apply(["width": $0 / 1920]) }
+        if object.elementKind != .text || object.height != nil {
+            number("H", object.boxHeight * 1080, "Object height") { apply(["height": $0 / 1080]) }
+        }
+    }
+    private var rotation: some View {
+        number("°", object.angle ?? 0, "Rotation") { apply(["angle": $0]) }
+    }
+    private func number(_ caption: String, _ value: Double, _ label: String, apply: @escaping (Double) -> Void) -> some View {
+        NumberBox(caption: caption, value: value, title: label, commit: apply)
+    }
+    private var fontFields: some View {
+        HStack(spacing: 6) {
+            Button {
+                setFontBrowser(["font_browser_open": !browsingFonts])
+            } label: {
+                Label(object.fontFamily ?? (object.typeface ?? .sans).rawValue.capitalized, systemImage: "textformat")
+                    .lineLimit(1)
+            }.buttonStyle(.bordered).deskIcon("Choose typeface")
+            Picker("Weight", selection: Binding(get: { object.weight ?? (object.typeface == .serif ? .medium : .semibold) }, set: { apply(["weight": $0.rawValue]) })) {
+                ForEach(SlideFontWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }.labelsHidden().fixedSize()
+            number("pt", object.fontSize, "Font size") { apply(["font_size": $0]) }
+        }
+    }
+    private var fontBrowser: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Search fonts", text: Binding(get: { fontQuery }, set: { setFontBrowser(["font_query": $0]) })).textFieldStyle(.roundedBorder)
+            if fontQuery.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(SlideTypeface.allCases, id: \.self) { family in
+                        Button(family.rawValue.capitalized) { apply(["typeface": family.rawValue]); setFontBrowser(["font_browser_open": false]) }
+                            .buttonStyle(.bordered)
+                    }
+                }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(SlideFonts.matching(fontQuery), id: \.self) { family in
+                        Button {
+                            apply(["font_family": family])
+                            setFontBrowser(["font_browser_open": false])
+                        } label: {
+                            Text(family).font(.custom(family, fixedSize: 13)).frame(maxWidth: .infinity, minHeight: 25, alignment: .leading)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.frame(height: 105)
+        }.padding(8).background(Desk.panel, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var alignment: some View {
+        HStack(spacing: 1) {
+            ForEach(SlideTextAlignment.allCases, id: \.self) { option in
+                Button { apply(["alignment": option.rawValue]) } label: {
+                    Image(systemName: "text.align" + option.rawValue)
+                        .frame(width: 28, height: 25)
+                        .background((object.alignment ?? .center) == option ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 4))
+                }.buttonStyle(.plain).deskIcon("Align " + option.rawValue)
+            }
+        }
+    }
+
+    private var paint: some View {
+        HStack(spacing: 9) {
+            if object.elementKind != .image {
+                ColorPicker("Color", selection: Binding(get: { Color(slideHex: object.color) }, set: { color in
+                    let rgb = color.resolve(in: environment)
+                    func byte(_ component: Float) -> Int { Int((Double(max(0, min(1, component))) * 255).rounded()) }
+                    apply(["color": String(format: "#%02X%02X%02X", byte(rgb.red), byte(rgb.green), byte(rgb.blue))])
+                }), supportsOpacity: false).fixedSize()
+            }
+            number("%", (object.opacity ?? 1) * 100, "Opacity") { apply(["opacity": $0 / 100]) }
+        }
+    }
+
+    private var entrance: some View {
+        HStack(spacing: 5) {
+            Picker("Entrance", selection: Binding(get: { object.animation }, set: { apply(["animation": $0.rawValue]) })) {
+                ForEach(TextAnimation.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }.fixedSize()
+            if object.animation != .none {
+                number("s", object.duration, "Animation duration") { apply(["duration": $0]) }
+            }
+        }.font(.callout)
+    }
+}
+
+private struct NumberBox: View {
+    let caption: String
+    let value: Double
+    let title: String
+    let commit: (Double) -> Void
+    @FocusState private var focused: Bool
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(caption).foregroundStyle(Desk.secondary)
+            TextField(title, text: $text).labelsHidden().textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing).focused($focused)
+                .onSubmit { save() }
+        }
+        .font(.system(size: 11, weight: .medium, design: .monospaced))
+        .padding(.horizontal, 6).frame(width: 65, height: 26)
+        .background(Desk.inset, in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(focused ? Desk.accent : Desk.edge))
+        .onChange(of: value, initial: true) { if !focused { reset() } }
+        .onChange(of: focused) { if !focused { save() } }
+        .help(title)
+    }
+    private func reset() { text = value.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) }
+    private func save() {
+        guard let parsed = try? Double(text, format: .number), abs(parsed - value) > 0.004 else { reset(); return }
+        commit(parsed)
+    }
+}

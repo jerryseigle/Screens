@@ -1,0 +1,247 @@
+import SwiftUI
+
+enum DeskDestination: String, CaseIterable {
+    case run, edit, bible, transitions, connections, broadcast, displays, lyrics, assistant, appearance
+}
+
+@MainActor
+final class DeskNavigation: ObservableObject {
+    static let shared = DeskNavigation()
+    @Published private(set) var destination = DeskDestination.run
+    @Published private(set) var mediaOpen = false
+    @Published private(set) var audioPickerOpen = false
+    @Published private(set) var liveDraft: LiveComposerDraft?
+    var composer: LiveChannel? { liveDraft?.channel }
+    @Published private(set) var form: DeskSheet?
+    @Published private(set) var serviceOnly = false
+    @Published private(set) var page = DeskPage.slides
+    @Published private(set) var library = false
+    @Published private(set) var serviceForm: ServiceDeskForm?
+    @Published private(set) var libraryScope = "services"
+    @Published private(set) var libraryQuery = ""
+
+    func open(_ destination: DeskDestination) {
+        TransitionWorkspace.shared.close()
+        form = nil
+        OperatorFormDrafts.shared.cancel(.workspace)
+        liveDraft = nil
+        audioPickerOpen = false
+        serviceOnly = false
+        page = .slides
+        self.destination = destination
+    }
+
+    func register(in store: StudioStore) {
+        registerLiveDraft(in: store)
+        OperatorFormDrafts.shared.register(in: store)
+        OperatorRemoval.shared.register(in: store)
+        ServiceBrowserState.shared.register(in: store)
+        let places = DeskDestination.allCases.map(\.rawValue)
+        let fields = [CommandField("view", "string", "Operator workspace.", choices: places)]
+        let channelNames = LiveChannel.allCases.map(\.rawValue)
+        let panels = DeskPage.allCases.map(\.rawValue)
+        let scopes = ["services", "presentations"]
+        let tabs = ["service", "library"]
+        let viewState = CommandField.structure(fields + [
+            CommandField("panel", "string", "Page on compact devices.", choices: panels),
+            CommandField("service_sidebar_visible", "boolean", "Whether a medium-width window shows the service sidebar."),
+            CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
+            CommandField("library_scope", "string", "Library search scope.", choices: scopes),
+            CommandField("library_query", "string", "Library search text."),
+            CommandField("sidebar_form", "string", "Current service sidebar form.", required: false),
+            CommandField("media_open", "boolean", "The operator has opened the media browser."),
+            CommandField("channel", "string", "Live channel being prepared.", required: false, choices: channelNames),
+            CommandField("form", "string", "Active editing form.", required: false)
+        ])
+        func state() -> JSONRecord {
+            var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen,
+                                      "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
+                                      "sidebar_tab": library ? "library" : "service",
+                                      "library_scope": libraryScope, "library_query": libraryQuery]
+            if let serviceForm { result["sidebar_form"] = serviceForm.id }
+            if let composer { result["channel"] = composer.rawValue }
+            if let form { result["form"] = form.id }
+            return result
+        }
+        store.registerNativeTool(name: "get_workspace_view", description: "Read the operator's current workspace and media browser state.",
+                                 inputs: CommandField.structure([]), outputSchema: viewState, readOnly: true) { _ in state() }
+        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback.",
+                                 inputs: CommandField.structure(fields), outputSchema: viewState) { [self] args in
+            guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
+            open(view)
+            return state()
+        }
+        store.registerNativeTool(name: "set_workspace_panel", description: "Choose the phone page or the service/display sidebar in a medium-width window. Wide windows show all three panels together.",
+                                 inputs: CommandField.structure([CommandField("panel", "string", "Workspace panel.", choices: panels)]), outputSchema: viewState) { [self] args in
+            guard let panel = DeskPage(rawValue: args["panel"] as? String ?? "") else { throw StudioError("Choose a panel.") }
+            page = panel
+            serviceOnly = panel == .service
+            return state()
+        }
+        store.registerNativeTool(name: "set_service_sidebar", description: "Open the service order or library and optionally set its search and scope.",
+                                 inputs: CommandField.structure([CommandField("tab", "string", "Sidebar tab.", choices: tabs),
+                                                                 CommandField("scope", "string", "Browse services or presentation items.", required: false, choices: scopes),
+                                                                 CommandField("query", "string", "Search the library; use an empty string to clear.", required: false)]),
+                                 outputSchema: viewState) { [self] args in
+            library = args["tab"] as? String == "library"
+            serviceForm = nil
+            OperatorFormDrafts.shared.cancel(.sidebar)
+            if let scope = args["scope"] as? String { libraryScope = scope }
+            if let query = args["query"] as? String { libraryQuery = query }
+            page = .service
+            serviceOnly = true
+            return state()
+        }
+        store.registerNativeTool(name: "open_service_form", description: "Open a service sidebar form. Choose the Service tab with set_service_sidebar to dismiss it.",
+                                 inputs: CommandField.structure([CommandField("form", "string", "Service sidebar form.", choices: ["new_service", "service_details", "new_item", "item_details"]),
+                                                                 CommandField("item_id", "string", "Service item for item_details.", required: false)]),
+                                 outputSchema: viewState) { [self, weak store] args in
+            guard let store else { throw StudioError("Open the operator workspace.") }
+            let choice: ServiceDeskForm
+            switch args["form"] as? String {
+            case "new_service": choice = .newService
+            case "service_details": choice = .serviceDetails
+            case "new_item": choice = .newItem
+            case "item_details":
+                guard let item = store.service.items.first(where: { $0.id == args["item_id"] as? String }) else { throw StudioError("Choose an existing service item.") }
+                choice = .itemDetails(item)
+            default: throw StudioError("Choose a service form.")
+            }
+            library = false
+            page = .service
+            serviceOnly = true
+            OperatorFormDrafts.shared.open(choice, store: store)
+            serviceForm = choice
+            return state()
+        }
+        store.registerNativeTool(name: "open_workspace_form", description: "Open a form in the center of the workspace. Use open_workspace_view to leave it.",
+                                 inputs: CommandField.structure([CommandField("form", "string", "Form to open.", choices: ["add_item", "edit_item", "rename_service", "new_service", "add_output", "rename_output"]),
+                                                                 CommandField("item_id", "string", "Item to edit.", required: false),
+                                                                 CommandField("output_id", "string", "Display to rename.", required: false)]),
+                                 outputSchema: viewState) { [self, weak store] args in
+            guard let store else { throw StudioError("Open the operator workspace.") }
+            let choice: DeskSheet
+            switch args["form"] as? String {
+            case "add_item": choice = .addItem
+            case "rename_service": choice = .renameService
+            case "new_service": choice = .newService
+            case "add_output": choice = .addOutput
+            case "edit_item":
+                guard let item = store.service.items.first(where: { $0.id == args["item_id"] as? String }) else { throw StudioError("Choose an existing service item.") }
+                choice = .editItem(item)
+            case "rename_output":
+                guard let output = store.outputs.first(where: { $0.id == args["output_id"] as? String }) else { throw StudioError("Choose an existing display.") }
+                choice = .renameOutput(output)
+            default: throw StudioError("Choose a workspace form.")
+            }
+            OperatorFormDrafts.shared.open(choice, store: store)
+            form = choice
+            liveDraft = nil
+            page = .slides
+            return state()
+        }
+        store.registerNativeTool(name: "show_media_browser", description: "Show or hide the media browser next to the operator's slides.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the media browser.")]), outputSchema: viewState) { [self] args in
+            mediaOpen = args["visible"] as? Bool == true
+            page = .slides
+            if mediaOpen { open(destination == .edit ? .edit : .run) }
+            return state()
+        }
+        store.registerNativeTool(name: "open_live_controls", description: "Prepare content for a display. The operator can review it before sending.",
+                                 inputs: CommandField.structure([
+                                    CommandField("channel", "string", "Live channel to prepare.", choices: channelNames),
+                                    CommandField("output_id", "string", "Target display. Defaults to the selected display.", required: false)
+                                 ]), outputSchema: viewState) { [self, weak store] args in
+            guard let name = args["channel"] as? String, let channel = LiveChannel(rawValue: name) else { throw StudioError("Choose a live channel.") }
+            guard let store else { throw StudioError("Open Screens to choose a display.") }
+            if let id = args["output_id"] as? String {
+                try store.perform("select_output", ["output_id": id])
+            }
+            open(.run)
+            liveDraft = LiveComposerDraft(channel: channel, store: store)
+            return state()
+        }
+    }
+    private func registerLiveDraft(in store: StudioStore) {
+        let fields = [
+            CommandField("text", "string", "Audience message, stage direction, or overlay text.", required: false),
+            CommandField("slide_id", "string", "Slide or announcement cue ID. Empty clears the choice.", required: false),
+            CommandField("media_id", "string", "Media asset ID or bundled theme:<name>. Empty clears the choice.", required: false),
+            CommandField("image_id", "string", "Image overlay asset ID. Empty uses corner text.", required: false),
+            CommandField("audio_id", "string", "Clip ID from list_audio_clips. Empty clears the choice.", required: false),
+            CommandField("volume", "number", "Audio volume from 0 to 1.", required: false, min: 0, max: 1)
+        ]
+        let result = CommandField.structure(fields + [
+            CommandField("channel", "string", "The open live composer.", choices: LiveChannel.allCases.map(\.rawValue)),
+            CommandField("audio_picker_open", "boolean", "Whether the system audio file chooser is presented."),
+            CommandField("ready", "boolean", "The draft is ready to send."),
+            CommandField("output_id", "string", "Display targeted by Send.", required: false)
+        ])
+        func snapshot(_ draft: LiveComposerDraft, store: StudioStore) -> JSONRecord {
+            var result: JSONRecord = ["channel": draft.channel.rawValue, "audio_picker_open": audioPickerOpen, "ready": draft.sendAction(in: store) != nil]
+            if let id = store.selectedOutput?.id { result["output_id"] = id }
+            switch draft.channel {
+            case .message, .stage: result["text"] = draft.text
+            case .overlay: result["text"] = draft.text; result["image_id"] = draft.photoID
+            case .slide, .announcement: result["slide_id"] = draft.slideID
+            case .media: result["media_id"] = draft.mediaID
+            case .audio: result["audio_id"] = draft.audioID; result["volume"] = draft.volume
+            }
+            return result
+        }
+        store.registerNativeTool(name: "set_live_audio_picker", description: "Open or dismiss the native audio file chooser for the live Audio composer. To import a known file directly, use import_audio_clip.",
+                                 inputs: CommandField.structure([CommandField("open", "boolean", "Open the chooser.")]), outputSchema: result) { [self, weak store] args in
+            guard let store, let liveDraft, liveDraft.channel == .audio else { throw StudioError("Open the Audio composer first.") }
+            audioPickerOpen = args["open"] as? Bool == true
+            return snapshot(liveDraft, store: store)
+        }
+        store.registerNativeTool(name: "get_live_draft", description: "Read the unsent content the operator is preparing after open_live_controls.",
+                                 inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { [self, weak store] _ in
+            guard let store, let liveDraft else { throw StudioError("Open a channel with open_live_controls first.") }
+            return snapshot(liveDraft, store: store)
+        }
+        store.registerNativeTool(name: "set_live_draft", description: "Edit the visible live composer without sending its content. Set only fields used by its channel.",
+                                 inputs: CommandField.structure(fields), outputSchema: result) { [self, weak store] args in
+            guard let store, var draft = liveDraft else { throw StudioError("Open a channel with open_live_controls first.") }
+            try draft.update(args, store: store)
+            liveDraft = draft
+            return snapshot(draft, store: store)
+        }
+        store.registerNativeTool(name: "send_live_draft", description: "Send the prepared composer content to the currently selected display, as pressing Send would.",
+                                 inputs: CommandField.structure([CommandField("output_id", "string", "Optional expected display ID. If the operator changed displays, Send fails without changing either output.", required: false)]),
+                                 outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store, let action = liveDraft?.sendAction(in: store) else { throw StudioError("Prepare content for the selected display first.") }
+            if let expected = args["output_id"] as? String, expected != store.selectedOutput?.id { throw StudioError("The selected display changed. Review the live draft before sending.") }
+            try store.perform(action.name, action.args)
+            return ["ok": true]
+        }
+    }
+
+}
+
+private struct DeskCloseKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+extension EnvironmentValues {
+    var deskClose: (() -> Void)? {
+        get { self[DeskCloseKey.self] }
+        set { self[DeskCloseKey.self] = newValue }
+    }
+}
+
+struct DeskHeading: View {
+    let title: String
+    let symbol: String
+    var detail: String? = nil
+    let done: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(Desk.font(size: 20, weight: .medium)).foregroundStyle(Desk.accent)
+                .frame(width: 40, height: 40).background(Desk.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(Desk.font(size: 21, weight: .semibold)).tracking(-0.65)
+                if let detail { Text(detail).font(.caption).foregroundStyle(Desk.secondary) }
+            }
+            Spacer()
+            Button("Done", action: done).buttonStyle(DeskControl())
+        }.padding(.horizontal, 16).padding(.vertical, 12).background(Desk.panel)
+    }
+}

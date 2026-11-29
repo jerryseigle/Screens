@@ -1,0 +1,114 @@
+import Foundation
+
+extension PresentationCommands {
+    static let outputCommands: [CommandDefinition] = [
+        CommandDefinition("select_output", "Choose the target display for the operator controls. Keeps its content unchanged.",
+                          [outputID], result: CommandField.structure([outputID])) { state, args in
+            let id = args.string("output_id")
+            _ = try state.session.outputIndex(id)
+            state.session.selectedOutputID = id
+            return ["output_id": id]
+        },
+        CommandDefinition("add_output", "Create a named logical output with a blank feed and select it.", [
+            CommandField("name", "string", "Name shown in the Display panel.")
+        ], result: CommandField.structure([outputID])) { state, args in
+            let name = args.string("name")
+            try StudioValidation.name(name, "Display name")
+            let output = StudioOutput(name: name, live: nil)
+            state.session.outputs.append(output)
+            state.session.selectedOutputID = output.id
+            return ["output_id": output.id]
+        },
+        CommandDefinition("rename_output", "Change the name of a configured display. Its ID and live content stay the same.", [
+            outputID, CommandField("name", "string", "New name shown in the Display panel.")
+        ], result: ack) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            let name = args.string("name")
+            try StudioValidation.name(name, "Display name")
+            state.session.outputs[i].name = name
+            return ["ok": true]
+        },
+        CommandDefinition("remove_output", "Remove a configured output and its live feed. At least one output must remain.",
+                          [outputID], result: ack) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            guard state.session.outputs.count > 1 else { throw StudioError("Keep at least one display configured.") }
+            state.session.outputs.remove(at: i)
+            state.session.repairSelection()
+            return ["ok": true]
+        },
+        CommandDefinition("show_slide", "Take this slide on one display. An assigned Media cue plays. A slide without an assignment keeps that display's current Media, including when it is clear. Earlier slides are never consulted.",
+                          [outputID, slideID, background], result: wrap("output", outputSchema)) { state, args in
+            let i = try state.session.take(slideID: args.string("slide_id"), outputID: args.string("output_id"),
+                                           backgroundOnly: args.flag("background_only"))
+            return ["output": try state.session.outputRecord(i)]
+        },
+        CommandDefinition("route_outputs", "Apply multiple slide assignments together. For example, show scripture on one display and its background on another. All assignments are validated before any display changes.", [
+            CommandField("assignments", "array", "One assignment for each target display.", items: CommandField.structure([outputID, slideID, background]))
+        ], result: CommandField.structure([CommandField("outputs", "array", "Updated outputs.", items: outputSchema)])) { state, args in
+            guard let assignments = args.raw["assignments"] as? [JSONRecord], !assignments.isEmpty else {
+                throw StudioError("Provide at least one display assignment.")
+            }
+            var targets = Set<String>()
+            var results: [JSONRecord] = []
+            for assignment in assignments {
+                let values = CommandValues(raw: assignment)
+                let target = values.string("output_id")
+                guard targets.insert(target).inserted else { throw StudioError("Each display needs exactly one assignment.") }
+                let i = try state.session.take(slideID: values.string("slide_id"), outputID: target,
+                                               backgroundOnly: values.flag("background_only"))
+                results.append(try state.session.outputRecord(i))
+            }
+            return ["outputs": results]
+        },
+        CommandDefinition("clear_output", "Immediately clear one display to black. The draft and other outputs stay unchanged.",
+                          [outputID], result: wrap("output", outputSchema)) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            state.session.outputs[i].live = nil
+            state.session.outputs[i].channels = nil
+            return ["output": try state.session.outputRecord(i)]
+        },
+        stepCommand("next_slide", step: 1),
+        stepCommand("previous_slide", step: -1)
+    ] + channelCommands
+
+    private static func stepCommand(_ name: String, step: Int) -> CommandDefinition {
+        let direction = step > 0 ? "next" : "previous"
+        return CommandDefinition(name, "Take the \(direction) slide in service order on one output. If that display is blank, take the selected slide. Retains background-only playback.",
+                                 [outputID], result: wrap("output", outputSchema)) { state, args in
+            let id = args.string("output_id")
+            let i = try state.session.outputIndex(id)
+            let live = state.session.outputs[i].live
+            let ordered = state.session.service.items.flatMap(\.slides)
+            let target: String
+            if let current = state.session.outputs[i].cue(in: state.session.service)?.slide.id,
+               let currentIndex = ordered.firstIndex(where: { $0.id == current }) {
+                let index = currentIndex + step
+                guard ordered.indices.contains(index) else { throw StudioError("There is no \(direction) slide in this service.") }
+                target = ordered[index].id
+            } else if let selected = state.session.selectedSlideID { target = selected }
+            else if let first = ordered.first { target = first.id }
+            else { throw StudioError("Add a slide before presenting.") }
+            _ = try state.session.take(slideID: target, outputID: id, backgroundOnly: live?.backgroundOnly == true && live?.restoreTextOnStep != true)
+            return ["output": try state.session.outputRecord(i)]
+        }
+    }
+}
+
+extension StudioSession {
+    @discardableResult
+    mutating func take(slideID: String, outputID: String, backgroundOnly: Bool) throws -> Int {
+        let i = try outputIndex(outputID)
+        let p = try slideLocation(slideID)
+        let item = service.items[p.item]
+        let slide = item.slides[p.slide]
+        let cue = snapshot(item: item, slide: slide, backgroundOnly: backgroundOnly)
+        outputs[i].live = cue
+        if slide.hasAssignedMedia {
+            outputs[i].playMedia(cue, sourceSlideID: slide.id)
+        }
+        selectedItemID = item.id
+        selectedSlideID = slideID
+        selectedOutputID = outputID
+        return i
+    }
+}

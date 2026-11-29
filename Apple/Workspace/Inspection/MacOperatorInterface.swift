@@ -1,0 +1,192 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import WebKit
+
+struct OperatorWindowAnchor: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { OperatorInterface.windows.add(window) }
+        }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
+/// Capture only a menu opened by an identified control on the operator window.
+@MainActor
+private final class OperatorPopupMenu: NSObject {
+    static let shared = OperatorPopupMenu()
+    weak var menu: NSMenu?
+    weak var window: NSWindow?
+    private var opening = false
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(began), name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(ended), name: NSMenu.didEndTrackingNotification, object: nil)
+    }
+
+    func open(on window: NSWindow, action: @escaping () -> Void) {
+        // AppKit may run a tracking loop until the menu closes. Let the caller
+        // receive its acknowledgement before asking AppKit to show the menu.
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.isVisible, !OperatorInterface.modalActive(window) else { return }
+            self.window = window
+            self.opening = true
+            defer { self.opening = false }
+            action()
+        }
+    }
+
+    @objc private func began(_ notification: Notification) {
+        if opening && menu == nil { menu = notification.object as? NSMenu }
+    }
+
+    @objc private func ended(_ notification: Notification) {
+        if let ended = notification.object as? NSMenu, ended === menu { menu = nil }
+    }
+}
+
+extension OperatorInterface {
+    static var activeWindow: NSWindow? {
+        let visible = windows.allObjects.filter { $0.isVisible && !$0.isMiniaturized }
+        return visible.first(where: \.isKeyWindow) ?? visible.first(where: \.isMainWindow) ?? visible.first
+    }
+
+    static func contentSize(_ window: NSWindow) -> CGSize { window.contentView?.bounds.size ?? .zero }
+    static func modalActive(_ window: NSWindow) -> Bool { window.attachedSheet != nil || NSApp.modalWindow != nil }
+
+    static func visibleControls(_ window: NSWindow) -> [Control] {
+        guard let root = window.contentView else { return [] }
+        let bounds = window.convertToScreen(root.convert(root.visibleRect, to: nil))
+        var controls: [Control] = []
+        var visited = Set<ObjectIdentifier>()
+        let privateRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+        func inspect(_ raw: Any, within clip: CGRect) {
+            guard let object = raw as? NSObject, visited.insert(ObjectIdentifier(object)).inserted else { return }
+            // SwiftUI supplies virtual elements that implement the individual public
+            // accessibility methods without conforming to the aggregate AppKit protocol.
+            let node: AnyObject = object
+            let view = raw as? NSView
+            if let view, view.window !== window || view.isHiddenOrHasHiddenAncestor || view is WKWebView { return }
+            let role = node.accessibilityRole?()?.rawValue ?? ""
+            if role == "AXWebArea" || role == "AXSheet" || role == "AXWindow" || role == "AXMenuBar" { return }
+            let frame = node.accessibilityFrame?() ?? .zero
+            if !frame.isEmpty && !frame.intersects(clip) { return }
+            if privateRoles.contains(role) || node.accessibilitySubrole?()?.rawValue == "AXSecureTextField" || raw is NSTextInputClient {
+                controls.append(Control(["role": role.isEmpty ? "AXTextField" : role, "enabled": (node.isAccessibilityEnabled?() ?? false)]))
+                return
+            }
+            var children: [Any] = node.accessibilityChildren?() ?? []
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                children.append(contentsOf: scroll.accessibilityContents() ?? [])
+                children.append(document)
+            }
+            let container = ["AXGroup", "AXScrollArea", "AXList", "AXOutline", "AXSplitGroup", "AXTable", "AXLayoutArea", "AXUnknown", ""].contains(role)
+            if !container || !children.isEmpty && role != "" {
+                var record: JSONRecord = ["role": role]
+                record["identifier"] = displayText(node.accessibilityIdentifier?())
+                // A container can synthesize a label from the text fields it contains.
+                if !container {
+                    record["label"] = displayText(node.accessibilityLabel?()) ?? displayText(node.accessibilityTitle?())
+                    let valueGetter = #selector(NSAccessibilityProtocol.accessibilityValue)
+                    if object.responds(to: valueGetter) {
+                        record["value"] = displayText(object.perform(valueGetter)?.takeUnretainedValue())
+                    }
+                    record["enabled"] = (node.isAccessibilityEnabled?() ?? false)
+                    if (node.isAccessibilitySelected?() ?? false) { record["selected"] = true }
+                }
+                if !container || record["identifier"] != nil {
+                    let menu = ["AXMenuButton", "AXPopUpButton"].contains(role)
+                    let disclosure = role == "AXDisclosureTriangle"
+                    let navigation = role == "AXButton" && isNavigationButton(record["label"] as? String)
+                    if (node.isAccessibilityEnabled?() ?? false) && (menu || disclosure || navigation) {
+                        let action = menu ? "open_menu" : (disclosure ? "toggle_disclosure" : "activate")
+                        controls.append(Control(record, owner: node, operation: action) {
+                            if menu {
+                                OperatorPopupMenu.shared.open(on: window) {
+                                    if node.accessibilityPerformShowMenu?() != true { _ = node.accessibilityPerformPress?() }
+                                }
+                                return true
+                            }
+                            return node.accessibilityPerformPress?() ?? false
+                        })
+                    } else { controls.append(Control(record)) }
+                }
+            }
+            let nextClip = role == "AXScrollArea" && !frame.isEmpty ? clip.intersection(frame) : clip
+            for child in children { inspect(child, within: nextClip) }
+        }
+        inspect(root, within: bounds)
+        // These menus are defined by ScreensApp. The system's Services and recent-document menus are excluded.
+        func appendMenu(_ menu: NSMenu, path: String, allowed: Set<String>? = nil, enabled: Bool = true) {
+            for item in menu.items where !item.isHidden && !item.isSeparatorItem {
+                if let allowed, !allowed.contains(item.title) { continue }
+                let label = path + " › " + item.title
+                let available = enabled && item.isEnabled
+                let record: JSONRecord = ["role": "AXMenuItem", "label": label, "enabled": available, "selected": item.state == .on]
+                if available, item.submenu == nil, item.action != nil {
+                    controls.append(Control(record, owner: item, operation: "select_menu_item") {
+                        guard item.isEnabled, let index = item.menu?.items.firstIndex(of: item) else { return false }
+                        OperatorPopupMenu.shared.menu?.cancelTracking()
+                        menu.performActionForItem(at: index)
+                        return true
+                    })
+                } else { controls.append(Control(record)) }
+                if let submenu = item.submenu { appendMenu(submenu, path: label, enabled: available) }
+            }
+        }
+        if let menu = OperatorPopupMenu.shared.menu, OperatorPopupMenu.shared.window === window {
+            controls.append(Control(["role": "AXMenu", "label": "Close menu", "enabled": true], owner: menu, operation: "close_menu") {
+                menu.cancelTracking()
+                return true
+            })
+            appendMenu(menu, path: "Open menu")
+        }
+        let editTitles: Set<String> = ["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide"]
+        for item in NSApp.mainMenu?.items ?? [] {
+            guard let menu = item.submenu else { continue }
+            if ["Presentation", "Displays", "Live"].contains(item.title) { appendMenu(menu, path: item.title) }
+            else if item.title == "Edit" { appendMenu(menu, path: item.title, allowed: editTitles) }
+        }
+        return controls
+    }
+
+    static func scrollAreas(_ window: NSWindow) -> [ScrollArea] {
+        guard let root = window.contentView else { return [] }
+        var result: [ScrollArea] = []
+        func visit(_ view: NSView) {
+            guard !view.isHidden, view.alphaValue > 0, !view.visibleRect.isEmpty, !(view is WKWebView),
+                  !(view is NSTextInputClient), !(view is NSSecureTextField) else { return }
+            if let scroll = view as? NSScrollView, let doc = scroll.documentView, !(doc is NSTextInputClient) {
+                let visible = scroll.documentVisibleRect
+                let range = CGSize(width: max(0, doc.bounds.width - visible.width), height: max(0, doc.bounds.height - visible.height))
+                if range.width > 0.5 || range.height > 0.5 {
+                    let x = normalized(visible.minX - doc.bounds.minX, in: range.width)
+                    let y = normalized(doc.isFlipped ? visible.minY - doc.bounds.minY : doc.bounds.maxY - visible.maxY, in: range.height)
+                    let rect = root.convert(scroll.visibleRect, from: scroll)
+                    let top = root.isFlipped ? rect.minY - root.bounds.minY : root.bounds.maxY - rect.maxY
+                    result.append(ScrollArea(view: scroll, position: CGPoint(x: x, y: y), range: range,
+                                             frame: CGRect(x: rect.minX, y: top, width: rect.width, height: rect.height)))
+                }
+            }
+            for child in view.subviews { visit(child) }
+        }
+        visit(root)
+        return result
+    }
+
+    static func move(_ area: ScrollArea, to position: CGPoint) {
+        let scroll = area.view
+        guard let doc = scroll.documentView else { return }
+        var target = scroll.documentVisibleRect
+        target.origin.x = doc.bounds.minX + position.x * area.range.width
+        target.origin.y = doc.bounds.minY + (doc.isFlipped ? position.y : 1 - position.y) * area.range.height
+        let clip = scroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(clip.convert(target, from: doc)).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+}
+#endif

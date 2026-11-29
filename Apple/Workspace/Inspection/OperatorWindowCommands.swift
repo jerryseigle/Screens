@@ -1,0 +1,165 @@
+import SwiftUI
+
+@MainActor
+enum OperatorWindowCommands {
+    static func register(in store: StudioStore) {
+        #if os(macOS)
+        let mode = CommandField("mode", "string", "Operator window mode.", required: false, choices: Mode.allCases.map(\.rawValue))
+        let coordinates = [
+            CommandField("x", "number", "Left edge in global Mac desktop points. Negative coordinates are valid.", required: false),
+            CommandField("y", "number", "Bottom edge in global Mac desktop points. The main display's lower-left corner is the origin.", required: false),
+            CommandField("width", "number", "Window frame width in points, including chrome.", required: false, min: 1),
+            CommandField("height", "number", "Window frame height in points, including chrome.", required: false, min: 1)
+        ]
+        let rect = CommandField.structure(coordinates.map { CommandField($0.name, schema: $0.schema) })
+        let monitorSchema = CommandField.structure([
+            CommandField("id", "string", "Connected monitor ID, shared with display routing."),
+            CommandField("name", "string", "Monitor name shown by macOS."),
+            CommandField("frame", schema: rect),
+            CommandField("work_area", schema: rect)
+        ])
+        let info = CommandField.structure([
+            CommandField("window_id", "string", "The Screens operator window."),
+            CommandField("mode", schema: mode.schema),
+            CommandField("frame", schema: rect),
+            CommandField("screen_id", "string", "The monitor containing this window.", required: false),
+            CommandField("screens", "array", "All connected monitors and their available work areas.", items: monitorSchema),
+            CommandField("changing", "boolean", "A command is moving or changing the window mode.")
+        ])
+        store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's actual position, size, mode and connected monitor work areas, including when minimized.",
+                                 inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
+            try snapshot(operatorWindow())
+        }
+        store.registerNativeAsyncTool(name: "set_operator_window", description: "Move or resize the Mac operator window, minimize it, restore it to windowed mode, or enter full screen. A screen ID alone moves the window to that monitor. Frame changes apply in windowed mode. Results report the actual frame accepted by macOS.",
+                                      inputs: CommandField.structure([mode, CommandField("screen_id", "string", "Target monitor ID from get_operator_window.", required: false)] + coordinates),
+                                      outputSchema: info) { args in
+            guard !args.isEmpty else { throw StudioError("Supply a window mode, monitor or frame coordinate.") }
+            guard !changing else { throw StudioError("The operator window is changing. Read its state and try again.") }
+            let window = try operatorWindow()
+            guard !OperatorInterface.modalActive(window) else { throw StudioError("Finish the open dialog before changing the operator window.") }
+            let requested = (args["mode"] as? String).flatMap(Mode.init(rawValue:))
+            let geometry = args.keys.contains { $0 != "mode" }
+            guard !geometry || (requested ?? Mode(window)) == .windowed else {
+                throw StudioError("Specify windowed mode to change the operator window frame.")
+            }
+            let target = try targetScreen(args["screen_id"] as? String, window: window)
+            let values = CommandValues(raw: args)
+            // AppKit uses floating-point points, but every reachable point is near a connected display.
+            let desktop = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+            for key in ["x", "y", "width", "height"] {
+                guard let number = args[key] as? NSNumber else { continue }
+                let value = CGFloat(number.doubleValue)
+                switch key {
+                case "width" where value > max(desktop.width, window.frame.width),
+                     "height" where value > max(desktop.height, window.frame.height):
+                    throw StudioError("That size exceeds the connected desktop. Read the available monitor frames.")
+                case "x" where value < desktop.minX - desktop.width || value > desktop.maxX,
+                     "y" where value < desktop.minY - desktop.height || value > desktop.maxY:
+                    throw StudioError("That position lies outside the connected desktop.")
+                default: break
+                }
+            }
+            changing = true
+            defer { changing = false }
+            if let requested { try await changeMode(requested, for: window) }
+            if geometry {
+                let current = window.frame
+                let currentArea = try targetScreen(nil, window: window).visibleFrame
+                let dx = args["screen_id"] == nil ? 0 : target.visibleFrame.minX - currentArea.minX
+                let dy = args["screen_id"] == nil ? 0 : target.visibleFrame.maxY - currentArea.maxY
+                let fitting = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentView?.fittingSize ?? .zero)).size
+                let width = min(window.maxSize.width, max(values.number("width", default: current.width), window.minSize.width, fitting.width))
+                let height = min(window.maxSize.height, max(values.number("height", default: current.height), window.minSize.height, fitting.height))
+                // Keep the top-left corner fixed even when the requested size reaches a native layout limit.
+                let frame = CGRect(x: values.number("x", default: current.minX + dx),
+                                   y: values.number("y", default: current.maxY + dy - height), width: width, height: height)
+                let monitor = args["screen_id"] == nil ? screen(overlapping: frame) ?? target : target
+                window.setFrame(window.constrainFrameRect(frame, to: monitor), display: true)
+            }
+            changing = false
+            return snapshot(window)
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private enum Mode: String, CaseIterable {
+        case windowed, minimized, fullScreen = "full_screen"
+
+        @MainActor init(_ window: NSWindow) {
+            if window.isMiniaturized { self = .minimized }
+            else if window.styleMask.contains(.fullScreen) { self = .fullScreen }
+            else { self = .windowed }
+        }
+    }
+    private static var changing = false
+
+    private static func operatorWindow() throws -> NSWindow {
+        guard let window = OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first(where: \.isMiniaturized) else {
+            throw StudioError("Open the Screens operator window first.")
+        }
+        return window
+    }
+
+    private static func screen(overlapping frame: CGRect) -> NSScreen? {
+        NSScreen.screens.filter { $0.frame.intersects(frame) }.max {
+            let first = $0.frame.intersection(frame), second = $1.frame.intersection(frame)
+            return first.width * first.height < second.width * second.height
+        }
+    }
+
+    private static func targetScreen(_ id: String?, window: NSWindow) throws -> NSScreen {
+        if let id {
+            guard let screen = NSScreen.screens.first(where: { OutputRouter.screenID($0) == id }) else { throw StudioError("The requested monitor is no longer connected.") }
+            return screen
+        }
+        guard let screen = window.screen ?? screen(overlapping: window.frame) ?? NSScreen.main else { throw StudioError("No operator monitor is available.") }
+        return screen
+    }
+
+    private static func snapshot(_ window: NSWindow) -> JSONRecord {
+        func rect(_ frame: CGRect) -> JSONRecord { ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height] }
+        let screens: [JSONRecord] = NSScreen.screens.compactMap { monitor in
+            guard let id = OutputRouter.screenID(monitor) else { return nil }
+            return ["id": id, "name": monitor.localizedName, "frame": rect(monitor.frame), "work_area": rect(monitor.visibleFrame)]
+        }
+        var result: JSONRecord = ["window_id": "operator", "mode": Mode(window).rawValue, "frame": rect(window.frame), "screens": screens, "changing": changing]
+        if let current = try? targetScreen(nil, window: window), let id = OutputRouter.screenID(current) { result["screen_id"] = id }
+        return result
+    }
+
+    @MainActor private final class FullScreenObserver: NSObject {
+        var finished = false
+        @objc func didChange(_ note: Notification) { finished = true }
+    }
+
+    private static func changeMode(_ target: Mode, for window: NSWindow) async throws {
+        guard Mode(window) != target else { return }
+        let clock = ContinuousClock()
+        func wait(_ predicate: () -> Bool) async throws {
+            let deadline = clock.now.advanced(by: .seconds(8))
+            while !predicate() {
+                guard clock.now < deadline else { throw StudioError("macOS did not complete the window change. Read the current window state.") }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+            try await wait { !window.isMiniaturized }
+        }
+        if window.styleMask.contains(.fullScreen) != (target == .fullScreen) {
+            let observer = FullScreenObserver()
+            let name = target == .fullScreen ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification
+            NotificationCenter.default.addObserver(observer, selector: #selector(FullScreenObserver.didChange(_:)), name: name, object: window)
+            defer { NotificationCenter.default.removeObserver(observer) }
+            window.toggleFullScreen(nil)
+            try await wait { observer.finished }
+        }
+        if target == .minimized {
+            guard window.styleMask.contains(.miniaturizable) else { throw StudioError("This window cannot be minimized.") }
+            window.miniaturize(nil)
+            try await wait { window.isMiniaturized }
+        }
+    }
+    #endif
+}

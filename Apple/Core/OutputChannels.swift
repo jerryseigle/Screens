@@ -1,0 +1,267 @@
+import Foundation
+
+enum LiveChannel: String, CaseIterable, Identifiable {
+    case slide, media, overlay, message, announcement, stage, audio
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .slide: return "Slide"
+        case .media: return "Media"
+        case .overlay: return "Overlays"
+        case .message: return "Messages"
+        case .announcement: return "Announcements"
+        case .stage: return "Stage"
+        case .audio: return "Audio"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .slide: return "rectangle.on.rectangle"
+        case .media: return "photo"
+        case .overlay: return "square.2.layers.3d"
+        case .message: return "text.bubble"
+        case .announcement: return "megaphone"
+        case .stage: return "person.wave.2"
+        case .audio: return "waveform"
+        }
+    }
+}
+
+/// Each output owns its own live components. None is restored when relaunching Screens.
+struct OutputChannels: Codable, Equatable {
+    var media: LiveCue?
+    var mediaSourceSlideID: String?
+    var clearingMedia: MediaClear?
+    var overlayText: String?
+    var overlayImage: MediaAsset?
+    var message: String?
+    var announcement: LiveCue?
+    var stage: String?
+    var audio: String?
+}
+
+struct MediaClear: Codable, Equatable {
+    let takeID: String
+    let beganAt: Date
+    let transition: TransitionSpec?
+}
+
+extension StudioOutput {
+    var visibleMedia: LiveCue? { channels?.media }
+    var visibleForeground: LiveCue? {
+        guard let live, !live.backgroundOnly else { return nil }
+        let hasContent = live.slide.objects.contains { object in
+            guard object.hidden != true, (object.opacity ?? 1) > 0 else { return false }
+            switch object.elementKind {
+            case .text: return object.text.contains { !$0.isWhitespace }
+            case .image: return live.objectMedia?.contains { $0.id == object.mediaID } == true
+            case .rectangle, .ellipse: return true
+            }
+        }
+        return hasContent ? live : nil
+    }
+    var contentSummary: String {
+        if isActive(.announcement) { return "Announcement" }
+        if isActive(.slide) { return isActive(.media) ? "Slide + media" : "Slide only" }
+        if isActive(.media) { return "Media only" }
+        return LiveChannel.allCases.first(where: isActive)?.title ?? "Send content"
+    }
+    var hasContent: Bool { LiveChannel.allCases.contains(where: isActive) }
+    func isActive(_ channel: LiveChannel) -> Bool {
+        switch channel {
+        case .slide: return visibleForeground != nil
+        case .media: return visibleMedia != nil
+        case .overlay: return channels?.overlayText != nil || channels?.overlayImage != nil
+        case .message: return channels?.message != nil
+        case .announcement: return channels?.announcement != nil
+        case .stage: return channels?.stage != nil
+        case .audio: return channels?.audio != nil
+        }
+    }
+    var channelRecord: JSONRecord {
+        var result: JSONRecord = ["active": LiveChannel.allCases.filter(isActive).map(\.rawValue)]
+        result["overlay_text"] = channels?.overlayText
+        result["overlay_media_id"] = channels?.overlayImage?.id
+        result["message"] = channels?.message
+        result["announcement_slide_id"] = channels?.announcement?.slide.id
+        result["announcement_transition"] = channels?.announcement?.transitionOverrides?.slide?.record
+        result["slide_transition"] = visibleForeground?.transitionOverrides?.slide?.record
+        result["media_slide_id"] = channels?.mediaSourceSlideID
+        if let cue = visibleMedia {
+            result["media_transition"] = cue.transitionOverrides?.media?.record
+            if let media = cue.backgroundMedia { result["media_id"] = media.id }
+            else { result["media_theme"] = cue.slide.theme.rawValue }
+        }
+        result["stage"] = channels?.stage
+        result["audio_id"] = channels?.audio
+        return result
+    }
+    mutating func clear(_ channel: LiveChannel) {
+        guard isActive(channel) else { return }
+        switch channel {
+        case .slide:
+            if visibleMedia == nil {
+                live = nil
+            } else if live?.backgroundOnly == false {
+                live?.backgroundOnly = true
+                live?.restoreTextOnStep = true
+            }
+        case .media:
+            if let media = visibleMedia {
+                channels?.clearingMedia = MediaClear(takeID: media.takeID, beganAt: Date(), transition: media.transitionOverrides?.media)
+            }
+            channels?.media = nil
+            channels?.mediaSourceSlideID = nil
+            if live?.backgroundOnly == true { live = nil } else { live?.mediaHidden = true }
+        case .overlay:
+            channels?.overlayText = nil
+            channels?.overlayImage = nil
+        case .message: channels?.message = nil
+        case .announcement: channels?.announcement = nil
+        case .stage: channels?.stage = nil
+        case .audio: channels?.audio = nil
+        }
+    }
+
+    mutating func playMedia(_ cue: LiveCue, sourceSlideID: String?) {
+        var channels = channels ?? OutputChannels()
+        channels.media = cue
+        channels.mediaSourceSlideID = sourceSlideID
+        channels.clearingMedia = nil
+        self.channels = channels
+        live?.mediaHidden = nil
+    }
+}
+
+extension StudioSession {
+    func snapshot(item: ServiceItem, slide: StudioSlide, backgroundOnly: Bool) -> LiveCue {
+        let objectIDs = Set(slide.objects.compactMap(\.mediaID))
+        let media = service.media.first { $0.id == slide.backgroundMediaID }
+        let transitions = CueTransitionOverrides(
+            slide: slide.resolvedTransition(for: .slide, in: item, asset: media),
+            media: slide.hasAssignedMedia ? slide.resolvedTransition(for: .media, in: item, asset: media) : nil)
+        return LiveCue(
+            serviceID: service.id, itemID: item.id, itemTitle: item.title, slide: slide, backgroundOnly: backgroundOnly,
+            backgroundMedia: media, objectMedia: objectIDs.isEmpty ? nil : service.media.filter { objectIDs.contains($0.id) },
+            transitionOverrides: transitions.nonempty)
+    }
+}
+
+extension PresentationCommands {
+    static let channelStateSchema = CommandField.structure([
+        CommandField("active", "array", "Channels currently contributing to this output.", items: ["type": "string"]),
+        CommandField("overlay_text", "string", "Persistent overlay text.", required: false),
+        CommandField("overlay_media_id", "string", "Persistent image overlay.", required: false),
+        CommandField("message", "string", "Audience message.", required: false),
+        CommandField("announcement_slide_id", "string", "Independent announcement slide.", required: false),
+        CommandField("announcement_transition", schema: transitionSpecSchema, required: false),
+        CommandField("slide_transition", schema: transitionSpecSchema, required: false),
+        CommandField("media_slide_id", "string", "Source slide when Media was triggered from a slide.", required: false),
+        CommandField("media_transition", schema: transitionSpecSchema, required: false),
+        CommandField("media_id", "string", "Library asset currently playing on the Media layer.", required: false),
+        CommandField("media_theme", "string", "Built-in design currently playing on the Media layer.", required: false),
+        CommandField("stage", "string", "Stage direction visible on this output.", required: false),
+        CommandField("audio_id", "string", "Playing audio clip.", required: false)
+    ])
+    static let channelCommands: [CommandDefinition] = [
+        CommandDefinition(
+            "show_media", "Play a library asset or built-in design immediately on one output's Media layer. Supply exactly one of media_id and theme. The current slide and service selection are preserved.",
+            [outputID, CommandField("media_id", "string", "Asset from list_media.", required: false), theme()], result: ack
+        ) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            let asset: MediaAsset?
+            let slide: StudioSlide
+            switch (args.raw["media_id"] as? String, SlideTheme(rawValue: args.string("theme"))) {
+            case (let id?, nil):
+                guard let source = state.session.service.media.first(where: { $0.id == id }) else {
+                    throw StudioError("This media is missing from the service.")
+                }
+                asset = source
+                slide = StudioSlide(label: source.name, theme: .ink, objects: [], backgroundMediaID: id)
+            case (nil, let theme?):
+                asset = nil
+                slide = StudioSlide(label: theme.rawValue.capitalized, theme: theme, objects: [])
+            default: throw StudioError("Choose one library asset or built-in Media design.")
+            }
+            let cue = LiveCue(itemID: state.session.service.id, itemTitle: slide.label, slide: slide,
+                              backgroundOnly: true, backgroundMedia: asset,
+                              transitionOverrides: asset?.transition.map { CueTransitionOverrides(media: $0) })
+            state.session.outputs[i].playMedia(cue, sourceSlideID: nil)
+            return ["ok": true]
+        },
+        CommandDefinition(
+            "clear_output_channel",
+            "Clear only the named channel on this display. All other channels and displays keep playing.",
+            [
+                outputID, CommandField("channel", "string", "Output channel.", choices: LiveChannel.allCases.map(\.rawValue))
+            ], result: ack
+        ) { state, args in
+            let index = try state.session.outputIndex(args.string("output_id"))
+            guard let channel = LiveChannel(rawValue: args.string("channel")) else {
+                throw StudioError("Select a valid channel.")
+            }
+            state.session.outputs[index].clear(channel)
+            return ["ok": true]
+        },
+        CommandDefinition(
+            "show_output_text", "Show overlay, message or stage text on the specified display. For private directions, select a performer-facing display.",
+            [
+                outputID, CommandField("channel", "string", "Destination channel.", choices: ["overlay", "message", "stage"]),
+                CommandField("text", "string", "The text to show.")
+            ], result: ack
+        ) { state, args in
+            let index = try state.session.outputIndex(args.string("output_id"))
+            var channels = state.session.outputs[index].channels ?? OutputChannels()
+            let text = args.string("text").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= 2000 else { throw StudioError("Enter between 1 and 2,000 characters.") }
+            switch args.string("channel") {
+            case "overlay":
+                channels.overlayImage = nil
+                channels.overlayText = text
+            case "stage": channels.stage = text
+            default: channels.message = text
+            }
+            state.session.outputs[index].channels = channels
+            return ["ok": true]
+        },
+        CommandDefinition(
+            "show_output_overlay_image", "Keep a service photo or logo in the top corner over this display's slides.",
+            [outputID, mediaID], result: ack
+        ) { state, args in
+            let index = try state.session.outputIndex(args.string("output_id"))
+            guard let image = state.session.service.media.first(where: { $0.id == args.string("media_id") && !$0.isMovie })
+            else {
+                throw StudioError("Choose an image in this service.")
+            }
+            var channels = state.session.outputs[index].channels ?? OutputChannels()
+            channels.overlayImage = image
+            channels.overlayText = nil
+            state.session.outputs[index].channels = channels
+            return ["ok": true]
+        },
+        CommandDefinition(
+            "show_output_slide_channel",
+            "Take an independent announcement or play just the Media assigned to a slide.",
+            [
+                outputID, slideID, CommandField("channel", "string", "Channel to change.", choices: ["announcement", "media"])
+            ], result: ack
+        ) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            let p = try state.session.slideLocation(args.string("slide_id"))
+            let item = state.session.service.items[p.item]
+            let mediaOnly = args.string("channel") == "media"
+            let slide = item.slides[p.slide]
+            let cue = state.session.snapshot(item: item, slide: slide, backgroundOnly: mediaOnly)
+            if mediaOnly {
+                guard slide.hasAssignedMedia else { throw StudioError("This slide has no Media cue.") }
+                state.session.outputs[i].playMedia(cue, sourceSlideID: slide.id)
+            } else {
+                var channels = state.session.outputs[i].channels ?? OutputChannels()
+                channels.announcement = cue
+                state.session.outputs[i].channels = channels
+            }
+            return ["ok": true]
+        }
+    ]
+}
