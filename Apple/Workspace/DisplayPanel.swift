@@ -27,20 +27,6 @@ struct DisplayPanel: View {
                         outputCard(output, index: index + 1)
                         DeskRule()
                     }
-                    if let slide = store.selectedSlide, store.outputs.allSatisfy({ !$0.hasContent }) {
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack {
-                                SectionCaption(label: "Selected slide")
-                                Spacer()
-                                Image(systemName: "eye").font(Desk.font(size: 11)).foregroundStyle(Desk.quiet)
-                            }
-                            SlideCanvas(slide: slide, media: store.media(for: slide))
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Desk.edge))
-                            Text("\(store.selectedItem?.title ?? "")  ·  \(slide.label)")
-                                .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
-                        }.padding(13)
-                    }
                 }
             }
         }.background(Desk.panel)

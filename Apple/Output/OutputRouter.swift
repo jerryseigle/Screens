@@ -3,12 +3,9 @@ import Combine
 #if os(macOS)
 import AppKit
 
-private final class AudienceWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { close() }
-        else { super.keyDown(with: event) }
-    }
+private final class AudienceWindow: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
 #else
 import UIKit
@@ -27,6 +24,7 @@ final class OutputRouter: NSObject, ObservableObject {
     private var storeObservation: AnyCancellable?
     #if os(macOS)
     private var windows: [String: NSWindow] = [:]
+    private let pointerGuard = AudiencePointerGuard()
     #else
     private var externalWindows: [String: UIWindow] = [:]
     #endif
@@ -80,6 +78,15 @@ final class OutputRouter: NSObject, ObservableObject {
             close(id)
             return ["output_id": id]
         }
+        store.registerNativeTool(name: "close_physical_outputs",
+                                 description: "Stop sending to all routed physical displays. The preview window and prepared cues stay available.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([
+                                    CommandField("output_ids", "array", "IDs of the outputs detached from a physical screen.", items: ["type": "string"])
+                                 ])) { [self] _ in
+            let physical = routes.keys.filter { routes[$0] != "preview" }.sorted()
+            for id in physical { close(id) }
+            return ["output_ids": physical]
+        }
         storeObservation = store.objectWillChange.sink { [weak self, weak store] _ in
             DispatchQueue.main.async {
                 guard let self, let store else { return }
@@ -102,7 +109,6 @@ final class OutputRouter: NSObject, ObservableObject {
         if routes[id] != nil { close(id) }
         #if os(macOS)
         let window: NSWindow
-        let operatorScreen = NSApp.mainWindow?.screen
         let host = NSHostingController(rootView: AudienceView(store: store, outputID: id))
         if target == "preview" {
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 864, height: 486),
@@ -114,11 +120,15 @@ final class OutputRouter: NSObject, ObservableObject {
             guard let screen = NSScreen.screens.first(where: { Self.screenID($0) == target }) else {
                 throw StudioError("That display has disconnected.")
             }
-            window = AudienceWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
+            let audience = AudienceWindow(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                          backing: .buffered, defer: false, screen: screen)
+            audience.hidesOnDeactivate = false
+            audience.isExcludedFromWindowsMenu = true
+            window = audience
             window.contentViewController = host
             window.setFrame(screen.frame, display: true)
             window.level = .mainMenu + 1
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         }
         window.backgroundColor = .black
         window.title = "Screens • " + output.name
@@ -126,9 +136,6 @@ final class OutputRouter: NSObject, ObservableObject {
         window.delegate = self
         windows[id] = window
         window.orderFrontRegardless()
-        if target != "preview", let operatorScreen, Self.screenID(operatorScreen) == target {
-            window.makeKeyAndOrderFront(nil)
-        }
         #else
         if target == "preview" {
             if let old = localPreview { close(old) }
@@ -141,6 +148,9 @@ final class OutputRouter: NSObject, ObservableObject {
         }
         #endif
         routes[id] = target
+        #if os(macOS)
+        updatePointerGuard()
+        #endif
     }
 
     func close(_ id: String) {
@@ -150,6 +160,7 @@ final class OutputRouter: NSObject, ObservableObject {
             window.delegate = nil
             window.close()
         }
+        updatePointerGuard()
         #else
         if target == "preview" { localPreview = nil }
         else if let target, let window = externalWindows[target] {
@@ -163,9 +174,20 @@ final class OutputRouter: NSObject, ObservableObject {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { "monitor-" + $0.stringValue }
     }
     @objc private func screenConfigurationChanged() {
-        let available = Set(destinations.map(\.id))
-        for id in routes.keys.filter({ !available.contains(routes[$0] ?? "") }) { close(id) }
+        let screens = NSScreen.screens
+        for (id, target) in routes where target != "preview" {
+            if let screen = screens.first(where: { Self.screenID($0) == target }) {
+                windows[id]?.setFrame(screen.frame, display: true)
+            } else {
+                close(id)
+            }
+        }
+        updatePointerGuard()
         objectWillChange.send()
+    }
+
+    private func updatePointerGuard() {
+        pointerGuard.update(audienceScreenIDs: Set(routes.values.filter { $0 != "preview" }))
     }
     #else
     func attach(_ window: UIWindow, sessionID: String, store: StudioStore) {
@@ -193,6 +215,7 @@ extension OutputRouter: NSWindowDelegate {
               let id = windows.first(where: { $0.value === window })?.key else { return }
         windows.removeValue(forKey: id)
         routes.removeValue(forKey: id)
+        updatePointerGuard()
     }
 }
 #endif

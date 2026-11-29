@@ -6,6 +6,7 @@ import AppKit
 @main
 struct ScreensApp: App {
     @StateObject private var store = ScreensSession.store
+    @ObservedObject private var router = OutputRouter.shared
 
     init() {
         if CommandLine.arguments.contains("--list-commands") {
@@ -50,6 +51,9 @@ struct ScreensApp: App {
                 Button("Preview selected display") {
                     if let id = store.selectedOutput?.id { execute("open_output", ["output_id":id, "destination_id":"preview"]) }
                 }.disabled(store.selectedOutput == nil)
+                Button("Close Physical Outputs") { execute("close_physical_outputs", [:]) }
+                    .keyboardShortcut("d", modifiers: [.command, .control, .shift])
+                    .disabled(!router.routes.values.contains(where: { $0 != "preview" }))
             }
             CommandMenu("Live") {
                 Button("Broadcast studio…") { openView("broadcast") }

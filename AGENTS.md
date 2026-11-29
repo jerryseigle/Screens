@@ -12,7 +12,7 @@ These instructions apply throughout the Screens repository. Keep this file curre
 
 ## Display controls
 
-- Put a **Display** panel on the right side of the desktop operator window. List every configured output by name or number and show a live preview of what each connected output is actually displaying.
+- Put a **Display** panel on the right side of the desktop operator window. Give each configured output one preview card showing its name or number and what it is displaying. Keep the selected slide highlighted in the slide workspace.
 - Keep the target display visible beside the transport. Its Slide, Media, Overlays, Messages, Announcements, Stage and Audio buttons show live layer status. An active button is red and clears its layer in one click. An inactive button is gray and disabled. Clear All clears every layer, including audio, on that display. Place content preparation in the Display panel.
 - Keep Run, Edit, Bible and Media within reach using native controls appropriate to the window size. Edit a slide in the center of the workspace, with a slide strip, editable objects and stage notes. Show chords for songs. Media opens on demand. Provide direct controls and accessible alternatives to dragging.
 - A click on a slide in Run sends it immediately to the selected display. The main transport button defaults to Next and can be reassigned. In Edit the operator can select a slide without changing the live display. Show the words Live and Next in the service list.
