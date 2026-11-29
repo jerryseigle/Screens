@@ -35,7 +35,15 @@ struct CommandState {
 /// Keeps native actions and MCP calls on the same serial executor.
 @MainActor
 final class StudioStore: ObservableObject {
-    @Published private var state: CommandState
+    @Published private var state: CommandState {
+        willSet {
+            if state.session.outputs != newValue.session.outputs || state.session.presentationThemeLibrary != newValue.session.presentationThemeLibrary {
+                outputs = newValue.session.outputs.map(newValue.session.effectiveOutput)
+            }
+        }
+    }
+    // Broadcast and screen draws read the same styled snapshots for every frame of a take.
+    private(set) var outputs: [StudioOutput]
     let recoveryMessage: String?
     private let storageURL: URL?
     private let writeBlocked: Bool
@@ -68,6 +76,8 @@ final class StudioStore: ObservableObject {
                 let loaded = try JSONDecoder().decode(StudioSession.self, from: Data(contentsOf: url))
                 try loaded.service.validate()
                 try loaded.validateServiceLibrary()
+                try loaded.validateDisplayLooks()
+                try loaded.validatePresentationThemes()
                 var ids = Set<String>()
                 guard !loaded.outputs.isEmpty, loaded.outputs.allSatisfy({
                     !$0.id.isEmpty && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ids.insert($0.id).inserted
@@ -88,21 +98,42 @@ final class StudioStore: ObservableObject {
         }
         recoveryMessage = recovery
         writeBlocked = blocked
+        outputs = session.outputs.map(session.effectiveOutput)
         state = CommandState(session: session)
     }
 
     func markPlayingAudio(_ clip: String?, outputID: String) throws {
-        let index = try state.session.outputIndex(outputID)
-        var channels = state.session.outputs[index].channels ?? OutputChannels()
-        channels.audio = clip
-        state.session.outputs[index].channels = channels
+        try markPlayingAudio(clip, outputIDs: [outputID])
+    }
+
+    func markPlayingAudio(_ clip: String?, outputIDs: [String]) throws {
+        var next = state
+        let indices = try outputIDs.map(next.session.outputIndex)
+        for index in indices {
+            var channels = next.session.outputs[index].channels ?? OutputChannels()
+            channels.audio = clip
+            next.session.outputs[index].channels = channels
+        }
+        state = next
     }
 
     var service: ServicePlan { state.session.service }
+    var presentationThemes: [PresentationTheme] { state.session.availablePresentationThemes }
+    var selectedPresentationTheme: PresentationTheme? { state.session.selectedPresentationTheme }
+    var selectedThemeElement: SlideObject? { state.session.selectedThemeElement }
+    var themeEditorPreview: Bool { state.session.themeEditorPreview ?? false }
     var scheduledServices: [ServicePlan] { state.session.scheduledServices }
     var savedPresentations: [LibraryPresentation] { state.session.savedPresentations ?? [] }
-    var outputs: [StudioOutput] { state.session.outputs }
+    var lookPresets: [DisplayLookPreset] { state.session.savedLooks ?? [] }
+    var activeLookPresetID: String? { state.session.activeLookPresetID }
+    var servicePlaybackSlideID: String? { state.session.currentServicePlaybackSlideID }
+    func lookPreview(outputID: String, slideID: String) throws -> StudioOutput {
+        try state.session.lookPreview(outputID: outputID, slideID: slideID)
+    }
     var outputChanges: AnyPublisher<[StudioOutput], Never> {
+        $state.map { $0.session.outputs.map($0.session.effectiveOutput) }.eraseToAnyPublisher()
+    }
+    var rawOutputChanges: AnyPublisher<[StudioOutput], Never> {
         $state.map(\.session.outputs).eraseToAnyPublisher()
     }
     var selectedItem: ServiceItem? { service.items.first { $0.id == state.session.selectedItemID } }
@@ -169,6 +200,7 @@ final class StudioStore: ObservableObject {
         let result = try command.handle(&next, values)
         if command.readOnly { return result }
         let serviceChanged = next.session.service != state.session.service
+        let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
         let libraryChanged = next.session.archivedServices != state.session.archivedServices
             || next.session.savedPresentations != state.session.savedPresentations
         if command.draftEdit, serviceChanged || libraryChanged {
@@ -178,11 +210,13 @@ final class StudioStore: ObservableObject {
             next.redo.removeAll()
         }
         guard next.session != state.session || next.undo != state.undo || next.redo != state.redo else { return result }
-        let outputSetupChanged = !next.session.outputs.elementsEqual(state.session.outputs) {
-            $0.id == $1.id && $0.name == $1.name
-        }
+        let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
+            || next.session.activeLookPresetID != state.session.activeLookPresetID
+            || !next.session.outputs.elementsEqual(state.session.outputs) {
+                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look
+            }
         // Taking a live cue or browsing drafts should never block on writing a photo library.
-        if (serviceChanged || libraryChanged || outputSetupChanged), let url = storageURL {
+        if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged), let url = storageURL {
             guard !writeBlocked else { throw StudioError(recoveryMessage ?? "The saved service is unavailable.") }
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

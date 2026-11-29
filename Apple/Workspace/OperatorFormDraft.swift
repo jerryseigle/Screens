@@ -12,6 +12,7 @@ final class OperatorFormDrafts: ObservableObject {
         let command: String
         var values: JSONRecord
         var target: JSONRecord = [:]
+        var returnView = DeskDestination.run
     }
     @Published private(set) var drafts: [FormLocation: Draft] = [:]
 
@@ -45,6 +46,10 @@ final class OperatorFormDrafts: ObservableObject {
         case .addOutput: draft = Draft(serviceID: id, command: "add_output", values: ["name": ""])
         case .renameOutput(let output):
             draft = Draft(serviceID: id, command: "rename_output", values: ["name": output.name], target: ["output_id": output.id])
+        case .saveLook:
+            draft = Draft(serviceID: id, command: "save_look_preset", values: ["name": ""], returnView: .looks)
+        case .renameLook(let look):
+            draft = Draft(serviceID: id, command: "rename_look_preset", values: ["name": look.name], target: ["preset_id": look.id], returnView: .looks)
         case .addSlide, .editSlide: return // The workspace handles these directly in the slide editor.
         }
         drafts[.workspace] = draft
@@ -68,7 +73,7 @@ final class OperatorFormDrafts: ObservableObject {
         let locationField = CommandField("location", "string", "Service sidebar form or center workspace form.", choices: FormLocation.allCases.map(\.rawValue))
         let fieldDefinitions = [
             CommandField("title", "string", "Service or presentation title.", required: false),
-            CommandField("name", "string", "Display name.", required: false),
+            CommandField("name", "string", "Display or Look name.", required: false),
             CommandField("section", "string", "Service section.", required: false),
             CommandField("kind", "string", "Presentation type.", required: false, choices: ItemKind.allCases.map(\.rawValue)),
             CommandField("scheduled", "boolean", "Whether to schedule this service.", required: false),
@@ -78,7 +83,8 @@ final class OperatorFormDrafts: ObservableObject {
             locationField, CommandField("save_command", "string", "Operation that saving this form performs."),
             CommandField("service_id", "string", "Service active when the form was opened."),
             CommandField("item_id", "string", "Presentation being edited.", required: false),
-            CommandField("output_id", "string", "Display being edited.", required: false)
+            CommandField("output_id", "string", "Display being edited.", required: false),
+            CommandField("preset_id", "string", "Look being renamed.", required: false)
         ])
         func lookup(_ args: JSONRecord) throws -> (FormLocation, Draft) {
             guard let location = FormLocation(rawValue: args["location"] as? String ?? ""), let draft = drafts[location] else {
@@ -91,7 +97,7 @@ final class OperatorFormDrafts: ObservableObject {
                 "location": location.rawValue, "save_command": draft.command, "service_id": draft.serviceID
             ]) { _, value in value }
         }
-        store.registerNativeTool(name: "get_operator_form_draft", description: "Read the values currently typed in an unsaved service, presentation or display form.",
+        store.registerNativeTool(name: "get_operator_form_draft", description: "Read the values currently typed in an unsaved service, presentation, display or Look form.",
                                  inputs: CommandField.structure([locationField]), outputSchema: result, readOnly: true) { args in
             let (location, draft) = try lookup(args)
             return state(draft, location)
@@ -108,7 +114,7 @@ final class OperatorFormDrafts: ObservableObject {
             drafts[location] = draft
             return state(draft, location)
         }
-        store.registerNativeTool(name: "submit_operator_form", description: "Save the active operator form and return to the service order or Run, as pressing Save would.",
+        store.registerNativeTool(name: "submit_operator_form", description: "Save the active operator form and return to its workspace, as pressing Save would.",
                                  inputs: CommandField.structure([locationField]), outputSchema: PresentationCommands.ack) { [weak store] args in
             let (location, draft) = try lookup(args)
             guard let store, draft.serviceID == store.service.id else { throw StudioError("The current service changed. Reopen the form.") }
@@ -119,7 +125,7 @@ final class OperatorFormDrafts: ObservableObject {
             }
             try store.perform(draft.command, values)
             if location == .sidebar { try store.perform("set_service_sidebar", ["tab": "service"]) }
-            else { try store.perform("open_workspace_view", ["view": "run"]) }
+            else { try store.perform("open_workspace_view", ["view": draft.returnView.rawValue]) }
             return ["ok": true]
         }
     }

@@ -1,13 +1,16 @@
 import SwiftUI
 
 enum DeskDestination: String, CaseIterable {
-    case run, edit, bible, transitions, connections, broadcast, displays, lyrics, assistant, appearance
+    case run, edit, bible, transitions, connections, broadcast, displays, looks, themes, lyrics, assistant, appearance
 }
 
 @MainActor
 final class DeskNavigation: ObservableObject {
     static let shared = DeskNavigation()
     @Published private(set) var destination = DeskDestination.run
+    @Published private(set) var lookOutputID: String?
+    let displayThemeChooser = DisplayThemeChooserState()
+    @Published private(set) var expandedLookThemeOutputs = Set<String>()
     @Published private(set) var mediaOpen = false
     @Published private(set) var audioPickerOpen = false
     @Published private(set) var liveDraft: LiveComposerDraft?
@@ -20,14 +23,16 @@ final class DeskNavigation: ObservableObject {
     @Published private(set) var libraryScope = "services"
     @Published private(set) var libraryQuery = ""
 
-    func open(_ destination: DeskDestination) {
+    func open(_ destination: DeskDestination, lookOutputID: String? = nil) {
         TransitionWorkspace.shared.close()
+        displayThemeChooser.dismiss()
         form = nil
         OperatorFormDrafts.shared.cancel(.workspace)
         liveDraft = nil
         audioPickerOpen = false
         serviceOnly = false
         page = .slides
+        self.lookOutputID = lookOutputID
         self.destination = destination
     }
 
@@ -36,13 +41,19 @@ final class DeskNavigation: ObservableObject {
         OperatorFormDrafts.shared.register(in: store)
         OperatorRemoval.shared.register(in: store)
         ServiceBrowserState.shared.register(in: store)
+        displayThemeChooser.register(in: store, navigation: self)
         let places = DeskDestination.allCases.map(\.rawValue)
-        let fields = [CommandField("view", "string", "Operator workspace.", choices: places)]
+        let fields = [
+            CommandField("view", "string", "Operator workspace.", choices: places),
+            CommandField("look_output_id", "string", "In the Looks workspace, show settings for this output only. Omit to show all displays.", required: false)
+        ]
         let channelNames = LiveChannel.allCases.map(\.rawValue)
         let panels = DeskPage.allCases.map(\.rawValue)
         let scopes = ["services", "presentations"]
         let tabs = ["service", "library"]
         let viewState = CommandField.structure(fields + [
+            CommandField("theme_chooser_output_id", "string", "Display currently browsing theme previews.", required: false),
+            CommandField("expanded_look_theme_outputs", "array", "Displays with the Themes by content section expanded in Looks.", items: ["type": "string"]),
             CommandField("panel", "string", "Page on compact devices.", choices: panels),
             CommandField("service_sidebar_visible", "boolean", "Whether a medium-width window shows the service sidebar."),
             CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
@@ -53,22 +64,42 @@ final class DeskNavigation: ObservableObject {
             CommandField("channel", "string", "Live channel being prepared.", required: false, choices: channelNames),
             CommandField("form", "string", "Active editing form.", required: false)
         ])
-        func state() -> JSONRecord {
+        let state = { [self, weak store] () -> JSONRecord in
+            let outputs = Set(store?.outputs.map(\.id) ?? [])
             var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen,
+                                      "expanded_look_theme_outputs": expandedLookThemeOutputs.intersection(outputs).sorted(),
                                       "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
                                       "sidebar_tab": library ? "library" : "service",
                                       "library_scope": libraryScope, "library_query": libraryQuery]
             if let serviceForm { result["sidebar_form"] = serviceForm.id }
+            if let lookOutputID, outputs.contains(lookOutputID) { result["look_output_id"] = lookOutputID }
+            if let id = displayThemeChooser.selection?.outputID, outputs.contains(id) { result["theme_chooser_output_id"] = id }
             if let composer { result["channel"] = composer.rawValue }
             if let form { result["form"] = form.id }
             return result
         }
         store.registerNativeTool(name: "get_workspace_view", description: "Read the operator's current workspace and media browser state.",
                                  inputs: CommandField.structure([]), outputSchema: viewState, readOnly: true) { _ in state() }
+        store.registerNativeTool(name: "set_look_theme_overrides_expanded", description: "Expand or collapse a display's Themes by content section in the Looks workspace.",
+                                 inputs: CommandField.structure([PresentationCommands.outputID, CommandField("expanded", "boolean", "Show the theme choices for individual content types.")]),
+                                 outputSchema: viewState) { [self, weak store] args in
+            guard let id = args["output_id"] as? String, store?.outputs.contains(where: { $0.id == id }) == true else {
+                throw StudioError("Choose a configured display.")
+            }
+            if args["expanded"] as? Bool == true { expandedLookThemeOutputs.insert(id) }
+            else { expandedLookThemeOutputs.remove(id) }
+            return state()
+        }
         store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback.",
-                                 inputs: CommandField.structure(fields), outputSchema: viewState) { [self] args in
+                                 inputs: CommandField.structure(fields), outputSchema: viewState) { [self, weak store] args in
             guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
-            open(view)
+            let output = args["look_output_id"] as? String
+            if let output {
+                guard view == .looks, store?.outputs.contains(where: { $0.id == output }) == true else {
+                    throw StudioError("Choose the Looks workspace and an existing display.")
+                }
+            }
+            open(view, lookOutputID: output)
             return state()
         }
         store.registerNativeTool(name: "set_workspace_panel", description: "Choose the phone page or the service/display sidebar in a medium-width window. Wide windows show all three panels together.",
@@ -115,9 +146,10 @@ final class DeskNavigation: ObservableObject {
             return state()
         }
         store.registerNativeTool(name: "open_workspace_form", description: "Open a form in the center of the workspace. Use open_workspace_view to leave it.",
-                                 inputs: CommandField.structure([CommandField("form", "string", "Form to open.", choices: ["add_item", "edit_item", "rename_service", "new_service", "add_output", "rename_output"]),
+                                 inputs: CommandField.structure([CommandField("form", "string", "Form to open.", choices: ["add_item", "edit_item", "rename_service", "new_service", "add_output", "rename_output", "save_look_preset", "rename_look_preset"]),
                                                                  CommandField("item_id", "string", "Item to edit.", required: false),
-                                                                 CommandField("output_id", "string", "Display to rename.", required: false)]),
+                                                                 CommandField("output_id", "string", "Display to rename.", required: false),
+                                                                 CommandField("preset_id", "string", "Saved Look to rename.", required: false)]),
                                  outputSchema: viewState) { [self, weak store] args in
             guard let store else { throw StudioError("Open the operator workspace.") }
             let choice: DeskSheet
@@ -126,6 +158,10 @@ final class DeskNavigation: ObservableObject {
             case "rename_service": choice = .renameService
             case "new_service": choice = .newService
             case "add_output": choice = .addOutput
+            case "save_look_preset": choice = .saveLook
+            case "rename_look_preset":
+                guard let look = store.lookPresets.first(where: { $0.id == args["preset_id"] as? String }) else { throw StudioError("Choose a saved Look.") }
+                choice = .renameLook(look)
             case "edit_item":
                 guard let item = store.service.items.first(where: { $0.id == args["item_id"] as? String }) else { throw StudioError("Choose an existing service item.") }
                 choice = .editItem(item)
@@ -213,6 +249,24 @@ final class DeskNavigation: ObservableObject {
             guard let store, let action = liveDraft?.sendAction(in: store) else { throw StudioError("Prepare content for the selected display first.") }
             if let expected = args["output_id"] as? String, expected != store.selectedOutput?.id { throw StudioError("The selected display changed. Review the live draft before sending.") }
             try store.perform(action.name, action.args)
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "send_live_draft_to_service", description: "Send the prepared content to all displays following the service, using their individual Looks.",
+                                 inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { [weak store, self] _ in
+            guard let store, let action = liveDraft?.sendAction(in: store) else { throw StudioError("Prepare content first.") }
+            var fields = action.args
+            fields.removeValue(forKey: "output_id")
+            let command: String
+            switch action.name {
+            case "show_slide": command = "take_service_slide"
+            case "show_media": command = "play_service_media"
+            case "show_output_text": command = "show_service_text"
+            case "show_output_overlay_image": command = "show_service_overlay_image"
+            case "show_output_slide_channel": command = "show_service_slide_channel"
+            case "play_output_audio": command = "play_service_audio"
+            default: throw StudioError("This content needs a single display.")
+            }
+            try store.perform(command, fields)
             return ["ok": true]
         }
     }

@@ -53,6 +53,7 @@ struct SlideObject: Identifiable, Codable, Equatable {
     var hidden: Bool?
     var fontFamily: String?
     var groupID: String?
+    var themeDecoration: Bool?
 
     var elementKind: SlideElementKind { kind ?? .text }
     var boxWidth: Double { width ?? (elementKind == .text ? 0.93 : 0.30) }
@@ -60,6 +61,7 @@ struct SlideObject: Identifiable, Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, text, x, y, z, color, animation, duration, typeface, kind, width, height, angle, opacity, alignment, weight, hidden
+        case themeDecoration = "theme_decoration"
         case mediaID = "media_id"
         case fontFamily = "font_family"
         case groupID = "group_id"
@@ -170,6 +172,7 @@ struct LiveCue: Codable, Equatable {
     var mediaHidden: Bool?
     var restoreTextOnStep: Bool?
     var transitionOverrides: CueTransitionOverrides?
+    var itemKind: ItemKind?
 }
 
 struct StudioOutput: Identifiable, Codable, Equatable {
@@ -177,6 +180,7 @@ struct StudioOutput: Identifiable, Codable, Equatable {
     var name: String
     var live: LiveCue?
     var channels: OutputChannels?
+    var look: OutputLook?
 
     func cue(in service: ServicePlan) -> LiveCue? {
         live?.serviceID == service.id ? live : nil
@@ -189,8 +193,15 @@ struct StudioSession: Codable, Equatable {
     var selectedItemID: String?
     var selectedSlideID: String?
     var selectedOutputID: String?
+    var presentationThemeLibrary: [PresentationTheme]?
+    var selectedThemeID: String?
+    var selectedThemeElementID: String?
+    var themeEditorPreview: Bool?
     var archivedServices: [ServicePlan]?
     var savedPresentations: [LibraryPresentation]?
+    var savedLooks: [DisplayLookPreset]?
+    var activeLookPresetID: String?
+    var servicePlayback: ServicePlaybackPosition?
 
     mutating func repairSelection() {
         let item = service.items.first { $0.id == selectedItemID } ?? service.items.first
@@ -201,6 +212,7 @@ struct StudioSession: Codable, Equatable {
 
     func persisted() -> StudioSession {
         var copy = self
+        copy.servicePlayback = nil
         for index in copy.outputs.indices {
             copy.outputs[index].live = nil
             copy.outputs[index].channels = nil

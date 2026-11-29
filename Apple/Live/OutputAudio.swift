@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import CryptoKit
 
-/// Clip players use the system's audio device. Each logical output has its own transport and gain.
+/// A service-wide cue shares one audio clock and plays once through the system's audio device.
 @MainActor
 final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = OutputAudio()
@@ -12,7 +12,14 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
         var url: URL
     }
     @Published private(set) var clips: [Clip] = []
-    private var players: [String: (clip: Clip, player: AVAudioPlayer)] = [:]
+    private struct Playback {
+        let clip: Clip
+        let player: AVAudioPlayer
+        let volume: Float
+        var outputIDs: Set<String>
+        var audibleIDs: Set<String> = []
+    }
+    private var playbacks: [Playback] = []
     private var observation: AnyCancellable?
     private weak var store: StudioStore?
 
@@ -44,34 +51,83 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
         ) { [self] _ in
             ["clips": clips.map { ["id": $0.id, "name": $0.name] }]
         }
+        let playbackFields = [
+            CommandField("audio_id", "string", "ID returned by list_audio_clips."),
+            CommandField("volume", "number", "Playback volume from 0 to 1.", required: false, min: 0, max: 1)
+        ]
         store.registerNativeTool(
             name: "play_output_audio",
             description:
                 "Play a clip through this machine’s audio device. Each display has its own independent playback control.",
-            inputs: CommandField.structure([
-                PresentationCommands.outputID, CommandField("audio_id", "string", "ID returned by list_audio_clips."),
-                CommandField("volume", "number", "Playback volume from 0 to 1.", required: false, min: 0, max: 1)
-            ]), outputSchema: PresentationCommands.ack
+            inputs: CommandField.structure([PresentationCommands.outputID] + playbackFields), outputSchema: PresentationCommands.ack
         ) { [weak store, self] args in
-            guard let store, let id = args["output_id"] as? String, store.outputs.contains(where: { $0.id == id }),
-                let clip = clips.first(where: { $0.id == args["audio_id"] as? String })
-            else {
-                throw StudioError("Choose an existing display and audio clip.")
+            guard let store, let id = args["output_id"] as? String, store.outputs.contains(where: { $0.id == id }) else {
+                throw StudioError("Choose an existing display.")
             }
-            let player = try AVAudioPlayer(contentsOf: clip.url)
-            player.delegate = self
-            player.volume = (args["volume"] as? NSNumber)?.floatValue ?? 1
-            guard player.prepareToPlay(), player.play() else { throw StudioError("Audio playback could not start.") }
-            players[id]?.player.stop()
-            players[id] = (clip, player)
-            try store.markPlayingAudio(clip.id, outputID: id)
+            try play(args, on: [id], in: store)
             return ["ok": true]
         }
-        observation = store.outputChanges.sink { [weak self] outputs in
-            guard let self else { return }
-            for id in self.players.keys where !outputs.contains(where: { $0.id == id && $0.isActive(.audio) }) {
-                self.players.removeValue(forKey: id)?.player.stop()
+        store.registerNativeTool(name: "play_service_audio",
+                                 description: "Start a clip in sync on all displays that follow the service. Room playback sounds once. Each display's Audio layer controls its own contribution, including its broadcast feed.",
+                                 inputs: CommandField.structure(playbackFields),
+                                 outputSchema: CommandField.structure([CommandField("output_ids", "array", "Displays receiving this clip.", items: ["type": "string"])])) { [weak store, self] args in
+            guard let store else { throw StudioError("The service has closed.") }
+            let ids = store.outputs.filter { $0.displayLook.followsService }.map(\.id)
+            guard !ids.isEmpty else { throw StudioError("No displays follow the service. Send the clip to an individual display or turn on Follow service.") }
+            try play(args, on: ids, in: store)
+            return ["output_ids": ids]
+        }
+        store.registerNativeTool(name: "get_output_audio_playback", description: "Read the playing clip, its position and gain, and the displays sharing its audio clock.",
+                                 inputs: CommandField.structure([PresentationCommands.outputID]), outputSchema: CommandField.structure([
+                                    CommandField("playing", "boolean", "True while the clip is running, even if this display mutes it."),
+                                    CommandField("audio_id", "string", "Current clip.", required: false),
+                                    CommandField("position_seconds", "number", "Playhead in seconds.", required: false),
+                                    CommandField("volume", "number", "Requested playback gain.", required: false),
+                                    CommandField("effective_volume", "number", "Gain delivered to this output after its Look.", required: false),
+                                    CommandField("linked_output_ids", "array", "Displays sharing this clip player.", required: false, items: ["type":"string"])
+                                 ]), readOnly: true) { [weak store, self] args in
+            guard let id = args["output_id"] as? String, store?.outputs.contains(where: { $0.id == id }) == true else {
+                throw StudioError("Choose an existing display.")
             }
+            guard let group = playbacks.first(where: { $0.outputIDs.contains(id) }), let signal = playback(id) else { return ["playing": false] }
+            return ["playing": true, "audio_id": group.clip.id, "position_seconds": signal.seconds, "volume": group.volume,
+                    "effective_volume": signal.volume, "linked_output_ids": group.outputIDs.sorted()]
+        }
+        observation = store.rawOutputChanges.sink { [weak self] outputs in
+            self?.sync(with: outputs)
+        }
+    }
+
+    private func play(_ args: JSONRecord, on outputIDs: [String], in store: StudioStore) throws {
+        guard let clip = clips.first(where: { $0.id == args["audio_id"] as? String }) else { throw StudioError("Choose an imported audio clip.") }
+        let player = try AVAudioPlayer(contentsOf: clip.url)
+        player.delegate = self
+        player.volume = 0
+        guard player.prepareToPlay(), player.play() else { throw StudioError("Audio playback could not start.") }
+        let ids = Set(outputIDs)
+        let previous = playbacks
+        for index in playbacks.indices { playbacks[index].outputIDs.subtract(ids) }
+        let volume = (args["volume"] as? NSNumber)?.floatValue ?? 1
+        playbacks.append(Playback(clip: clip, player: player, volume: volume, outputIDs: ids))
+        do {
+            // One store publication updates every membership and unmutes the new player.
+            try store.markPlayingAudio(clip.id, outputIDs: outputIDs)
+        } catch {
+            playbacks = previous
+            player.stop()
+            throw error
+        }
+    }
+
+    private func sync(with outputs: [StudioOutput]) {
+        playbacks = playbacks.compactMap { playback in
+            var group = playback
+            let members = outputs.filter { group.outputIDs.contains($0.id) && $0.channels?.audio == group.clip.id }
+            guard !members.isEmpty else { group.player.stop(); return nil }
+            group.outputIDs = Set(members.map(\.id))
+            group.audibleIDs = Set(members.filter { $0.displayLook.visibleLayers.contains(.audio) }.map(\.id))
+            group.player.volume = group.audibleIDs.isEmpty ? 0 : group.volume
+            return group
         }
     }
     private nonisolated static func prepare(_ payload: String, name: String) throws -> Clip {
@@ -89,15 +145,15 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func playback(_ outputID: String) -> (clip: Clip, seconds: Double, volume: Float)? {
-        guard let playing = players[outputID], playing.player.isPlaying else { return nil }
-        return (playing.clip, playing.player.currentTime, playing.player.volume)
+        guard let group = playbacks.first(where: { $0.outputIDs.contains(outputID) }), group.player.isPlaying else { return nil }
+        return (group.clip, group.player.currentTime, group.audibleIDs.contains(outputID) ? group.volume : 0)
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
-            guard let id = self.players.first(where: { $0.value.player === player })?.key else { return }
-            self.players.removeValue(forKey: id)
-            try? self.store?.markPlayingAudio(nil, outputID: id)
+            guard let i = self.playbacks.firstIndex(where: { $0.player === player }) else { return }
+            let completed = self.playbacks.remove(at: i)
+            try? self.store?.markPlayingAudio(nil, outputIDs: Array(completed.outputIDs))
         }
     }
 }

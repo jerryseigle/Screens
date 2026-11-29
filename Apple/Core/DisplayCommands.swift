@@ -32,6 +32,7 @@ extension PresentationCommands {
                           [outputID], result: ack) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
             guard state.session.outputs.count > 1 else { throw StudioError("Keep at least one display configured.") }
+            state.session.removeLookSettings(for: state.session.outputs[i].id)
             state.session.outputs.remove(at: i)
             state.session.repairSelection()
             return ["ok": true]
@@ -69,7 +70,7 @@ extension PresentationCommands {
         },
         stepCommand("next_slide", step: 1),
         stepCommand("previous_slide", step: -1)
-    ] + channelCommands
+    ] + channelCommands + displayLookCommands + servicePlaybackCommands
 
     private static func stepCommand(_ name: String, step: Int) -> CommandDefinition {
         let direction = step > 0 ? "next" : "previous"
@@ -102,13 +103,17 @@ extension StudioSession {
         let item = service.items[p.item]
         let slide = item.slides[p.slide]
         let cue = snapshot(item: item, slide: slide, backgroundOnly: backgroundOnly)
-        outputs[i].live = cue
-        if slide.hasAssignedMedia {
-            outputs[i].playMedia(cue, sourceSlideID: slide.id)
-        }
+        outputs[i].take(cue)
         selectedItemID = item.id
         selectedSlideID = slideID
         selectedOutputID = outputID
         return i
+    }
+}
+
+extension StudioOutput {
+    mutating func take(_ cue: LiveCue) {
+        live = cue
+        if cue.slide.hasAssignedMedia { playMedia(cue, sourceSlideID: cue.slide.id) }
     }
 }

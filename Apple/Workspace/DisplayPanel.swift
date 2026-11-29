@@ -17,6 +17,13 @@ struct DisplayPanel: View {
                     .font(Desk.font(size: 10, design: .monospaced)).foregroundStyle(Desk.secondary)
                     .padding(.horizontal, 5).padding(.vertical, 2).background(Desk.inset, in: RoundedRectangle(cornerRadius: 3))
                 Spacer()
+                Button { run("open_workspace_view", ["view": "looks"]) } label: {
+                    Label("Looks", systemImage: "rectangle.3.group")
+                        .font(Desk.font(size: 11, weight: .semibold))
+                }
+                .buttonStyle(.plain).foregroundStyle(Desk.accent)
+                .accessibilityLabel("Configure display Looks")
+                .accessibilityIdentifier("display-looks")
                 Button { show(.addOutput) } label: { Image(systemName: "plus").frame(width: 24, height: 28) }
                     .buttonStyle(.plain).deskIcon("Add display")
             }.padding(.horizontal, 13).frame(height: 44)
@@ -77,7 +84,7 @@ struct DisplayPanel: View {
             HStack(spacing: 6) {
                 Menu {
                     if let slide = store.selectedSlide {
-                        Button("Show selected slide") { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
+                        Button("Send selected slide to this display") { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
                         Button("Play selected slide’s media") {
                             run("show_output_slide_channel", ["slide_id": slide.id, "output_id": output.id, "channel": "media"])
                         }.disabled(!slide.hasAssignedMedia)
@@ -98,6 +105,14 @@ struct DisplayPanel: View {
                 }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("output-content-" + output.id)
                 Spacer(minLength: 0)
+                Button {
+                    if let slide = store.selectedSlide { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
+                } label: {
+                    Image(systemName: "paperplane").frame(width: 23, height: 22)
+                }
+                .buttonStyle(.plain).disabled(store.selectedSlide == nil)
+                .deskIcon("Send selected slide to " + output.name + " only")
+                .accessibilityIdentifier("direct-slide-" + output.id)
                 if output.hasContent {
                     Button { run("clear_output", ["output_id": output.id]) } label: {
                         Image(systemName: "rectangle.slash").frame(width: 23, height: 22)
@@ -106,10 +121,25 @@ struct DisplayPanel: View {
                 OutputWindowButton(outputID: output.id, store: store)
                     .controlSize(.small)
             }
-            if let route, let destination = router.destinations.first(where: { $0.id == route }) {
-                Label(destination.name, systemImage: "cable.connector")
-                    .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
+            HStack(spacing: 5) {
+                Button {
+                    run("open_workspace_view", ["view": "looks", "look_output_id": output.id])
+                } label: {
+                    Label(output.displayLook.followsService ? "Follow service" : "Independent",
+                          systemImage: output.displayLook.followsService ? "link" : "display")
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain).foregroundStyle(Desk.accent)
+                .accessibilityLabel("Configure Look for " + output.name)
+                .accessibilityValue(output.displayLook.followsService ? "Follow service" : "Independent")
+                .accessibilityIdentifier("output-look-" + output.id)
+                Spacer(minLength: 0)
+                if let route, let destination = router.destinations.first(where: { $0.id == route }) {
+                    Label(destination.name, systemImage: "cable.connector")
+                        .foregroundStyle(Desk.quiet).lineLimit(1)
+                }
             }
+            .font(Desk.font(size: 10))
         }.padding(.horizontal, 12).padding(.vertical, 12)
     }
 

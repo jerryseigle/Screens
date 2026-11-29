@@ -1,6 +1,6 @@
 import Foundation
 
-enum LiveChannel: String, CaseIterable, Identifiable {
+enum LiveChannel: String, CaseIterable, Identifiable, Codable {
     case slide, media, overlay, message, announcement, stage, audio
     var id: Self { self }
 
@@ -135,6 +135,25 @@ extension StudioOutput {
 }
 
 extension StudioSession {
+    func mediaCue(assetID: String?, theme: SlideTheme?) throws -> LiveCue {
+        let asset: MediaAsset?
+        let slide: StudioSlide
+        switch (assetID, theme) {
+        case (let id?, nil):
+            guard let source = service.media.first(where: { $0.id == id }) else {
+                throw StudioError("This media is missing from the service.")
+            }
+            asset = source
+            slide = StudioSlide(label: source.name, theme: .ink, objects: [], backgroundMediaID: id)
+        case (nil, let theme?):
+            asset = nil
+            slide = StudioSlide(label: theme.rawValue.capitalized, theme: theme, objects: [])
+        default: throw StudioError("Choose one library asset or built-in Media design.")
+        }
+        return LiveCue(itemID: service.id, itemTitle: slide.label, slide: slide, backgroundOnly: true,
+                       backgroundMedia: asset, transitionOverrides: asset?.transition.map { CueTransitionOverrides(media: $0) })
+    }
+
     func snapshot(item: ServiceItem, slide: StudioSlide, backgroundOnly: Bool) -> LiveCue {
         let objectIDs = Set(slide.objects.compactMap(\.mediaID))
         let media = service.media.first { $0.id == slide.backgroundMediaID }
@@ -144,7 +163,7 @@ extension StudioSession {
         return LiveCue(
             serviceID: service.id, itemID: item.id, itemTitle: item.title, slide: slide, backgroundOnly: backgroundOnly,
             backgroundMedia: media, objectMedia: objectIDs.isEmpty ? nil : service.media.filter { objectIDs.contains($0.id) },
-            transitionOverrides: transitions.nonempty)
+            transitionOverrides: transitions.nonempty, itemKind: item.kind)
     }
 }
 
@@ -170,23 +189,7 @@ extension PresentationCommands {
             [outputID, CommandField("media_id", "string", "Asset from list_media.", required: false), theme()], result: ack
         ) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
-            let asset: MediaAsset?
-            let slide: StudioSlide
-            switch (args.raw["media_id"] as? String, SlideTheme(rawValue: args.string("theme"))) {
-            case (let id?, nil):
-                guard let source = state.session.service.media.first(where: { $0.id == id }) else {
-                    throw StudioError("This media is missing from the service.")
-                }
-                asset = source
-                slide = StudioSlide(label: source.name, theme: .ink, objects: [], backgroundMediaID: id)
-            case (nil, let theme?):
-                asset = nil
-                slide = StudioSlide(label: theme.rawValue.capitalized, theme: theme, objects: [])
-            default: throw StudioError("Choose one library asset or built-in Media design.")
-            }
-            let cue = LiveCue(itemID: state.session.service.id, itemTitle: slide.label, slide: slide,
-                              backgroundOnly: true, backgroundMedia: asset,
-                              transitionOverrides: asset?.transition.map { CueTransitionOverrides(media: $0) })
+            let cue = try state.session.mediaCue(assetID: args.raw["media_id"] as? String, theme: SlideTheme(rawValue: args.string("theme")))
             state.session.outputs[i].playMedia(cue, sourceSlideID: nil)
             return ["ok": true]
         },

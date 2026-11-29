@@ -300,6 +300,8 @@ struct WorkspaceTools: View {
             Button { open(.connections) } label: { Label("Connections…", systemImage: "link") }
             Divider()
             Button { open(.displays) } label: { Label("Display setup…", systemImage: "display.2") }
+            Button { open(.looks) } label: { Label("Display looks…", systemImage: "rectangle.3.group") }
+            Button { open(.themes) } label: { Label("Presentation themes…", systemImage: "textformat") }
             Button { open(.broadcast) } label: { Label("Broadcast studio…", systemImage: "dot.radiowaves.left.and.right") }
             Divider()
             Button { execute("undo") } label: { Label("Undo edit", systemImage: "arrow.uturn.backward") }

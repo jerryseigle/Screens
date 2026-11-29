@@ -7,6 +7,7 @@ struct MediaBrowser: View {
     let close: () -> Void
     @ObservedObject private var browser = MediaBrowserState.shared
     @ObservedObject private var files = ServiceFiles.shared
+    @ObservedObject private var playback = PlaybackButtonSettings.shared
     private var playingID: String? { MediaLibraryItem.playingID(on: store.selectedOutput) }
     private var entries: [MediaLibraryItem] { browser.entries(in: store) }
     private var search: Binding<String> {
@@ -66,10 +67,12 @@ struct MediaBrowser: View {
     }
     private func card(_ entry: MediaLibraryItem) -> some View {
         let playing = playingID == entry.id
-        let targetName = store.selectedOutput?.name ?? "selected display"
+        let targetName = playback.scope == .service ? "following displays" : store.selectedOutput?.name ?? "selected display"
         return Button {
-            guard let output = store.selectedOutput else { return }
-            do { try store.perform("show_media", entry.playbackFields(on: output.id)) }
+            do {
+                if playback.scope == .service { try store.perform("play_service_media", entry.commandFields) }
+                else if let output = store.selectedOutput { try store.perform("show_media", entry.playbackFields(on: output.id)) }
+            }
             catch { ServiceFiles.shared.issue = error.localizedDescription }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -81,7 +84,7 @@ struct MediaBrowser: View {
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
         .accessibilityIdentifier("media-card-" + entry.id)
-        .accessibilityValue(playing ? "Playing on " + targetName : "")
+        .accessibilityValue(playing ? "Playing on " + (store.selectedOutput?.name ?? "selected display") : "")
         .accessibilityHint("Play media on " + targetName)
         .help("Play " + entry.name + " on " + targetName)
         .onDrag { DeskDrag.provider(type: DeskDrag.asset, value: entry.id) }

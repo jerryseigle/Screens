@@ -2,6 +2,7 @@ import Foundation
 
 enum PresentationCommands {
     static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + transitionOverrideCommands
+        + presentationThemeCommands + serviceChannelCommands
     static let named = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     static let itemID = CommandField("item_id", "string", "Stable presentation ID returned by get_service.")
@@ -23,6 +24,7 @@ enum PresentationCommands {
     static let textSchema = CommandField.structure([CommandField("id", "string", "Stable slide object ID.")] + textFields.map {
         CommandField($0.name, schema: $0.schema, required: $0.name != "typeface")
     } + elementFields + [CommandField("group_id", "string", "Stable group within this slide.", required: false),
+                          CommandField("theme_decoration", "boolean", "Decoration placed by a presentation theme.", required: false),
                           CommandField("kind", "string", "Slide object type. Omitted on existing text objects.", required: false, choices: SlideElementKind.allCases.map(\.rawValue))])
     static func theme(_ required: Bool = false) -> CommandField {
         CommandField("theme", "string", "Built-in Media design.", required: required, choices: SlideTheme.allCases.map(\.rawValue))
@@ -65,10 +67,12 @@ enum PresentationCommands {
     static let serviceSchema = serviceStructure(media: assetDocument)
     static let outputSchema = CommandField.structure([
         CommandField("id", "string", "Stable configured output ID."), CommandField("name", "string", "Display name."),
+        CommandField("look", schema: lookSchema),
         CommandField("screen_number", "integer", "One-based number for this display."),
         CommandField("live", schema: CommandField.structure([
             CommandField("serviceID", "string", "Source service ID for this cue.", required: false),
             CommandField("itemID", "string", "Source presentation ID."), CommandField("itemTitle", "string", "Title when sent live."),
+            CommandField("itemKind", "string", "Presentation kind when the cue went live; used for display theme exceptions.", required: false, choices: ItemKind.allCases.map(\.rawValue)),
             CommandField("slide", schema: slideSchema), CommandField("backgroundOnly", "boolean", "True when the text is hidden."),
             CommandField("takeID", "string", "Unique ID for this playback of the slide."),
             transitionOverridesField,
@@ -160,14 +164,16 @@ extension StudioSession {
         return index
     }
 
-    func outputRecord(_ index: Int) throws -> JSONRecord {
-        var snapshot = outputs[index]
+    func outputRecord(_ index: Int, preview: StudioOutput? = nil) throws -> JSONRecord {
+        let effective = preview ?? effectiveOutput(outputs[index])
+        var snapshot = effective
         // Discovery and live-state reads never serialize the photo bytes.
         snapshot.channels = nil
         snapshot.live?.backgroundMedia = nil
         snapshot.live?.objectMedia = nil
         var output = try StudioJSON.dictionary(snapshot)
-        output["channels"] = outputs[index].channelRecord
+        output["look"] = effective.displayLook.record
+        output["channels"] = effective.channelRecord
         output["screen_number"] = index + 1
         return output
     }

@@ -17,6 +17,7 @@ struct ServiceItemDrag: Transferable, Codable {
 }
 
 struct ServicePanel: View {
+    @ObservedObject private var playback = PlaybackButtonSettings.shared
     @ObservedObject var store: StudioStore
     @ObservedObject private var connection = PlanningCenterConnection.shared
     let run: DeskRun
@@ -128,7 +129,8 @@ struct ServicePanel: View {
     }
 
     private var serviceOrder: some View {
-        let liveItem = store.selectedOutput?.cue(in: store.service)?.itemID
+        let slideID = playback.currentSlideID(in: store)
+        let liveItem = slideID.flatMap { id in store.service.items.first { item in item.slides.contains { $0.id == id } }?.id }
         let nextItem = liveItem.flatMap { store.service.playableItem(after: $0)?.id }
         return ScrollView {
             if store.service.items.isEmpty {
@@ -191,6 +193,7 @@ struct ServicePanel: View {
         }.buttonStyle(.plain).padding(.horizontal, 6).padding(.vertical, 1)
             .contextMenu {
                 Button("Edit item details") { run("open_service_form", ["form": "item_details", "item_id": item.id]) }
+                ApplyThemeMenu(store: store, target: ["item_id": item.id], run: run)
                 Button("Save to library") { run("save_library_presentation", ["item_id":item.id]) }
                 if let index = store.service.items.firstIndex(where: { $0.id == item.id }) {
                     Button("Move earlier") { run("move_presentation", ["item_id": item.id, "to_index": index - 1]) }.disabled(index == 0)

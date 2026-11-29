@@ -25,6 +25,11 @@ enum PlaybackAction: String, CaseIterable {
     }
 }
 
+enum PlaybackScope: String, CaseIterable {
+    case service
+    case selectedOutput = "selected_output"
+}
+
 extension ServicePlan {
     func playableItem(after id: String) -> ServiceItem? {
         guard let position = items.firstIndex(where: { $0.id == id }) else { return nil }
@@ -36,12 +41,22 @@ extension ServicePlan {
 final class PlaybackButtonSettings: ObservableObject {
     static let shared = PlaybackButtonSettings(defaults: ScreensPreferences.current)
     @Published private(set) var action: PlaybackAction
+    @Published private(set) var scope: PlaybackScope
     private let key = "screens.primaryPlaybackAction"
+    private let scopeKey = "screens.playbackScope"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         action = PlaybackAction(rawValue: defaults.string(forKey: key) ?? "") ?? .nextSlide
+        scope = PlaybackScope(rawValue: defaults.string(forKey: scopeKey) ?? "") ?? .service
+    }
+
+    func currentSlideID(in store: StudioStore) -> String? {
+        switch scope {
+        case .service: store.servicePlaybackSlideID
+        case .selectedOutput: store.selectedOutput?.cue(in: store.service)?.slide.id
+        }
     }
 
     func register(in store: StudioStore) {
@@ -58,21 +73,80 @@ final class PlaybackButtonSettings: ObservableObject {
             defaults.set(value, forKey: key)
             return ["action": value]
         }
-        store.registerNativeTool(name: "press_playback_button", description: "Perform the assigned playback action on the selected display.",
-                                 inputs: empty, outputSchema: PresentationCommands.ack) { [self, weak store] _ in
-            guard let store, let output = store.selectedOutput else { throw StudioError("Choose a display.") }
-            switch action {
-            case .nextSlide, .previousSlide:
-                try store.perform(action.rawValue, ["output_id": output.id])
-            case .nextItem, .restartItem:
-                let itemID = output.cue(in: store.service)?.itemID ?? store.selectedItem?.id
-                guard let itemID else { throw StudioError("Choose a service item.") }
-                let item = action == .nextItem ? store.service.playableItem(after: itemID) : store.service.items.first { $0.id == itemID }
-                guard let slide = item?.slides.first else { throw StudioError("There is no slide for this action.") }
-                try store.perform("show_slide", ["output_id": output.id, "slide_id": slide.id])
-            }
+        let scopeSchema = CommandField.structure([CommandField("scope", "string", "Send slide clicks, Media bin clicks and transport actions to following displays or only the selected display.", choices: PlaybackScope.allCases.map(\.rawValue))])
+        store.registerNativeTool(name: "get_playback_scope", description: "Read who receives operator playback actions.", inputs: empty, outputSchema: scopeSchema, readOnly: true) { [self] _ in
+            ["scope": scope.rawValue]
+        }
+        store.registerNativeTool(name: "set_playback_scope", description: "Switch between service playback and direct playback on the selected display. Takes effect on the next action.", inputs: scopeSchema, outputSchema: scopeSchema) { [self] args in
+            guard let next = PlaybackScope(rawValue: args["scope"] as? String ?? "") else { throw StudioError("Choose a playback destination.") }
+            scope = next
+            defaults.set(next.rawValue, forKey: scopeKey)
+            return ["scope": next.rawValue]
+        }
+        store.registerNativeTool(name: "step_workspace_playback", description: "Advance or step back using the operator’s current playback destination.", inputs: actionSchema, outputSchema: PresentationCommands.ack) { [self, weak store] args in
+            guard let store, let choice = PlaybackAction(rawValue: args["action"] as? String ?? "") else { throw StudioError("Choose a playback action.") }
+            try step(choice, in: store)
             return ["ok": true]
         }
+        store.registerNativeTool(name: "press_playback_button", description: "Perform the assigned playback action using the operator’s current playback destination.",
+                                 inputs: empty, outputSchema: PresentationCommands.ack) { [self, weak store] _ in
+            guard let store else { throw StudioError("Open the operator workspace.") }
+            try step(action, in: store)
+            return ["ok": true]
+        }
+    }
+
+    private func step(_ action: PlaybackAction, in store: StudioStore) throws {
+        if scope == .service {
+            try store.perform("step_service_playback", ["action": action.rawValue])
+            return
+        }
+        guard let output = store.selectedOutput else { throw StudioError("Choose a display.") }
+        switch action {
+        case .nextSlide, .previousSlide:
+            try store.perform(action.rawValue, ["output_id": output.id])
+        case .nextItem, .restartItem:
+            let itemID = output.cue(in: store.service)?.itemID ?? store.selectedItem?.id
+            guard let itemID else { throw StudioError("Choose a service item.") }
+            let item = action == .nextItem ? store.service.playableItem(after: itemID) : store.service.items.first { $0.id == itemID }
+            guard let slide = item?.slides.first else { throw StudioError("There is no slide for this action.") }
+            try store.perform("show_slide", ["output_id": output.id, "slide_id": slide.id])
+        }
+    }
+}
+
+struct PlaybackScopePicker: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var playback = PlaybackButtonSettings.shared
+    let run: DeskRun
+
+    var body: some View {
+        let oneDisplay = playback.scope == .selectedOutput
+        Menu {
+            Button {
+                run("set_playback_scope", ["scope": PlaybackScope.service.rawValue])
+            } label: {
+                Label("Following displays", systemImage: oneDisplay ? "rectangle.on.rectangle" : "checkmark")
+            }
+            Section("Send only to") {
+                ForEach(store.outputs) { output in
+                    Button {
+                        run("select_output", ["output_id": output.id])
+                        run("set_playback_scope", ["scope": PlaybackScope.selectedOutput.rawValue])
+                    } label: {
+                        if oneDisplay && output.id == store.selectedOutput?.id { Label(output.name, systemImage: "checkmark") }
+                        else { Text(output.name) }
+                    }
+                }
+            }
+            Divider()
+            Button("Configure display looks…") { run("open_workspace_view", ["view": "looks"]) }
+        } label: {
+            Label(oneDisplay ? (store.selectedOutput?.name ?? "Selected display") : "Following displays",
+                  systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
+                .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
+        }.menuStyle(.borderlessButton)
+            .fixedSize().deskIcon("Playback destination")
     }
 }
 

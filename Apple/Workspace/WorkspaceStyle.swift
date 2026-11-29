@@ -107,6 +107,7 @@ typealias DeskRun = (_ command: String, _ arguments: [String: Any]) -> Void
 enum DeskSheet: Identifiable {
     case addItem, editItem(ServiceItem), renameService, newService, addSlide(ServiceItem), editSlide(StudioSlide)
     case addOutput, renameOutput(StudioOutput)
+    case saveLook, renameLook(DisplayLookPreset)
     var commandFields: JSONRecord {
         switch self {
         case .addItem: ["form": "add_item"]
@@ -115,6 +116,8 @@ enum DeskSheet: Identifiable {
         case .newService: ["form": "new_service"]
         case .addOutput: ["form": "add_output"]
         case .renameOutput(let output): ["form": "rename_output", "output_id": output.id]
+        case .saveLook: ["form": "save_look_preset"]
+        case .renameLook(let look): ["form": "rename_look_preset", "preset_id": look.id]
         case .addSlide(let item): ["form": "add_slide", "item_id": item.id]
         case .editSlide(let slide): ["form": "edit_slide", "slide_id": slide.id]
         }
@@ -130,6 +133,8 @@ enum DeskSheet: Identifiable {
         case .editSlide(let slide): return "slide-" + slide.id
         case .addOutput: return "add-output"
         case .renameOutput(let output): return "output-" + output.id
+        case .saveLook: return "save-look"
+        case .renameLook(let look): return "rename-look-" + look.id
         }
     }
 }

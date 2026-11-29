@@ -1,0 +1,164 @@
+import SwiftUI
+
+@MainActor
+final class DisplayThemeChooserState: ObservableObject {
+    struct Selection {
+        let outputID: String
+        var themeID: String?
+    }
+
+    @Published private(set) var selection: Selection?
+
+    func dismiss() { selection = nil }
+
+    func register(in store: StudioStore, navigation: DeskNavigation) {
+        let output = PresentationCommands.outputID
+        let candidate = CommandField("theme_id", "string", "Theme from list_presentation_themes. Omit for the original slide design.", required: false)
+        let result = CommandField.structure([
+            CommandField("open", "boolean", "Whether a display theme chooser is open."),
+            CommandField("output_id", "string", "Display being configured.", required: false), candidate,
+            CommandField("slide_id", "string", "Selected slide used in the comparison.", required: false)
+        ])
+        let state = { [self, weak store] () -> JSONRecord in
+            guard let selection, let store, store.outputs.contains(where: { $0.id == selection.outputID }) else {
+                return ["open": false]
+            }
+            var record: JSONRecord = ["open": true, "output_id": selection.outputID]
+            record["theme_id"] = selection.themeID
+            record["slide_id"] = store.selectedSlide?.id
+            return record
+        }
+        func current(_ args: JSONRecord) throws -> Selection {
+            guard let selection, selection.outputID == args["output_id"] as? String else {
+                throw StudioError("Open the theme chooser for that display first.")
+            }
+            return selection
+        }
+        store.registerNativeTool(name: "get_display_theme_chooser", description: "Read the display and candidate theme in the visual chooser. Use preview_presentation_theme to inspect a candidate on the selected slide.",
+                                 inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
+        store.registerNativeTool(name: "open_display_theme_chooser", description: "Browse the original slide and theme thumbnails for one display. Opening starts with its current default theme and leaves playback unchanged.",
+                                 inputs: CommandField.structure([output]), outputSchema: result) { [self, weak store, weak navigation] args in
+            guard let display = store?.outputs.first(where: { $0.id == args["output_id"] as? String }), let navigation else {
+                throw StudioError("Choose an existing display.")
+            }
+            if navigation.destination != .looks || navigation.form != nil || (navigation.lookOutputID != nil && navigation.lookOutputID != display.id) {
+                navigation.open(.looks, lookOutputID: display.id)
+            }
+            selection = Selection(outputID: display.id, themeID: display.displayLook.themeID)
+            return state()
+        }
+        store.registerNativeTool(name: "preview_display_theme_choice", description: "Highlight a default theme or the original design in the open chooser. Live content and display settings stay as they are.",
+                                 inputs: CommandField.structure([output, candidate]), outputSchema: result) { [self, weak store] args in
+            var next = try current(args)
+            let id = args["theme_id"] as? String
+            if let id, store?.presentationThemes.contains(where: { $0.id == id }) != true {
+                throw StudioError("Choose an available theme.")
+            }
+            next.themeID = id
+            selection = next
+            return state()
+        }
+        store.registerNativeTool(name: "apply_display_theme_choice", description: "Use the highlighted choice as this display’s default theme. Content-specific overrides are kept. Closes the chooser.",
+                                 inputs: CommandField.structure([output]), outputSchema: result) { [self, weak store] args in
+            let choice = try current(args)
+            guard let store else { throw StudioError("Open Screens first.") }
+            var settings: JSONRecord = ["output_id": choice.outputID]
+            if let id = choice.themeID { settings["theme_id"] = id } else { settings["use_slide_design"] = true }
+            try store.perform("set_output_look", settings)
+            dismiss()
+            return state()
+        }
+        store.registerNativeTool(name: "close_display_theme_chooser", description: "Close the visual chooser and discard the highlighted choice.",
+                                 inputs: CommandField.structure([output]), outputSchema: result) { [self] args in
+            _ = try current(args)
+            dismiss()
+            return state()
+        }
+    }
+}
+
+struct DisplayThemeChooser: View {
+    let store: StudioStore
+    let output: StudioOutput
+    let selection: DisplayThemeChooserState.Selection
+    let run: DeskRun
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DeskRule()
+            Text("Choose a default theme").font(.headline)
+            if let slide = store.selectedSlide {
+                Text([store.selectedItem?.title, slide.label].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Desk.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 230), spacing: 8)], alignment: .leading, spacing: 9) {
+                tile(theme: nil)
+                ForEach(store.presentationThemes) { theme in tile(theme: theme) }
+            }
+            if !output.displayLook.visibleLayers.contains(.slide) {
+                Text("The Slide layer is hidden on this display.").font(.caption).foregroundStyle(Desk.secondary)
+            } else if let kind = store.selectedItem?.kind, output.displayLook.themeOverrides[kind.rawValue] != nil {
+                Text("This content uses its own setting under Themes by content.")
+                    .font(.caption).foregroundStyle(Desk.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { run("close_display_theme_chooser", ["output_id": output.id]) }
+                    .buttonStyle(DeskControl())
+                Button("Use theme") { run("apply_display_theme_choice", ["output_id": output.id]) }
+                    .buttonStyle(DeskControl(primary: true))
+                    .disabled(selection.themeID.map { id in !store.presentationThemes.contains { $0.id == id } } ?? false)
+            }
+        }
+    }
+
+    private func tile(theme: PresentationTheme?) -> some View {
+        let name = theme?.name ?? "Use slide design"
+        let chosen = selection.themeID == theme?.id
+        let assigned = output.displayLook.themeID == theme?.id
+        return Button {
+            var args: JSONRecord = ["output_id": output.id]
+            args["theme_id"] = theme?.id
+            run("preview_display_theme_choice", args)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                DisplayThemeArtwork(store: store, output: output, theme: theme)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(chosen ? Desk.accent : Desk.edge, lineWidth: chosen ? 2 : 1))
+                HStack(spacing: 4) {
+                    Text(name).font(Desk.font(size: 11, weight: chosen ? .semibold : .regular)).lineLimit(2)
+                    if assigned {
+                        Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Desk.next)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name + (assigned ? ", current default" : ""))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Both the comparison tiles and the enlarged preview render the same draft slide without starting media playback.
+struct DisplayThemeArtwork: View {
+    let store: StudioStore
+    let output: StudioOutput
+    let theme: PresentationTheme?
+
+    var body: some View {
+        let source = store.selectedSlide ?? StudioSlide(id: "chooser-sample", label: "Sample slide", theme: .ink,
+                                                        objects: [SlideObject(id: "chooser-text", text: "Sample lyrics")], triggersTheme: false)
+        let slide = theme?.applying(to: source) ?? source
+        let showsMedia = output.displayLook.visibleLayers.contains(.media)
+        Color.black.aspectRatio(16.0 / 9, contentMode: .fit).overlay {
+            if showsMedia, !source.hasAssignedMedia, let prior = output.visibleMedia {
+                SlideCanvas(slide: prior.slide, media: prior.backgroundMedia, backgroundOnly: true)
+            }
+            SlideCanvas(slide: slide, media: store.media(for: source), hideBackdrop: !showsMedia)
+                .environment(\.slideObjectMedia, (theme?.media ?? []) + store.service.media)
+        }
+        .environment(\.playsDeskMedia, false)
+    }
+}

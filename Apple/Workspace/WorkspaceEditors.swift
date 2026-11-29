@@ -18,6 +18,10 @@ struct DeskEditorSheet: View {
             ItemForm(store: store, mode: .output(nil), title: "Add display", label: "Display name")
         case .renameOutput(let output):
             ItemForm(store: store, mode: .output(output), title: "Rename display", label: "Display name")
+        case .saveLook:
+            ItemForm(store: store, mode: .look, title: "Save current Look", label: "Look name")
+        case .renameLook:
+            ItemForm(store: store, mode: .look, title: "Rename Look", label: "Look name")
         case .renameService:
             ItemForm(store: store, mode: .service, title: "Rename service", label: "Service title")
         case .newService:
@@ -27,7 +31,7 @@ struct DeskEditorSheet: View {
 }
 
 private enum ItemFormMode {
-    case service, newService, item(ServiceItem?), output(StudioOutput?)
+    case service, newService, item(ServiceItem?), output(StudioOutput?), look
 }
 
 private struct ItemForm: View {
@@ -37,13 +41,20 @@ private struct ItemForm: View {
     let label: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.deskClose) private var deskClose
-    private func close() { if let deskClose { deskClose() } else { dismiss() } }
+    private func close() {
+        if case .look = mode {
+            do { try store.perform("open_workspace_view", ["view": "looks"]) }
+            catch { errorMessage = error.localizedDescription }
+        } else if let deskClose { deskClose() } else { dismiss() }
+    }
     @ObservedObject private var drafts = OperatorFormDrafts.shared
     @State private var errorMessage: String?
 
     private var value: Binding<String> {
-        if case .output = mode { return fieldBinding("name", "") }
-        return fieldBinding("title", "")
+        switch mode {
+        case .look, .output: return fieldBinding("name", "")
+        default: return fieldBinding("title", "")
+        }
     }
     private func fieldBinding<T>(_ key: String, _ fallback: T) -> Binding<T> {
         drafts.binding(key, default: fallback, at: .workspace, store: store)

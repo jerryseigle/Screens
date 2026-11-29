@@ -45,6 +45,12 @@ I opened the installed 21.4 app and used its option to skip activation. I inspec
 
 On November 28, a read-only check of the installed 21.4 build’s English interface resources confirmed separate **Enable Audience** and **Enable Stage** controls. Its hardware configuration also offers a **System** output and a choice to reassign a device already in use. Renewed Vision documents Command–1 and Command–2 for toggling the audience and stage outputs respectively. Jerry chose a separate Escape rule for Screens based on which physical monitor macOS designates as main. [ProPresenter keyboard shortcuts](https://support.renewedvision.com/hc/en-us/articles/360042123293-Keyboard-Shortcuts-in-ProPresenter)
 
+## Themes and per-display Looks
+
+On November 28, 2026, I opened **Screens → Edit Looks** in ProPresenter 21.4 (build 352583705). The installed Default Look showed three screen columns, each with its own Slide and Media checkboxes. The Presentation control in a screen column opened a menu of theme slides, an editor action and a choice to apply the theme’s media actions. The sidebar identified the live Look separately from the saved presets.
+
+**More → Theme Editor** opened a workspace with a theme-slide list, an object list and a canvas. The selected theme slide had a Text object. Its inspector offered a screen size, an optional background and a media action. Renewed Vision documents that assigning an alternate theme in a Look reformats that screen while preserving the presentation. Screens uses this separation for its screen previews, per-content theme choices and independent playback. [Themes in ProPresenter](https://support.renewedvision.com/hc/en-us/articles/11910559859603-Themes-in-ProPresenter) · [Audience Looks](https://support.renewedvision.com/hc/en-us/articles/360041407174-Using-Looks-to-Show-Different-Screen-Content-in-ProPresenter)
+
 ## What I verified in the compiled program
 
 I compared the system and user Applications copies by relative path, SHA-256 digest for every regular file, and symbolic-link target. Both contained **1,374 regular files**, **288 subdirectories** and **18 symbolic links** with zero differences in those checks. The main executable’s SHA-256 digest was `3d9829bc522bcd1e807174c8a803029bfa09cb222a7e64a692c266113a11f0e8`. The package had 42 Mac executables and libraries, plus compiled interface and graphics resources. All 42 contained both Intel and Apple silicon code.

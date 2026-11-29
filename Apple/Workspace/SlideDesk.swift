@@ -5,6 +5,7 @@ struct SlideDesk: View {
     let phoneLayout: Bool
     @Binding var showTransparency: Bool
     @ObservedObject private var layout = SlideViewSettings.shared
+    @ObservedObject private var playback = PlaybackButtonSettings.shared
     @State private var dropPreview = SlideDropPreview()
     let run: DeskRun
     let show: ShowDeskSheet
@@ -14,7 +15,7 @@ struct SlideDesk: View {
             let tight = geo.size.width < 500
             let margin = OperatorAppearance.shared.number(.gridMargin)
             let scale = SlideGridScale(available: max(1, geo.size.width - 2 * margin))
-            let cues = CueHighlights(store: store)
+            let cues = CueHighlights(store: store, current: playback.currentSlideID(in: store))
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
                     itemHeading(item, tight: tight)
@@ -172,6 +173,7 @@ struct SlideDesk: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .contextMenu {
                         Button("Edit slide") { show(.editSlide(slide)) }
+                        ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
                         Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
                         Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
                             .disabled(index == 0)
@@ -223,6 +225,7 @@ struct SlideDesk: View {
         .deskSlideDrag(slide.id)
         .contextMenu {
             Button("Edit slide") { show(.editSlide(slide)) }
+            ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
             Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
             Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
                 .disabled(index == 0)
@@ -232,7 +235,11 @@ struct SlideDesk: View {
     }
 
     private func take(_ slide: StudioSlide) {
-        if let output = store.selectedOutput { run("show_slide", ["output_id": output.id, "slide_id": slide.id]) }
+        if playback.scope == .service {
+            run("take_service_slide", ["slide_id": slide.id])
+        } else if let output = store.selectedOutput {
+            run("show_slide", ["output_id": output.id, "slide_id": slide.id])
+        }
     }
 
     private func badge(_ text: String, color: Color) -> some View {
@@ -287,9 +294,8 @@ private struct CueHighlights {
     let next: String?
 
     @MainActor
-    init(store: StudioStore) {
-        let output = store.selectedOutput
-        current = output?.cue(in: store.service)?.slide.id
+    init(store: StudioStore, current: String?) {
+        self.current = current
         let ordered = store.service.items.flatMap(\.slides)
         if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
             next = ordered[index + 1].id

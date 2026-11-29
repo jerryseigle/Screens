@@ -55,10 +55,7 @@ final class OperatorWorkflowTests: XCTestCase {
         }
 
         target("stage")
-        XCTAssertFalse(slide.isEnabled)
-        XCTAssertFalse(media.isEnabled)
-        title.activate()
-        XCTAssertTrue(slide.isEnabled && media.isEnabled)
+        XCTAssertTrue(slide.isEnabled && media.isEnabled, "Both displays follow Run cues by default.")
         target("main")
         slide.activate()
         XCTAssertTrue(verse.exists)

@@ -124,6 +124,12 @@ struct LiveComposer: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Spacer()
+                Menu {
+                    Button("Send to following displays") { run("send_live_draft_to_service", [:]) }
+                        .disabled(!store.outputs.contains { $0.displayLook.followsService })
+                } label: {
+                    Image(systemName: "rectangle.on.rectangle")
+                }.fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
                 Button {
                     run("send_live_draft", [:])
                 } label: {

@@ -296,11 +296,12 @@ struct EditorWritingField: View {
     }
 }
 
-private struct EditorObjectFormat: View {
+struct EditorObjectFormat: View {
     let store: StudioStore
     let object: SlideObject
     let media: [MediaAsset]
     let run: DeskRun
+    var editingTheme = false
     let apply: (JSONRecord) -> Void
     @Environment(\.self) private var environment
     @ObservedObject private var editor = EditorWorkspaceState.shared
@@ -315,14 +316,18 @@ private struct EditorObjectFormat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if object.elementKind == .text {
-                EditorWritingField(name: "Text", value: object.text, multiline: true, emptyHint: "Enter slide text…") { apply(["text": $0]) }
-                    .frame(minHeight: 68)
+                if editingTheme {
+                    EditorWritingField(name: "Text slot name", value: object.text) { apply(["text": $0]) }
+                } else {
+                    EditorWritingField(name: "Text", value: object.text, multiline: true, emptyHint: "Enter slide text…") { apply(["text": $0]) }
+                        .frame(minHeight: 68)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { fontFields; alignment }
                     VStack(alignment: .leading, spacing: 10) { fontFields; alignment }
                 }
             }
-            if object.elementKind == .text && browsingFonts {
+            if object.elementKind == .text && !editingTheme && browsingFonts {
                 fontBrowser
             }
             if object.elementKind == .image {
@@ -353,7 +358,7 @@ private struct EditorObjectFormat: View {
     }
     @ViewBuilder private var dimensions: some View {
         number("W", object.boxWidth * 1920, "Object width") { apply(["width": $0 / 1920]) }
-        if object.elementKind != .text || object.height != nil {
+        if editingTheme || object.elementKind != .text || object.height != nil {
             number("H", object.boxHeight * 1080, "Object height") { apply(["height": $0 / 1080]) }
         }
     }
@@ -365,17 +370,30 @@ private struct EditorObjectFormat: View {
     }
     private var fontFields: some View {
         HStack(spacing: 6) {
-            Button {
-                setFontBrowser(["font_browser_open": !browsingFonts])
-            } label: {
-                Label(object.fontFamily ?? (object.typeface ?? .sans).rawValue.capitalized, systemImage: "textformat")
-                    .lineLimit(1)
-            }.buttonStyle(.bordered).deskIcon("Choose typeface")
+            if editingTheme {
+                Menu {
+                    ForEach(SlideTypeface.allCases, id: \.self) { typeface in
+                        Button(typeface.rawValue.capitalized) { apply(["typeface": typeface.rawValue]) }
+                    }
+                    Menu("Installed fonts") {
+                        ForEach(SlideFonts.families, id: \.self) { family in
+                            Button(family) { apply(["font_family": family]) }
+                        }
+                    }
+                } label: { fontLabel }.fixedSize().deskIcon("Choose typeface")
+            } else {
+                Button { setFontBrowser(["font_browser_open": !browsingFonts]) } label: { fontLabel }
+                    .buttonStyle(.bordered).deskIcon("Choose typeface")
+            }
             Picker("Weight", selection: Binding(get: { object.weight ?? (object.typeface == .serif ? .medium : .semibold) }, set: { apply(["weight": $0.rawValue]) })) {
                 ForEach(SlideFontWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }.labelsHidden().fixedSize()
             number("pt", object.fontSize, "Font size") { apply(["font_size": $0]) }
         }
+    }
+    private var fontLabel: some View {
+        Label(object.fontFamily ?? (object.typeface ?? .sans).rawValue.capitalized, systemImage: "textformat")
+            .lineLimit(1)
     }
     private var fontBrowser: some View {
         VStack(alignment: .leading, spacing: 6) {

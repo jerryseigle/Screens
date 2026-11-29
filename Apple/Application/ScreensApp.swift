@@ -39,10 +39,12 @@ struct ScreensApp: App {
                 Button("Bible") { openView("bible") }.keyboardShortcut("b", modifiers: [.command,.shift])
                 Button("Media browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }
                 Button("Transitions…") { openView("transitions") }
+                Button("Presentation themes…") { openView("themes") }
                 Button("Connections…") { openView("connections") }
             }
             CommandMenu("Displays") {
                 Button("Display setup…") { openView("displays") }
+                Button("Display looks…") { openView("looks") }
                 Menu("Target display") {
                     ForEach(store.outputs) { output in
                         Button(output.name) { execute("select_output", ["output_id":output.id]) }
@@ -58,8 +60,8 @@ struct ScreensApp: App {
             CommandMenu("Live") {
                 Button("Broadcast studio…") { openView("broadcast") }
                 Divider()
-                Button("Next slide on selected display") {
-                    if let output = store.selectedOutput { execute("next_slide", ["output_id": output.id]) }
+                Button("Next slide") {
+                    execute("step_workspace_playback", ["action": "next_slide"])
                 }.keyboardShortcut(.rightArrow, modifiers: .option).disabled(store.selectedOutput == nil)
                 Button("Clear selected display") {
                     if let output = store.selectedOutput { execute("clear_output",["output_id":output.id]) }

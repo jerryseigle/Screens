@@ -125,6 +125,8 @@ struct WorkspaceView: View {
             case .appearance: AppearanceDesk(store: store, done: { open(.run) })
             case .assistant: ScrollView { AssistantSettingsView(store: store).frame(maxWidth: 640) }
             case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
+            case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
+            case .themes: PresentationThemeDesk(store: store, done: { open(.run) })
             }
         }
     }
@@ -169,17 +171,19 @@ struct WorkspaceView: View {
     private func liveBar(compact: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: compact ? 6 : 9) {
-                outputPicker
-                if compact { Spacer() }
+                PlaybackScopePicker(store: store, run: run)
+                if compact { Spacer(minLength: 0) }
                 transport
                 if !compact {
                     DeskRule(vertical: true).frame(height: 19).padding(.horizontal, 4)
+                    outputPicker
                     clearStrip
                     clearDisplay
                 }
             }.frame(height: compact ? 39 : 41)
             if compact {
                 HStack(spacing: 8) {
+                    outputPicker
                     clearStrip
                     DeskRule(vertical: true).frame(height: 18)
                     clearDisplay
@@ -219,16 +223,15 @@ struct WorkspaceView: View {
         } label: {
             Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
                 .foregroundStyle(Desk.accent).lineLimit(1)
-        }.menuStyle(.borderlessButton).fixedSize().deskIcon("Target display")
+        }.menuStyle(.borderlessButton).fixedSize().deskIcon("Display for layer controls and direct sends")
     }
     private var transport: some View {
         HStack(spacing: 4) {
-            Button { step("previous_slide") } label: { Image(systemName:"backward.end.fill").frame(width:24,height:26) }
-                .deskIcon("Previous slide on target display").keyboardShortcut(.leftArrow,modifiers:.option)
+            Button { run("step_workspace_playback", ["action": "previous_slide"]) } label: { Image(systemName:"backward.end.fill").frame(width:24,height:26) }
+                .deskIcon("Previous slide").keyboardShortcut(.leftArrow,modifiers:.option)
             PrimaryPlaybackButton(run: run)
         }.buttonStyle(.plain).disabled(store.selectedOutput == nil)
     }
-    private func step(_ name: String) { if let output = store.selectedOutput { run(name,["output_id":output.id]) } }
     private func open(_ view: DeskDestination) { run("open_workspace_view",["view":view.rawValue]) }
     private func toggleMedia() {
         let show = !navigation.mediaOpen

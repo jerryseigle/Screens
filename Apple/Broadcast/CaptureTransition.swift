@@ -33,6 +33,7 @@ struct CaptureChannelFrame {
             return
         }
         guard current?.takeID != cue?.takeID else {
+            current = cue
             if progress(now) >= 1 { outgoing = nil }
             return
         }
@@ -144,7 +145,7 @@ struct LiveTransitionLayers: View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: clockDeadline == 0)) { _ in
             frame.content(at: ProcessInfo.processInfo.systemUptime)
         }
-        .onChange(of: [output.id, output.visibleMedia?.takeID, output.visibleForeground?.takeID, output.channels?.announcement?.takeID, output.channels?.clearingMedia?.takeID], initial: true) { _, _ in
+        .onChange(of: output, initial: true) { _, _ in
             frame.update(output, size: size)
             clockDeadline = frame.changing ? frame.finishesAt : 0
         }

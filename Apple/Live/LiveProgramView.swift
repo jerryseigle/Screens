@@ -4,6 +4,7 @@ import SwiftUI
 struct LiveProgramView: View {
     let output: StudioOutput
     var animate = true
+    var playsMedia = true
     var captureMoment: CaptureMoment?
 
     var body: some View {
@@ -40,7 +41,7 @@ struct LiveProgramView: View {
                 }.frame(width: geometry.size.width, height: geometry.size.height)
             }
         }.clipped()
-            .environment(\.playsDeskMedia, true)
+            .environment(\.playsDeskMedia, playsMedia)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(output.channels?.announcement?.slide.text ?? output.visibleForeground?.slide.text ?? output.contentSummary)
     }
