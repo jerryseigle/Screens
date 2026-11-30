@@ -4,27 +4,25 @@ import UniformTypeIdentifiers
 struct LiveClearStrip: View {
     @ObservedObject var store: StudioStore
     let run: DeskRun
+    /// Take the row's spare width, or stay as wide as the layer buttons.
+    var fills = true
 
     var body: some View {
         if let output = store.selectedOutput {
             ViewThatFits(in: .horizontal) {
-                segments(on: output).modifier(LayerControlSurface())
+                segments(on: output)
                 ScrollView(.horizontal, showsIndicators: false) {
                     segments(on: output)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .modifier(LayerControlSurface())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
         }
     }
 
     private func segments(on output: StudioOutput) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(LiveChannel.allCases) { channel in
-                if channel != LiveChannel.allCases.first {
-                    Rectangle().fill(Desk.edge).frame(width: 1, height: 14).accessibilityHidden(true)
-                }
                 layerButton(channel, on: output)
             }
         }
@@ -48,18 +46,18 @@ struct LiveClearStrip: View {
             }
             .font(Desk.font(size: 12, weight: .semibold))
             .foregroundStyle(active ? Desk.live : Desk.secondary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             #if os(iOS)
             .frame(minHeight: 44)
             #else
-            .frame(minHeight: 30)
+            .frame(minHeight: 28)
             #endif
-            .contentShape(Rectangle())
+            .background {
+                Capsule().fill(Desk.live.opacity(active ? 0.17 : 0)).operatorFeedback(for: active)
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(LayerSegmentStyle())
-        .background {
-            if active { Rectangle().fill(Desk.live.opacity(0.16)).allowsHitTesting(false) }
-        }
         .disabled(!active)
         .accessibilityIdentifier("channel-" + channel.rawValue)
         .accessibilityLabel("Clear \(channel.title) on \(output.name)")
@@ -70,13 +68,7 @@ struct LiveClearStrip: View {
 
 private struct LayerSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
-private struct LayerControlSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        content.clipShape(Capsule()).deskGlass(in: Capsule())
+        configuration.label.brightness(configuration.isPressed ? 0.12 : 0)
     }
 }
 
@@ -85,35 +77,28 @@ struct ClearAllButton: View {
     let action: () -> Void
 
     var body: some View {
-        styledButton
-            .buttonBorderShape(.capsule)
-            .controlSize(Desk.barControlSize)
-            .disabled(!active)
-            .fixedSize()
-    }
-
-    @ViewBuilder private var styledButton: some View {
-        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered).tint(active ? Desk.live : .gray)
-        }
-    }
-
-    private var button: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "xmark.circle")
+            HStack(spacing: 5) {
+                Image(systemName: "xmark.circle.fill")
                 Text("Clear All").lineLimit(1)
             }
-            .font(Desk.font(size: 12, weight: .semibold))
-            .foregroundStyle(active ? Desk.live : Desk.secondary)
+            .font(Desk.font(size: 12, weight: .bold))
+            .foregroundStyle(active ? Desk.label(on: .live) : Desk.quiet)
+            .padding(.horizontal, 12)
             #if os(iOS)
-            .frame(minHeight: 32)
+            .frame(minHeight: 44)
             #else
-            .frame(minHeight: 20)
+            .frame(minHeight: 30)
             #endif
+            .background {
+                Capsule().fill(active ? AnyShapeStyle(Desk.live.gradient) : AnyShapeStyle(.white.opacity(0.06)))
+                    .operatorFeedback(for: active)
+            }
+            .contentShape(Capsule())
         }
+        .buttonStyle(LayerSegmentStyle())
+        .disabled(!active)
+        .fixedSize()
     }
 }
 

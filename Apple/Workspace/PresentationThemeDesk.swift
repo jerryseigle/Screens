@@ -84,8 +84,8 @@ struct PresentationThemeDesk: View {
                 Divider()
                 Button("Delete theme", role: .destructive) { run("delete_presentation_theme", ["theme_id": theme.id]) }
             }
-        } label: { Label("Manage themes", systemImage: "square.stack.3d.up").font(Desk.font(size: 12, weight: .semibold)) }
-        .deskGlassMenu().controlSize(.regular).fixedSize()
+        } label: { DeskMenuLabel(title: "Manage themes", symbol: "square.stack.3d.up") }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
 
     private func uniqueName(_ base: String) -> String {
@@ -202,7 +202,7 @@ struct PresentationThemeDesk: View {
                     Button(image.name) { run("add_theme_element", ["theme_id": theme.id, "kind": "image", "media_id": image.id]) }
                 }
             }.disabled(availableImages(theme).isEmpty)
-        } label: { Label("Add object", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).buttonBorderShape(.capsule).fixedSize()
+        } label: { Label("Add object", systemImage: "plus") }.menuStyle(.borderlessButton).fixedSize()
     }
 
     @ViewBuilder private func objectActions(_ theme: PresentationTheme, _ element: SlideObject) -> some View {
@@ -213,7 +213,7 @@ struct PresentationThemeDesk: View {
         Spacer(minLength: 0)
         Button("Remove object", role: .destructive) {
             run("remove_theme_element", ["theme_id": theme.id, "element_id": element.id])
-        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+        }.buttonStyle(DeskControl())
     }
 
     private func availableImages(_ theme: PresentationTheme) -> [MediaAsset] {

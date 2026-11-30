@@ -175,7 +175,7 @@ struct PlaybackScopePicker: View {
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
                 .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
                 .frame(maxWidth: oneDisplay ? nameWidth : nil, alignment: .leading)
-        }.deskGlassMenu()
+        }.menuStyle(.borderlessButton).tint(Desk.primary)
             .fixedSize().deskIcon("Playback destination").accessibilityValue(currentLabel)
     }
 }

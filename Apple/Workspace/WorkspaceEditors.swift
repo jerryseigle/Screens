@@ -86,7 +86,7 @@ private struct ItemForm: View {
                         Button("Delete service item", role: .destructive) {
                             do { try store.perform("request_operator_removal", ["kind": "presentation", "target_id": item.id, "form": "workspace"]) }
                             catch { errorMessage = error.localizedDescription }
-                        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        }.buttonStyle(DeskControl())
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
             }

@@ -34,12 +34,12 @@ enum Desk {
     static var panelShape: RoundedRectangle { rounded(panelRadius) }
     static var cardShape: RoundedRectangle { rounded(cardRadius) }
     static var slideShape: RoundedRectangle { rounded(slideRadius) }
-    /// Controls in the live bar share one height. Touch platforms already size regular controls for fingers.
-    static var barControlSize: ControlSize {
+    /// Height of the playback and display bars under the toolbar.
+    static var barHeight: CGFloat {
         #if os(macOS)
-        .large
+        36
         #else
-        .regular
+        50
         #endif
     }
     /// Rows, fields and small controls nested inside a card or panel.
@@ -167,23 +167,21 @@ struct DeskGlassGroup<Content: View>: View {
     }
 }
 
-extension View {
-    /// A pull-down menu drawn as a capsule on the floating control layer.
-    @ViewBuilder func deskGlassMenu() -> some View {
-        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
-            menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(Desk.barControlSize)
-        } else {
-            menuStyle(.button).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(Desk.barControlSize)
-        }
-    }
+/// The label of a pull-down menu drawn as a glass capsule. Use with a borderless menu and a hidden indicator.
+struct DeskMenuLabel: View {
+    let title: String
+    var symbol: String?
 
-    /// An icon-only button drawn as a circle on the floating control layer.
-    @ViewBuilder func deskGlassCircle() -> some View {
-        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
-            buttonStyle(.glass).buttonBorderShape(.circle).controlSize(Desk.barControlSize)
-        } else {
-            buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(Desk.barControlSize)
+    var body: some View {
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol) }
+            Text(title).lineLimit(1)
+            Image(systemName: "chevron.down").font(Desk.font(size: 8.5, weight: .bold)).foregroundStyle(Desk.secondary)
         }
+        .font(Desk.font(size: 12, weight: .semibold)).foregroundStyle(Desk.primary)
+        .padding(.horizontal, 12).frame(minHeight: 28)
+        .contentShape(Capsule())
+        .deskGlass(in: Capsule(), interactive: true)
     }
 }
 
@@ -220,61 +218,69 @@ private struct DeskControlBody: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let primary: Bool
     let floating: Bool
-    @Environment(\.isEnabled) private var enabled
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     private var minimumHeight: CGFloat {
         #if os(iOS)
-        if sizeClass == .compact { return 32 }
+        return sizeClass == .compact ? 38 : 32
+        #else
+        return 28
         #endif
-        return 20
     }
 
     var body: some View {
-        styled
-            .buttonBorderShape(.capsule)
-            .controlSize(.regular)
-    }
-
-    private var button: some View {
         Button(role: configuration.role, action: configuration.trigger) {
             configuration.label
                 .font(Desk.font(size: 12, weight: .semibold))
-                .foregroundStyle(primary ? Desk.onAccent : Desk.primary)
-                .opacity(enabled ? 1 : 0.45)
+                .foregroundStyle(primary ? Desk.onAccent : configuration.role == .destructive ? Desk.live : Desk.primary)
                 .lineLimit(1)
-                .padding(.horizontal, 3)
-                .frame(minHeight: minimumHeight)
         }
-    }
-
-    @ViewBuilder private var styled: some View {
-        if primary {
-            // System prominent buttons lose their color while another app is active.
-            // The operator still needs to find the main action beside a chat window.
-            button.buttonStyle(DeskPrimaryCapsule(minimumHeight: minimumHeight + 6))
-        } else if #available(macOS 26, iOS 26, *), Desk.usesGlass, floating {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .buttonStyle(DeskCapsule(surface: primary ? .accent : floating ? .glass : .content, minimumHeight: minimumHeight))
     }
 }
 
-private struct DeskPrimaryCapsule: ButtonStyle {
+/// The system's bordered and glass button styles take on the workspace tint whenever the window is active,
+/// which would make every button look like the main action. These capsules keep one appearance.
+private struct DeskCapsule: ButtonStyle {
+    enum Surface { case accent, glass, content }
+    let surface: Surface
     let minimumHeight: CGFloat
-    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 10).frame(minHeight: minimumHeight)
-            .background(Desk.accent.gradient, in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 1).blendMode(.plusLighter).allowsHitTesting(false) }
-            .brightness(configuration.isPressed ? -0.08 : 0)
-            .saturation(enabled ? 1 : 0.35).opacity(enabled ? 1 : 0.5)
+        DeskCapsuleBody(configuration: configuration, surface: surface, minimumHeight: minimumHeight)
+    }
+}
+
+private struct DeskCapsuleBody: View {
+    let configuration: ButtonStyleConfiguration
+    let surface: DeskCapsule.Surface
+    let minimumHeight: CGFloat
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        let pressed = configuration.isPressed
+        let label = configuration.label
+            .padding(.horizontal, 12).frame(minHeight: minimumHeight)
             .contentShape(Capsule())
+        Group {
+            switch surface {
+            case .accent:
+                label.background(Desk.accent.gradient, in: Capsule())
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 1).blendMode(.plusLighter).allowsHitTesting(false) }
+                    .brightness(pressed ? -0.08 : hovering && enabled ? 0.04 : 0)
+                    .saturation(enabled ? 1 : 0.35)
+            case .glass:
+                label.deskGlass(in: Capsule(), interactive: true)
+            case .content:
+                label.background(.white.opacity(pressed ? 0.17 : hovering && enabled ? 0.13 : 0.09), in: Capsule())
+                    .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+            }
+        }
+        .opacity(enabled ? 1 : 0.5)
+        .onHover { hovering = $0 }
     }
 }
 

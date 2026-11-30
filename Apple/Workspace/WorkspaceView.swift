@@ -158,34 +158,53 @@ struct WorkspaceView: View {
         }
     }
 
+    /// Two bars share the row: where playback goes, and what is on the targeted display.
+    /// Each is only as wide as its controls.
     private func liveBar(compact: Bool, width: CGFloat) -> some View {
         // Leave room for the scrollable layers and Clear All even when a display has a long name.
         let nameWidth = compact ? min(width / 3.6, 132) : min(width * 0.18, 240)
         return DeskGlassGroup(spacing: 10) {
-            VStack(spacing: 8) {
-                HStack(spacing: compact ? 8 : 10) {
-                    PlaybackScopePicker(store: store, nameWidth: nameWidth, run: run)
-                    if compact { Spacer(minLength: 0) }
-                    transport
-                    if !compact {
-                        outputPicker(nameWidth: nameWidth).padding(.leading, 8)
-                        clearStrip
-                        clearDisplay
-                    }
+            if compact {
+                VStack(spacing: 8) {
+                    HStack(spacing: 0) { playbackBar(nameWidth: nameWidth); Spacer(minLength: 0) }
+                    displayBar(nameWidth: nameWidth, fills: true)
                 }
-                if compact {
-                    HStack(spacing: 8) {
-                        outputPicker(nameWidth: nameWidth)
-                        clearStrip
-                        clearDisplay
-                    }
+            } else {
+                HStack(spacing: 10) {
+                    playbackBar(nameWidth: nameWidth)
+                    displayBar(nameWidth: nameWidth, fills: false)
+                    Spacer(minLength: 0)
                 }
             }
         }
-        .padding(.horizontal, compact ? 10 : Desk.panelInset + 4).padding(.top, compact ? 6 : 4).padding(.bottom, compact ? 6 : 10)
+        .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : 2).padding(.bottom, compact ? 6 : 10)
     }
-    private var clearStrip: some View {
-        LiveClearStrip(store: store, run: run)
+
+    private var barRule: some View {
+        Rectangle().fill(Desk.edge).frame(width: 1, height: 16).accessibilityHidden(true)
+    }
+
+    private func playbackBar(nameWidth: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            PlaybackScopePicker(store: store, nameWidth: nameWidth, run: run)
+            barRule.padding(.leading, 4)
+            transport
+        }
+        .padding(.leading, 13).padding(.trailing, 3).frame(height: Desk.barHeight)
+        .deskGlass(in: Capsule())
+    }
+
+    /// The target display, its layers and Clear All read as one group. Clear All follows the last layer.
+    private func displayBar(nameWidth: CGFloat, fills: Bool) -> some View {
+        HStack(spacing: 6) {
+            outputPicker(nameWidth: nameWidth)
+            barRule.padding(.horizontal, 4)
+            LiveClearStrip(store: store, run: run, fills: fills)
+            barRule.padding(.horizontal, 2)
+            clearDisplay
+        }
+        .padding(.leading, 13).padding(.trailing, 3).frame(height: Desk.barHeight)
+        .deskGlass(in: Capsule())
     }
     private var clearDisplay: some View {
         let output = store.selectedOutput
@@ -216,15 +235,15 @@ struct WorkspaceView: View {
             Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
                 .foregroundStyle(Desk.accent).lineLimit(1)
                 .frame(maxWidth: nameWidth, alignment: .leading)
-        }.deskGlassMenu().fixedSize().deskIcon("Display for layer controls and direct sends")
+        }.menuStyle(.borderlessButton).fixedSize().deskIcon("Display for layer controls and direct sends")
             .accessibilityValue(store.selectedOutput?.name ?? "No Display Selected")
     }
     private var transport: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button { run("step_workspace_playback", ["action": "previous_slide"]) } label: {
-                Image(systemName:"backward.end.fill").font(Desk.font(size: 11, weight: .semibold)).frame(width: 16, height: 20)
+                Image(systemName:"backward.end.fill").font(Desk.font(size: 11, weight: .semibold))
             }
-                .deskGlassCircle()
+                .buttonStyle(DeskIconButton(size: 28, tint: Desk.primary))
                 .deskIcon("Previous slide").keyboardShortcut(.leftArrow,modifiers:.option)
             PrimaryPlaybackButton(run: run)
         }.disabled(store.selectedOutput == nil)

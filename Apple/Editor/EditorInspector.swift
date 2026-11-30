@@ -376,7 +376,7 @@ struct EditorObjectFormat: View {
                 } label: { fontLabel }.fixedSize().deskIcon("Choose typeface")
             } else {
                 Button { setFontBrowser(["font_browser_open": !browsingFonts]) } label: { fontLabel }
-                    .buttonStyle(.bordered).deskIcon("Choose typeface")
+                    .buttonStyle(DeskControl()).deskIcon("Choose typeface")
             }
             Picker("Weight", selection: Binding(get: { object.weight ?? (object.typeface == .serif ? .medium : .semibold) }, set: { apply(["weight": $0.rawValue]) })) {
                 ForEach(SlideFontWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -395,7 +395,7 @@ struct EditorObjectFormat: View {
                 HStack(spacing: 8) {
                     ForEach(SlideTypeface.allCases, id: \.self) { family in
                         Button(family.rawValue.capitalized) { apply(["typeface": family.rawValue]); setFontBrowser(["font_browser_open": false]) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(DeskControl())
                     }
                 }
             }
