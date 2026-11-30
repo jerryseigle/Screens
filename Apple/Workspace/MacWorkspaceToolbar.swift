@@ -49,6 +49,9 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private static let broadcastID = ID("workspace-broadcast")
         private static let chatID = ID("workspace-chat")
         private static let moreID = ID("workspace-options")
+        /// Broadcast and Ask AI share one segmented group, like the modes on the leading side.
+        /// As separate items their spacing followed the width of each caption.
+        private static let utilitiesID = ID("workspace-utilities")
 
         private enum Mode: String, CaseIterable {
             case run = "Run", edit = "Edit", bible = "Bible", media = "Media"
@@ -185,7 +188,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         }
 
         func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-            [Self.modesID, Self.sidebarID, .flexibleSpace, Self.broadcastID, Self.chatID, Self.moreID]
+            [Self.modesID, Self.sidebarID, .flexibleSpace, Self.utilitiesID, Self.moreID]
         }
 
         func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -201,14 +204,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 return button(id, "Sidebar", "sidebar.left", #selector(toggleSidebar))
             case Self.modesID:
                 return modeGroup()
-            case Self.broadcastID:
-                let item = button(id, "Broadcast", "antenna.radiowaves.left.and.right", #selector(openBroadcast))
-                updateBroadcast(item)
-                return item
-            case Self.chatID:
-                let item = button(id, ChatAppSettings.toolbarTitle, "sparkles", #selector(openChat))
-                item.toolTip = ChatAppSettings.shared.toolbarHelp
-                return item
+            case Self.utilitiesID:
+                return utilityGroup()
             case Self.moreID:
                 let item = NSMenuToolbarItem(itemIdentifier: id)
                 item.label = "More"
@@ -267,9 +264,11 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 case Self.modesID:
                     guard let group = item as? NSToolbarItemGroup else { continue }
                     syncModes(group)
-                case Self.broadcastID: updateBroadcast(item)
-                case Self.chatID:
-                    item.toolTip = ChatAppSettings.shared.toolbarHelp
+                case Self.utilitiesID:
+                    guard let group = item as? NSToolbarItemGroup, group.subitems.count == 2 else { continue }
+                    identify(group, segments: [Self.broadcastID.rawValue, Self.chatID.rawValue])
+                    updateBroadcast(group.subitems[0], in: group)
+                    setToolTip(ChatAppSettings.shared.toolbarHelp, on: group, at: 1)
                 case Self.sidebarID:
                     item.toolTip = DeskNavigation.shared.serviceOnly ? "Show displays" : "Show service sidebar"
                 default: break
@@ -277,15 +276,57 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             }
         }
 
-        private func syncModes(_ group: NSToolbarItemGroup) {
-            let modes = Mode.allCases
-            group.view?.setAccessibilityIdentifier(Self.modesID.rawValue)
-            if let segments = group.view?.accessibilityChildren(), segments.count == modes.count {
-                for (child, mode) in zip(segments, modes) {
-                    guard let element = child as? NSAccessibilityProtocol, element.accessibilityIdentifier() != mode.identifier else { continue }
-                    element.setAccessibilityIdentifier(mode.identifier)
+        private func identify(_ group: NSToolbarItemGroup, segments identifiers: [String]) {
+            group.view?.setAccessibilityIdentifier(group.itemIdentifier.rawValue)
+            if let segments = group.view?.accessibilityChildren(), segments.count == identifiers.count {
+                for (child, identifier) in zip(segments, identifiers) {
+                    guard let element = child as? NSAccessibilityProtocol, element.accessibilityIdentifier() != identifier else { continue }
+                    element.setAccessibilityIdentifier(identifier)
                 }
             }
+        }
+
+        private func setToolTip(_ tip: String, on group: NSToolbarItemGroup, at index: Int) {
+            if group.subitems[index].toolTip != tip { group.subitems[index].toolTip = tip }
+            (group.view as? NSSegmentedControl)?.setToolTip(tip, forSegment: index)
+        }
+
+        private func utilityGroup() -> NSToolbarItemGroup {
+            let titles = ["Broadcast", ChatAppSettings.toolbarTitle]
+            let symbols = ["antenna.radiowaves.left.and.right", "sparkles"]
+            let group = NSToolbarItemGroup(itemIdentifier: Self.utilitiesID,
+                                           images: zip(symbols, titles).map { Self.symbol($0, $1) },
+                                           selectionMode: .momentary, labels: titles,
+                                           target: self, action: #selector(useUtility(_:)))
+            group.controlRepresentation = .expanded
+            group.visibilityPriority = .high
+            // A narrow window folds the group into the toolbar's overflow menu.
+            let menu = NSMenu(title: "Broadcast and Ask AI")
+            for (index, title) in titles.enumerated() {
+                let option = NSMenuItem(title: title, action: #selector(chooseUtilityFromMenu(_:)), keyEquivalent: "")
+                option.target = self
+                option.tag = index
+                option.image = Self.symbol(symbols[index], title)
+                menu.addItem(option)
+            }
+            let overflow = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            overflow.submenu = menu
+            group.menuFormRepresentation = overflow
+            return group
+        }
+
+        @objc private func useUtility(_ sender: Any) {
+            guard let group = toolbar.items.first(where: { $0.itemIdentifier == Self.utilitiesID }) as? NSToolbarItemGroup else { return }
+            if group.selectedIndex == 0 { openBroadcast() } else if group.selectedIndex == 1 { openChat() }
+        }
+
+        @objc private func chooseUtilityFromMenu(_ sender: NSMenuItem) {
+            if sender.tag == 0 { openBroadcast() } else { openChat() }
+        }
+
+        private func syncModes(_ group: NSToolbarItemGroup) {
+            let modes = Mode.allCases
+            identify(group, segments: modes.map(\.identifier))
             for (index, mode) in modes.enumerated() where group.isSelected(at: index) != mode.isActive {
                 group.setSelected(mode.isActive, at: index)
             }
@@ -313,7 +354,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             }
         }
 
-        private func updateBroadcast(_ item: NSToolbarItem) {
+        private func updateBroadcast(_ item: NSToolbarItem, in group: NSToolbarItemGroup) {
             let broadcast = BroadcastCoordinator.shared
             let title = broadcast.state == .offline ? "Broadcast" : broadcast.state.rawValue
             let label = broadcast.recording ? "\(title) · REC" : title
@@ -321,10 +362,13 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             let color: NSColor? = broadcast.recording ? NSColor(Desk.live) :
                 (broadcast.state == .offline ? nil : NSColor(broadcast.state.tint))
             if item.toolTip != tip || broadcastColor != color {
-                let symbol = Self.symbol(broadcast.recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", tip)
-                item.image = color.flatMap { symbol.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? symbol
+                // A segment is read aloud, and reported to commands, by its picture's description.
+                let symbol = Self.symbol(broadcast.recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", label)
+                let image = color.flatMap { symbol.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? symbol
+                item.image = image
+                (group.view as? NSSegmentedControl)?.setImage(image, forSegment: 0)
                 broadcastColor = color
-                item.toolTip = tip
+                setToolTip(tip, on: group, at: 0)
             }
             if item.label != label { item.label = label }
         }
