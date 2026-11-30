@@ -20,13 +20,14 @@ enum OperatorWindowCommands {
         ])
         let info = CommandField.structure([
             CommandField("window_id", "string", "The Screens operator window."),
+            CommandField("title", "string", "The name shown in the Mac operator title bar."),
             CommandField("mode", schema: mode.schema),
             CommandField("frame", schema: rect),
             CommandField("screen_id", "string", "The monitor containing this window.", required: false),
             CommandField("screens", "array", "All connected monitors and their available work areas.", items: monitorSchema),
             CommandField("changing", "boolean", "A command is moving or changing the window mode.")
         ])
-        store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's actual position, size, mode and connected monitor work areas, including when minimized.",
+        store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's title, position, size, mode and connected monitor work areas, including when minimized.",
                                  inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
             try snapshot(operatorWindow())
         }
@@ -123,7 +124,8 @@ enum OperatorWindowCommands {
             guard let id = OutputRouter.screenID(monitor) else { return nil }
             return ["id": id, "name": monitor.localizedName, "frame": rect(monitor.frame), "work_area": rect(monitor.visibleFrame)]
         }
-        var result: JSONRecord = ["window_id": "operator", "mode": Mode(window).rawValue, "frame": rect(window.frame), "screens": screens, "changing": changing]
+        var result: JSONRecord = ["window_id": "operator", "title": window.title, "mode": Mode(window).rawValue,
+                                  "frame": rect(window.frame), "screens": screens, "changing": changing]
         if let current = try? targetScreen(nil, window: window), let id = OutputRouter.screenID(current) { result["screen_id"] = id }
         return result
     }

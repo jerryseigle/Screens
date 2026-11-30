@@ -24,7 +24,7 @@ struct ScreensApp: App {
     }
 
     var body: some Scene {
-        Window("Screens", id: "operator") {
+        Window("CHURCHBUILT SCREENS", id: "operator") {
             OperatorRoot(store: store)
                 .frame(minWidth: 760, minHeight: 500)
                 .onOpenURL { ServiceFiles.shared.prepare($0) }

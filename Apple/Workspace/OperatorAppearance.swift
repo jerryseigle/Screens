@@ -92,7 +92,7 @@ final class OperatorAppearance {
             case .insertionSpacing: "Extra gap in points shown between slides while hovering at an insertion point. Use 0 for the insertion line alone."
             case .checkerColumns: "Target number of squares across a transparent slide preview. Smaller numbers make larger squares."
             #if os(macOS)
-            case .toolbarBrandSize: "Size of the Screens name in points. The logo scales with it."
+            case .toolbarBrandSize: "Size of the Mac title in points. The logo scales with it."
             #endif
             case .toolbarClockSize: "Size of the local time in points when the toolbar has room for the clock."
             }
@@ -105,7 +105,7 @@ final class OperatorAppearance {
             case .insertionSpacing: 12
             case .checkerColumns: 48
             #if os(macOS)
-            case .toolbarBrandSize: 19
+            case .toolbarBrandSize: 17
             #endif
             case .toolbarClockSize: 16
             }
@@ -202,7 +202,7 @@ final class OperatorAppearance {
                 CommandField("dimensions", schema: CommandField.structure(sizing), required: required)
             ]
             #if os(macOS)
-            fields.append(CommandField("toolbar_title_font", "string", "Typeface for the Screens name in the Mac toolbar. Default avenir_next.",
+            fields.append(CommandField("toolbar_title_font", "string", "Typeface for the Mac toolbar title. Default avenir_next.",
                                        required: required, choices: TitleFont.allCases.map(\.rawValue)))
             #endif
             return CommandField.structure(fields)
@@ -259,7 +259,7 @@ struct AppearanceDesk: View {
                     ForEach(OperatorAppearance.Typeface.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
                 #if os(macOS)
-                Picker("Screens title font", selection: Binding(get: { appearance.titleFont }, set: {
+                Picker("Title bar font", selection: Binding(get: { appearance.titleFont }, set: {
                     update(["toolbar_title_font": $0.rawValue])
                 })) {
                     ForEach(OperatorAppearance.TitleFont.allCases, id: \.self) { Text($0.label).tag($0) }
