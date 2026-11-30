@@ -9,6 +9,7 @@ These instructions apply throughout the Screens repository. Keep this file curre
 - Make every operator task available through manual controls, from setting up displays and preparing a service to running it live. A volunteer can use Screens from start to finish with no AI account or connection. Build plain-language AI control as a core feature so volunteers can use either path or switch between them during the same service.
 - Make the app easy for volunteers to learn and dependable during a live service. Where an operator controls a separate audience display, make it clear what is live and what is being prepared. Verify both views when changing how live output works.
 - The logo and brand typography are still open. Use original placeholder branding when a prototype needs it. Treat it as provisional until Jerry chooses the final identity.
+- The operator interface should look and feel like premium professional software. On Mac, use native materials and controls, including Liquid Glass where macOS provides it. The Service, Display and Media panels and the control bars float as glass above the slide workspace. Grouped settings sit on cards in the content beneath. Keep an opaque alternative for earlier systems and for operators who choose it. Build new screens from the shared styles in [WorkspaceStyle.swift](Apple/Workspace/WorkspaceStyle.swift) so every workspace keeps the same headings, cards, buttons and status pills.
 
 ## Display controls
 

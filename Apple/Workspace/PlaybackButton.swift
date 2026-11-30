@@ -175,24 +175,25 @@ struct PlaybackScopePicker: View {
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
                 .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
                 .frame(maxWidth: oneDisplay ? nameWidth : nil, alignment: .leading)
-        }.menuStyle(.borderlessButton)
+        }.deskGlassMenu()
             .fixedSize().deskIcon("Playback destination").accessibilityValue(currentLabel)
     }
 }
 
 struct PrimaryPlaybackButton: View {
     @ObservedObject private var settings = PlaybackButtonSettings.shared
+    @Environment(\.isEnabled) private var enabled
     let run: DeskRun
 
     var body: some View {
         HStack(spacing: 0) {
             Button { run("press_playback_button", [:]) } label: {
                 Label(settings.action.title, systemImage: settings.action == .previousSlide ? "backward.fill" : "play.fill")
-                    .padding(.horizontal, 8).frame(minHeight: 27).contentShape(Rectangle())
+                    .padding(.leading, 14).padding(.trailing, 9).frame(minHeight: 30).contentShape(Rectangle())
             }
             .accessibilityLabel(settings.action.menuTitle).accessibilityIdentifier("primary-playback")
             .keyboardShortcut(.return, modifiers: .command)
-            Rectangle().fill(Desk.canvas.opacity(0.22)).frame(width: 1, height: 13)
+            Rectangle().fill(Desk.onAccent.opacity(0.22)).frame(width: 1, height: 14)
             Menu {
                 ForEach(PlaybackAction.allCases, id: \.self) { action in
                     Button { run("set_playback_button", ["action": action.rawValue]) } label: {
@@ -207,17 +208,21 @@ struct PrimaryPlaybackButton: View {
                     .accessibilityIdentifier("assign-playback")
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .frame(width: 24, height: 27)
+            .frame(width: 28, height: 30)
             .overlay {
                 Image(systemName: "chevron.down")
-                    .font(Desk.font(size: 9, weight: .medium))
-                    .foregroundStyle(Desk.canvas.opacity(0.85))
+                    .font(Desk.font(size: 9, weight: .bold))
+                    .foregroundStyle(Desk.onAccent.opacity(0.85))
+                    .padding(.trailing, 3)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             .help("Choose what the playback button does")
         }
-        .buttonStyle(.plain).font(Desk.font(size: 12, weight: .bold)).foregroundStyle(Desk.canvas)
-        .background(Desk.accent, in: RoundedRectangle(cornerRadius: 5))
+        .buttonStyle(.plain).font(Desk.font(size: 12.5, weight: .bold)).foregroundStyle(Desk.onAccent)
+        .background(Desk.accent.gradient, in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1).blendMode(.plusLighter).allowsHitTesting(false) }
+        .shadow(color: Desk.accent.opacity(enabled ? 0.35 : 0), radius: 8, y: 1)
+        .opacity(enabled ? 1 : 0.5)
     }
 }

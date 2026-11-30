@@ -6,103 +6,156 @@ struct BroadcastBadge: View {
         HStack(spacing: 6) {
             Circle().fill(coordinator.state.tint).frame(width: 7, height: 7)
                 .operatorFeedback(for: coordinator.state)
-            Text(coordinator.state == .offline ? "Broadcast" : coordinator.state.rawValue)
+            Text(coordinator.state == .offline ? "Offline" : coordinator.state.rawValue)
             if coordinator.recording { Label("REC", systemImage: "record.circle.fill").foregroundStyle(Desk.live) }
-        }.font(.system(size: 11, weight: .semibold)).fixedSize()
+        }
+        .font(Desk.font(size: 11, weight: .semibold))
+        .padding(.horizontal, 10).frame(height: 26)
+        .background(.white.opacity(0.07), in: Capsule())
+        .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.7), lineWidth: 1) }
+        .fixedSize()
     }
 }
 
 struct BroadcastDesk: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
+    @Environment(\.deskClose) private var deskClose
     private var preset: BroadcastSettings { broadcast.draft }
     @State private var problem: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 12) {
-                    Image(systemName: "antenna.radiowaves.left.and.right").font(.title).foregroundStyle(Desk.accent)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Broadcast Studio").font(.title2.bold())
-                        Text("Stream and record one display.").font(.subheadline).foregroundStyle(Desk.secondary)
+        VStack(spacing: 0) {
+            DeskHeading(title: "Broadcast Studio", symbol: "antenna.radiowaves.left.and.right",
+                        detail: "Stream and record one display.", done: { deskClose?() }) {
+                BroadcastBadge()
+            }
+            DeskPageColumn(maxWidth: 760, spacing: 16) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 16) {
+                        program.frame(minWidth: 320)
+                        metrics(vertical: true).frame(width: 170)
                     }
-                    Spacer()
-                    BroadcastBadge()
+                    VStack(alignment: .leading, spacing: 12) {
+                        program
+                        metrics(vertical: false)
+                    }
                 }
-                if let output = store.outputs.first(where: { $0.id == preset.outputID }) {
-                    LiveProgramView(output: output)
-                        .frame(maxWidth: 520)
-                        .overlay(alignment: .topLeading) {
-                            Label(output.name, systemImage: "display").font(.caption.bold()).padding(6).background(
-                                .black.opacity(0.65))
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                }
-                HStack(spacing: 16) {
-                    metric("Send rate", "\(broadcast.sentKbps) kb/s")
-                    metric("Encoded", "\(broadcast.encodedFPS) fps")
-                    metric("Capture drops", String(broadcast.dropped))
-                    if broadcast.attempts > 0 { metric("Retries", String(broadcast.attempts)) }
-                }
-                DeskRule()
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Source & encoding").font(.headline)
-                    Picker("Display", selection: draftField("output_id", preset.outputID)) {
-                        ForEach(store.outputs) { Text($0.name).tag($0.id) }
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 18) {
-                            sizePicker
-                            fpsPicker
-                        }
-                        VStack(alignment: .leading) {
-                            sizePicker
-                            fpsPicker
-                        }
-                    }
-                    Stepper("Bitrate   \(preset.kbps) kb/s", value: draftField("bitrate_kbps", preset.kbps), in: 500...60000, step: 500)
-                    Picker("Audio", selection: draftField("audio_source", preset.source.rawValue)) {
-                        ForEach(BroadcastAudioSource.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-                    }
-                    DeskRule().padding(.vertical, 4)
-                    Text("Streaming destination").font(.headline)
-                    TextField("RTMPS server address", text: draftField("server", preset.server)).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Streaming server").autocorrectionDisabled()
-                    SecureField("Stream key", text: draftField("stream_key", broadcast.draftKey)).textFieldStyle(.roundedBorder)
-                    Toggle("Reconnect automatically", isOn: draftField("reconnect", preset.reconnect))
-                    Button("Save settings") { do { try save() } catch { problem = error.localizedDescription } }
-                        .buttonStyle(DeskControl())
-                }.disabled(broadcast.busy)
                 if let error = problem ?? broadcast.issue {
                     Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Desk.live)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .deskCard(padding: 12, highlight: Desk.live)
                 }
                 if let file = broadcast.lastFile {
-                    Button {
-                        do { try store.perform("set_recording_share_picker", ["open": true]); problem = nil }
-                        catch { problem = error.localizedDescription }
-                    } label: { Label("Share recording", systemImage: "square.and.arrow.up") }.buttonStyle(DeskControl())
-                    Text(file.lastPathComponent).font(.caption.monospaced()).foregroundStyle(Desk.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: "film").foregroundStyle(Desk.secondary)
+                        Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
+                        Spacer()
+                        Button {
+                            do { try store.perform("set_recording_share_picker", ["open": true]); problem = nil }
+                            catch { problem = error.localizedDescription }
+                        } label: { Label("Share recording", systemImage: "square.and.arrow.up") }.buttonStyle(DeskControl())
+                    }.deskCard(padding: 12)
                 }
-            }.padding(22).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
+                Group {
+                    DeskSection(title: "Source & encoding") {
+                        VStack(spacing: 0) {
+                            row("Display") {
+                                Picker("Display", selection: draftField("output_id", preset.outputID)) {
+                                    ForEach(store.outputs) { Text($0.name).tag($0.id) }
+                                }.labelsHidden().fixedSize()
+                            }
+                            rowRule
+                            row("Resolution") { sizePicker.labelsHidden().fixedSize() }
+                            rowRule
+                            row("Frame rate") { fpsPicker.labelsHidden().fixedSize() }
+                            rowRule
+                            row("Bitrate") {
+                                Stepper("\(preset.kbps) kb/s", value: draftField("bitrate_kbps", preset.kbps), in: 500...60000, step: 500)
+                                    .monospacedDigit().fixedSize()
+                                    .accessibilityLabel("Bitrate").accessibilityValue("\(preset.kbps) kb/s")
+                            }
+                            rowRule
+                            row("Audio") {
+                                Picker("Audio", selection: draftField("audio_source", preset.source.rawValue)) {
+                                    ForEach(BroadcastAudioSource.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                                }.labelsHidden().fixedSize()
+                            }
+                        }.deskCard(padding: 0)
+                    }
+                    DeskSection(title: "Streaming destination") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            TextField("RTMPS server address", text: draftField("server", preset.server)).textFieldStyle(.roundedBorder)
+                                .accessibilityLabel("Streaming server").autocorrectionDisabled()
+                            SecureField("Stream key", text: draftField("stream_key", broadcast.draftKey)).textFieldStyle(.roundedBorder)
+                            HStack {
+                                Toggle("Reconnect automatically", isOn: draftField("reconnect", preset.reconnect))
+                                    .toggleStyle(.switch).controlSize(.small)
+                                Spacer()
+                                Button("Save settings") { do { try save() } catch { problem = error.localizedDescription } }
+                                    .buttonStyle(DeskControl())
+                            }
+                        }.deskCard(padding: 14)
+                    }
+                }.disabled(broadcast.busy)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Button {
+                        action(broadcast.recording ? "stop_recording" : "start_recording")
+                    } label: {
+                        Label(
+                            broadcast.recording ? "Stop recording" : "Record",
+                            systemImage: broadcast.recording ? "stop.circle.fill" : "record.circle")
+                    }.buttonStyle(DeskControl(floating: true))
+                    Spacer()
+                    Button {
+                        action(broadcast.streaming ? "stop_stream" : "start_stream")
+                    } label: {
+                        Label(broadcast.streaming ? "End stream" : "Start stream", systemImage: "dot.radiowaves.left.and.right")
+                    }.buttonStyle(DeskControl(primary: true))
+                }
+                .padding(.horizontal, 10).frame(height: 46)
+                .deskGlass(in: Capsule())
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
+                .disabled(broadcast.configuring)
+            }
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Button {
-                    action(broadcast.recording ? "stop_recording" : "start_recording")
-                } label: {
-                    Label(
-                        broadcast.recording ? "Stop recording" : "Record",
-                        systemImage: broadcast.recording ? "stop.circle.fill" : "record.circle")
-                }.buttonStyle(DeskControl())
-                Spacer()
-                Button {
-                    action(broadcast.streaming ? "stop_stream" : "start_stream")
-                } label: {
-                    Label(broadcast.streaming ? "End stream" : "Start stream", systemImage: "dot.radiowaves.left.and.right")
-                }.buttonStyle(DeskControl(primary: true))
-            }.padding(12).background(Desk.panel).disabled(broadcast.configuring)
+    }
+
+    @ViewBuilder private var program: some View {
+        if let output = store.outputs.first(where: { $0.id == preset.outputID }) {
+            Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
+                .overlay { LiveProgramView(output: output) }
+                .deskPreviewFrame(ring: broadcast.streaming ? Desk.live : nil, emphasized: broadcast.streaming,
+                                  radius: min(Desk.cardRadius, 12))
+                .overlay(alignment: .topLeading) {
+                    Label(output.name, systemImage: "display").font(Desk.font(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.66), in: Capsule()).padding(9)
+                }
         }
+    }
+
+    @ViewBuilder private func metrics(vertical: Bool) -> some View {
+        let values = Group {
+            metric("Send rate", "\(broadcast.sentKbps)", unit: "kb/s")
+            metric("Encoded", "\(broadcast.encodedFPS)", unit: "fps")
+            metric("Capture drops", String(broadcast.dropped), unit: nil)
+            if broadcast.attempts > 0 { metric("Retries", String(broadcast.attempts), unit: nil) }
+        }
+        if vertical { VStack(spacing: 8) { values } } else { HStack(spacing: 8) { values } }
+    }
+
+    private var rowRule: some View { DeskRule().padding(.leading, 14) }
+
+    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack {
+            Text(title).font(Desk.font(size: 12.5, weight: .medium))
+            Spacer(minLength: 12)
+            content()
+        }.padding(.horizontal, 14).frame(minHeight: 40)
     }
 
     private func draftField<Value>(_ key: String, _ current: Value) -> Binding<Value> {
@@ -119,11 +172,17 @@ struct BroadcastDesk: View {
     private var fpsPicker: some View {
         Picker("Frame rate", selection: draftField("fps", preset.fps)) { ForEach(BroadcastSettings.frameRates, id: \.self) { Text("\($0) fps").tag($0) } }
     }
-    private func metric(_ label: String, _ value: String) -> some View {
+    private func metric(_ label: String, _ value: String, unit: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(Desk.secondary)
-            Text(value).font(.system(.body, design: .monospaced).weight(.semibold))
+            Text(label).font(Desk.font(size: 10.5, weight: .medium)).foregroundStyle(Desk.secondary).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(Desk.font(size: 19, weight: .semibold)).monospacedDigit()
+                if let unit { Text(unit).font(Desk.font(size: 10.5, weight: .medium)).foregroundStyle(Desk.quiet) }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .deskCard(padding: 11)
+        .accessibilityElement(children: .combine)
     }
     private func save() throws {
         try store.perform("save_broadcast_draft")

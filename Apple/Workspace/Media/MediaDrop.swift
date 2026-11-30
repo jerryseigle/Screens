@@ -130,7 +130,7 @@ private struct DeskDropModifier: ViewModifier {
     @State private var targeted = false
     func body(content: Content) -> some View {
         content.overlay {
-            RoundedRectangle(cornerRadius: 6)
+            Desk.rounded(max(Desk.slideRadius, 6))
                 .strokeBorder(Desk.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
                 .opacity(targeted ? 1 : 0)
                 .operatorFeedback(for: targeted)
@@ -281,7 +281,7 @@ private struct SlideDropModifier: ViewModifier {
                 insertionLine(on: axis, before: false)
             }
         } else if preview.target?.slideID == slideID {
-            RoundedRectangle(cornerRadius: 5).strokeBorder(Desk.accent, lineWidth: 2)
+            Desk.slideShape.strokeBorder(Desk.accent, lineWidth: 2)
         }
     }
 

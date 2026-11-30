@@ -16,57 +16,70 @@ struct AssistantSettingsView: View {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Label("Assistant", systemImage: "sparkles").font(.title2.weight(.semibold))
-                Spacer()
-                Button("Done") { finish() }.keyboardShortcut(.cancelAction)
-            }
-            #if os(macOS)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Chat app").font(.headline)
-                HStack {
-                    Button(chat.name.isEmpty ? "Choose an installed app…" : chat.name) { run("choose_chat_app") }
-                    Button("Open") { run("open_chat_app", closeOnSuccess: true) }
-                        .disabled(chat.app.isEmpty)
-                    Spacer()
+        VStack(spacing: 0) {
+            DeskHeading(title: "Assistant", symbol: "sparkles",
+                        detail: "Open a chat app beside Screens or let one control it directly", done: finish)
+            DeskPageColumn(maxWidth: 640) {
+                #if os(macOS)
+                DeskSection(title: "Chat app", detail: "Ask AI in the toolbar opens this app.") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Button(chat.name.isEmpty ? "Choose an installed app…" : chat.name) { run("choose_chat_app") }
+                                .buttonStyle(DeskControl())
+                            Button("Open") { run("open_chat_app", closeOnSuccess: true) }
+                                .buttonStyle(DeskControl(primary: true))
+                                .disabled(chat.app.isEmpty)
+                            Spacer()
+                        }
+                        DeskRule()
+                        Toggle("Arrange windows side by side", isOn: Binding(get: { chat.arrange }, set: { run("set_chat_app", ["arrange": $0]) }))
+                            .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .medium))
+                        if chat.arrange {
+                            Text("Allow Screens in System Settings → Privacy & Security → Accessibility to position the two windows.")
+                                .font(.caption).foregroundStyle(Desk.secondary)
+                        }
+                        if let message = bridge.launchMessage { Text(message).font(.caption).foregroundStyle(Desk.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .deskCard(padding: 14)
                 }
-                Toggle("Arrange windows side by side", isOn: Binding(get: { chat.arrange }, set: { run("set_chat_app", ["arrange": $0]) }))
-                if chat.arrange {
-                    Text("Allow Screens in System Settings → Privacy & Security → Accessibility to position the two windows.")
-                        .font(.caption).foregroundStyle(.secondary)
+                DeskSection(title: "Direct control") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Allow local assistant control", isOn: Binding(get: { bridge.isEnabled }, set: { run("set_local_assistant_control", ["enabled": $0]) }))
+                            .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .semibold))
+                        Text("Compatible apps running under your Mac account can read this service, edit slides and change live displays while this is on.")
+                            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
+                        if bridge.isEnabled {
+                            DeskRule()
+                            DeskPill(text: bridge.clientCount == 0 ? "Waiting for a local client" : "Local clients connected: \(bridge.clientCount)",
+                                     color: bridge.clientCount == 0 ? Desk.quiet : Desk.next)
+                            Text("Add this configuration to a chatbot that supports local MCP servers. Reconnect the client with Screens open.")
+                                .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
+                            Button(bridge.configurationCopied ? "Copied" : "Copy MCP configuration") { run("copy_assistant_configuration") }
+                                .buttonStyle(DeskControl())
+                        }
+                        if let problem = bridge.problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .deskCard(padding: 14)
                 }
-                if let message = bridge.launchMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 9) {
-                Toggle("Allow local assistant control", isOn: Binding(get: { bridge.isEnabled }, set: { run("set_local_assistant_control", ["enabled": $0]) }))
-                    .font(.headline)
-                Text("Compatible apps running under your Mac account can read this service, edit slides and change live displays while this is on.")
-                    .font(.callout).foregroundStyle(.secondary)
-                if bridge.isEnabled {
-                    Label(bridge.clientCount == 0 ? "Waiting for a local client" : "Local clients connected: \(bridge.clientCount)",
-                          systemImage: "circle.fill").font(.caption).foregroundStyle(bridge.clientCount == 0 ? Color.secondary : .green)
-                    Text("Add this configuration to a chatbot that supports local MCP servers. Reconnect the client with Screens open.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Button(bridge.configurationCopied ? "Copied" : "Copy MCP configuration") { run("copy_assistant_configuration") }
+                #else
+                VStack(alignment: .leading, spacing: 14) {
+                    Picker("Chat app", selection: Binding(get: { chat.app }, set: { run("set_chat_app", ["name": $0]) })) {
+                        Text("ChatGPT").tag("ChatGPT")
+                        Text("Claude").tag("Claude")
+                    }
+                    .pickerStyle(.segmented)
+                    Button("Open \(chat.name)") { run("open_chat_app") }.buttonStyle(DeskControl(primary: true))
+                    Text("The link opens in the app or browser. Local chatbot control is available in Screens for Mac.")
+                        .font(.callout).foregroundStyle(Desk.secondary)
                 }
-                if let problem = bridge.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .deskCard(padding: 14)
+                #endif
             }
-            #else
-            Picker("Chat app", selection: Binding(get: { chat.app }, set: { run("set_chat_app", ["name": $0]) })) {
-                Text("ChatGPT").tag("ChatGPT")
-                Text("Claude").tag("Claude")
-            }
-            .pickerStyle(.segmented)
-            Button("Open \(chat.name)") { run("open_chat_app") }.buttonStyle(.borderedProminent)
-            Text("The link opens in the app or browser. Local chatbot control is available in Screens for Mac.")
-                .font(.callout).foregroundStyle(.secondary)
-            #endif
         }
-        .padding(24)
         #if os(macOS)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear { bridge.start(store: store) }
         #endif
     }

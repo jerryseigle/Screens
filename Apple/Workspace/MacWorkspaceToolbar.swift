@@ -77,6 +77,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private let store: StudioStore
         private weak var window: NSWindow?
         private var originalTitleVisibility: NSWindow.TitleVisibility = .visible
+        private var originalTitlebarTransparency = false
+        private var addedFullSizeContent = false
         private var showsSidebarToggle = false
         private var showsClock = false
         private var brandSize = OperatorAppearance.shared.number(.toolbarBrandSize)
@@ -104,6 +106,12 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             // A fixed-size title leaves the flexible space between the modes and utilities.
             newWindow.titleVisibility = .hidden
             newWindow.toolbarStyle = .unified
+            // The workspace backdrop continues behind the toolbar so its glass controls
+            // and the floating panels share one surface.
+            originalTitlebarTransparency = newWindow.titlebarAppearsTransparent
+            newWindow.titlebarAppearsTransparent = true
+            addedFullSizeContent = !newWindow.styleMask.contains(.fullSizeContentView)
+            newWindow.styleMask.insert(.fullSizeContentView)
             newWindow.toolbar = toolbar
             updateReadouts()
             refresh()
@@ -117,6 +125,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             if window?.toolbar === toolbar {
                 window?.toolbar = nil
                 window?.titleVisibility = originalTitleVisibility
+                window?.titlebarAppearsTransparent = originalTitlebarTransparency
+                if addedFullSizeContent { window?.styleMask.remove(.fullSizeContentView) }
             }
             window = nil
         }

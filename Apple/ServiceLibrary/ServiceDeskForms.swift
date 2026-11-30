@@ -44,12 +44,14 @@ struct ServiceDeskFormView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Button(action: close) { Label("Back", systemImage: "chevron.left") }
-                    .buttonStyle(.plain).foregroundStyle(Desk.accent)
-                Image(systemName: isService ? "calendar.badge.plus" : "rectangle.stack.badge.plus")
-                    .font(.system(size: 24, weight: .medium)).foregroundStyle(Desk.accent)
-                Text(heading).font(.title3.weight(.semibold))
+            VStack(alignment: .leading, spacing: 16) {
+                Button(action: close) {
+                    Label("Back", systemImage: "chevron.left").font(Desk.font(size: 12, weight: .semibold))
+                        .foregroundStyle(Desk.accent).padding(.horizontal, 7).frame(height: 26)
+                }
+                    .buttonStyle(DeskRowButton(radius: 13)).padding(.leading, -7)
+                DeskSymbolTile(symbol: isService ? "calendar.badge.plus" : "rectangle.stack.badge.plus", size: 40)
+                Text(heading).font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2)
                 field(isService ? "Service name" : "Item name") {
                     TextField(isService ? "Sunday Gathering" : "Opening song", text: fieldBinding("title", ""))
                         .accessibilityIdentifier("service-form-name")
@@ -76,9 +78,9 @@ struct ServiceDeskFormView: View {
                     Button("Remove from service", role: .destructive) {
                         do { try store.perform("request_operator_removal", ["kind": "presentation", "target_id": item.id, "form": "sidebar"]) }
                         catch { problem = error.localizedDescription }
-                    }.font(.caption).buttonStyle(.plain)
+                    }.font(.caption).buttonStyle(.plain).foregroundStyle(Desk.live)
                 }
-            }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
         }.textFieldStyle(.roundedBorder).onAppear { focus = true }
     }
 

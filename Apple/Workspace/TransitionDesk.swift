@@ -169,21 +169,19 @@ struct TransitionDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Transitions", symbol: "circle.lefthalf.filled", done: done)
-            DeskRule()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Picker("Layer", selection: Binding(get: { channel }, set: { workspace.apply("set_transition_browser", ["channel": $0.rawValue], to: store) })) {
-                        ForEach(TransitionChannel.allCases) { channel in
-                            Label(channel.title, systemImage: channel.symbol).tag(channel)
-                        }
-                    }.pickerStyle(.segmented)
-                    TransitionPreview(store: store, channel: channel, spec: settings.spec(for: channel)).id(channel)
-                    TransitionOptions(store: store, channel: channel, offersPreview: false).id(channel)
-                        .padding(15).background(Desk.panel, in: RoundedRectangle(cornerRadius: 8))
-                }.frame(maxWidth: 580).padding(18).frame(maxWidth: .infinity)
+            DeskHeading(title: "Transitions", symbol: "circle.lefthalf.filled",
+                        detail: "How slides and media change on your displays", done: done)
+            DeskPageColumn(maxWidth: 620) {
+                Picker("Layer", selection: Binding(get: { channel }, set: { workspace.apply("set_transition_browser", ["channel": $0.rawValue], to: store) })) {
+                    ForEach(TransitionChannel.allCases) { channel in
+                        Label(channel.title, systemImage: channel.symbol).tag(channel)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Layer")
+                TransitionPreview(store: store, channel: channel, spec: settings.spec(for: channel)).id(channel)
+                TransitionOptions(store: store, channel: channel, offersPreview: false).id(channel)
+                    .deskCard(padding: 16)
             }
-        }.background(Desk.canvas)
+        }
     }
 }
 
@@ -211,7 +209,7 @@ struct TransitionPreview: View {
                             }
                         }
                     }
-                }.clipShape(RoundedRectangle(cornerRadius: 8)).overlay {
+                }.deskPreviewFrame(radius: min(Desk.cardRadius, 12)).overlay {
                     GeometryReader { size in
                         Color.clear.contentShape(Rectangle())
                             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in

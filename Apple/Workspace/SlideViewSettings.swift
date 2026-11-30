@@ -9,7 +9,7 @@ struct SlideGridScale {
 
     private static let narrowestTile = 128.0
     private static let widestGutter = 18.0
-    private static let narrowestGutter = 4.0
+    private static let narrowestGutter = 10.0
     private static let widestInset = 6.0
 
     private var maximumColumns: Int {

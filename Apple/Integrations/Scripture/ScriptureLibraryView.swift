@@ -97,72 +97,78 @@ struct ScriptureLibraryView: View {
         let state = browser.state
         VStack(spacing: 0) {
             DeskHeading(title: "Bible", symbol: "book", detail: "World English Bible · Protestant Edition", done: finish)
-            DeskRule()
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
+                        TextField(state.mode == .reference ? "Book, chapter, or verse range" : "Word or phrase", text: Binding(get: { state.query }, set: { edit(["query": $0]) }))
+                            .textFieldStyle(.plain).onSubmit { search() }
+                    }
+                    .font(Desk.font(size: 14)).padding(.horizontal, 12).frame(height: 36)
+                    .background(.white.opacity(0.07), in: Capsule())
+                    .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+                    Button("Search") { search() }.buttonStyle(DeskControl(primary: true)).controlSize(.large)
+                        .disabled(state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
                 Picker("Search by", selection: Binding(get: { state.mode }, set: { edit(["mode": $0.rawValue]) })) {
                     Text("Passage").tag(ScriptureBrowser.Mode.reference)
                     Text("Word search").tag(ScriptureBrowser.Mode.words)
-                }.pickerStyle(.segmented).frame(maxWidth: 320)
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
-                    TextField(state.mode == .reference ? "Book, chapter, or verse range" : "Word or phrase", text: Binding(get: { state.query }, set: { edit(["query": $0]) }))
-                        .textFieldStyle(.plain).onSubmit { search() }
-                    Button("Search") { search() }.buttonStyle(DeskControl()).disabled(state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.padding(6).padding(.leading,4).background(Desk.inset, in:RoundedRectangle(cornerRadius:7))
+                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Search by").frame(maxWidth: 260)
                 if let problem { Text(problem).font(.callout).foregroundStyle(Desk.live) }
-            }.padding(14).background(Desk.panel)
-            DeskRule()
+            }.padding(.horizontal, 20).padding(.bottom, 12)
+            DeskRule().padding(.horizontal, 20)
             if let reference = state.reference {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if state.mode == .words { Button("Back to matches") { edit(["action": "back_to_matches"]) }.buttonStyle(.plain).foregroundStyle(Desk.accent) }
-                        Text(reference).font(.system(size:29,weight:.semibold,design:.serif)).tracking(-0.5)
-                        DeskRule()
+                        Text(reference).font(.system(size:30,weight:.semibold,design:.serif)).tracking(-0.4)
                         ForEach(state.preview) { verse in
                             VStack(alignment:.leading,spacing:4) {
                                 if state.preview.count > 1 { Text(verse.reference).font(.caption.bold()).foregroundStyle(Desk.accent) }
                                 Text(verbatim: verse.text.isEmpty ? "This edition has no text at this verse number." : verse.text)
-                                    .font(.system(size:20,design:.serif)).lineSpacing(5).textSelection(.enabled)
+                                    .font(.system(size:20,design:.serif)).lineSpacing(6).textSelection(.enabled)
                             }
                         }
-                    }.frame(maxWidth:660,alignment:.leading).padding(18).frame(maxWidth:.infinity,alignment:.leading)
+                    }.frame(maxWidth:680,alignment:.leading).padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth:.infinity,alignment:.leading)
                 }
-                DeskRule()
-                VStack(alignment:.leading,spacing:8) {
-                    Text("Add to section").font(.caption).foregroundStyle(Desk.secondary)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     HStack(spacing:8) {
-                        TextField("Service section", text: Binding(get: { state.section }, set: { edit(["section": $0]) })).textFieldStyle(.roundedBorder)
+                        Text("Add to section").font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.secondary).fixedSize()
+                        TextField("Service section", text: Binding(get: { state.section }, set: { edit(["section": $0]) }))
+                            .textFieldStyle(.plain).font(Desk.font(size: 12.5)).deskField()
                         Menu {
                             ForEach(sectionNames,id: \.self) { name in Button(name) { edit(["section": name]) } }
-                        } label: { Image(systemName:"list.bullet") }.fixedSize().accessibilityLabel("Choose service section")
+                        } label: { Image(systemName:"list.bullet") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose service section")
                         Button("Add to service") { add() }.buttonStyle(DeskControl(primary:true))
                             .disabled(state.section.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !state.preview.contains(where: { !$0.text.isEmpty }))
                     }
-                }.padding(12).background(Desk.panel)
+                    .padding(.leading, 16).padding(.trailing, 8).frame(height: 46)
+                    .deskGlass(in: Capsule())
+                    .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
+                }
             } else if state.mode == .words, state.searched {
                 ScrollView {
-                    LazyVStack(alignment:.leading,spacing:0) {
+                    LazyVStack(alignment:.leading,spacing:2) {
                         if state.matches.isEmpty, problem == nil { Text("No matching verses.").foregroundStyle(Desk.secondary).padding() }
                         ForEach(state.matches) { verse in
                             Button { edit(["action": "preview", "reference": verse.reference]) } label: {
                                 VStack(alignment:.leading,spacing:3) {
-                                    Text(verse.reference).font(.headline)
-                                    Text(verbatim:verse.text).font(.callout).foregroundStyle(Desk.secondary).lineLimit(3)
-                                }.frame(maxWidth:.infinity,alignment:.leading).padding(12).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            DeskRule()
+                                    Text(verse.reference).font(Desk.font(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
+                                    Text(verbatim:verse.text).font(.system(size: 14, design: .serif)).foregroundStyle(Desk.primary.opacity(0.86)).lineLimit(3)
+                                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
+                            }.buttonStyle(DeskRowButton(radius: 10))
                         }
-                    }
+                    }.padding(.horizontal, 10).padding(.vertical, 8)
                 }
                 if state.offset > 0 || state.hasMore {
                     HStack {
                         Button("Previous") { search(startingAt:max(0, state.offset - browser.pageSize)) }.disabled(state.offset == 0)
                         Spacer()
                         Button("Next") { search(startingAt: state.offset + browser.pageSize) }.disabled(!state.hasMore)
-                    }.buttonStyle(DeskControl()).padding(10)
+                    }.buttonStyle(DeskControl(floating: true)).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             } else { Spacer() }
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Desk.canvas)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .onAppear { if state.reference == nil && !state.searched && state.mode == .reference && !state.query.isEmpty { search() } }
     }
 

@@ -78,7 +78,7 @@ On Mac, use the assistant control in the workspace to choose an installed chat a
 
 For direct control, open **Assistant settings**, enable the local connection, and copy the displayed configuration into a chatbot that supports local MCP servers. Keep Screens open. The connection works through a private socket on the Mac, using the operator's account. The chatbot discovers commands directly from Screens. It can read the service, prepare slides and route content to individual displays. Its own account and usage rules apply.
 
-You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Appearance** in the workspace menu to change the same colors, sizing, and typeface by hand. These settings belong to the operator's device.
+You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Appearance** in the workspace menu to change the same colors, sizing, and typeface by hand. **Panels and controls** switches between Liquid Glass and solid panels. Liquid Glass needs macOS 26 or later, and earlier systems show solid panels. The same page sets the corner radius of panels, cards and slide previews, the space around the floating panels, and the strength of the glow behind the workspace. These settings belong to the operator's device.
 
 On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
 

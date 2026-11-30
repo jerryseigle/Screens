@@ -19,31 +19,37 @@ struct WorkspaceView: View {
             let wide = size.size.width >= 970 && size.size.height > 440
             let medium = !wide && size.size.width >= 640 && size.size.height > 440
             let compact = !wide && !medium
+            let inset = Desk.panelInset
             VStack(spacing: 0) {
                 if !compact || navigation.page == .slides {
                     liveBar(compact: compact, width: size.size.width)
-                    DeskRule()
                 }
                 if wide {
                     let showingSlides = navigation.destination == .run && navigation.form == nil && navigation.composer == nil
                     let serviceWidth = showingSlides
-                        ? min(210, max(172, size.size.width * 0.145))
-                        : min(243, max(177, size.size.width * 0.169))
+                        ? min(218, max(180, size.size.width * 0.15))
+                        : min(243, max(184, size.size.width * 0.169))
                     let displayWidth = showingSlides
-                        ? min(280, max(204, size.size.width * 0.185))
-                        : min(342, max(211, size.size.width * 0.22))
+                        ? min(288, max(212, size.size.width * 0.19))
+                        : min(342, max(218, size.size.width * 0.22))
                     HStack(spacing: 0) {
                         service.frame(width: serviceWidth * OperatorAppearance.shared.number(.serviceWidth))
-                        DeskRule(vertical: true)
+                            .deskPanel().padding([.leading, .bottom], inset)
                         center(compact: false)
-                        DeskRule(vertical: true)
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
+                            .deskPanel().padding([.trailing, .bottom], inset)
                     }
                 } else if medium {
                     HStack(spacing: 0) {
-                        if navigation.serviceOnly { service.frame(width: 225 * OperatorAppearance.shared.number(.serviceWidth)); DeskRule(vertical: true) }
+                        if navigation.serviceOnly {
+                            service.frame(width: 225 * OperatorAppearance.shared.number(.serviceWidth))
+                                .deskPanel().padding([.leading, .bottom], inset)
+                        }
                         center(compact: false)
-                        if !navigation.serviceOnly { DeskRule(vertical: true); displays.frame(width: min(240, size.size.width * 0.27) * OperatorAppearance.shared.number(.outputWidth)) }
+                        if !navigation.serviceOnly {
+                            displays.frame(width: min(240, size.size.width * 0.27) * OperatorAppearance.shared.number(.outputWidth))
+                                .deskPanel().padding([.trailing, .bottom], inset)
+                        }
                     }
                 } else {
                     switch navigation.page {
@@ -51,15 +57,7 @@ struct WorkspaceView: View {
                     case .service: service
                     case .displays: displays
                     }
-                    DeskRule()
-                    HStack {
-                        ForEach(DeskPage.allCases, id: \.self) { target in
-                            Button { run("set_workspace_panel", ["panel": target.rawValue]) } label: {
-                                Label(target.title, systemImage: target.symbol).frame(maxWidth: .infinity, minHeight: 42)
-                                    .foregroundStyle(navigation.page == target ? Desk.accent : Desk.secondary)
-                            }.buttonStyle(.plain).font(Desk.font(size: 12, weight: .semibold))
-                        }
-                    }.padding(.horizontal, 5).background(Desk.panel)
+                    pageTabs
                 }
             }
             #if os(macOS)
@@ -70,13 +68,32 @@ struct WorkspaceView: View {
             }
             #endif
         }
-        .background(Desk.canvas).foregroundStyle(Desk.primary).tint(Desk.accent).preferredColorScheme(.dark)
+        .background { DeskBackdrop().ignoresSafeArea() }
+        .foregroundStyle(Desk.primary).tint(Desk.accent).preferredColorScheme(.dark)
         .transitionEditor(store: store)
         .modifier(OperatorRemovalDialog(store: store))
         .environment(\.slideObjectMedia, store.service.media)
         .environment(\.deskClose, { open(.run) })
         .onReceive(NotificationCenter.default.publisher(for: .screensConnectionsRequested)) { _ in open(.connections) }
 
+    }
+
+    /// The phone's page switcher floats above the page it controls.
+    private var pageTabs: some View {
+        HStack(spacing: 2) {
+            ForEach(DeskPage.allCases, id: \.self) { target in
+                let active = navigation.page == target
+                Button { run("set_workspace_panel", ["panel": target.rawValue]) } label: {
+                    Label(target.title, systemImage: target.symbol).frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(active ? Desk.accent : Desk.secondary)
+                        .background { Capsule().fill(.white.opacity(active ? 0.10 : 0)).operatorFeedback(for: active) }
+                        .contentShape(Capsule())
+                }.buttonStyle(.plain).font(Desk.font(size: 12, weight: .semibold))
+                    .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(4).deskGlass(in: Capsule())
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
     }
 
     private var service: some View {
@@ -95,15 +112,20 @@ struct WorkspaceView: View {
         GeometryReader { area in
             let media = navigation.mediaOpen && [.run, .edit].contains(navigation.destination) && navigation.form == nil && navigation.composer == nil
             let side = media && area.size.width >= 660
+            let inset = compact ? 0 : Desk.panelInset
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     pageContent(compact: compact)
                         .frame(maxWidth: .infinity,maxHeight: .infinity)
-                    if side { DeskRule(vertical: true); MediaBrowser(store: store, horizontal: false, close: toggleMedia).frame(width: min(207, area.size.width * 0.265)) }
+                    if side {
+                        MediaBrowser(store: store, horizontal: false, close: toggleMedia)
+                            .frame(width: min(224, area.size.width * 0.28))
+                            .deskPanel().padding(.bottom, inset)
+                    }
                 }
                 if media && !side {
-                    DeskRule()
-                    MediaBrowser(store: store, horizontal: true, close: toggleMedia).frame(height: 125)
+                    MediaBrowser(store: store, horizontal: true, close: toggleMedia).frame(height: 132)
+                        .deskPanel().padding([.horizontal, .bottom], compact ? 8 : inset)
                 }
             }
         }
@@ -114,7 +136,7 @@ struct WorkspaceView: View {
             DeskEditorSheet(store: store, sheet: form).id(form.id)
         } else if let channel = navigation.composer {
             VStack(spacing: 0) {
-                HStack { Spacer(); Button("Done") { open(.run) }.buttonStyle(DeskControl()) }.padding(.horizontal, 12).padding(.top, 8)
+                HStack { Spacer(); Button("Done") { open(.run) }.buttonStyle(DeskControl(floating: true)) }.padding(.horizontal, 16).padding(.top, 10)
                 LiveComposer(store: store, channel: channel, run: run).id(channel.id)
             }
         } else {
@@ -128,7 +150,7 @@ struct WorkspaceView: View {
             case .transitions: TransitionDesk(store: store, done: { open(.run) })
             case .lyrics: LyricsImportView(store: store)
             case .appearance: AppearanceDesk(store: store, done: { open(.run) })
-            case .assistant: ScrollView { AssistantSettingsView(store: store).frame(maxWidth: 640) }
+            case .assistant: AssistantSettingsView(store: store)
             case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
             case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
             case .themes: PresentationThemeDesk(store: store, done: { open(.run) })
@@ -137,34 +159,30 @@ struct WorkspaceView: View {
     }
 
     private func liveBar(compact: Bool, width: CGFloat) -> some View {
-        #if os(iOS)
-        let clearRowHeight: CGFloat = 52
-        #else
-        let clearRowHeight: CGFloat = 41
-        #endif
         // Leave room for the scrollable layers and Clear All even when a display has a long name.
-        let nameWidth = compact ? min(width / 3, 160) : min(width * 0.18, 240)
-        return VStack(spacing: 0) {
-            HStack(spacing: compact ? 6 : 9) {
-                PlaybackScopePicker(store: store, nameWidth: nameWidth, run: run)
-                if compact { Spacer(minLength: 0) }
-                transport
-                if !compact {
-                    DeskRule(vertical: true).frame(height: 19).padding(.horizontal, 4)
-                    outputPicker(nameWidth: nameWidth)
-                    clearStrip
-                    clearDisplay
+        let nameWidth = compact ? min(width / 3.6, 132) : min(width * 0.18, 240)
+        return DeskGlassGroup(spacing: 10) {
+            VStack(spacing: 8) {
+                HStack(spacing: compact ? 8 : 10) {
+                    PlaybackScopePicker(store: store, nameWidth: nameWidth, run: run)
+                    if compact { Spacer(minLength: 0) }
+                    transport
+                    if !compact {
+                        outputPicker(nameWidth: nameWidth).padding(.leading, 8)
+                        clearStrip
+                        clearDisplay
+                    }
                 }
-            }.frame(height: compact ? 39 : clearRowHeight)
-            if compact {
-                HStack(spacing: 8) {
-                    outputPicker(nameWidth: nameWidth)
-                    clearStrip
-                    DeskRule(vertical: true).frame(height: 18)
-                    clearDisplay
-                }.frame(height: clearRowHeight)
+                if compact {
+                    HStack(spacing: 8) {
+                        outputPicker(nameWidth: nameWidth)
+                        clearStrip
+                        clearDisplay
+                    }
+                }
             }
-        }.padding(.horizontal, compact ? 8 : 14).padding(.bottom, compact ? 2 : 0).background(Desk.panel)
+        }
+        .padding(.horizontal, compact ? 10 : Desk.panelInset + 4).padding(.top, compact ? 6 : 4).padding(.bottom, compact ? 6 : 10)
     }
     private var clearStrip: some View {
         LiveClearStrip(store: store, run: run)
@@ -198,15 +216,18 @@ struct WorkspaceView: View {
             Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
                 .foregroundStyle(Desk.accent).lineLimit(1)
                 .frame(maxWidth: nameWidth, alignment: .leading)
-        }.menuStyle(.borderlessButton).fixedSize().deskIcon("Display for layer controls and direct sends")
+        }.deskGlassMenu().fixedSize().deskIcon("Display for layer controls and direct sends")
             .accessibilityValue(store.selectedOutput?.name ?? "No Display Selected")
     }
     private var transport: some View {
-        HStack(spacing: 4) {
-            Button { run("step_workspace_playback", ["action": "previous_slide"]) } label: { Image(systemName:"backward.end.fill").frame(width:24,height:26) }
+        HStack(spacing: 6) {
+            Button { run("step_workspace_playback", ["action": "previous_slide"]) } label: {
+                Image(systemName:"backward.end.fill").font(Desk.font(size: 11, weight: .semibold)).frame(width: 16, height: 20)
+            }
+                .deskGlassCircle()
                 .deskIcon("Previous slide").keyboardShortcut(.leftArrow,modifiers:.option)
             PrimaryPlaybackButton(run: run)
-        }.buttonStyle(.plain).disabled(store.selectedOutput == nil)
+        }.disabled(store.selectedOutput == nil)
     }
     private func open(_ view: DeskDestination) { run("open_workspace_view",["view":view.rawValue]) }
     private func toggleMedia() {

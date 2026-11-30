@@ -21,30 +21,20 @@ struct ServiceConnectionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Label("Connections", systemImage: "link").font(.headline)
-                Spacer()
-                Button("Done") { finish() }.buttonStyle(DeskControl())
-            }.padding(.horizontal, 18).frame(height: 50)
-            DeskRule()
+            DeskHeading(title: "Connections", symbol: "link",
+                        detail: "Connect a planning account to bring its service orders into your library.", done: finish)
             if account.browser.page != .connection && account.connected {
                 PlanningCenterImportView(store: store, onFinish: finish)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Service planning").font(.system(size: 25, weight: .bold)).tracking(-0.8)
-                            Text("Connect a planning account to bring its service orders into your library.")
-                                .font(.callout).foregroundStyle(Desk.secondary)
-                        }
+                DeskPageColumn(maxWidth: 620) {
+                        Text("Service planning").font(Desk.font(size: 13, weight: .semibold))
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(spacing: 12) {
-                                Image(systemName: "calendar").font(.title3.weight(.semibold)).foregroundStyle(Desk.accent)
-                                    .frame(width: 42, height: 42).background(Desk.selected, in: RoundedRectangle(cornerRadius: 10))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Planning Center Services").font(.headline)
-                                    Label(account.connected ? "Connected" : "Disconnected", systemImage: "circle.fill")
-                                        .font(.caption).foregroundStyle(account.connected ? Desk.next : Desk.quiet)
+                                DeskSymbolTile(symbol: "calendar", size: 42)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Planning Center Services").font(Desk.font(size: 15, weight: .semibold))
+                                    DeskPill(text: account.connected ? "Connected" : "Disconnected",
+                                             color: account.connected ? Desk.next : Desk.quiet)
                                 }
                             }
                             DeskRule()
@@ -74,12 +64,10 @@ struct ServiceConnectionsView: View {
                             }
                             if working || account.connectingToken { ProgressView().progressViewStyle(.linear) }
                             if let issue { Text(issue).font(.callout).foregroundStyle(Desk.live).textSelection(.enabled) }
-                        }.padding(18).background(Desk.panel, in: RoundedRectangle(cornerRadius: 12))
-                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Desk.edge))
-                    }.padding(20).frame(maxWidth: 620, alignment: .leading).frame(maxWidth: .infinity)
+                        }.frame(maxWidth: .infinity, alignment: .leading).deskCard(padding: 18)
                 }
             }
-        }.background(Desk.canvas).foregroundStyle(Desk.primary).tint(Desk.accent)
+        }.foregroundStyle(Desk.primary).tint(Desk.accent)
             .onChange(of: account.browserSignIn, initial: true) { _, phase in
                 if phase == .requested, !working, let id = account.beginBrowserSignIn() { signIn(id) }
             }

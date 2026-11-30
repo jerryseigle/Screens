@@ -61,10 +61,10 @@ private struct ItemForm: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SheetControls(title: title, saveTitle: saveTitle, cancel: close, save: save)
-            DeskRule()
-            ScrollView {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SheetControls(title: title, saveTitle: saveTitle, cancel: close, save: save)
+                DeskRule()
                 VStack(alignment: .leading, spacing: 16) {
                     field(label) { TextField(label, text: value) }
                     if case .newService = mode {
@@ -86,16 +86,19 @@ private struct ItemForm: View {
                         Button("Delete service item", role: .destructive) {
                             do { try store.perform("request_operator_removal", ["kind": "presentation", "target_id": item.id, "form": "workspace"]) }
                             catch { errorMessage = error.localizedDescription }
-                        }
+                        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(19)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
             }
+            .deskCard(padding: 0)
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 20)
+            .frame(maxWidth: .infinity)
         }
-        .background(Desk.panel)
         .foregroundStyle(Desk.primary)
         .tint(Desk.accent)
         .textFieldStyle(.roundedBorder)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var saveTitle: String {
@@ -118,11 +121,11 @@ private struct SheetControls: View {
     let save: () -> Void
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(Desk.font(size: 17, weight: .semibold)).lineLimit(1)
+            Text(title).font(Desk.font(size: 16, weight: .semibold)).tracking(-0.2).lineLimit(1)
             Spacer(minLength: 3)
             Button("Cancel", action: cancel).buttonStyle(DeskControl()).keyboardShortcut(.cancelAction)
             Button(saveTitle, action: save).buttonStyle(DeskControl(primary: true)).keyboardShortcut("s", modifiers: .command)
-        }.padding(.horizontal, 16).padding(.vertical, 12)
+        }.padding(.horizontal, 18).padding(.vertical, 13)
     }
 }
 

@@ -19,9 +19,8 @@ struct MediaBrowser: View {
     var body: some View {
         let targetName = playback.scope.destination(in: store).label
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "photo.stack").foregroundStyle(Desk.accent)
-                Text("Media").font(Desk.font(size: 15, weight: .semibold))
+            HStack(spacing: 2) {
+                Text("Media").font(Desk.font(size: 14, weight: .semibold))
                 Spacer()
                 Button {
                     do { try store.perform("choose_media_files") }
@@ -29,29 +28,25 @@ struct MediaBrowser: View {
                 } label: { Image(systemName: "square.and.arrow.down") }
                     .deskIcon("Import media")
                 Button(action: close) { Image(systemName: "xmark") }.deskIcon("Close media browser")
-            }.buttonStyle(.plain).padding(.horizontal, 12).frame(height: 38)
+            }.buttonStyle(DeskIconButton(size: 26)).padding(.leading, 14).padding(.trailing, 8).padding(.top, horizontal ? 4 : 10).padding(.bottom, horizontal ? 0 : 6)
             if !horizontal || !browser.query.isEmpty {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
-                    TextField("Search media", text: search).textFieldStyle(.plain)
-                }.font(.caption).padding(7).background(Desk.inset, in: RoundedRectangle(cornerRadius: 5)).padding(.horizontal, 9).padding(.bottom, 8)
+                DeskSearchField(prompt: "Search media", text: search).padding(.horizontal, 10).padding(.bottom, 8)
             }
-            DeskRule()
             if files.operation?.kind == .media, files.operation?.phase == .loading { ProgressView().controlSize(.small).padding(5) }
             if horizontal {
-                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(entries) { entry in card(entry, targetName: targetName).frame(width: 100) } }.padding(8) }
+                ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(entries) { entry in card(entry, targetName: targetName).frame(width: 104) } }.padding(.horizontal, 12).padding(.vertical, 6) }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 8)], alignment: .leading, spacing: 11) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 9)], alignment: .leading, spacing: 11) {
                         ForEach(entries) { card($0, targetName: targetName) }
-                    }.padding(9)
+                    }.padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
                     if entries.isEmpty { Text("No matching media").font(.caption).foregroundStyle(Desk.secondary) }
                 }
             }
             if !horizontal, let entry = entries.first(where: { $0.id == playingID }) {
-                DeskRule()
+                DeskRule().padding(.horizontal, 10)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(entry.name).font(.headline).lineLimit(1)
+                    Text(entry.name).font(Desk.font(size: 13, weight: .semibold)).lineLimit(1)
                     Button("Attach to slide") {
                         if let slide = store.selectedSlide { place(entry, at: .background(slide.id)) }
                     }.disabled(store.selectedSlide == nil)
@@ -61,9 +56,9 @@ struct MediaBrowser: View {
                     if case .asset(let asset) = entry {
                         Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
                     }
-                }.buttonStyle(DeskControl()).padding(10)
+                }.buttonStyle(DeskControl()).padding(12)
             }
-        }.background(Desk.panel).deskMediaDrop(store: store, target: .library)
+        }.deskMediaDrop(store: store, target: .library)
 
     }
     private func card(_ entry: MediaLibraryItem, targetName: String) -> some View {
@@ -78,15 +73,11 @@ struct MediaBrowser: View {
             VStack(alignment: .leading, spacing: 4) {
                 Color.clear.aspectRatio(16/9, contentMode: .fit).overlay {
                     switch entry { case .asset(let asset): MediaBackdrop(asset: asset); case .theme(let theme): ThemeBackdrop(theme: theme) }
-                }.clipShape(RoundedRectangle(cornerRadius: 4))
-                 .overlay {
-                     RoundedRectangle(cornerRadius: 4)
-                         .strokeBorder(playing ? Desk.live : Desk.edge, lineWidth: playing ? 2 : 1)
-                         .operatorFeedback(for: playing)
-                 }
+                }.deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: min(Desk.slideRadius, 6))
                 Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: 10, weight: .medium)).lineLimit(1)
+                    .foregroundStyle(playing ? Desk.primary : Desk.secondary)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(DeskTileButton())
         .accessibilityIdentifier("media-card-" + entry.id)
         .accessibilityValue(playing ? "Playing on " + (store.selectedOutput?.name ?? "selected display") : "")
         .accessibilityHint("Play media on " + targetName)

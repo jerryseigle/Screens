@@ -29,25 +29,13 @@ struct EditorInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
-                HStack(spacing: 17) {
+                HStack(spacing: 2) {
                     ForEach(EditorInspectorPage.allCases.filter { $0 != .chords || item.kind == .song }, id: \.self) { tab in
-                        Button {
-                            page = tab
-                        } label: {
-                            Label(tab.rawValue, systemImage: tab.symbol)
-                                .font(.system(size: 12, weight: page == tab ? .bold : .medium))
-                                .foregroundStyle(page == tab ? Desk.primary : Desk.secondary)
-                                .fixedSize().frame(height: 34)
-                                .overlay(alignment: .bottom) {
-                                    if page == tab { Capsule().fill(Desk.accent).frame(height: 2) }
-                                }
-                        }
-                        .buttonStyle(.plain).accessibilityAddTraits(page == tab ? .isSelected : [])
-                        .accessibilityIdentifier("editor-tab-" + tab.rawValue)
+                        DeskTab(title: tab.rawValue, symbol: tab.symbol, active: page == tab,
+                                identifier: "editor-tab-" + tab.rawValue) { page = tab }
                     }
-                }.padding(.horizontal, 14)
-            }.scrollIndicators(.hidden).background(Desk.panel)
-            DeskRule()
+                }.deskTabTrack().padding(.horizontal, 10).padding(.top, 9).padding(.bottom, 7)
+            }.scrollIndicators(.hidden)
             switch page {
             case .layers:
                 layers
@@ -56,7 +44,7 @@ struct EditorInspector: View {
                     if let selected {
                         EditorObjectFormat(store: store, object: selected, media: store.service.media, run: run) { fields in
                             run("edit_slide_object", fields.merging(["object_id": selected.id]) { _, id in id })
-                        }.id(selected.id).padding(12)
+                        }.id(selected.id).padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12)
                     } else { slideProperties }
                 }
             case .notes, .chords:
@@ -64,7 +52,10 @@ struct EditorInspector: View {
                     .id(slide.id + page.rawValue)
 
             }
-        }.background(Desk.canvas)
+        }
+        .background(.white.opacity(0.045), in: Desk.rounded(min(Desk.panelRadius, 14)))
+        .overlay { Desk.rounded(min(Desk.panelRadius, 14)).strokeBorder(Desk.edge.opacity(0.75), lineWidth: 1).allowsHitTesting(false) }
+        .clipShape(Desk.rounded(min(Desk.panelRadius, 14)))
     }
 
     private var layers: some View {
@@ -77,7 +68,8 @@ struct EditorInspector: View {
                             arranging.toggle()
                         } label: {
                             Label(arranging ? "Finish arrangement" : "Arrange", systemImage: "align.horizontal.center")
-                        }.buttonStyle(.plain).foregroundStyle(arranging ? Desk.accent : Desk.secondary)
+                                .padding(.horizontal, 7).frame(height: 24)
+                        }.buttonStyle(DeskRowButton(selected: arranging, radius: 7)).foregroundStyle(arranging ? Desk.accent : Desk.secondary)
                         if arranging {
                             Menu("Align or distribute") {
                                 ForEach(ObjectArrangement.allCases, id: \.self) { mode in
@@ -105,7 +97,7 @@ struct EditorInspector: View {
                             .fixedSize().deskIcon("Selection actions")
                         }
                         Spacer()
-                    }.font(.caption.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 24)
+                    }.font(Desk.font(size: 11.5, weight: .semibold)).padding(.horizontal, 2).frame(minHeight: 26)
                 }
                 ForEach(Array(objects.enumerated().reversed()), id: \.element.id) { index, object in
                     HStack(spacing: 4) {
@@ -119,7 +111,7 @@ struct EditorInspector: View {
                                     Image(systemName: arrangeIDs.contains(object.id) ? "checkmark.circle.fill" : "circle")
                                         .foregroundStyle(Desk.accent)
                                 }
-                                Image(systemName: object.editorSymbol).frame(width: 17).foregroundStyle(Desk.accent)
+                                Image(systemName: object.editorSymbol).frame(width: 18).foregroundStyle(Desk.accent)
                                 Text(object.editorName(media: store.service.media)).lineLimit(1)
                                 if object.groupID != nil { Image(systemName: "link").font(.caption2).foregroundStyle(Desk.quiet) }
                                 Spacer(minLength: 1)
@@ -141,10 +133,10 @@ struct EditorInspector: View {
                             Button("Duplicate object") { selectNew("duplicate_slide_object", ["object_id": object.id]) }
                             Button("Delete object", role: .destructive) { run("delete_slide_object", ["object_id": object.id]) }
                         } label: { Image(systemName: "ellipsis").frame(minWidth: 24, minHeight: 24) }
-                        .menuStyle(.borderlessButton).fixedSize().deskIcon("Object actions")
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.secondary).deskIcon("Object actions")
                     }
-                    .font(.system(size: 12, weight: .medium)).padding(.horizontal, 8)
-                    .background(selection == object.id ? Desk.selected.opacity(0.67) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                    .font(Desk.font(size: 12, weight: .medium)).padding(.leading, 9).padding(.trailing, 4).frame(minHeight: 32)
+                    .background(selection == object.id ? Desk.selected : Color.clear, in: Desk.rounded(8))
                     .draggable(EditorLayerDrag(slideID: slide.id, objectID: object.id))
                     .dropDestination(for: EditorLayerDrag.self) { entries, _ in
                         guard entries.count == 1, let entry = entries.first, entry.slideID == slide.id,
@@ -155,15 +147,15 @@ struct EditorInspector: View {
                 }
                 Button { selection = nil; page = .format } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "photo").frame(width: 17).foregroundStyle(Desk.quiet)
-                        Text("Media").font(.system(size: 12, weight: .medium))
+                        Image(systemName: "photo").frame(width: 18).foregroundStyle(Desk.quiet)
+                        Text("Media").font(Desk.font(size: 12, weight: .medium))
                         Text(slide.hasAssignedMedia ? (store.media(for: slide)?.name ?? slide.theme.rawValue.capitalized) : "Keep playing")
                             .font(.caption).foregroundStyle(Desk.secondary).lineLimit(1)
                         Spacer()
                         Image(systemName: "slider.horizontal.3").foregroundStyle(Desk.secondary)
-                    }.padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }.padding(.horizontal, 8).padding(.vertical, 6)
+                    }.padding(.leading, 9).padding(.trailing, 11).frame(height: 32).contentShape(Rectangle())
+                }.buttonStyle(DeskRowButton())
+            }.padding(.horizontal, 8).padding(.bottom, 8)
         }
     }
 
@@ -178,7 +170,7 @@ struct EditorInspector: View {
                 Spacer()
                 Button("Delete slide", role: .destructive) { run("delete_slide", ["slide_id": slide.id]) }
             }.font(.callout)
-        }.padding(12)
+        }.padding(.horizontal, 14).padding(.vertical, 8)
     }
 }
 
@@ -216,7 +208,7 @@ private struct EditorStageNotes: View {
                 .disabled((writing ?? saved).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
         .onChange(of: saved) { if writing == saved { writing = nil } }
     }
 }
@@ -258,16 +250,17 @@ struct EditorWritingField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(name).font(.caption.weight(.semibold)).foregroundStyle(Desk.secondary)
+            Text(name).font(Desk.font(size: 11, weight: .semibold)).foregroundStyle(Desk.secondary)
             if multiline {
                 TextEditor(text: binding).font(.system(size: 13))
                     .scrollContentBackground(.hidden).focused($focused)
-                    .padding(4).frame(minHeight: 47)
-                    .background(Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(5).frame(minHeight: 47)
+                    .background(.white.opacity(0.06), in: Desk.rounded(8))
+                    .overlay { Desk.rounded(8).strokeBorder(focused ? Desk.accent.opacity(0.8) : Desk.edge.opacity(0.7), lineWidth: 1).allowsHitTesting(false) }
                     .overlay(alignment: .topLeading) {
                         if draft.isEmpty && !focused {
                             Text(emptyHint).font(.system(size: 13)).foregroundStyle(Desk.quiet)
-                                .padding(.horizontal, 9).padding(.vertical, 7).allowsHitTesting(false)
+                                .padding(.horizontal, 10).padding(.vertical, 8).allowsHitTesting(false)
                         }
                     }
                     .accessibilityLabel(name)
@@ -413,24 +406,31 @@ struct EditorObjectFormat: View {
                             apply(["font_family": family])
                             setFontBrowser(["font_browser_open": false])
                         } label: {
-                            Text(family).font(.custom(family, fixedSize: 13)).frame(maxWidth: .infinity, minHeight: 25, alignment: .leading)
-                        }.buttonStyle(.plain)
+                            Text(family).font(.custom(family, fixedSize: 13)).padding(.horizontal, 7)
+                                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                        }.buttonStyle(DeskRowButton(radius: 6))
                     }
                 }
             }.frame(height: 105)
-        }.padding(8).background(Desk.panel, in: RoundedRectangle(cornerRadius: 6))
+        }.padding(10).background(.black.opacity(0.22), in: Desk.rounded(10))
+            .overlay { Desk.rounded(10).strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
     }
 
     private var alignment: some View {
         HStack(spacing: 1) {
             ForEach(SlideTextAlignment.allCases, id: \.self) { option in
+                let chosen = (object.alignment ?? .center) == option
                 Button { apply(["alignment": option.rawValue]) } label: {
                     Image(systemName: "text.align" + option.rawValue)
-                        .frame(width: 28, height: 25)
-                        .background((object.alignment ?? .center) == option ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 4))
+                        .font(Desk.font(size: 12, weight: .medium))
+                        .foregroundStyle(chosen ? Desk.primary : Desk.secondary)
+                        .frame(width: 30, height: 22)
+                        .background(.white.opacity(chosen ? 0.14 : 0), in: Desk.rounded(6))
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain).deskIcon("Align " + option.rawValue)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
             }
-        }
+        }.padding(2).background(.white.opacity(0.06), in: Desk.rounded(8))
     }
 
     private var paint: some View {
@@ -473,10 +473,10 @@ private struct NumberBox: View {
                 .multilineTextAlignment(.trailing).focused($focused)
                 .onSubmit { save() }
         }
-        .font(.system(size: 11, weight: .medium, design: .monospaced))
-        .padding(.horizontal, 6).frame(width: 65, height: 26)
-        .background(Desk.inset, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(focused ? Desk.accent : Desk.edge))
+        .font(Desk.font(size: 11.5, weight: .medium)).monospacedDigit()
+        .padding(.horizontal, 8).frame(width: 70, height: 26)
+        .background(.white.opacity(0.06), in: Desk.rounded(7))
+        .overlay(Desk.rounded(7).strokeBorder(focused ? Desk.accent : Desk.edge.opacity(0.7)))
         .onChange(of: value, initial: true) { if !focused { reset() } }
         .onChange(of: focused) { if !focused { save() } }
         .help(title)

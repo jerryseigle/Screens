@@ -105,7 +105,7 @@ private struct TransitionOverrideEditor: View {
                 }
                 Spacer()
                 Button(action: done) { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).accessibilityLabel("Close transition settings")
+                    .buttonStyle(DeskIconButton(size: 24)).accessibilityLabel("Close transition settings")
                     .accessibilityIdentifier("close-transition-override")
             }
             if targetName != nil {
@@ -148,7 +148,7 @@ private struct TransitionOverrideEditor: View {
             } else {
                 Text("This item is no longer in the service.").font(.callout)
             }
-        }.padding(16).frame(width: 304)
+        }.padding(16).frame(width: 316)
         .presentationCompactAdaptation(.sheet)
     }
 

@@ -113,7 +113,7 @@ private struct SidebarDropZone: ViewModifier {
         let formats = DeskDrag.accepted + [.screensService, .plainText] + (presentation == nil ? [] : [SidebarFiles.itemType])
         content.overlay {
             if hovering {
-                RoundedRectangle(cornerRadius: 6).strokeBorder(Desk.accent, style: StrokeStyle(lineWidth:2,dash:[5,3])).allowsHitTesting(false)
+                Desk.rounded(10).strokeBorder(Desk.accent, style: StrokeStyle(lineWidth:2,dash:[5,3])).allowsHitTesting(false)
             }
         }.onDrop(of:formats.map(\.identifier), isTargeted:$hovering) { providers in
             guard !providers.isEmpty else { return false }

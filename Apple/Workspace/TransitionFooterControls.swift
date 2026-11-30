@@ -19,10 +19,10 @@ struct TransitionFooterControls: View {
                     Label(channel.title + " transition", systemImage: channel.symbol).font(.headline)
                     Spacer()
                     Button { workspace.apply("close_transition_controls", [:], to: store) } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("Close transition settings")
+                        .buttonStyle(DeskIconButton(size: 24)).accessibilityLabel("Close transition settings")
                 }
                 TransitionOptions(store: store, channel: channel)
-            }.padding(16).frame(width: 304).presentationCompactAdaptation(.popover)
+            }.padding(16).frame(width: 316).presentationCompactAdaptation(.popover)
         }
 
     }
@@ -35,9 +35,9 @@ struct TransitionFooterControls: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "circle.lefthalf.filled")
-                    if heading { Text("Transitions") }
-                }.padding(.vertical, 5)
-            }.buttonStyle(.plain).accessibilityLabel("Transitions").help("Open transitions and preview")
+                    if heading { Text("Transitions").fontWeight(.medium) }
+                }.padding(.horizontal, 7).frame(height: 26)
+            }.buttonStyle(DeskRowButton(radius: 13)).accessibilityLabel("Transitions").help("Open transitions and preview")
             ForEach(TransitionChannel.allCases) { channel in
                 LayerTransitionButton(store: store, channel: channel, detailed: detailed, open: { gallery in
                     workspace.apply("open_transition_controls", ["scope": "toolbar", "channel": channel.rawValue, "panel": gallery ? "gallery" : "settings"], to: store)
@@ -69,8 +69,8 @@ private struct LayerTransitionButton: View {
                     if detailed { Text(spec.summary).monospacedDigit() }
                     else { Text(channel.title).fontWeight(.semibold).foregroundStyle(channel.tint) }
                     Image(systemName: "chevron.down").font(Desk.font(size: 8, weight: .semibold))
-                }.padding(.vertical, 6).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                }.padding(.horizontal, 6).frame(height: 26).contentShape(Rectangle())
+            }.buttonStyle(DeskRowButton(radius: 13))
                 .accessibilityIdentifier("transition-control-" + channel.rawValue)
                 .accessibilityLabel(channel.title + " transition").accessibilityValue(spec.summary)
                 .help("Choose the " + channel.rawValue + " effect and timing")
@@ -87,9 +87,10 @@ private struct LayerTransitionButton: View {
                 report(error.localizedDescription)
             }
         } label: {
-            Image(systemName: kind.symbol).frame(width: 23, height: 23)
+            Image(systemName: kind.symbol).frame(width: 24, height: 24)
                 .foregroundStyle(spec.kind == kind ? channel.tint : Desk.secondary)
-                .background(spec.kind == kind ? Desk.selected : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                .background(spec.kind == kind ? channel.tint.opacity(0.20) : Color.clear, in: Circle())
+                .contentShape(Circle())
         }.buttonStyle(.plain).accessibilityLabel(channel.title + " " + kind.title)
             .accessibilityAddTraits(spec.kind == kind ? .isSelected : [])
             .help(kind == .cut ? "Cut " + channel.rawValue + " immediately" : "Dissolve " + channel.rawValue + " and set duration")

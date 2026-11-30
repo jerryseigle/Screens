@@ -11,32 +11,30 @@ struct DisplayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                Image(systemName: "display").foregroundStyle(Desk.secondary)
-                Text("Display").font(Desk.font(size: 15, weight: .semibold))
+                Text("Display").font(Desk.font(size: 14, weight: .semibold))
                 Text("\(store.outputs.count)")
-                    .font(Desk.font(size: 10, design: .monospaced)).foregroundStyle(Desk.secondary)
-                    .padding(.horizontal, 5).padding(.vertical, 2).background(Desk.inset, in: RoundedRectangle(cornerRadius: 3))
+                    .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
                 Spacer()
                 Button { run("open_workspace_view", ["view": "looks"]) } label: {
                     Label("Looks", systemImage: "rectangle.3.group")
-                        .font(Desk.font(size: 11, weight: .semibold))
+                        .font(Desk.font(size: 11.5, weight: .semibold)).foregroundStyle(Desk.accent)
+                        .fixedSize().padding(.horizontal, 7).frame(height: 26)
                 }
-                .buttonStyle(.plain).foregroundStyle(Desk.accent)
+                .buttonStyle(DeskRowButton(radius: 7))
                 .accessibilityLabel("Configure display Looks")
                 .accessibilityIdentifier("display-looks")
-                Button { show(.addOutput) } label: { Image(systemName: "plus").frame(width: 24, height: 28) }
-                    .buttonStyle(.plain).deskIcon("Add display")
-            }.padding(.horizontal, 13).frame(height: 44)
-            DeskRule()
+                Button { show(.addOutput) } label: { Image(systemName: "plus") }
+                    .buttonStyle(DeskIconButton(size: 26)).deskIcon("Add display")
+            }.padding(.leading, 14).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(store.outputs.enumerated()), id: \.element.id) { index, output in
                         outputCard(output, index: index + 1)
-                        DeskRule()
                     }
-                }
+                }.padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 10)
             }
-        }.background(Desk.panel)
+        }
 
     }
 
@@ -50,22 +48,18 @@ struct DisplayPanel: View {
             HStack(spacing: 7) {
                 Button { run("select_output", ["output_id": output.id]) } label: {
                     HStack(spacing: 7) {
-                        Text("\(index)").font(Desk.font(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isSelected ? Desk.accent : Desk.secondary)
-                            .frame(width: 19, height: 17)
-                            .background(isSelected ? Desk.accent.opacity(0.12) : Desk.inset,
-                                        in: RoundedRectangle(cornerRadius: 3))
+                        Text("\(index)").font(Desk.font(size: 10.5, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(isSelected ? Desk.onAccent : Desk.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(isSelected ? Desk.accent : .white.opacity(0.09), in: Desk.rounded(5.5))
                             .operatorFeedback(for: isSelected)
-                        Text(output.name).font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(output.name).font(Desk.font(size: 12.5, weight: .semibold)).lineLimit(1)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).deskIcon("Target \(output.name)")
                     .accessibilityIdentifier("target-output-" + output.id)
                 Spacer(minLength: 2)
-                HStack(spacing: 4) {
-                    Circle().fill(cueColor).frame(width: 5, height: 5).operatorFeedback(for: cueStatus)
-                    Text(cueStatus).font(Desk.font(size: 10, weight: .medium))
-                        .foregroundStyle(cueColor)
-                }
+                DeskPill(text: cueStatus, color: cueColor, filled: onAir, label: Desk.label(on: .live))
+                    .operatorFeedback(for: cueStatus)
             }
             ZStack {
                 Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
@@ -73,20 +67,15 @@ struct DisplayPanel: View {
                         LiveProgramView(output: output)
                         if !output.hasContent && output.channels?.clearingMedia == nil {
                             VStack(spacing: 6) {
-                                Image(systemName: "display").font(Desk.font(size: 16, weight: .light))
+                                Image(systemName: "display").font(Desk.font(size: 17, weight: .light))
                                 Text("Output clear").font(Desk.font(size: 10, weight: .medium))
-                            }.foregroundStyle(Desk.quiet.opacity(0.78))
+                            }.foregroundStyle(Desk.quiet.opacity(0.7))
                         }
                     }
             }
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay {
-                RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(!output.hasContent ? Desk.edge : cueColor.opacity(0.66))
-                    .operatorFeedback(for: cueStatus)
-            }
-            HStack(spacing: 6) {
+            .deskPreviewFrame(ring: onAir ? Desk.live : nil, emphasized: onAir)
+            HStack(spacing: 2) {
                 Menu {
                     if let slide = store.selectedSlide {
                         Button("Send selected slide to this display") { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
@@ -115,25 +104,31 @@ struct DisplayPanel: View {
                 Button {
                     if let slide = store.selectedSlide { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
                 } label: {
-                    Image(systemName: "paperplane").frame(width: 23, height: 22)
+                    Image(systemName: "paperplane")
                 }
-                .buttonStyle(.plain).disabled(store.selectedSlide == nil)
+                .buttonStyle(DeskIconButton(size: 24)).disabled(store.selectedSlide == nil)
                 .deskIcon("Send selected slide to " + output.name + " only")
                 .accessibilityIdentifier("direct-slide-" + output.id)
                 if output.hasContent {
                     Button { run("clear_output", ["output_id": output.id]) } label: {
-                        Image(systemName: "rectangle.slash").frame(width: 23, height: 22)
-                    }.buttonStyle(.plain).deskIcon("Clear \(output.name)")
+                        Image(systemName: "rectangle.slash")
+                    }.buttonStyle(DeskIconButton(size: 24, tint: Desk.live)).deskIcon("Clear \(output.name)")
                 }
                 OutputWindowButton(outputID: output.id, store: store)
                     .controlSize(.small)
             }
             if let route, let destination = router.destinations.first(where: { $0.id == route }) {
-                Label(destination.name, systemImage: "cable.connector")
+                Label(destination.name, systemImage: route == "preview" ? "macwindow" : "cable.connector")
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(.horizontal, 12).padding(.vertical, 12)
+        }
+        .padding(9)
+        .background(isSelected ? Desk.selected.opacity(0.55) : .white.opacity(0.04), in: Desk.cardShape)
+        .overlay {
+            Desk.cardShape.strokeBorder(isSelected ? Desk.accent.opacity(0.55) : Desk.edge.opacity(0.6), lineWidth: 1)
+                .operatorFeedback(for: isSelected).allowsHitTesting(false)
+        }
     }
 
 }

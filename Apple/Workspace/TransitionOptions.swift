@@ -33,20 +33,20 @@ struct TransitionOptions: View {
                 }.buttonStyle(DeskControl()).accessibilityLabel(channel.title + " effect gallery")
             }
             HStack {
-                Label(spec.kind.title, systemImage: spec.kind.symbol).font(.callout.weight(.semibold))
+                Label(spec.kind.title, systemImage: spec.kind.symbol).font(Desk.font(size: 13, weight: .semibold))
                 Spacer()
                 if offersPreview {
                     Button { workspace.apply("set_transition_browser", ["panel": workspace.panel == .preview ? "gallery" : "preview"], to: store) } label: {
-                        Image(systemName: "play.rectangle").frame(width: 25, height: 26)
-                    }.buttonStyle(.plain).accessibilityLabel("Preview " + channel.rawValue + " transition")
+                        Image(systemName: "play.rectangle")
+                    }.buttonStyle(DeskIconButton(size: 26, active: workspace.panel == .preview)).accessibilityLabel("Preview " + channel.rawValue + " transition")
                         .accessibilityAddTraits(workspace.panel == .preview ? .isSelected : [])
                         .help("Play or scrub the transition")
                 }
                 let favorite = settings.favorite(for: spec)
                 if favorite != nil {
                     Button { editName(spec) } label: {
-                        Image(systemName: "pencil").frame(width: 24, height: 24)
-                    }.buttonStyle(.plain).accessibilityLabel("Rename transition favorite")
+                        Image(systemName: "pencil")
+                    }.buttonStyle(DeskIconButton(size: 26)).accessibilityLabel("Rename transition favorite")
                         .help(favorite?.name ?? "Name this favorite")
                 }
                 Button {
@@ -57,8 +57,8 @@ struct TransitionOptions: View {
                         problem = nil
                     } catch { problem = error.localizedDescription }
                 } label: {
-                    Image(systemName: favorite == nil ? "star" : "star.fill").foregroundStyle(favorite == nil ? Desk.secondary : channel.tint)
-                }.buttonStyle(.plain).accessibilityLabel(favorite == nil ? "Save transition favorite" : "Remove transition favorite")
+                    Image(systemName: favorite == nil ? "star" : "star.fill")
+                }.buttonStyle(DeskIconButton(size: 26, tint: favorite == nil ? nil : channel.tint)).accessibilityLabel(favorite == nil ? "Save transition favorite" : "Remove transition favorite")
             }
             Divider()
             if spec.kind.supportsDirection {
@@ -69,7 +69,7 @@ struct TransitionOptions: View {
                 }
             }
             HStack {
-                Text("Duration")
+                Text("Duration").font(Desk.font(size: 12.5, weight: .medium))
                 Spacer()
                 if spec.kind == .cut { Text("Instant").foregroundStyle(.secondary) }
                 else {
@@ -119,9 +119,11 @@ struct TransitionOptions: View {
     private func shortcut(_ kind: CueTransition) -> some View {
         Button { apply(TransitionSpec(kind: kind, duration: spec.duration == 0 ? 0.35 : spec.duration)) } label: {
             Label(kind.title, systemImage: kind.symbol)
-                .font(Desk.font(size: 12, weight: .semibold)).padding(.horizontal, 8).frame(height: 28)
+                .font(Desk.font(size: 12, weight: .semibold)).padding(.horizontal, 11).frame(height: 28)
                 .foregroundStyle(kind == spec.kind ? channel.tint : Desk.secondary)
-                .background(kind == spec.kind ? Desk.selected : Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+                .background(kind == spec.kind ? channel.tint.opacity(0.18) : .white.opacity(0.06), in: Capsule())
+                .overlay { Capsule().strokeBorder(kind == spec.kind ? channel.tint.opacity(0.45) : Desk.edge.opacity(0.6), lineWidth: 1) }
+                .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(kind == spec.kind ? .isSelected : [])
             .accessibilityIdentifier("transition-shortcut-" + kind.rawValue)
     }

@@ -17,6 +17,33 @@ enum Desk {
     static var selected: Color { OperatorAppearance.shared.color(.selected) }
     static var live: Color { OperatorAppearance.shared.color(.live) }
     static var next: Color { OperatorAppearance.shared.color(.next) }
+
+    /// Label color that stays legible on a fill of the given appearance tone.
+    static func label(on tone: OperatorAppearance.Tone) -> Color {
+        OperatorAppearance.shared.isLight(tone) ? Color(red: 0.04, green: 0.06, blue: 0.09) : .white
+    }
+    static var onAccent: Color { label(on: .accent) }
+
+    static var usesGlass: Bool { OperatorAppearance.shared.surfaceStyle == .glass }
+    static var panelRadius: CGFloat { OperatorAppearance.shared.number(.panelRadius) }
+    static var cardRadius: CGFloat { OperatorAppearance.shared.number(.cardRadius) }
+    static var slideRadius: CGFloat { OperatorAppearance.shared.number(.slideRadius) }
+    static var panelInset: CGFloat { OperatorAppearance.shared.number(.panelInset) }
+
+    static func rounded(_ radius: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+    static var panelShape: RoundedRectangle { rounded(panelRadius) }
+    static var cardShape: RoundedRectangle { rounded(cardRadius) }
+    static var slideShape: RoundedRectangle { rounded(slideRadius) }
+    /// Controls in the live bar share one height. Touch platforms already size regular controls for fingers.
+    static var barControlSize: ControlSize {
+        #if os(macOS)
+        .large
+        #else
+        .regular
+        #endif
+    }
+    /// Rows, fields and small controls nested inside a card or panel.
+    static var controlShape: RoundedRectangle { rounded(min(8, max(cardRadius - 4, 0))) }
 }
 
 struct DeskRule: View {
@@ -31,8 +58,8 @@ struct SectionCaption: View {
     let label: String
     var body: some View {
         Text(label.uppercased())
-            .font(Desk.font(size: 10, weight: .bold))
-            .tracking(1.35)
+            .font(Desk.font(size: 10.5, weight: .semibold))
+            .tracking(0.9)
             .foregroundStyle(Desk.quiet)
     }
 }
@@ -43,13 +70,12 @@ struct ScreenMark: View {
     var body: some View {
         let scale = width / 28
         ZStack {
-            RoundedRectangle(cornerRadius: 3 * scale)
-                .strokeBorder(Desk.accent.opacity(0.68), lineWidth: 1.8 * scale)
+            RoundedRectangle(cornerRadius: 3.5 * scale, style: .continuous)
+                .strokeBorder(Desk.accent.opacity(0.55), lineWidth: 1.8 * scale)
                 .frame(width: 21 * scale, height: 15 * scale)
                 .offset(x: -3.5 * scale, y: -3 * scale)
-            RoundedRectangle(cornerRadius: 3 * scale)
-                .fill(Desk.header)
-                .overlay(RoundedRectangle(cornerRadius: 3 * scale).strokeBorder(Desk.accent, lineWidth: 1.8 * scale))
+            RoundedRectangle(cornerRadius: 3.5 * scale, style: .continuous)
+                .fill(Desk.accent.gradient)
                 .frame(width: 21 * scale, height: 15 * scale)
                 .offset(x: 3.5 * scale, y: 3 * scale)
         }
@@ -58,29 +84,389 @@ struct ScreenMark: View {
     }
 }
 
-struct DeskControl: ButtonStyle {
+// MARK: - Surfaces
+
+/// Liquid Glass where the system provides it and the operator has chosen it; an opaque panel otherwise.
+private struct DeskGlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var tint: Color?
+    var interactive = false
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
+            content.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            content
+                .background(tint ?? Desk.panel, in: shape)
+                .overlay { shape.strokeBorder(Desk.edge, lineWidth: 1).allowsHitTesting(false) }
+        }
+    }
+}
+
+extension View {
+    /// The floating control layer: bars and clusters that sit above slides and media.
+    func deskGlass(in shape: some InsettableShape = Capsule(), tint: Color? = nil, interactive: Bool = false) -> some View {
+        modifier(DeskGlassSurface(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    /// A sidebar or inspector that floats beside the slide workspace.
+    func deskPanel() -> some View {
+        clipShape(Desk.panelShape)
+            .deskGlass(in: Desk.panelShape)
+            .shadow(color: .black.opacity(Desk.usesGlass ? 0 : 0.28), radius: 14, y: 6)
+    }
+
+    /// A group of related settings in the content layer.
+    func deskCard(padding: CGFloat = 16, highlight: Color? = nil) -> some View {
+        self.padding(padding)
+            .background((highlight ?? .white).opacity(highlight == nil ? 0.045 : 0.10), in: Desk.cardShape)
+            .overlay {
+                Desk.cardShape.strokeBorder(highlight?.opacity(0.55) ?? Desk.edge.opacity(0.75), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    /// The rounded frame around a slide, media or output preview.
+    func deskPreviewFrame(ring: Color? = nil, emphasized: Bool = false, radius: CGFloat? = nil) -> some View {
+        modifier(DeskPreviewFrame(ring: ring, emphasized: emphasized, radius: radius ?? Desk.slideRadius))
+    }
+
+    func deskIcon(_ text: String) -> some View { self.accessibilityLabel(text).help(text) }
+}
+
+private struct DeskPreviewFrame: ViewModifier {
+    let ring: Color?
+    let emphasized: Bool
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = Desk.rounded(radius)
+        content
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(ring ?? .white.opacity(0.10), lineWidth: emphasized ? 2.5 : 1)
+                    .operatorFeedback(for: ring)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: emphasized ? (ring ?? .black).opacity(0.38) : .black.opacity(0.30),
+                    radius: emphasized ? 9 : 5, y: emphasized ? 0 : 2)
+    }
+}
+
+/// Neighboring glass controls share one sampling region so they blend and render together.
+struct DeskGlassGroup<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
+            GlassEffectContainer(spacing: spacing, content: content)
+        } else {
+            content()
+        }
+    }
+}
+
+extension View {
+    /// A pull-down menu drawn as a capsule on the floating control layer.
+    @ViewBuilder func deskGlassMenu() -> some View {
+        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
+            menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(Desk.barControlSize)
+        } else {
+            menuStyle(.button).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(Desk.barControlSize)
+        }
+    }
+
+    /// An icon-only button drawn as a circle on the floating control layer.
+    @ViewBuilder func deskGlassCircle() -> some View {
+        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
+            buttonStyle(.glass).buttonBorderShape(.circle).controlSize(Desk.barControlSize)
+        } else {
+            buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(Desk.barControlSize)
+        }
+    }
+}
+
+/// The window backdrop gives glass panels and controls something to refract.
+struct DeskBackdrop: View {
+    var body: some View {
+        let glow = OperatorAppearance.shared.number(.backdropGlow)
+        ZStack {
+            Desk.canvas
+            if glow > 0 {
+                RadialGradient(colors: [Desk.accent.opacity(0.20 * glow), .clear],
+                               center: UnitPoint(x: 0.12, y: -0.08), startRadius: 0, endRadius: 640)
+                RadialGradient(colors: [Desk.accent.opacity(0.10 * glow), .clear],
+                               center: UnitPoint(x: 1.0, y: 0), startRadius: 0, endRadius: 520)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Controls
+
+/// A labeled push button. Floating buttons sit on the glass control layer; others belong to the content they act on.
+struct DeskControl: PrimitiveButtonStyle {
     var primary = false
+    var floating = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        DeskControlBody(configuration: configuration, primary: primary, floating: floating)
+    }
+}
+
+private struct DeskControlBody: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let primary: Bool
+    let floating: Bool
+    @Environment(\.isEnabled) private var enabled
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    private var minimumSize: CGSize {
+    private var minimumHeight: CGFloat {
         #if os(iOS)
-        if sizeClass == .compact { return CGSize(width: 44, height: 44) }
+        if sizeClass == .compact { return 32 }
         #endif
-        return CGSize(width: 0, height: 31)
+        return 20
     }
+
+    var body: some View {
+        styled
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+    }
+
+    private var button: some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(Desk.font(size: 12, weight: .semibold))
+                .foregroundStyle(primary ? Desk.onAccent : Desk.primary)
+                .opacity(enabled ? 1 : 0.45)
+                .lineLimit(1)
+                .padding(.horizontal, 3)
+                .frame(minHeight: minimumHeight)
+        }
+    }
+
+    @ViewBuilder private var styled: some View {
+        if primary {
+            // System prominent buttons lose their color while another app is active.
+            // The operator still needs to find the main action beside a chat window.
+            button.buttonStyle(DeskPrimaryCapsule(minimumHeight: minimumHeight + 6))
+        } else if #available(macOS 26, iOS 26, *), Desk.usesGlass, floating {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct DeskPrimaryCapsule: ButtonStyle {
+    let minimumHeight: CGFloat
+    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Desk.font(size: 12, weight: .semibold))
-            .padding(.horizontal, 10)
-            .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
-            .foregroundStyle(primary ? Desk.canvas : Desk.primary)
-            .background(primary ? Desk.accent : Desk.inset, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(primary ? Color.clear : Desk.edge))
-            .opacity(configuration.isPressed ? 0.72 : 1)
+            .padding(.horizontal, 10).frame(minHeight: minimumHeight)
+            .background(Desk.accent.gradient, in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 1).blendMode(.plusLighter).allowsHitTesting(false) }
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .saturation(enabled ? 1 : 0.35).opacity(enabled ? 1 : 0.5)
+            .contentShape(Capsule())
+    }
+}
+
+/// An icon-only button that shows its bounds on hover and while pressed.
+struct DeskIconButton: ButtonStyle {
+    var size: CGFloat = 28
+    var tint: Color?
+    var active = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        DeskIconButtonBody(configuration: configuration, size: size, tint: tint, active: active)
+    }
+}
+
+private struct DeskIconButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let size: CGFloat
+    let tint: Color?
+    let active: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    private var side: CGFloat {
+        #if os(iOS)
+        if sizeClass == .compact { return max(size, 44) }
+        #endif
+        return size
+    }
+
+    var body: some View {
+        let fill: Color = configuration.isPressed ? .white.opacity(0.16)
+            : active ? Desk.selected : hovering && enabled ? .white.opacity(0.09) : .clear
+        configuration.label
+            .font(Desk.font(size: 13, weight: .medium))
+            .foregroundStyle(enabled ? (tint ?? (active ? Desk.accent : Desk.secondary)) : Desk.quiet.opacity(0.5))
+            .frame(minWidth: side, minHeight: side)
+            .background(fill, in: Desk.rounded(min(8, side / 3.5)))
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .operatorFeedback(for: hovering)
+    }
+}
+
+/// A row or tile that responds to the pointer without changing its own layout.
+struct DeskRowButton: ButtonStyle {
+    var selected = false
+    var radius: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        DeskRowButtonBody(configuration: configuration, selected: selected, radius: radius)
+    }
+}
+
+private struct DeskRowButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let selected: Bool
+    let radius: CGFloat
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        let fill: Color = selected ? Desk.selected
+            : configuration.isPressed ? .white.opacity(0.12) : hovering && enabled ? .white.opacity(0.06) : .clear
+        configuration.label
+            .background { Desk.rounded(radius).fill(fill).operatorFeedback(for: selected) }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A slide, media or theme preview that lifts under the pointer and settles when pressed.
+struct DeskTileButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        DeskTileButtonBody(configuration: configuration)
+    }
+}
+
+private struct DeskTileButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.operatorMotionEnabled) private var motionEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
+            .brightness(hovering && !configuration.isPressed ? 0.045 : 0)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .onHover { hovering = $0 }
+            .animation(motionEnabled ? .easeOut(duration: 0.14) : nil, value: hovering)
+            .animation(motionEnabled ? .easeOut(duration: 0.10) : nil, value: configuration.isPressed)
+    }
+}
+
+/// One choice in a compact switcher such as Service and Library.
+struct DeskTab: View {
+    let title: String
+    var symbol: String?
+    let active: Bool
+    var identifier: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol { Image(systemName: symbol).font(Desk.font(size: 11, weight: .medium)) }
+                Text(title).lineLimit(1)
+            }
+            .font(Desk.font(size: 12, weight: active ? .semibold : .medium))
+            .foregroundStyle(active ? Desk.primary : Desk.secondary)
+            .padding(.horizontal, 11)
+            #if os(iOS)
+            .frame(minHeight: 36)
+            #else
+            .frame(height: 24)
+            #endif
+            .background {
+                Capsule().fill(.white.opacity(active ? 0.14 : 0))
+                    .operatorFeedback(for: active)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier ?? title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// The track behind a row of DeskTab choices.
+    func deskTabTrack() -> some View {
+        padding(3).background(.white.opacity(0.06), in: Capsule())
+            .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    /// A search or entry row inside a panel.
+    func deskField() -> some View {
+        padding(.horizontal, 9).frame(minHeight: 28)
+            .background(.white.opacity(0.07), in: Desk.controlShape)
+            .overlay { Desk.controlShape.strokeBorder(Desk.edge.opacity(0.7), lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
+struct DeskSearchField: View {
+    let prompt: String
+    @Binding var text: String
+    var onSubmit: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
+            TextField(prompt, text: $text).textFieldStyle(.plain).onSubmit { onSubmit?() }
+        }
+        .font(Desk.font(size: 12))
+        .deskField()
+    }
+}
+
+/// A short status readout such as Live, Next or Connected.
+struct DeskPill: View {
+    let text: String
+    let color: Color
+    var filled = false
+    var label: Color?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if !filled { Circle().fill(color).frame(width: 5, height: 5) }
+            Text(text).font(Desk.font(size: 9.5, weight: .bold)).tracking(0.5).lineLimit(1).textCase(.uppercase)
+        }
+        .foregroundStyle(filled ? (label ?? .white) : color)
+        .padding(.horizontal, filled ? 6 : 0).padding(.vertical, filled ? 2.5 : 0)
+        .background { if filled { Capsule().fill(color) } }
+        .fixedSize()
+    }
+}
+
+/// A symbol on a tinted tile, used to introduce a workspace or a connection.
+struct DeskSymbolTile: View {
+    let symbol: String
+    var tint: Color = Desk.accent
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Desk.font(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.16), in: Desk.rounded(size * 0.28))
+            .overlay { Desk.rounded(size * 0.28).strokeBorder(tint.opacity(0.22), lineWidth: 1) }
+            .accessibilityHidden(true)
     }
 }
 
@@ -95,15 +481,11 @@ func itemSymbol(_ kind: ItemKind) -> String {
 
 func itemTint(_ kind: ItemKind) -> Color {
     switch kind {
-    case .song: return Color(red: 0.68, green: 0.70, blue: 0.99)
+    case .song: return Color(red: 0.69, green: 0.63, blue: 1.0)
     case .scripture: return Desk.next
     case .announcement: return Desk.accent
-    case .message: return Color(red: 0.94, green: 0.72, blue: 0.46)
+    case .message: return Color(red: 1.0, green: 0.72, blue: 0.38)
     }
-}
-
-extension View {
-    func deskIcon(_ text: String) -> some View { self.accessibilityLabel(text).help(text) }
 }
 
 typealias DeskRun = (_ command: String, _ arguments: [String: Any]) -> Void
@@ -151,11 +533,15 @@ struct DeskEmpty: View {
     var action: String? = nil
     var tapped: (() -> Void)? = nil
     var body: some View {
-        VStack(spacing: 13) {
-            Image(systemName: icon).font(Desk.font(size: 27, weight: .light)).foregroundStyle(Desk.quiet)
-            Text(title).font(.headline).foregroundStyle(Desk.secondary)
+        VStack(spacing: 14) {
+            Image(systemName: icon).font(Desk.font(size: 26, weight: .light)).foregroundStyle(Desk.secondary)
+                .frame(width: 68, height: 68)
+                .background(.white.opacity(0.05), in: Circle())
+                .overlay { Circle().strokeBorder(Desk.edge.opacity(0.7), lineWidth: 1) }
+            Text(title).font(Desk.font(size: 15, weight: .semibold)).foregroundStyle(Desk.secondary)
+                .multilineTextAlignment(.center)
             if let action, let tapped {
-                Button(action, action: tapped).buttonStyle(DeskControl())
+                Button(action, action: tapped).buttonStyle(DeskControl(primary: true))
             }
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

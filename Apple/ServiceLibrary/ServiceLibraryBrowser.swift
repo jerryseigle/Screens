@@ -16,15 +16,13 @@ struct ServiceLibraryBrowser: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
-                TextField("Search library", text: Binding(get: { query }, set: { run("set_service_sidebar", ["tab": "library", "query": $0]) })).textFieldStyle(.plain)
-            }.font(.system(size: 12)).padding(8)
-                .background(Desk.inset, in: RoundedRectangle(cornerRadius: 6)).padding([.horizontal,.top], 11)
+            DeskSearchField(prompt: "Search library",
+                            text: Binding(get: { query }, set: { run("set_service_sidebar", ["tab": "library", "query": $0]) }))
+                .padding(.horizontal, 10).padding(.top, 2)
             Picker("Browse library", selection: Binding(get: { scope }, set: { run("set_service_sidebar", ["tab": "library", "scope": $0 == .services ? "services" : "presentations"]) })) {
                 ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().padding(11)
-            DeskRule()
+            }.pickerStyle(.segmented).labelsHidden().padding(10)
+            DeskRule().padding(.horizontal, 12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if scope == .services { planList }
@@ -36,7 +34,7 @@ struct ServiceLibraryBrowser: View {
                     .font(.caption.weight(.medium)).foregroundStyle(hovering ? Desk.accent : Desk.secondary)
                     .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
                     .accessibilityLabel("Add to \(store.service.title)")
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Desk.accent.opacity(hovering ? 1 : 0.32), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    .overlay(Desk.rounded(9).stroke(Desk.accent.opacity(hovering ? 1 : 0.32), style: StrokeStyle(lineWidth: 1, dash: [4])))
                     .padding(9)
                     .dropDestination(for: ServiceItemDrag.self) { values, _ in
                         guard values.count == 1, let entry = values.first else { return false }
@@ -44,20 +42,20 @@ struct ServiceLibraryBrowser: View {
                         return true
                     } isTargeted: { hovering = $0 }
             }
-            DeskRule()
-            if let refreshIssue = browser.calendarIssue { Text(refreshIssue).font(.caption).foregroundStyle(Desk.live).padding(.horizontal, 10) }
-            HStack {
+            DeskRule().padding(.horizontal, 12)
+            if let refreshIssue = browser.calendarIssue { Text(refreshIssue).font(.caption).foregroundStyle(Desk.live).padding(.horizontal, 14).padding(.top, 6) }
+            HStack(spacing: 2) {
                 Button {
                     run("open_workspace_view", ["view": "connections"])
                 } label: {
-                    Label("Connections", systemImage: "link").font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    Label("Connections", systemImage: "link").font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9).frame(height: 32).contentShape(Rectangle())
+                }.buttonStyle(DeskRowButton())
                 if connection.connected {
-                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain)
+                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }.buttonStyle(DeskIconButton(size: 28))
                         .deskIcon("Refresh Planning Center calendar").disabled(browser.refreshing)
                 }
-            }.padding(.horizontal, 13)
+            }.padding(6)
         }
     }
 
@@ -90,10 +88,9 @@ struct ServiceLibraryBrowser: View {
                         }
                         Spacer(minLength: 1)
                         if plan.id == store.service.id { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Desk.accent) }
-                    }.padding(7).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(plan.id == store.service.id ? Desk.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    }.padding(.horizontal, 8).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(DeskRowButton(selected: plan.id == store.service.id))
             }
         }
     }
@@ -107,7 +104,7 @@ struct ServiceLibraryBrowser: View {
                     .font(.caption).foregroundStyle(Desk.secondary)
                     .frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
                     .accessibilityLabel("Saved items")
-                    .background(Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+                    .background(.white.opacity(0.05), in: Desk.rounded(8))
                     .dropDestination(for: ServiceItemDrag.self) { entries, _ in saveDrop(entries, before: nil) }
             }
             ForEach(saved) { entry in
@@ -139,9 +136,9 @@ struct ServiceLibraryBrowser: View {
                 Text("\(item.slides.count) slides").font(.caption2).foregroundStyle(Desk.secondary)
             }
             Spacer(minLength: 0)
-            Button { reuse(drag) } label: { Image(systemName: "plus.circle").frame(width: 24, height: 30) }
-                .buttonStyle(.plain).foregroundStyle(Desk.accent).deskIcon("Add \(item.title) to \(store.service.title)")
-        }.padding(.horizontal, 5).padding(.vertical, 4).contentShape(Rectangle()).draggable(drag)
+            Button { reuse(drag) } label: { Image(systemName: "plus.circle") }
+                .buttonStyle(DeskIconButton(size: 26, tint: Desk.accent)).deskIcon("Add \(item.title) to \(store.service.title)")
+        }.padding(.leading, 8).padding(.trailing, 3).padding(.vertical, 3).contentShape(Rectangle()).draggable(drag)
             .contextMenu {
                 Button("Add to current service") { reuse(drag) }
                 if drag.saved {

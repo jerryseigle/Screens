@@ -85,8 +85,7 @@ struct DisplayThemeChooser: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            DeskRule()
-            Text("Choose a default theme").font(.headline)
+            Text("Choose a default theme").font(Desk.font(size: 13, weight: .semibold))
             if let slide = store.selectedSlide {
                 Text([store.selectedItem?.title, slide.label].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Desk.secondary)
@@ -110,6 +109,9 @@ struct DisplayThemeChooser: View {
                     .disabled(selection.themeID.map { id in !store.presentationThemes.contains { $0.id == id } } ?? false)
             }
         }
+        .padding(12)
+        .background(.black.opacity(0.22), in: Desk.rounded(10))
+        .overlay { Desk.rounded(10).strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
     }
 
     private func tile(theme: PresentationTheme?) -> some View {
@@ -123,12 +125,7 @@ struct DisplayThemeChooser: View {
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 DisplayThemeArtwork(store: store, output: output, theme: theme)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 5)
-                            .strokeBorder(chosen ? Desk.accent : Desk.edge, lineWidth: chosen ? 2 : 1)
-                            .operatorFeedback(for: chosen)
-                    }
+                    .deskPreviewFrame(ring: chosen ? Desk.accent : nil, emphasized: chosen, radius: min(Desk.slideRadius, 7))
                 HStack(spacing: 4) {
                     Text(name).font(Desk.font(size: 11, weight: chosen ? .semibold : .regular)).lineLimit(2)
                     if assigned {
@@ -139,7 +136,7 @@ struct DisplayThemeChooser: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DeskTileButton())
         .accessibilityLabel(name + (assigned ? ", current default" : ""))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }

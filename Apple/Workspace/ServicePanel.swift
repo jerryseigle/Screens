@@ -37,16 +37,17 @@ struct ServicePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                tab("Service", active: !library) { browse("service") }
-                tab("Library", active: library) { browse("library") }
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    DeskTab(title: "Service", active: !library, identifier: "sidebar-service") { browse("service") }
+                    DeskTab(title: "Library", active: library, identifier: "sidebar-library") { browse("library") }
+                }.deskTabTrack()
                 Spacer(minLength: 0)
                 Button {
                     run("open_service_form", ["form": "new_service"])
                 } label: { Image(systemName: "calendar.badge.plus") }
-                    .buttonStyle(.plain).frame(width: 25, height: 34).deskIcon("Plan a new service")
-            }.padding(.horizontal, 14).frame(height: 44)
-            DeskRule()
+                    .buttonStyle(DeskIconButton()).deskIcon("Plan a new service")
+            }.padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
             if let form = navigation.serviceForm {
                 ServiceDeskFormView(store: store, form: form) { browse("service") }
                     .id(form.id)
@@ -56,18 +57,19 @@ struct ServicePanel: View {
                                       selectPlan: { open(["service_id": $0.id]) }, open: { browse("service") })
             } else {
                 titleBar
-                if let calendarIssue = browser.calendarIssue { Text(calendarIssue).font(.caption).foregroundStyle(Desk.live).padding(.horizontal, 12).padding(.bottom, 8) }
-                DeskRule()
+                if let calendarIssue = browser.calendarIssue { Text(calendarIssue).font(.caption).foregroundStyle(Desk.live).padding(.horizontal, 14).padding(.bottom, 8) }
+                DeskRule().padding(.horizontal, 12)
                 serviceOrder
-                DeskRule()
+                DeskRule().padding(.horizontal, 12)
                 Button { run("open_service_form", ["form": "new_item"]) } label: {
                     Label("Add service item", systemImage: "plus")
-                        .font(Desk.font(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 15).frame(height: 42).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                        .font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 9).frame(height: 32).contentShape(Rectangle())
+                }.buttonStyle(DeskRowButton()).padding(6)
                 .serviceDropZone(store: store, target: .library) { accept([$0], before: nil) }
             }
-        }.background(Desk.panel)
+        }
         .serviceDropZone(store: store,
                          target: library ? .library : store.selectedItem.map { .append($0.id) } ?? .library,
                          section: store.selectedItem?.section ?? "Worship",
@@ -78,26 +80,13 @@ struct ServicePanel: View {
         }
     }
 
-    private func tab(_ name: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(name).font(Desk.font(size: 13, weight: active ? .bold : .medium))
-                .foregroundStyle(active ? Desk.primary : Desk.secondary)
-                .frame(height: 43)
-                .overlay(alignment: .bottom) {
-                    Capsule().fill(Desk.accent).frame(height: 2).opacity(active ? 1 : 0)
-                        .operatorFeedback(for: active)
-                }
-        }.buttonStyle(.plain).accessibilityIdentifier("sidebar-" + name.lowercased())
-            .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
     private var titleBar: some View {
         let plans = connection.serviceChoices(store.scheduledServices)
         let index = plans.firstIndex { $0.id == store.service.id } ?? 0
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
                 Label(store.service.providerName, systemImage: "calendar")
-                    .font(Desk.font(size: 10, weight: .semibold)).foregroundStyle(Desk.secondary)
+                    .font(Desk.font(size: 10.5, weight: .semibold)).foregroundStyle(Desk.quiet).lineLimit(1)
                 Spacer(minLength: 0)
                 if browser.opening { ProgressView().controlSize(.small) }
                 HStack(spacing: 0) {
@@ -105,8 +94,8 @@ struct ServicePanel: View {
                     arrow("Next service", "chevron.right", enabled: index + 1 < plans.count) { open(["direction": "next"]) }
                 }
             }
-            Text(store.service.title).accessibilityIdentifier("active-service-name").font(Desk.font(size: 20, weight: .semibold))
-                .tracking(-0.65).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(store.service.title).accessibilityIdentifier("active-service-name").font(Desk.font(size: 18, weight: .semibold))
+                .tracking(-0.3).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 5) {
                 if let day = store.service.scheduledDate.flatMap(ServiceSchedule.date) {
                     Text(day.formatted(.dateTime.month(.abbreviated).day())).fontWeight(.semibold)
@@ -115,14 +104,14 @@ struct ServicePanel: View {
                 Text("\(store.service.items.count) items")
                 Spacer()
                 Button { run("open_service_form", ["form": "service_details"]) } label: { Image(systemName: "pencil") }
-                    .buttonStyle(.plain).deskIcon("Edit service details")
+                    .buttonStyle(DeskIconButton(size: 24)).deskIcon("Edit service details")
             }.font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
-        }.padding(.horizontal, 14).padding(.vertical, 12)
+        }.padding(.leading, 14).padding(.trailing, 8).padding(.top, 4).padding(.bottom, 8)
     }
 
     private func arrow(_ title: String, _ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(Desk.font(size: 10, weight: .bold)).frame(width: 23, height: 24) }
-            .buttonStyle(.plain).disabled(!enabled || browser.opening).opacity(enabled ? 1 : 0.35).deskIcon(title)
+        Button(action: action) { Image(systemName: icon).font(Desk.font(size: 10, weight: .bold)) }
+            .buttonStyle(DeskIconButton(size: 24)).disabled(!enabled || browser.opening).deskIcon(title)
     }
 
     private func open(_ args: JSONRecord) {
@@ -143,8 +132,8 @@ struct ServicePanel: View {
             }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(sections, id: \.first?.id) { items in
-                    SectionCaption(label: items.first?.section ?? "").padding(.horizontal, 13)
-                        .padding(.top, 16).padding(.bottom, 5)
+                    SectionCaption(label: items.first?.section ?? "").padding(.horizontal, 15)
+                        .padding(.top, 14).padding(.bottom, 4)
                     ForEach(items) { item in
                         itemRow(item, live: item.id == liveItem, next: item.id == nextItem)
                             .draggable(ServiceItemDrag(itemID: item.id, sourceServiceID: store.service.id))
@@ -178,24 +167,19 @@ struct ServicePanel: View {
         return Button { choose(item) } label: {
             HStack(spacing: 8) {
                 Image(systemName: itemSymbol(item.kind))
-                    .foregroundStyle(selected ? Desk.accent : itemTint(item.kind))
-                    .font(Desk.font(size: 12, weight: .semibold)).frame(width: 15)
-                Text(item.title).font(Desk.font(size: 12.5, weight: selected ? .semibold : .medium)).lineLimit(1)
+                    .foregroundStyle(itemTint(item.kind))
+                    .font(Desk.font(size: 12, weight: .semibold)).frame(width: 16)
+                Text(item.title).font(Desk.font(size: 12.5, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Desk.primary : Desk.primary.opacity(0.88)).lineLimit(1)
                 Spacer(minLength: 0)
                 if live || next {
-                    Text(live ? "LIVE" : "NEXT")
-                        .font(Desk.font(size: 9, weight: .bold)).tracking(0.4).fixedSize()
-                        .foregroundStyle(live ? Desk.live : Desk.next)
+                    DeskPill(text: live ? "LIVE" : "NEXT", color: live ? Desk.live : Desk.next, filled: live,
+                             label: Desk.label(on: .live))
                         .operatorFeedback(for: live)
                 }
-            }.padding(.horizontal, 8).frame(minHeight: 32)
-                .background {
-                    RoundedRectangle(cornerRadius: 6).fill(selected ? Desk.selected : .clear)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Desk.accent.opacity(0.23) : .clear))
-                        .operatorFeedback(for: selected)
-                }
+            }.padding(.horizontal, 9).frame(minHeight: 32)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).padding(.horizontal, 6).padding(.vertical, 1)
+        }.buttonStyle(DeskRowButton(selected: selected)).padding(.horizontal, 6).padding(.vertical, 1)
             .contextMenu {
                 Button("Edit item details") { run("open_service_form", ["form": "item_details", "item_id": item.id]) }
                 ApplyThemeMenu(store: store, target: ["item_id": item.id], run: run)

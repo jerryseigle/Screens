@@ -16,8 +16,6 @@ struct LiveClearStrip: View {
                 .modifier(LayerControlSurface())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 2)
-            .padding(.vertical, 3)
         }
     }
 
@@ -25,7 +23,7 @@ struct LiveClearStrip: View {
         HStack(spacing: 0) {
             ForEach(LiveChannel.allCases) { channel in
                 if channel != LiveChannel.allCases.first {
-                    Divider().frame(height: 15).accessibilityHidden(true)
+                    Rectangle().fill(Desk.edge).frame(width: 1, height: 14).accessibilityHidden(true)
                 }
                 layerButton(channel, on: output)
             }
@@ -54,13 +52,13 @@ struct LiveClearStrip: View {
             #if os(iOS)
             .frame(minHeight: 44)
             #else
-            .frame(minHeight: 25)
+            .frame(minHeight: 30)
             #endif
             .contentShape(Rectangle())
         }
         .buttonStyle(LayerSegmentStyle())
         .background {
-            if active { Rectangle().fill(Desk.live.opacity(0.11)).allowsHitTesting(false) }
+            if active { Rectangle().fill(Desk.live.opacity(0.16)).allowsHitTesting(false) }
         }
         .disabled(!active)
         .accessibilityIdentifier("channel-" + channel.rawValue)
@@ -77,14 +75,8 @@ private struct LayerSegmentStyle: ButtonStyle {
 }
 
 private struct LayerControlSurface: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 26, iOS 26, *) {
-            content.clipShape(Capsule()).glassEffect(.regular, in: Capsule())
-        } else {
-            content.clipShape(Capsule())
-                .background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(.quaternary, lineWidth: 1).allowsHitTesting(false) }
-        }
+    func body(content: Content) -> some View {
+        content.clipShape(Capsule()).deskGlass(in: Capsule())
     }
 }
 
@@ -95,13 +87,13 @@ struct ClearAllButton: View {
     var body: some View {
         styledButton
             .buttonBorderShape(.capsule)
-            .controlSize(.regular)
+            .controlSize(Desk.barControlSize)
             .disabled(!active)
             .fixedSize()
     }
 
     @ViewBuilder private var styledButton: some View {
-        if #available(macOS 26, iOS 26, *) {
+        if #available(macOS 26, iOS 26, *), Desk.usesGlass {
             button.buttonStyle(.glass)
         } else {
             button.buttonStyle(.bordered).tint(active ? Desk.live : .gray)
@@ -118,6 +110,8 @@ struct ClearAllButton: View {
             .foregroundStyle(active ? Desk.live : Desk.secondary)
             #if os(iOS)
             .frame(minHeight: 32)
+            #else
+            .frame(minHeight: 20)
             #endif
         }
     }
@@ -156,22 +150,22 @@ struct LiveComposer: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
-                    Image(systemName: channel.symbol).font(.title2).foregroundStyle(Desk.accent)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(channel.title).font(.title2.bold())
-                        Text(store.selectedOutput?.name ?? "Choose a display").font(.subheadline).foregroundStyle(
-                            Desk.secondary)
+                    DeskSymbolTile(symbol: channel.symbol)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(channel.title).font(Desk.font(size: 20, weight: .semibold)).tracking(-0.3)
+                        Label(store.selectedOutput?.name ?? "Choose a display", systemImage: "display")
+                            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
                     }
-                }
-                DeskRule()
+                }.padding(.bottom, 2)
                 if [.message, .stage, .overlay].contains(channel) {
-                    Text(channel == .stage ? "Stage direction" : channel == .overlay ? "Corner text" : "Audience message").font(
-                        .headline)
-                    TextEditor(text: binding("text", \.text)).font(.body).scrollContentBackground(.hidden)
-                        .padding(8).frame(minHeight: 96)
-                        .background(Desk.inset, in: RoundedRectangle(cornerRadius: 8))
+                    Text(channel == .stage ? "Stage direction" : channel == .overlay ? "Corner text" : "Audience message")
+                        .font(Desk.font(size: 13, weight: .semibold))
+                    TextEditor(text: binding("text", \.text)).font(.system(size: 15)).scrollContentBackground(.hidden)
+                        .padding(10).frame(minHeight: 110)
+                        .background(.white.opacity(0.05), in: Desk.cardShape)
+                        .overlay { Desk.cardShape.strokeBorder(Desk.edge.opacity(0.75), lineWidth: 1).allowsHitTesting(false) }
                         .accessibilityLabel("Message text")
                     if channel == .overlay {
                         Picker("Logo", selection: binding("image_id", \.photoID)) {
@@ -201,7 +195,7 @@ struct LiveComposer: View {
                     }
                     Text("Audio plays on this device’s selected sound output.").font(.caption).foregroundStyle(Desk.secondary)
                 } else {
-                    Text(channel == .announcement ? "Announcement slide" : "Choose a slide").font(.headline)
+                    Text(channel == .announcement ? "Announcement slide" : "Choose a slide").font(Desk.font(size: 13, weight: .semibold))
                     if channel == .announcement {
                         Picker("Announcement slides", selection: binding("show_all_slides", \.showAllSlides)) {
                             Text("Announcements").tag(false)
@@ -213,29 +207,32 @@ struct LiveComposer: View {
                         }
                     }
                     ForEach(choices) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.title).font(.subheadline.bold())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(item.title, systemImage: itemSymbol(item.kind)).font(Desk.font(size: 12.5, weight: .semibold))
+                                .padding(.horizontal, 8).padding(.bottom, 4)
                             ForEach(item.slides) { slide in
+                                let chosen = draft.slideID == slide.id
                                 Button {
                                     run("set_live_draft", ["slide_id": slide.id])
                                 } label: {
-                                    HStack {
-                                        Image(systemName: draft.slideID == slide.id ? "largecircle.fill.circle" : "circle")
-                                        Text(slide.label)
+                                    HStack(spacing: 9) {
+                                        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(chosen ? Desk.accent : Desk.quiet)
+                                        Text(slide.label).font(Desk.font(size: 12.5, weight: chosen ? .semibold : .medium))
                                         Spacer()
-                                        Text(slide.text.replacingOccurrences(of: "\n", with: " ")).foregroundStyle(
+                                        Text(slide.text.replacingOccurrences(of: "\n", with: " ")).font(Desk.font(size: 12)).foregroundStyle(
                                             Desk.secondary
                                         ).lineLimit(1)
-                                    }.padding(8).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                    }.padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
+                                }.buttonStyle(DeskRowButton(selected: chosen))
                             }
-                        }.padding(10).background(Desk.inset, in: RoundedRectangle(cornerRadius: 8))
+                        }.frame(maxWidth: .infinity, alignment: .leading).deskCard(padding: 8)
                     }
                 }
                 if let problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
-            }.padding(22).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 22).padding(.vertical, 12).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 Spacer()
                 Menu {
@@ -243,14 +240,17 @@ struct LiveComposer: View {
                         .disabled(!store.outputs.contains { $0.displayLook.followsService })
                 } label: {
                     Image(systemName: "rectangle.on.rectangle")
-                }.fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
+                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
                 Button {
                     run("send_live_draft", [:])
                 } label: {
                     Label("Send to " + (store.selectedOutput?.name ?? "display"), systemImage: "arrow.up.right.rectangle")
                 }
                 .disabled(draft.sendAction(in: store) == nil).buttonStyle(DeskControl(primary: true))
-            }.padding(12).background(Desk.panel)
+            }
+            .padding(.horizontal, 10).frame(height: 46)
+            .deskGlass(in: Capsule())
+            .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
         }
         .fileImporter(isPresented: Binding(get: { channel == .audio && navigation.audioPickerOpen }, set: { if navigation.composer == .audio { run("set_live_audio_picker", ["open": $0]) } }), allowedContentTypes: [.audio]) { result in
             do { importAudio([try result.get()]) } catch { problem = error.localizedDescription }

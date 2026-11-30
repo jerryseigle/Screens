@@ -292,21 +292,74 @@ extension EnvironmentValues {
     }
 }
 
-struct DeskHeading: View {
+/// The title row shared by every workspace that opens in the center of the window.
+struct DeskHeading<Accessory: View>: View {
     let title: String
     let symbol: String
     var detail: String? = nil
     let done: () -> Void
+    @ViewBuilder var accessory: () -> Accessory
+
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(Desk.font(size: 20, weight: .medium)).foregroundStyle(Desk.accent)
-                .frame(width: 40, height: 40).background(Desk.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(Desk.font(size: 21, weight: .semibold)).tracking(-0.65)
-                if let detail { Text(detail).font(.caption).foregroundStyle(Desk.secondary) }
+            DeskSymbolTile(symbol: symbol)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Desk.font(size: 20, weight: .semibold)).tracking(-0.3).lineLimit(1)
+                if let detail { Text(detail).font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).lineLimit(2) }
             }
-            Spacer()
-            Button("Done", action: done).buttonStyle(DeskControl())
-        }.padding(.horizontal, 16).padding(.vertical, 12).background(Desk.panel)
+            Spacer(minLength: 8)
+            accessory()
+            Button("Done", action: done).buttonStyle(DeskControl(floating: true))
+        }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
+    }
+}
+
+extension DeskHeading where Accessory == EmptyView {
+    init(title: String, symbol: String, detail: String? = nil, done: @escaping () -> Void) {
+        self.init(title: title, symbol: symbol, detail: detail, done: done) { EmptyView() }
+    }
+}
+
+/// A centered, scrolling column for a workspace's settings.
+struct DeskPageColumn<Content: View>: View {
+    var maxWidth: CGFloat = 720
+    var spacing: CGFloat = 18
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: spacing, content: content)
+                .frame(maxWidth: maxWidth, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// A titled group inside a workspace page.
+struct DeskSection<Content: View, Trailing: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder var trailing: () -> Trailing
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Desk.font(size: 13, weight: .semibold))
+                    if let detail { Text(detail).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary) }
+                }
+                Spacer(minLength: 8)
+                trailing()
+            }
+            content()
+        }
+    }
+}
+
+extension DeskSection where Trailing == EmptyView {
+    init(title: String, detail: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, detail: detail, trailing: { EmptyView() }, content: content)
     }
 }

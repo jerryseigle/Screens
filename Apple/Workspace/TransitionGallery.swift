@@ -15,10 +15,8 @@ struct TransitionGallery: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find an effect or favorite", text: Binding(get: { search }, set: { workspace.apply("set_transition_browser", ["query": $0], to: store) })).textFieldStyle(.plain)
-            }.padding(7).background(Desk.inset, in: RoundedRectangle(cornerRadius: 5))
+            DeskSearchField(prompt: "Find an effect or favorite",
+                            text: Binding(get: { search }, set: { workspace.apply("set_transition_browser", ["query": $0], to: store) }))
             Picker("Filter effects", selection: Binding(get: { filter }, set: { workspace.apply("set_transition_browser", ["filter": $0.rawValue], to: store) })) {
                 ForEach(TransitionWorkspace.Filter.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Filter effects")
@@ -39,14 +37,15 @@ struct TransitionGallery: View {
                                     TransitionTile(spec: choice)
                                         .aspectRatio(2.1, contentMode: .fit)
                                         .overlay {
-                                            RoundedRectangle(cornerRadius: 4)
+                                            Desk.rounded(6)
                                                 .strokeBorder(selected ? channel.tint : Desk.edge, lineWidth: selected ? 2 : 1)
                                         }
                                     Text(title)
-                                        .font(Desk.font(size: 10, weight: .medium)).lineLimit(2)
+                                        .font(Desk.font(size: 10, weight: selected ? .semibold : .medium)).lineLimit(2)
+                                        .foregroundStyle(selected ? Desk.primary : Desk.secondary)
                                         .multilineTextAlignment(.center)
                                 }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(DeskTileButton())
                                 .accessibilityLabel(title)
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .contextMenu {
@@ -75,7 +74,7 @@ private struct TransitionTile: View {
                     }
                 }
             }
-        }.background(.black).clipShape(RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
+        }.background(.black).clipShape(Desk.rounded(6)).accessibilityHidden(true)
     }
     private func frame(_ color: Color, symbol: String) -> some View {
         color.overlay { Image(systemName: symbol).font(Desk.font(size: 9, weight: .semibold)).foregroundStyle(.white) }

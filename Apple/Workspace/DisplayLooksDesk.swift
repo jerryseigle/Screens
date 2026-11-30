@@ -20,84 +20,80 @@ struct DisplayLooksDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Looks", symbol: "rectangle.3.group", detail: "Changes take effect on your displays immediately.", done: done)
-            DeskRule()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Picker("Display to configure", selection: displaySelection) {
-                            Text("All displays").tag(nil as String?)
-                            ForEach(store.outputs) { output in Text(output.name).tag(Optional(output.id)) }
-                        }
-                        .pickerStyle(.menu).labelsHidden().accessibilityLabel("Display to configure")
-                        Spacer()
-                        Button { run("open_workspace_view", ["view": "themes"]) } label: {
-                            Label("Edit themes", systemImage: "paintbrush")
-                        }.buttonStyle(DeskControl())
-                    }
-                    if let output = focusedOutput {
-                        DisplayLookSettings(store: store, output: output, run: run)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 248), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-                            ForEach(store.outputs) { output in
-                                DisplayLookSettings(store: store, output: output, run: run)
-                            }
-                        }
-                    }
-                    DeskRule()
-                    savedLooks
+            DeskHeading(title: "Looks", symbol: "rectangle.3.group", detail: "Changes take effect on your displays immediately.", done: done) {
+                Button { run("open_workspace_view", ["view": "themes"]) } label: {
+                    Label("Edit themes", systemImage: "paintbrush")
+                }.buttonStyle(DeskControl(floating: true))
+            }
+            DeskPageColumn(maxWidth: 1080, spacing: 20) {
+                Picker("Display to configure", selection: displaySelection) {
+                    Text("All displays").tag(nil as String?)
+                    ForEach(store.outputs) { output in Text(output.name).tag(Optional(output.id)) }
                 }
-                .padding(16)
-                .frame(maxWidth: 1020)
-                .frame(maxWidth: .infinity)
+                .pickerStyle(.menu).labelsHidden().fixedSize().accessibilityLabel("Display to configure")
+                if let output = focusedOutput {
+                    DisplayLookSettings(store: store, output: output, run: run)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 268), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
+                        ForEach(store.outputs) { output in
+                            DisplayLookSettings(store: store, output: output, run: run)
+                        }
+                    }
+                }
+                savedLooks
             }
         }
-        .background(Desk.canvas)
         .foregroundStyle(Desk.primary)
     }
 
     private var savedLooks: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Saved Looks").font(.headline)
-                Spacer()
-                Button { run("open_workspace_form", DeskSheet.saveLook.commandFields) } label: {
-                    Label("Save current Look", systemImage: "plus")
-                }.buttonStyle(DeskControl())
-            }
+        DeskSection(title: "Saved Looks", detail: "Recall the playback, layers and theme for all your displays together.") {
+            Button { run("open_workspace_form", DeskSheet.saveLook.commandFields) } label: {
+                Label("Save current Look", systemImage: "plus")
+            }.buttonStyle(DeskControl())
+        } content: {
             if store.lookPresets.isEmpty {
-                Text("Save a Look to recall the playback, layers and theme for all your displays together.")
-                    .font(.callout).foregroundStyle(Desk.secondary)
-            } else {
-                ForEach(store.lookPresets) { preset in
-                    HStack {
-                        Text(preset.name).font(.callout).lineLimit(2)
-                        Spacer()
-                        if store.activeLookPresetID == preset.id {
-                            Label("Active", systemImage: "checkmark").font(.caption).foregroundStyle(Desk.next)
-                        } else {
-                            Button("Apply") { run("apply_look_preset", ["preset_id": preset.id]) }
-                                .buttonStyle(DeskControl())
-                                .accessibilityLabel("Apply " + preset.name)
-                        }
-                        Menu {
-                            Button("Update with current settings") {
-                                run("save_look_preset", ["preset_id": preset.id, "name": preset.name])
-                            }
-                            Button("Rename…") { run("open_workspace_form", DeskSheet.renameLook(preset).commandFields) }
-                            Divider()
-                            Button("Delete Look", role: .destructive) {
-                                run("delete_look_preset", ["preset_id": preset.id])
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .fixedSize()
-                        .deskIcon("Options for " + preset.name)
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Desk.panel, in: RoundedRectangle(cornerRadius: 6))
+                HStack(spacing: 10) {
+                    Image(systemName: "square.stack.3d.up").foregroundStyle(Desk.quiet)
+                    Text("No saved Looks yet.").font(Desk.font(size: 12.5)).foregroundStyle(Desk.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .deskCard(padding: 14)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(store.lookPresets.enumerated()), id: \.element.id) { index, preset in
+                        if index > 0 { DeskRule().padding(.leading, 14) }
+                        HStack(spacing: 10) {
+                            Image(systemName: "rectangle.3.group")
+                                .foregroundStyle(store.activeLookPresetID == preset.id ? Desk.next : Desk.secondary)
+                            Text(preset.name).font(Desk.font(size: 13, weight: .medium)).lineLimit(2)
+                            Spacer()
+                            if store.activeLookPresetID == preset.id {
+                                DeskPill(text: "Active", color: Desk.next)
+                            } else {
+                                Button("Apply") { run("apply_look_preset", ["preset_id": preset.id]) }
+                                    .buttonStyle(DeskControl())
+                                    .accessibilityLabel("Apply " + preset.name)
+                            }
+                            Menu {
+                                Button("Update with current settings") {
+                                    run("save_look_preset", ["preset_id": preset.id, "name": preset.name])
+                                }
+                                Button("Rename…") { run("open_workspace_form", DeskSheet.renameLook(preset).commandFields) }
+                                Divider()
+                                Button("Delete Look", role: .destructive) {
+                                    run("delete_look_preset", ["preset_id": preset.id])
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis").frame(width: 24, height: 24)
+                            }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .deskIcon("Options for " + preset.name)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                    }
+                }
+                .deskCard(padding: 0)
             }
         }
     }
@@ -117,10 +113,11 @@ private struct DisplayLookSettings: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Image(systemName: "display").foregroundStyle(Desk.accent)
-                Text(output.name).font(.headline)
+                Text(output.name).font(Desk.font(size: 15, weight: .semibold)).lineLimit(1)
+                DeskPill(text: output.displayLook.followsService ? "Following" : "Independent",
+                         color: output.displayLook.followsService ? Desk.accent : Desk.quiet)
                 Spacer()
                 Menu {
                     let others = store.outputs.filter { $0.id != output.id }
@@ -137,23 +134,21 @@ private struct DisplayLookSettings: View {
                         run("reset_output_look", ["output_id": output.id])
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                }.fixedSize().deskIcon("Look options for " + output.name)
+                    Image(systemName: "ellipsis").frame(width: 24, height: 24)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().deskIcon("Look options for " + output.name)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    preview.frame(minWidth: 225)
-                    controls.frame(minWidth: 245)
+                HStack(alignment: .top, spacing: 18) {
+                    preview.frame(minWidth: 240)
+                    controls.frame(minWidth: 260)
                 }
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     preview
                     controls
                 }
             }
         }
-        .padding(12)
-        .background(Desk.panel, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Desk.edge))
+        .deskCard(padding: 14)
     }
 
     private var preview: some View {
@@ -173,55 +168,61 @@ private struct DisplayLookSettings: View {
                     Text("No slide selected").font(.caption).foregroundStyle(Desk.secondary)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .deskPreviewFrame()
             .overlay(alignment: .topLeading) {
                 Text(label)
-                    .font(Desk.font(size: 10, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 5).padding(.vertical, 3)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    .padding(5)
+                    .font(Desk.font(size: 9.5, weight: .semibold)).foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 7).padding(.vertical, 3.5)
+                    .background(.black.opacity(0.66), in: Capsule())
+                    .padding(7)
             }
             .accessibilityElement(children: .combine)
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Picker("Playback for " + output.name, selection: followsService) {
                 Text("Follow service").tag(true)
                 Text("Independent").tag(false)
             }.pickerStyle(.segmented).labelsHidden()
             defaultTheme
             themeOverrides
-            DeskRule()
-            HStack {
-                SectionCaption(label: "Included layers")
-                Spacer()
-                Menu {
-                    Button("All layers") { setLayers(LiveChannel.allCases) }
-                    Button("Everything except Media") { setLayers(LiveChannel.allCases.filter { $0 != .media }) }
-                    Button("Slide only") { setLayers([.slide]) }
-                    Button("Media only") { setLayers([.media]) }
-                } label: {
-                    Text("Choose layers").font(.caption)
-                }
-                .fixedSize().accessibilityLabel("Choose layers for " + output.name)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 6)], alignment: .leading, spacing: 6) {
-                ForEach(LiveChannel.allCases) { layer in
-                    Toggle(isOn: layerBinding(layer)) {
-                        HStack(spacing: 4) {
-                            Image(systemName: output.displayLook.visibleLayers.contains(layer) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(output.displayLook.visibleLayers.contains(layer) ? Desk.accent : Desk.quiet)
-                            Text(layer.title)
-                        }
-                        .font(Desk.font(size: 12))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    SectionCaption(label: "Included layers")
+                    Spacer()
+                    Menu {
+                        Button("All layers") { setLayers(LiveChannel.allCases) }
+                        Button("Everything except Media") { setLayers(LiveChannel.allCases.filter { $0 != .media }) }
+                        Button("Slide only") { setLayers([.slide]) }
+                        Button("Media only") { setLayers([.media]) }
+                    } label: {
+                        Text("Choose layers").font(Desk.font(size: 11, weight: .medium))
                     }
-                    .toggleStyle(.button)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(layer.title + " on " + output.name)
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose layers for " + output.name)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(LiveChannel.allCases) { layer in
+                        let included = output.displayLook.visibleLayers.contains(layer)
+                        Toggle(isOn: layerBinding(layer)) {
+                            HStack(spacing: 6) {
+                                Image(systemName: layer.symbol).font(Desk.font(size: 10.5, weight: .medium)).frame(width: 14)
+                                Text(layer.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(included ? Desk.accent : Desk.quiet.opacity(0.7))
+                            }
+                            .font(Desk.font(size: 11.5, weight: .medium))
+                            .foregroundStyle(included ? Desk.primary : Desk.secondary)
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .background(included ? Desk.selected.opacity(0.7) : .white.opacity(0.05), in: Desk.rounded(8))
+                            .overlay { Desk.rounded(8).strokeBorder(included ? Desk.accent.opacity(0.35) : Desk.edge.opacity(0.5), lineWidth: 1) }
+                            .contentShape(Rectangle())
+                        }
+                        .toggleStyle(.button)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(layer.title + " on " + output.name)
+                    }
                 }
             }
         }
@@ -230,7 +231,7 @@ private struct DisplayLookSettings: View {
     private var defaultTheme: some View {
         let name = store.presentationThemes.first { $0.id == output.displayLook.themeID }?.name ?? "Use slide design"
         return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Default theme") {
+            LabeledContent {
                 Button {
                     let command = chooser.selection?.outputID == output.id ? "close_display_theme_chooser" : "open_display_theme_chooser"
                     run(command, ["output_id": output.id])
@@ -239,7 +240,9 @@ private struct DisplayLookSettings: View {
                 }.buttonStyle(DeskControl())
                 .deskIcon("Browse default theme previews for " + output.name)
                 .accessibilityValue(name)
-            }.font(.callout)
+            } label: {
+                Text("Default theme").font(Desk.font(size: 12.5, weight: .medium))
+            }
             if let selection = chooser.selection, selection.outputID == output.id {
                 DisplayThemeChooser(store: store, output: output, selection: selection, run: run)
             }
@@ -272,7 +275,7 @@ private struct DisplayLookSettings: View {
                 }
             }
         }
-        .font(.callout)
+        .font(Desk.font(size: 12.5, weight: .medium))
         .accessibilityIdentifier("look-theme-overrides-" + output.id)
     }
 

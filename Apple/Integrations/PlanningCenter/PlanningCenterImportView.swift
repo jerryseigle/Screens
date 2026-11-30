@@ -13,12 +13,14 @@ struct PlanningCenterImportView: View {
         let browser = connection.browser
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button { navigate("connection") } label: { Label("Connections", systemImage: "chevron.left") }
-                    .buttonStyle(.plain).foregroundStyle(Desk.accent)
+                Button { navigate("connection") } label: {
+                    Label("Connections", systemImage: "chevron.left").font(Desk.font(size: 12, weight: .semibold))
+                        .foregroundStyle(Desk.accent).padding(.horizontal, 8).frame(height: 26)
+                }
+                    .buttonStyle(DeskRowButton(radius: 13))
                 Spacer()
                 if onFinish == nil { Button("Close") { dismiss() }.buttonStyle(DeskControl()).keyboardShortcut(.cancelAction) }
-            }.padding()
-            Divider()
+            }.padding(.horizontal, 14).padding(.bottom, 6)
             if working { ProgressView().progressViewStyle(.linear) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -31,7 +33,7 @@ struct PlanningCenterImportView: View {
                             row(entry.name, symbol: "calendar", action: { navigate("plans", ["service_type_id": entry.id]) })
                         }
                     case .plans:
-                        Button("Service types") { navigate("service_types") }
+                        Button("Service types") { navigate("service_types") }.buttonStyle(DeskControl())
                         Text(browser.selectedType?.name ?? "Choose a plan").font(.title3.bold())
                         if browser.plans.isEmpty { Text("There are no plans in this service type.").foregroundStyle(.secondary) }
                         ForEach(browser.plans) { plan in
@@ -39,10 +41,10 @@ struct PlanningCenterImportView: View {
                                 symbol: "list.bullet.rectangle", action: { navigate("preview", ["plan_id": plan.id]) })
                         }
                         if browser.cursor != nil {
-                            Button("Load more plans") { navigate("more_plans") }
+                            Button("Load more plans") { navigate("more_plans") }.buttonStyle(DeskControl())
                         }
                     case .preview:
-                        Button("Back to plans") { navigate("plans") }
+                        Button("Back to plans") { navigate("plans") }.buttonStyle(DeskControl())
                         if let preview = browser.preview {
                             Text(preview.title).font(.title3.bold())
                             Text("New items start with a title slide. Refreshing an imported plan keeps its prepared slides. Other services stay in your library.")
@@ -60,10 +62,10 @@ struct PlanningCenterImportView: View {
                     }
                     if let issue { Text(issue).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
                 }
-                .padding().frame(maxWidth: .infinity, alignment: .leading).disabled(working)
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: .infinity).disabled(working)
             }
             if browser.page == .preview, let preview = browser.preview {
-                Divider()
                 HStack {
                     Spacer()
                     Button("Import \(preview.items.count) items") {
@@ -71,11 +73,14 @@ struct PlanningCenterImportView: View {
                             try store.perform("import_planning_plan", ["preview_id": preview.preview_id])
                             if let onFinish { onFinish() } else { dismiss() }
                         } catch { issue = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent)
-                }.padding()
+                    }.buttonStyle(DeskControl(primary: true))
+                }
+                .padding(.horizontal, 10).frame(height: 46)
+                .deskGlass(in: Capsule())
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
             }
         }
-        .background(Desk.canvas).foregroundStyle(Desk.primary).tint(Desk.accent)
+        .foregroundStyle(Desk.primary).tint(Desk.accent)
         .onDisappear {
             task?.cancel()
         }
@@ -91,8 +96,9 @@ struct PlanningCenterImportView: View {
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }.padding(.vertical, 5).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            }.padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
+                .overlay { Desk.rounded(10).strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
+        }.buttonStyle(DeskRowButton(radius: 10))
     }
 
     private func navigate(_ page: String, _ args: JSONRecord = [:]) {

@@ -27,7 +27,6 @@ struct SlideEditorWorkspace: View {
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onDisappear { dropPreview.clear() }
         .foregroundStyle(Desk.primary)
-        .background(Desk.canvas)
 
     }
 
@@ -35,13 +34,13 @@ struct SlideEditorWorkspace: View {
     private func layout(_ item: ServiceItem, compact: Bool, height: CGFloat) -> some View {
         VStack(spacing: 0) {
             header(item)
-            DeskRule()
             if let slide = store.selectedSlide {
                 let state = editor.selection(in: store)
                 let selected = slide.objects.first { $0.id == state.objectID }
                 let selection = Binding<String?>(get: { state.objectID }, set: { setEditor(["object_id": $0 ?? ""], slide: slide) })
                 let inspector = Binding(get: { state.page }, set: { setEditor(["inspector": $0.rawValue], slide: slide) })
-                insertBar(slide, compact: compact)
+                let margin: CGFloat = compact ? 8 : 12
+                insertBar(slide, compact: compact).padding(.horizontal, margin)
                 StudioArtboard(slide: slide, media: store.media(for: slide), selection: selection,
                                animationPreview: state.previewID, edit: { inspector.wrappedValue = .format },
                                update: { id, fields in editObject(id, fields) },
@@ -50,15 +49,14 @@ struct SlideEditorWorkspace: View {
                                })
                     .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
-                DeskRule()
-                filmstrip(item, slide: slide, compact: compact)
-                DeskRule()
+                filmstrip(item, slide: slide, compact: compact).padding(.horizontal, margin)
                 EditorInspector(store: store, item: item, slide: slide, selected: selected,
                                 selection: selection, page: inspector,
                                 arranging: Binding(get: { state.arranging }, set: { setEditor(["arranging": $0], slide: slide) }),
                                 arrangeIDs: Binding(get: { state.arrangement }, set: { setEditor(["object_ids": $0.sorted()], slide: slide) }),
                                 run: run, selectNew: selectNew)
-                    .frame(height: min(compact ? 222 : 204, max(122, height * (compact ? 0.31 : 0.25))))
+                    .frame(height: min(compact ? 226 : 212, max(126, height * (compact ? 0.31 : 0.26))))
+                    .padding(.horizontal, margin).padding(.top, 8).padding(.bottom, compact ? 8 : Desk.panelInset)
             } else {
                 Spacer()
                 DeskEmpty(icon: "rectangle.badge.plus", title: "Add the first slide to \(item.title)",
@@ -73,8 +71,10 @@ struct SlideEditorWorkspace: View {
                     Text(issue).font(.callout)
                     Spacer()
                     Button { run("dismiss_editor_message", [:]) } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).deskIcon("Dismiss editor message")
-                }.padding(8).foregroundStyle(Desk.live).background(Desk.header)
+                        .buttonStyle(DeskIconButton(size: 24, tint: Desk.live)).deskIcon("Dismiss editor message")
+                }.padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 5).foregroundStyle(Desk.live)
+                    .background(Desk.live.opacity(0.13), in: Desk.rounded(10))
+                    .padding(.horizontal, 12).padding(.bottom, 8)
             }
         }
         .frame(maxWidth: .infinity).frame(height: height)
@@ -82,12 +82,10 @@ struct SlideEditorWorkspace: View {
 
     private func header(_ item: ServiceItem) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: itemSymbol(item.kind))
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(itemTint(item.kind))
-                .frame(width: 32, height: 32).background(itemTint(item.kind).opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.system(size: 16, weight: .bold)).lineLimit(1)
-                if let slide = store.selectedSlide { Text(slide.label).font(.caption).foregroundStyle(Desk.secondary).lineLimit(1) }
+            DeskSymbolTile(symbol: itemSymbol(item.kind), tint: itemTint(item.kind), size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2).lineLimit(1)
+                if let slide = store.selectedSlide { Text(slide.label).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).lineLimit(1) }
             }
             Spacer(minLength: 3)
             Button { run("undo", [:]) } label: { Image(systemName: "arrow.uturn.backward") }
@@ -99,51 +97,65 @@ struct SlideEditorWorkspace: View {
                 .accessibilityElement(children: .ignore).accessibilityLabel("Done")
                 .accessibilityAddTraits(.isButton).accessibilityAction { done() }
                 .accessibilityIdentifier("finish-slide-editor")
-        }.padding(.horizontal, 12).padding(.vertical, 7).background(Desk.header)
+                .padding(.leading, 4)
+        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
     }
 
+    /// The insert tools float above the canvas they act on.
     private func insertBar(_ slide: StudioSlide, compact: Bool) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: compact ? 8 : 13) {
-                Menu {
-                    if let item = store.selectedItem { slideActions(slide, item: item, shortcuts: true) }
-                } label: { Label("Slide", systemImage: "rectangle.on.rectangle") }
-                Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "text"]) }
-                    label: { Label("Text", systemImage: "textformat") }
-                    .accessibilityLabel("Add text box").accessibilityIdentifier("editor-add-text")
-                Menu {
-                    ForEach([SlideElementKind.rectangle, .ellipse], id: \.self) { type in
-                        Button(type.rawValue.capitalized) {
-                            selectNew("insert_slide_object", ["slide_id": slide.id, "kind": type.rawValue])
-                        }
+        ViewThatFits(in: .horizontal) {
+            insertTools(slide, compact: compact).deskGlass(in: Capsule())
+            ScrollView(.horizontal) { insertTools(slide, compact: compact) }
+                .scrollIndicators(.hidden).clipShape(Capsule()).deskGlass(in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func insertTools(_ slide: StudioSlide, compact: Bool) -> some View {
+        HStack(spacing: compact ? 2 : 4) {
+            Menu {
+                if let item = store.selectedItem { slideActions(slide, item: item, shortcuts: true) }
+            } label: { Label("Slide", systemImage: "rectangle.on.rectangle") }
+            Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "text"]) }
+                label: { toolLabel("Text", "textformat") }
+                .accessibilityLabel("Add text box").accessibilityIdentifier("editor-add-text")
+            Menu {
+                ForEach([SlideElementKind.rectangle, .ellipse], id: \.self) { type in
+                    Button(type.rawValue.capitalized) {
+                        selectNew("insert_slide_object", ["slide_id": slide.id, "kind": type.rawValue])
                     }
-                } label: { Label("Shape", systemImage: "square.on.circle") }
-                let photos = store.service.media.filter { !$0.isMovie }
-                if photos.isEmpty {
-                    PhotoImportButton(store: store, slideID: slide.id, usage: "object")
-                } else {
-                    Menu {
-                        ForEach(photos) { asset in
-                            Button(asset.name) { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "image", "media_id": asset.id]) }
-                        }
-                    } label: { Label("Image", systemImage: "photo") }
                 }
-                DeskRule(vertical: true).frame(height: 16)
-                SlideMediaMenu(store: store, slide: slide, run: run)
-                if let item = store.selectedItem {
-                    Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: {
-                        Label("Transitions", systemImage: "circle.lefthalf.filled")
-                    }.accessibilityIdentifier("editor-slide-transitions")
-                }
-                Button {
-                    run("preview_slide_animations", ["slide_id": slide.id])
-                } label: { Label("Preview", systemImage: "play") }
-                    .accessibilityLabel("Preview slide animations")
+            } label: { Label("Shape", systemImage: "square.on.circle") }
+            let photos = store.service.media.filter { !$0.isMovie }
+            if photos.isEmpty {
+                PhotoImportButton(store: store, slideID: slide.id, usage: "object")
+            } else {
+                Menu {
+                    ForEach(photos) { asset in
+                        Button(asset.name) { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "image", "media_id": asset.id]) }
+                    }
+                } label: { Label("Image", systemImage: "photo") }
             }
-            .buttonStyle(.plain).menuStyle(.borderlessButton).fixedSize()
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 14).frame(minHeight: compact ? 40 : 36)
-        }.scrollIndicators(.hidden).frame(maxWidth: .infinity, alignment: .leading).background(Desk.panel)
+            DeskRule(vertical: true).frame(height: 16).padding(.horizontal, 4)
+            SlideMediaMenu(store: store, slide: slide, run: run)
+            if let item = store.selectedItem {
+                Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: {
+                    toolLabel("Transitions", "circle.lefthalf.filled")
+                }.accessibilityIdentifier("editor-slide-transitions")
+            }
+            Button {
+                run("preview_slide_animations", ["slide_id": slide.id])
+            } label: { toolLabel("Preview", "play.fill") }
+                .accessibilityLabel("Preview slide animations")
+        }
+        .buttonStyle(DeskRowButton(radius: 14)).menuStyle(.borderlessButton).fixedSize()
+        .tint(Desk.primary)
+        .font(Desk.font(size: 12, weight: .semibold))
+        .padding(.horizontal, 8).frame(minHeight: compact ? 44 : 38)
+    }
+
+    private func toolLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).padding(.horizontal, 9).frame(height: 28)
     }
 
     private func filmstrip(_ item: ServiceItem, slide: StudioSlide, compact: Bool) -> some View {
@@ -156,32 +168,34 @@ struct SlideEditorWorkspace: View {
                             Button { run("select_slide", ["slide_id": cue.id]) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     SlideCanvas(slide: cue, media: store.media(for: cue), showTransparency: !cue.hasAssignedMedia)
-                                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(active ? Desk.accent : Desk.edge, lineWidth: active ? 2 : 1))
+                                        .deskPreviewFrame(ring: active ? Desk.accent : nil, emphasized: active, radius: min(Desk.slideRadius, 5))
                                     HStack(spacing: 4) {
                                         Text("\(index + 1)").monospacedDigit().foregroundStyle(active ? Desk.accent : Desk.quiet)
                                         Text(cue.label).lineLimit(1).foregroundStyle(active ? Desk.primary : Desk.secondary)
-                                    }.font(.system(size: 9, weight: .semibold))
-                                }.frame(width: compact ? 69 : 86)
+                                    }.font(Desk.font(size: 9.5, weight: .semibold))
+                                }.frame(width: compact ? 69 : 88)
                             }
-                            .id(cue.id).buttonStyle(.plain).deskIcon("Edit slide \(index + 1), \(cue.label)")
+                            .id(cue.id).buttonStyle(DeskTileButton()).deskIcon("Edit slide \(index + 1), \(cue.label)")
                             .accessibilityAddTraits(active ? .isSelected : [])
                             .slideCopyPaste(store: store, item: item, slide: cue, report: { editor.message = $0 })
                             .deskSlideDrag(cue.id)
                             .contextMenu { slideActions(cue, item: item, shortcuts: false) }
-                            .padding(.horizontal, 4)
+                            .padding(.horizontal, 5)
                             .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal, preview: dropPreview)
                         }
-                    }.padding(.horizontal, 7).padding(.vertical, 7)
+                    }.padding(.horizontal, 9).padding(.vertical, 9)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: slide.id, initial: true) { proxy.scrollTo(slide.id, anchor: .center) }
             }
-            DeskRule(vertical: true)
+            DeskRule(vertical: true).padding(.vertical, 12)
             Button { addSlide(to: item) } label: { Image(systemName: "plus.rectangle.on.rectangle") }
-                .buttonStyle(EditorIconButton()).padding(.horizontal, 4).deskIcon("Add slide to presentation")
+                .buttonStyle(EditorIconButton()).padding(.horizontal, 8).deskIcon("Add slide to presentation")
                 .accessibilityIdentifier("editor-new-slide")
-        }.frame(height: compact ? 69 : 79).background(Desk.panel)
+        }
+        .frame(height: compact ? 76 : 88)
+        .clipShape(Desk.rounded(min(Desk.panelRadius, 14)))
+        .deskGlass(in: Desk.rounded(min(Desk.panelRadius, 14)))
     }
 
     @ViewBuilder
@@ -239,12 +253,8 @@ struct SlideEditorWorkspace: View {
 }
 
 struct EditorIconButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: .semibold))
-            .frame(minWidth: 28, minHeight: 30).contentShape(Rectangle())
-            .foregroundStyle(enabled ? Desk.secondary : Desk.quiet.opacity(0.5))
-            .background(configuration.isPressed ? Desk.inset : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+        DeskIconButton(size: 30).makeBody(configuration: configuration)
     }
 }
 

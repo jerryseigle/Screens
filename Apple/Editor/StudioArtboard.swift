@@ -19,10 +19,10 @@ struct StudioArtboard: View {
     var body: some View {
         GeometryReader { viewport in
             let margin: CGFloat = viewport.size.width > 520 ? 32 : 16
-            let width = max(1, min(viewport.size.width - margin * 2, (viewport.size.height - 28) * 16 / 9))
+            let width = max(1, min(viewport.size.width - margin * 2, (viewport.size.height - 36) * 16 / 9))
             let stage = CGSize(width: width, height: width * 9 / 16)
             ZStack {
-                Color(red: 0.077, green: 0.083, blue: 0.096)
+                Color.clear
                 ZStack {
                     SlideCanvas(slide: slide, media: media, backgroundOnly: true, showTransparency: !slide.hasAssignedMedia)
                         .onTapGesture { selection = nil }
@@ -54,8 +54,8 @@ struct StudioArtboard: View {
                 .frame(width: stage.width, height: stage.height)
                 .coordinateSpace(name: "editable-slide")
                 .clipped()
-                .overlay { Rectangle().strokeBorder(.white.opacity(0.16), lineWidth: 1).allowsHitTesting(false) }
-                .shadow(color: .black.opacity(0.4), radius: 9, y: 4)
+                .overlay { Rectangle().strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+                .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
             }
         }
         .onChange(of: slide.id) { moving = nil }
@@ -85,8 +85,8 @@ private struct EditableSlideObject: View {
             .contentShape(Rectangle())
             .overlay {
                 if selected {
-                    Rectangle().strokeBorder(Desk.accent, lineWidth: 1)
-                        .overlay(alignment: .topLeading) { handle(size: 5).offset(x: -2, y: -2) }
+                    Rectangle().strokeBorder(Desk.accent, lineWidth: 1.5)
+                        .overlay(alignment: .topLeading) { handle(size: 8).offset(x: -4, y: -4) }
                         .allowsHitTesting(false)
                 }
             }
@@ -95,7 +95,7 @@ private struct EditableSlideObject: View {
             .gesture(moveGesture)
             .overlay(alignment: .bottomTrailing) {
                 if selected {
-                    handle(size: 7).frame(width: 23, height: 23)
+                    handle(size: 9).frame(width: 23, height: 23)
                         .contentShape(Rectangle()).highPriorityGesture(resizeGesture)
                         .offset(x: 11, y: 11)
                         .accessibilityHidden(true)
@@ -111,7 +111,8 @@ private struct EditableSlideObject: View {
     }
 
     private func handle(size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 1).fill(Desk.accent).frame(width: size, height: size)
+        Circle().fill(.white).overlay { Circle().strokeBorder(Desk.accent, lineWidth: 1.5) }
+            .frame(width: size, height: size).shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5)
     }
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("editable-slide"))

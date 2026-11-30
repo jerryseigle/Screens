@@ -37,26 +37,32 @@ final class OperatorAppearance {
     }
     #endif
 
+    /// Liquid Glass floats panels and controls over the workspace. Solid keeps them opaque.
+    enum SurfaceStyle: String, CaseIterable {
+        case glass, solid
+        var label: String { self == .glass ? "Liquid Glass" : "Solid" }
+    }
+
     enum Tone: String, CaseIterable {
         case canvas, panel, header, inset, edge, primary, secondary, quiet, accent, selected, live, next
         case checkerDark = "checker_dark", checkerLight = "checker_light"
 
         var standard: String {
             switch self {
-            case .canvas: "#181B1E"
-            case .panel: "#202226"
-            case .header: "#26292D"
-            case .inset: "#FFFFFF0C"
-            case .edge: "#FFFFFF18"
-            case .primary: "#EFF0F4"
-            case .secondary: "#AFB4BD"
-            case .quiet: "#9196A1"
-            case .accent: "#82C7F0"
-            case .selected: "#314D64"
-            case .live: "#FF827B"
-            case .next: "#87CBAE"
-            case .checkerDark: "#212121"
-            case .checkerLight: "#343434"
+            case .canvas: "#0D0E10"
+            case .panel: "#18191C"
+            case .header: "#1F2024"
+            case .inset: "#FFFFFF0E"
+            case .edge: "#FFFFFF1A"
+            case .primary: "#F5F5F7"
+            case .secondary: "#A9ACB4"
+            case .quiet: "#7F828B"
+            case .accent: "#5CB0FF"
+            case .selected: "#5CB0FF30"
+            case .live: "#FF5F57"
+            case .next: "#4FD6A0"
+            case .checkerDark: "#1B1C1F"
+            case .checkerLight: "#2B2C30"
             }
         }
     }
@@ -65,6 +71,8 @@ final class OperatorAppearance {
         case interfaceScale = "interface_scale", serviceWidth = "service_panel_scale", outputWidth = "display_panel_scale"
         case gridMargin = "grid_margin", rowSpacing = "grid_row_spacing", checkerColumns = "checker_columns"
         case insertionSpacing = "slide_insertion_spacing"
+        case panelRadius = "panel_corner_radius", cardRadius = "card_corner_radius", slideRadius = "slide_corner_radius"
+        case panelInset = "panel_inset", backdropGlow = "backdrop_glow"
         #if os(macOS)
         case toolbarBrandSize = "toolbar_brand_size"
         #endif
@@ -78,6 +86,11 @@ final class OperatorAppearance {
             case .rowSpacing: "Space between slide rows"
             case .insertionSpacing: "Slide insertion spacing"
             case .checkerColumns: "Transparency squares across"
+            case .panelRadius: "Panel corner radius"
+            case .cardRadius: "Card corner radius"
+            case .slideRadius: "Slide preview corner radius"
+            case .panelInset: "Space around floating panels"
+            case .backdropGlow: "Backdrop glow"
             #if os(macOS)
             case .toolbarBrandSize: "Toolbar logo and name size"
             #endif
@@ -91,6 +104,11 @@ final class OperatorAppearance {
             case .gridMargin, .rowSpacing: "Spacing in layout points."
             case .insertionSpacing: "Extra gap in points shown between slides while hovering at an insertion point. Use 0 for the insertion line alone."
             case .checkerColumns: "Target number of squares across a transparent slide preview. Smaller numbers make larger squares."
+            case .panelRadius: "Corner radius in points of the Service, Display and Media panels."
+            case .cardRadius: "Corner radius in points of grouped settings and display cards."
+            case .slideRadius: "Corner radius in points of slide and media previews in the operator workspace. Audience output keeps square corners."
+            case .panelInset: "Gap in points between the window edge and the floating panels. Use 0 to dock them."
+            case .backdropGlow: "Strength of the accent-colored glow behind the workspace, from 0 (off) to 1."
             #if os(macOS)
             case .toolbarBrandSize: "Size of the Mac title in points. The logo scales with it."
             #endif
@@ -104,6 +122,11 @@ final class OperatorAppearance {
             case .rowSpacing: 14
             case .insertionSpacing: 12
             case .checkerColumns: 48
+            case .panelRadius: 16
+            case .cardRadius: 12
+            case .slideRadius: 8
+            case .panelInset: 8
+            case .backdropGlow: 0.5
             #if os(macOS)
             case .toolbarBrandSize: 17
             #endif
@@ -118,6 +141,11 @@ final class OperatorAppearance {
             case .rowSpacing: 0...36
             case .insertionSpacing: 0...24
             case .checkerColumns: 12...100
+            case .panelRadius: 0...28
+            case .cardRadius: 0...24
+            case .slideRadius: 0...20
+            case .panelInset: 0...20
+            case .backdropGlow: 0...1
             #if os(macOS)
             case .toolbarBrandSize: 16...28
             #endif
@@ -127,6 +155,7 @@ final class OperatorAppearance {
         var step: Double {
             switch self {
             case .interfaceScale, .serviceWidth, .outputWidth: 0.01
+            case .backdropGlow: 0.05
             default: 1
             }
         }
@@ -138,6 +167,7 @@ final class OperatorAppearance {
     private var dimensions: [String: Double]
     private(set) var typeface: Typeface
     private(set) var motionEnabled: Bool
+    private(set) var surfaceStyle: SurfaceStyle
     #if os(macOS)
     private(set) var titleFont: TitleFont
     #endif
@@ -147,6 +177,7 @@ final class OperatorAppearance {
         let saved = defaults.dictionary(forKey: key)
         motionEnabled = saved?["motion_enabled"] as? Bool ?? true
         typeface = Typeface(rawValue: saved?["typeface"] as? String ?? "") ?? .system
+        surfaceStyle = SurfaceStyle(rawValue: saved?["surface_style"] as? String ?? "") ?? .glass
         #if os(macOS)
         titleFont = TitleFont(rawValue: saved?["toolbar_title_font"] as? String ?? "") ?? .avenirNext
         #endif
@@ -173,9 +204,16 @@ final class OperatorAppearance {
                      blue: Double((value >> 8) & 255) / 255, opacity: Double(value & 255) / 255)
     }
 
+    /// Whether a fill of this tone needs a dark label.
+    func isLight(_ tone: Tone) -> Bool {
+        let value = Self.rgba(hex(tone))!
+        let red = Double(value >> 24) / 255, green = Double((value >> 16) & 255) / 255, blue = Double((value >> 8) & 255) / 255
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5
+    }
+
     private func appearanceRecord(colors: [String: String], dimensions: [String: Double]) -> JSONRecord {
         var record: JSONRecord = ["typeface": typeface.rawValue, "colors": colors, "dimensions": dimensions,
-                                  "motion_enabled": motionEnabled]
+                                  "motion_enabled": motionEnabled, "surface_style": surfaceStyle.rawValue]
         #if os(macOS)
         record["toolbar_title_font"] = titleFont.rawValue
         #endif
@@ -198,6 +236,7 @@ final class OperatorAppearance {
             var fields = [
                 CommandField("motion_enabled", "boolean", "Animate operator status indicators and selection changes. Defaults to true. System Reduce Motion takes priority. Audience transitions have their own settings.", required: required),
                 CommandField("typeface", "string", "Font design for operator controls. Default system.", required: required, choices: Typeface.allCases.map(\.rawValue)),
+                CommandField("surface_style", "string", "Material for operator panels and floating controls. glass uses Liquid Glass where the system provides it; solid keeps them opaque. Default glass.", required: required, choices: SurfaceStyle.allCases.map(\.rawValue)),
                 CommandField("colors", schema: CommandField.structure(palette), required: required),
                 CommandField("dimensions", schema: CommandField.structure(sizing), required: required)
             ]
@@ -208,9 +247,9 @@ final class OperatorAppearance {
             return CommandField.structure(fields)
         }
         let full = schema(required: true)
-        store.registerNativeTool(name: "get_operator_appearance", description: "Read the operator motion preference, fonts, colors and workspace sizing, including the transparency checkerboard.",
+        store.registerNativeTool(name: "get_operator_appearance", description: "Read the operator motion preference, surface material, fonts, colors and workspace sizing, including corner radii and the transparency checkerboard.",
                                  inputs: CommandField.structure([]), outputSchema: full, readOnly: true) { [self] _ in state() }
-        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator motion preference, fonts, colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
+        store.registerNativeTool(name: "set_operator_appearance", description: "Apply the supplied operator motion preference, surface material, fonts, colors and dimensions immediately and remember them on this device. Slide designs and audience output are independent.",
                                  inputs: schema(required: false), outputSchema: full) { [self] args in
             let incoming = args["colors"] as? [String: String] ?? [:]
             for (name, hex) in incoming where Self.rgba(hex) == nil { throw StudioError("Use #RRGGBB or #RRGGBBAA for " + name + ".") }
@@ -218,17 +257,19 @@ final class OperatorAppearance {
             dimensions.merge(args["dimensions"] as? [String: Double] ?? [:]) { _, new in new }
             if let name = args["typeface"] as? String, let choice = Typeface(rawValue: name) { typeface = choice }
             if let enabled = args["motion_enabled"] as? Bool { motionEnabled = enabled }
+            if let name = args["surface_style"] as? String, let style = SurfaceStyle(rawValue: name) { surfaceStyle = style }
             #if os(macOS)
             if let name = args["toolbar_title_font"] as? String, let font = TitleFont(rawValue: name) { titleFont = font }
             #endif
             defaults.set(appearanceRecord(colors: colors, dimensions: dimensions), forKey: key)
             return state()
         }
-        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the default operator motion preference, fonts, colors and sizing for this device.",
+        store.registerNativeTool(name: "reset_operator_appearance", description: "Restore the default operator motion preference, surface material, fonts, colors and sizing for this device.",
                                  inputs: CommandField.structure([]), outputSchema: full) { [self] _ in
             colors = [:]
             dimensions = [:]
             typeface = .system
+            surfaceStyle = .glass
             motionEnabled = true
             #if os(macOS)
             titleFont = .avenirNext
@@ -248,8 +289,13 @@ struct AppearanceDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Appearance", symbol: "paintpalette", done: done)
+            DeskHeading(title: "Appearance", symbol: "paintpalette", detail: "How the operator workspace looks on this device", done: done)
             Form {
+                Picker("Panels and controls", selection: Binding(get: { appearance.surfaceStyle }, set: {
+                    update(["surface_style": $0.rawValue])
+                })) {
+                    ForEach(OperatorAppearance.SurfaceStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
                 Toggle("Animate operator controls", isOn: Binding(get: { appearance.motionEnabled }, set: {
                     update(["motion_enabled": $0])
                 }))
@@ -289,7 +335,8 @@ struct AppearanceDesk: View {
                 Button("Restore default appearance") {
                     do { try store.perform("reset_operator_appearance") } catch { ServiceFiles.shared.issue = error.localizedDescription }
                 }
-            }.formStyle(.grouped)
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
+                .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
     }
 

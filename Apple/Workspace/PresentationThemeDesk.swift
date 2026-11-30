@@ -26,28 +26,49 @@ struct PresentationThemeDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Themes", symbol: "paintbrush", detail: "Reusable slide designs", done: done)
-            DeskRule()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        if let current = store.selectedPresentationTheme {
-                            Picker("Theme", selection: Binding(get: { current.id }, set: { select($0) })) {
-                                ForEach(store.presentationThemes) { theme in Text(theme.name).tag(theme.id) }
-                            }.accessibilityIdentifier("theme-library").frame(maxWidth: 350, alignment: .leading)
-                        }
-                        Spacer()
-                        libraryActions
-                    }
-                    if let theme = store.selectedPresentationTheme {
-                        content(theme).id(theme.id)
-                    }
+            DeskHeading(title: "Themes", symbol: "paintbrush", detail: "Reusable slide designs", done: done) {
+                libraryActions
+            }
+            DeskPageColumn(maxWidth: 940) {
+                if !store.presentationThemes.isEmpty { gallery }
+                if let theme = store.selectedPresentationTheme {
+                    content(theme).id(theme.id)
                 }
-                .frame(maxWidth: 940, alignment: .leading).padding(16)
-                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
-        .background(Desk.canvas)
+    }
+
+    /// Each theme is shown on the selected slide so designs can be compared before choosing one to edit.
+    private var gallery: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(store.presentationThemes) { theme in
+                    let chosen = theme.id == store.selectedPresentationTheme?.id
+                    Button { select(theme.id) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
+                                .overlay {
+                                    SlideCanvas(slide: theme.previewSlide(using: store.selectedSlide),
+                                                media: store.selectedSlide.flatMap { store.media(for: $0) }, showTransparency: true)
+                                        .environment(\.slideObjectMedia, theme.media + store.service.media)
+                                        .allowsHitTesting(false)
+                                }
+                                .deskPreviewFrame(ring: chosen ? Desk.accent : nil, emphasized: chosen, radius: min(Desk.slideRadius, 7))
+                            Text(theme.name).font(Desk.font(size: 11.5, weight: chosen ? .semibold : .medium))
+                                .foregroundStyle(chosen ? Desk.primary : Desk.secondary).lineLimit(1)
+                        }
+                        .frame(width: 152)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(DeskTileButton())
+                    .accessibilityLabel(theme.name)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }.padding(.horizontal, 3).padding(.vertical, 6)
+        }
+        .scrollIndicators(.hidden)
+        .environment(\.playsDeskMedia, false)
+        .accessibilityIdentifier("theme-library")
     }
 
     private var libraryActions: some View {
@@ -63,8 +84,8 @@ struct PresentationThemeDesk: View {
                 Divider()
                 Button("Delete theme", role: .destructive) { run("delete_presentation_theme", ["theme_id": theme.id]) }
             }
-        } label: { Label("Manage themes", systemImage: "square.stack.3d.up") }
-        .fixedSize()
+        } label: { Label("Manage themes", systemImage: "square.stack.3d.up").font(Desk.font(size: 12, weight: .semibold)) }
+        .deskGlassMenu().controlSize(.regular).fixedSize()
     }
 
     private func uniqueName(_ base: String) -> String {
@@ -78,40 +99,40 @@ struct PresentationThemeDesk: View {
     @ViewBuilder private func content(_ theme: PresentationTheme) -> some View {
         EditorWritingField(name: "Theme name", value: theme.name) { name in
             run("update_presentation_theme", ["theme_id": theme.id, "name": name])
-        }
-        VStack(alignment: .leading, spacing: 7) {
+        }.frame(maxWidth: 360, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("Theme canvas", selection: Binding(get: { store.themeEditorPreview }, set: {
                     run("set_theme_editor_mode", ["mode": $0 ? "preview" : "layout"])
                 })) {
                     Text("Layout").tag(false)
                     Text("Preview").tag(true)
-                }.pickerStyle(.segmented).frame(maxWidth: 190)
-                Spacer()
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 190)
                 if store.themeEditorPreview, let slide = store.selectedSlide {
-                    Text(slide.label).font(.caption).foregroundStyle(Desk.secondary)
+                    Text(slide.label).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
                 }
+                Spacer()
             }
             Group {
                 if store.themeEditorPreview {
                     SlideCanvas(slide: theme.previewSlide(using: store.selectedSlide),
                                 media: store.selectedSlide.flatMap { store.media(for: $0) }, showTransparency: true)
+                        .background(.black).deskPreviewFrame(radius: min(Desk.slideRadius, 6))
+                        .padding(.vertical, 18)
                 } else {
                     artboard(theme).aspectRatio(16.0 / 9, contentMode: .fit)
                 }
             }.environment(\.slideObjectMedia, theme.media + store.service.media)
-                .background(.black).clipShape(RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Desk.edge))
-                .frame(maxHeight: 300)
+                .frame(maxHeight: 340)
                 .frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { applyActions(theme) }
+                VStack(alignment: .leading, spacing: 8) { applyActions(theme) }
+            }
         }
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { applyActions(theme) }
-            VStack(alignment: .leading, spacing: 8) { applyActions(theme) }
-        }
-        DeskRule()
+        .deskCard(padding: 14)
         HStack {
-            SectionCaption(label: "Theme objects")
+            Text("Theme objects").font(Desk.font(size: 13, weight: .semibold))
             Spacer()
             addElement(theme)
         }
@@ -138,8 +159,8 @@ struct PresentationThemeDesk: View {
                     VStack(alignment: .leading, spacing: 8) { objectActions(theme, element) }
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Desk.panel, in: RoundedRectangle(cornerRadius: 6))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .deskCard(padding: 14)
         }
     }
 
@@ -181,7 +202,7 @@ struct PresentationThemeDesk: View {
                     Button(image.name) { run("add_theme_element", ["theme_id": theme.id, "kind": "image", "media_id": image.id]) }
                 }
             }.disabled(availableImages(theme).isEmpty)
-        } label: { Label("Add object", systemImage: "plus") }.fixedSize()
+        } label: { Label("Add object", systemImage: "plus") }.menuStyle(.button).buttonStyle(.bordered).buttonBorderShape(.capsule).fixedSize()
     }
 
     @ViewBuilder private func objectActions(_ theme: PresentationTheme, _ element: SlideObject) -> some View {
@@ -192,7 +213,7 @@ struct PresentationThemeDesk: View {
         Spacer(minLength: 0)
         Button("Remove object", role: .destructive) {
             run("remove_theme_element", ["theme_id": theme.id, "element_id": element.id])
-        }.buttonStyle(.bordered)
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
     }
 
     private func availableImages(_ theme: PresentationTheme) -> [MediaAsset] {

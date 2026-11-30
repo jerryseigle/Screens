@@ -21,32 +21,33 @@ struct SlideDesk: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
                     itemHeading(item, tight: tight)
-                    DeskRule()
                     gridHeading(item)
-                    if item.slides.isEmpty {
-                        DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
-                                  action: "Add slide", tapped: { show(.addSlide(item)) })
-                            .deskMediaDrop(store: store, target: .append(item.id))
-                    } else if useList {
-                        phoneCues(item, tall: phoneLayout && geo.size.height > 445, cues: cues)
-                    } else {
-                        ScrollView {
-                            let row = scale.row(at: layout.sliderPosition(in: scale))
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
-                                      alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
-                                ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, slide in
-                                    tile(item: item, slide: slide, index: index, cues: cues)
-                                        .padding(.horizontal, row.gutter / 2)
-                                        .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal,
-                                                       columns: row.columns, preview: dropPreview)
-                                }
-                            }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 2)
-                            dropLane(item).padding(.horizontal, margin + row.inset)
+                    Group {
+                        if item.slides.isEmpty {
+                            DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
+                                      action: "Add slide", tapped: { show(.addSlide(item)) })
+                                .deskMediaDrop(store: store, target: .append(item.id))
+                        } else if useList {
+                            phoneCues(item, tall: phoneLayout && geo.size.height > 445, cues: cues)
+                        } else {
+                            ScrollView {
+                                let row = scale.row(at: layout.sliderPosition(in: scale))
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
+                                          alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
+                                    ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, slide in
+                                        tile(item: item, slide: slide, index: index, cues: cues)
+                                            .padding(.horizontal, row.gutter / 2)
+                                            .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal,
+                                                           columns: row.columns, preview: dropPreview)
+                                    }
+                                }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
+                                dropLane(item).padding(.horizontal, margin + row.inset)
+                            }
+                            .accessibilityIdentifier("run-slide-grid")
                         }
-                        .accessibilityIdentifier("run-slide-grid")
                     }
-                    DeskRule()
-                    footer(scale: scale)
+                    // Slides scroll beneath the floating transition and zoom controls.
+                    .safeAreaInset(edge: .bottom, spacing: 0) { footer(scale: scale) }
                 } else {
                     DeskEmpty(icon: "rectangle.stack", title: "Select a service item",
                               action: "Add service item", tapped: { show(.addItem) })
@@ -75,7 +76,6 @@ struct SlideDesk: View {
             case .presentation: Text("Set how many seconds each slide in this presentation stays on screen (0.1–3,600).")
             }
         }
-        .background(Desk.canvas)
     }
 
     private var validCustomSeconds: Double? {
@@ -93,15 +93,15 @@ struct SlideDesk: View {
 
     private func itemHeading(_ item: ServiceItem, tight: Bool) -> some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
                     Text(store.service.title).lineLimit(1)
-                    Image(systemName: "chevron.right").font(Desk.font(size: 8, weight: .bold))
+                    Image(systemName: "chevron.right").font(Desk.font(size: 8, weight: .bold)).foregroundStyle(Desk.quiet)
                     Text(item.section).lineLimit(1)
-                }.font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
-                HStack(spacing: 8) {
-                    Text(item.title).font(Desk.font(size: tight ? 22 : 27, weight: .bold))
-                        .tracking(-0.85).lineLimit(2).minimumScaleFactor(0.78)
+                }.font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.secondary)
+                HStack(spacing: 9) {
+                    Text(item.title).font(Desk.font(size: tight ? 21 : 25, weight: .bold))
+                        .tracking(-0.5).lineLimit(2).minimumScaleFactor(0.78)
                     Menu {
                         Picker("Playback layer", selection: Binding(get: { item.playsAsAnnouncement }, set: { enabled in
                             run("edit_presentation", ["item_id": item.id, "announcement_mode": enabled ? "include" : "exclude"])
@@ -115,11 +115,11 @@ struct SlideDesk: View {
                             if !tight {
                                 Text(item.playsAsAnnouncement ? "Announcements" : (item.kind == .announcement ? "Slide" : item.kind.rawValue.capitalized))
                             }
-                            Image(systemName: "chevron.down").font(Desk.font(size: 8))
+                            Image(systemName: "chevron.down").font(Desk.font(size: 8, weight: .semibold))
                         }
-                        .font(Desk.font(size: 10, weight: .medium)).foregroundStyle(itemTint(item.kind))
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(itemTint(item.kind).opacity(0.09), in: Capsule())
+                        .font(Desk.font(size: 10.5, weight: .semibold)).foregroundStyle(itemTint(item.kind))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(itemTint(item.kind).opacity(0.14), in: Capsule())
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Presentation playback layer")
@@ -132,32 +132,33 @@ struct SlideDesk: View {
                 if tight { Image(systemName: "circle.lefthalf.filled") }
                 else { Label("Transition", systemImage: "circle.lefthalf.filled") }
             }
-            .buttonStyle(DeskControl()).accessibilityLabel("Presentation transitions")
+            .buttonStyle(DeskControl(floating: true)).accessibilityLabel("Presentation transitions")
             .accessibilityIdentifier("presentation-transitions")
             if !phoneLayout {
                 Button {
                     if let selected = store.selectedSlide { show(.editSlide(selected)) }
                 } label: { Label("Edit", systemImage: "pencil") }
-                .buttonStyle(DeskControl()).disabled(store.selectedSlide == nil).deskIcon("Edit")
+                .buttonStyle(DeskControl(floating: true)).disabled(store.selectedSlide == nil).deskIcon("Edit")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12).background(Desk.panel)
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
     }
 
     private func gridHeading(_ item: ServiceItem) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: "square.grid.2x2").font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
-            Text("Slides").font(Desk.font(size: 12, weight: .semibold))
-            Text("\(item.slides.count)").font(Desk.font(size: 11, design: .monospaced)).foregroundStyle(Desk.quiet)
+        HStack(spacing: 4) {
+            Text("Slides").font(Desk.font(size: 12, weight: .semibold)).foregroundStyle(Desk.secondary)
+            Text("\(item.slides.count)").font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
+                .padding(.leading, 3)
             Spacer()
             SlideTimingMenu(item: item, slide: store.selectedSlide, run: run, enterCustom: enterCustomTiming)
             Button { show(.addSlide(item)) } label: {
-                Image(systemName: "plus").frame(width: 24, height: 27)
-            }.buttonStyle(.plain).deskIcon("Add slide")
-            HStack(spacing: 0) {
+                Image(systemName: "plus")
+            }.buttonStyle(DeskIconButton(size: 26)).deskIcon("Add slide")
+            HStack(spacing: 1) {
                 layoutButton(.grid, symbol: "square.grid.2x2", active: !useList)
                 layoutButton(.list, symbol: "list.bullet", active: useList)
-            }.background(Desk.inset, in: RoundedRectangle(cornerRadius: 4))
+            }.padding(2).background(.white.opacity(0.06), in: Desk.rounded(8)).padding(.horizontal, 4)
             Menu {
                 Toggle("Show transparency", isOn: $showTransparency)
                 Button("Reset thumbnail size") { run("reset_thumbnail_size", [:]) }
@@ -166,9 +167,9 @@ struct SlideDesk: View {
                 Button("Undo") { run("undo", [:]) }.disabled(!store.canUndo)
                 Button("Redo") { run("redo", [:]) }.disabled(!store.canRedo)
             } label: {
-                Image(systemName: "slider.horizontal.3").frame(width: 24, height: 27)
+                Image(systemName: "slider.horizontal.3").frame(width: 24, height: 26)
             }.menuStyle(.borderlessButton).fixedSize().deskIcon("Slide view options")
-        }.padding(.horizontal, 14).frame(height: 37)
+        }.padding(.horizontal, 16).frame(height: 34)
     }
 
     private func phoneCues(_ item: ServiceItem, tall: Bool, cues: CueHighlights) -> some View {
@@ -177,8 +178,8 @@ struct SlideDesk: View {
                 if tall, let slide = store.selectedSlide {
                     ZStack(alignment: .topLeading) {
                         SlideCanvas(slide: slide, media: store.media(for: slide), showTransparency: showTransparency)
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                        badge("SELECTED", color: Desk.accent)
+                            .deskPreviewFrame(ring: Desk.accent)
+                        badge("Selected", color: Desk.accent)
                     }
                     .frame(maxHeight: 186)
                     .frame(maxWidth: .infinity)
@@ -202,8 +203,7 @@ struct SlideDesk: View {
                                     Text(slide.label).font(Desk.font(size: 10, weight: .semibold))
                                         .foregroundStyle(selected ? Desk.accent : Desk.secondary)
                                     if let cue {
-                                        Text(cue.title.uppercased()).font(Desk.font(size: 9, weight: .bold))
-                                            .foregroundStyle(cue.color)
+                                        DeskPill(text: cue.title, color: cue.color, filled: cue.live, label: Desk.label(on: .live))
                                     }
                                     SlideTimingLabel(slide: slide)
                                 }
@@ -216,8 +216,12 @@ struct SlideDesk: View {
                         }.padding(.horizontal, 10).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
                         .background {
-                            RoundedRectangle(cornerRadius: 5).fill(selected ? Desk.selected : Desk.inset)
+                            Desk.rounded(9).fill(selected ? Desk.selected : .white.opacity(0.045))
                                 .operatorFeedback(for: selected)
+                        }
+                        .overlay {
+                            Desk.rounded(9).strokeBorder(cue?.color.opacity(0.7) ?? (selected ? Desk.accent.opacity(0.5) : .clear), lineWidth: 1)
+                                .allowsHitTesting(false)
                         }
                         .contentShape(Rectangle())
                     }
@@ -242,14 +246,14 @@ struct SlideDesk: View {
                     }
                 }
                 dropLane(item)
-            }.padding(.horizontal, 12).padding(.bottom, 6)
+            }.padding(.horizontal, 14).padding(.bottom, 6)
         }
     }
 
     private func tile(item: ServiceItem, slide: StudioSlide, index: Int, cues: CueHighlights) -> some View {
         let selected = store.selectedSlide?.id == slide.id
         let cue = cues.marker(for: slide.id)
-        let outline = cue?.color ?? (selected ? Desk.accent : Desk.edge)
+        let outline = cue?.color ?? (selected ? Desk.accent : nil)
         return Button {
             take(slide)
         } label: {
@@ -261,30 +265,27 @@ struct SlideDesk: View {
                                         showTransparency: showTransparency, emphasizesSongLyrics: item.kind == .song)
                                 .allowsHitTesting(false)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(outline, lineWidth: cue != nil || selected ? 2 : 1)
-                                .operatorFeedback(for: outline)
-                        }
-                    if let cue { badge(cue.title.uppercased(), color: cue.color) }
-                    else if selected { badge("SELECTED", color: Desk.accent) }
+                        .deskPreviewFrame(ring: outline, emphasized: cue != nil || selected)
+                    if let cue { badge(cue.title, color: cue.color, filled: cue.live) }
+                    else if selected { badge("Selected", color: Desk.accent) }
                 }
                 HStack(spacing: 6) {
                     Text(String(format: "%02d", index + 1))
-                        .font(Desk.font(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Desk.quiet)
-                    RoundedRectangle(cornerRadius: 1).fill(itemTint(item.kind).opacity(0.75)).frame(width: 2, height: 9)
+                        .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(cue?.color ?? (selected ? Desk.accent : Desk.quiet))
+                    Circle().fill(itemTint(item.kind).opacity(0.85)).frame(width: 4, height: 4)
                     if item.playsAsAnnouncement(slide) {
                         Image(systemName: "megaphone").font(Desk.font(size: 10))
                             .foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
                     }
-                    Text(slide.label).font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.secondary).lineLimit(1)
+                    Text(slide.label).font(Desk.font(size: 11, weight: .medium))
+                        .foregroundStyle(selected || cue != nil ? Desk.primary : Desk.secondary).lineLimit(1)
                     Spacer(minLength: 0)
                     SlideTimingLabel(slide: slide)
-                }.padding(.horizontal, 2)
+                }.padding(.horizontal, 3)
             }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DeskTileButton())
         .accessibilityLabel("Slide \(index + 1), \(slide.label)")
         .accessibilityValue(cue?.title ?? (selected ? "Selected" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -324,23 +325,24 @@ struct SlideDesk: View {
         }
     }
 
-    private func badge(_ text: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill(color).frame(width: 4, height: 4)
-            Text(text).font(Desk.font(size: 8, weight: .heavy)).tracking(0.7)
-        }.foregroundStyle(color)
-            .padding(.vertical, 3).padding(.horizontal, 5)
-            .background(.black.opacity(0.80), in: RoundedRectangle(cornerRadius: 3))
-            .padding(5)
+    private func badge(_ text: String, color: Color, filled: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            if !filled { Circle().fill(color).frame(width: 5, height: 5) }
+            Text(text).font(Desk.font(size: 9, weight: .heavy)).tracking(0.6).textCase(.uppercase)
+        }.foregroundStyle(filled ? Desk.label(on: .live) : color)
+            .padding(.vertical, 3.5).padding(.horizontal, 7)
+            .background { if filled { Capsule().fill(color) } else { Capsule().fill(.black.opacity(0.72)) } }
+            .padding(7)
     }
 
     private var useList: Bool { layout.layout == .list || (layout.layout == .automatic && phoneLayout) }
 
     private func layoutButton(_ mode: SlideLayout, symbol: String, active: Bool) -> some View {
         Button { run("set_slide_view", ["layout": mode.rawValue]) } label: {
-            Image(systemName: symbol).font(Desk.font(size: 12, weight: .medium)).frame(width: 31, height: 26)
+            Image(systemName: symbol).font(Desk.font(size: 11.5, weight: .medium)).frame(width: 28, height: 22)
                 .foregroundStyle(active ? Desk.primary : Desk.quiet)
-                .background(active ? Desk.edge : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .background(.white.opacity(active ? 0.14 : 0), in: Desk.rounded(6))
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).deskIcon(mode == .grid ? "Grid view" : "List view")
             .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -361,12 +363,16 @@ struct SlideDesk: View {
                 Image(systemName: "square.grid.3x3").accessibilityHidden(true)
                 Slider(value: Binding(get: { layout.sliderPosition(in: scale) },
                                       set: { run("set_slide_view", ["zoom": $0]) }), in: 0...1)
-                    .frame(width: min(260, max(90, scale.available * 0.32)))
+                    .frame(width: min(240, max(90, scale.available * 0.28)))
                     .controlSize(.small).accessibilityLabel("Thumbnail size")
                     .help("Resize slide previews")
                 Image(systemName: "square.grid.2x2").accessibilityHidden(true)
             }
-        }.font(Desk.font(size: 10)).foregroundStyle(Desk.secondary).padding(.horizontal, 12).frame(height: 35).background(Desk.panel)
+        }
+        .font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary)
+        .padding(.horizontal, 14).frame(height: 38)
+        .deskGlass(in: Capsule())
+        .padding(.horizontal, phoneLayout ? 8 : 12).padding(.top, 6).padding(.bottom, phoneLayout ? 6 : Desk.panelInset)
     }
 
 }
@@ -414,9 +420,9 @@ private struct CueHighlights {
         return nil
     }
 
-    func marker(for id: String) -> (title: String, color: Color)? {
-        if id == current { return ("Live", Desk.live) }
-        if id == next { return ("Next", Desk.next) }
+    func marker(for id: String) -> (title: String, color: Color, live: Bool)? {
+        if id == current { return ("Live", Desk.live, true) }
+        if id == next { return ("Next", Desk.next, false) }
         return nil
     }
 }
