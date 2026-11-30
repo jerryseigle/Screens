@@ -135,6 +135,9 @@ final class StudioStore: ObservableObject {
 
     var service: ServicePlan { state.session.service }
     var presentationThemes: [PresentationTheme] { state.session.availablePresentationThemes }
+    var presentationThemeGalleries: [PresentationThemeGallery] { state.session.availableThemeGalleries }
+    var selectedThemeGalleryID: String? { state.session.selectedThemeGalleryID }
+    func presentationThemes(in galleryID: String) -> [PresentationTheme] { state.session.presentationThemes(in: galleryID) }
     var selectedPresentationTheme: PresentationTheme? { state.session.selectedPresentationTheme }
     var selectedThemeElement: SlideObject? { state.session.selectedThemeElement }
     var themeEditorPreview: Bool { state.session.themeEditorPreview ?? false }
@@ -223,6 +226,7 @@ final class StudioStore: ObservableObject {
         if command.readOnly { return result }
         let serviceChanged = next.session.service != state.session.service
         let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
+            || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
         let libraryChanged = next.session.archivedServices != state.session.archivedServices
             || next.session.savedPresentations != state.session.savedPresentations
         if command.draftEdit, serviceChanged || libraryChanged {

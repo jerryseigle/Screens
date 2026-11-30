@@ -4,23 +4,31 @@ extension PresentationCommands {
     static let presentationThemeID = CommandField("theme_id", "string", "Presentation theme ID from list_presentation_themes.")
     private static let themeElementID = CommandField("element_id", "string", "Theme object ID from get_presentation_theme.")
     private static let themeName = CommandField("name", "string", "Name shown in the Themes library.")
-    private static let themeIdentity = CommandField.structure([presentationThemeID, themeName])
+    private static let themeIdentity = CommandField.structure([presentationThemeID, themeName, galleryID])
     private static let themeRecordSchema = CommandField.structure([
-        presentationThemeID, themeName, CommandField("elements", "array", "Ordered text slots and artwork.", items: textSchema),
+        presentationThemeID, themeName, galleryID, CommandField("elements", "array", "Ordered text slots and artwork.", items: textSchema),
         CommandField("media", "array", "Image assets used by this theme.", items: assetSummary)
     ])
     private static let themeElementInputs = textFields + elementFields
     private static let themeElementResult = CommandField.structure([presentationThemeID, themeElementID])
 
     static let presentationThemeCommands: [CommandDefinition] = [
-        CommandDefinition("list_presentation_themes", "List the reusable slide layouts available across services on this device and the theme editor selection. For built-in Media backgrounds use get_media_browser.", [],
+        CommandDefinition("list_presentation_themes", "List reusable slide layouts and the theme editor selection. Pass gallery_id from list_theme_galleries to see only that gallery, or omit it for the full library. For built-in Media backgrounds use get_media_browser.", [optionalGalleryID],
                           result: CommandField.structure([
-                            CommandField("themes", "array", "Available themes in library order.", items: themeIdentity),
+                            CommandField("themes", "array", "Available layouts in library order, with their gallery IDs.", items: themeIdentity), selectedGallery,
                             CommandField("editor_mode", "string", "The theme canvas shows the editable layout or a preview of the selected slide.", choices: ["layout", "preview"]),
                             CommandField("selected_theme_id", "string", "Theme selected in the theme editor.", required: false),
                             CommandField("selected_element_id", "string", "Object selected in the theme editor.", required: false)
-                          ]), readOnly: true) { state, _ in
-            var result: JSONRecord = ["themes": state.session.availablePresentationThemes.map { ["theme_id": $0.id, "name": $0.name] }]
+                          ]), readOnly: true) { state, args in
+            let themes: [PresentationTheme]
+            if let id = args.raw["gallery_id"] as? String {
+                _ = try state.session.themeGalleryIndex(id)
+                themes = state.session.presentationThemes(in: id)
+            } else {
+                themes = state.session.availablePresentationThemes
+            }
+            var result: JSONRecord = ["themes": themes.map(\.identityRecord)]
+            result["selected_gallery_id"] = state.session.selectedThemeGalleryID
             result["editor_mode"] = state.session.themeEditorPreview == true ? "preview" : "layout"
             result["selected_theme_id"] = state.session.selectedPresentationTheme?.id
             result["selected_element_id"] = state.session.selectedThemeElement?.id
@@ -35,9 +43,12 @@ extension PresentationCommands {
         CommandDefinition("get_presentation_theme", "Read a theme's ordered text slots, layout, styling and decorative artwork.", [presentationThemeID],
                           result: themeRecordSchema, readOnly: true) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
-            return ["theme_id": theme.id, "name": theme.name, "elements": try theme.elements.map(StudioJSON.dictionary), "media": theme.media.map(\.summary)]
+            var result = theme.identityRecord
+            result["elements"] = try theme.elements.map(StudioJSON.dictionary)
+            result["media"] = theme.media.map(\.summary)
+            return result
         },
-        CommandDefinition("select_presentation_theme", "Select a theme and optionally an object in the theme editor.", [
+        CommandDefinition("select_presentation_theme", "Select a layout in its gallery and optionally an object in the theme editor.", [
             presentationThemeID, CommandField("element_id", schema: themeElementID.schema, required: false)
         ], result: ack) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
@@ -45,8 +56,7 @@ extension PresentationCommands {
             if let element, !theme.elements.contains(where: { $0.id == element }) {
                 throw StudioError("Choose an object in this theme.")
             }
-            state.session.selectedThemeID = theme.id
-            state.session.selectedThemeElementID = element
+            state.session.selectThemeLayout(theme, element: element)
             return ["ok": true]
         },
         CommandDefinition("preview_presentation_theme", "Preview what the source slide would look like with this theme. Omit slide_id to preview the selected slide. Returns slide objects and asset IDs without changing live output or the draft.", [
@@ -60,8 +70,8 @@ extension PresentationCommands {
             }
             return ["slide": try StudioJSON.dictionary(theme.previewSlide(using: slide))]
         },
-        CommandDefinition("create_presentation_theme", "Create and select a reusable theme. Start with a centered text slot, copy an existing theme, or capture the text layout, shapes and placed images from a source slide. Captured text becomes slots for future slides.", [
-            themeName, CommandField("source_slide_id", "string", "Use this draft slide as the theme layout.", required: false),
+        CommandDefinition("create_presentation_theme", "Create and select a reusable layout in a gallery. If gallery_id is omitted, use the open gallery, then the copied layout's gallery, or the default gallery. Start with a text slot, copy a theme, or capture a slide’s editable text, shapes and images.", [
+            themeName, optionalGalleryID, CommandField("source_slide_id", "string", "Use this draft slide as the theme layout.", required: false),
             CommandField("copy_theme_id", "string", "Duplicate this theme's layout and artwork.", required: false)
         ], result: themeIdentity) { state, args in
             let name = args.string("name")
@@ -79,25 +89,28 @@ extension PresentationCommands {
             } else {
                 theme = PresentationTheme(name: name, elements: [SlideObject(text: "Text 1")])
             }
+            let destination = args.raw["gallery_id"] as? String ?? state.session.selectedThemeGalleryID ?? theme.resolvedGalleryID
+            _ = try state.session.themeGalleryIndex(destination)
+            theme.galleryID = destination
             try state.session.storePresentationTheme(theme)
-            state.session.selectedThemeID = theme.id
-            state.session.selectedThemeElementID = nil
-            return ["theme_id": theme.id, "name": theme.name]
+            state.session.selectThemeLayout(theme)
+            return theme.identityRecord
         },
         CommandDefinition("update_presentation_theme", "Rename a reusable presentation theme.", [presentationThemeID, themeName], result: themeIdentity) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             theme.name = args.string("name")
             try state.session.storePresentationTheme(theme)
-            return ["theme_id": theme.id, "name": theme.name]
+            return theme.identityRecord
         },
         CommandDefinition("delete_presentation_theme", "Delete a reusable theme. Choose a different theme in any display or saved Look using it first. Slides already formatted with this theme keep their design.", [presentationThemeID], result: ack) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
             guard !state.session.usesPresentationTheme(theme.id) else {
                 throw StudioError("This theme is assigned to a display or saved Look. Choose another theme there first.")
             }
+            let wasSelected = state.session.selectedPresentationTheme?.id == theme.id
             state.session.presentationThemeLibrary = state.session.availablePresentationThemes.filter { $0.id != theme.id }
-            if state.session.selectedThemeID == theme.id {
-                state.session.selectedThemeID = nil
+            if wasSelected {
+                state.session.selectedThemeID = state.session.presentationThemes(in: theme.resolvedGalleryID).first?.id
                 state.session.selectedThemeElementID = nil
             }
             return ["ok": true]
@@ -114,8 +127,7 @@ extension PresentationCommands {
             theme.elements.append(element)
             theme.collectImages(from: state.session.service.media)
             try state.session.storePresentationTheme(theme)
-            state.session.selectedThemeID = theme.id
-            state.session.selectedThemeElementID = element.id
+            state.session.selectThemeLayout(theme, element: element.id)
             return ["theme_id": theme.id, "element_id": element.id]
         },
         CommandDefinition("edit_theme_element", "Change a theme object's position, styling, artwork, slot label or animation. Unspecified properties are preserved.", [presentationThemeID, themeElementID] + themeElementInputs,
@@ -169,6 +181,8 @@ extension PresentationCommands {
 }
 
 extension PresentationTheme {
+    fileprivate var identityRecord: JSONRecord { ["theme_id": id, "name": name, "gallery_id": resolvedGalleryID] }
+
     func previewSlide(using slide: StudioSlide?) -> StudioSlide {
         let text = elements.filter { $0.elementKind == .text }.map { SlideObject(id: $0.id, text: $0.text) }
         let sample = StudioSlide(id: "theme-preview", label: name, theme: .ink, objects: text, triggersTheme: false)

@@ -1,6 +1,24 @@
 import SwiftUI
 
-/// The Themes submenu of a slide or presentation. Each theme is pictured on the slide it would format.
+/// Used by both the slide menus and the per-content choices in Looks.
+struct ThemeGalleryMenus<LayoutChoice: View>: View {
+    let store: StudioStore
+    @ViewBuilder let layoutChoice: (PresentationTheme) -> LayoutChoice
+
+    var body: some View {
+        ForEach(store.presentationThemeGalleries) { gallery in
+            let layouts = store.presentationThemes(in: gallery.id)
+            Menu {
+                ForEach(layouts, content: layoutChoice)
+            } label: {
+                Label(gallery.name, systemImage: "folder")
+            }
+            .disabled(layouts.isEmpty)
+        }
+    }
+}
+
+/// Each layout is pictured on the slide it would format.
 struct ApplyThemeMenu: View {
     @ObservedObject var store: StudioStore
     let target: [String: String]
@@ -15,11 +33,10 @@ struct ApplyThemeMenu: View {
     }
 
     var body: some View {
-        let themes = store.presentationThemes
         let sample = self.sample
         Menu("Themes") {
             Section(target["slide_id"] == nil ? "Apply to Every Slide" : "Apply to This Slide") {
-                ForEach(themes) { theme in
+                ThemeGalleryMenus(store: store) { theme in
                     Button {
                         var fields = target
                         fields["theme_id"] = theme.id
@@ -37,30 +54,39 @@ struct ApplyThemeMenu: View {
                 }
             }
             Divider()
-            Menu("Edit Theme") {
-                ForEach(themes) { theme in
+            Menu("Edit Layout") {
+                ThemeGalleryMenus(store: store) { theme in
                     Button(theme.name) { edit(theme.id) }
                 }
-            }.disabled(themes.isEmpty)
+            }.disabled(store.presentationThemes.isEmpty)
             if let slideID = target["slide_id"] {
-                Button("New Theme from This Slide") {
-                    create(["name": store.unusedThemeName(sample?.label ?? "New theme"), "source_slide_id": slideID])
+                Menu("New Layout from This Slide") {
+                    destinations(name: sample?.label ?? "New layout", sourceSlideID: slideID)
                 }
             }
-            Button("New Theme…") { create(["name": store.unusedThemeName("New theme")]) }
+            Menu("New Layout") { destinations(name: "New layout") }
         }
     }
 
-    /// The Themes workspace opens on the theme so it can be named and adjusted.
+    private func destinations(name: String, sourceSlideID: String? = nil) -> some View {
+        ForEach(store.presentationThemeGalleries) { gallery in
+            Button(gallery.name) {
+                var fields: JSONRecord = ["name": store.unusedThemeName(name), "gallery_id": gallery.id]
+                fields["source_slide_id"] = sourceSlideID
+                create(fields)
+            }
+        }
+    }
+
     private func edit(_ themeID: String) {
-        run("select_presentation_theme", ["theme_id": themeID])
         run("open_workspace_view", ["view": "themes"])
+        run("select_presentation_theme", ["theme_id": themeID])
     }
 
     private func create(_ fields: JSONRecord) {
         do {
-            try store.perform("create_presentation_theme", fields)
             try store.perform("open_workspace_view", ["view": "themes"])
+            try store.perform("create_presentation_theme", fields)
         } catch { ServiceFiles.shared.issue = error.localizedDescription }
     }
 }
@@ -107,11 +133,55 @@ enum ThemeMenuArtwork {
 extension StudioStore {
     /// A theme name that is not in the library yet, numbered when the suggestion is taken.
     func unusedThemeName(_ base: String) -> String {
-        let existing = Set(presentationThemes.map(\.name))
-        var candidate = base
-        var number = 2
-        while existing.contains(candidate) { candidate = base + " " + String(number); number += 1 }
-        return candidate
+        unusedLibraryName(base, existing: presentationThemes.map(\.name))
+    }
+}
+
+private func unusedLibraryName(_ base: String, existing: [String]) -> String {
+    var candidate = base
+    var number = 2
+    while existing.contains(where: { $0.localizedCaseInsensitiveCompare(candidate) == .orderedSame }) {
+        candidate = base + " " + String(number)
+        number += 1
+    }
+    return candidate
+}
+
+/// The gallery cover uses the first layout as it would appear in the workspace that opened the gallery.
+struct ThemeGalleryCard<Preview: View>: View {
+    let name: String
+    let count: Int
+    @ViewBuilder let preview: () -> Preview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
+                .overlay {
+                    if count > 0 { preview() }
+                    else {
+                        Image(systemName: "folder").foregroundStyle(Desk.quiet)
+                            .font(.title2)
+                    }
+                }
+                .deskPreviewFrame(radius: min(Desk.slideRadius, 7))
+                .allowsHitTesting(false)
+            HStack(spacing: 7) {
+                Image(systemName: "folder").foregroundStyle(Desk.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(Desk.font(size: 13, weight: .semibold))
+                        .foregroundStyle(Desk.primary).lineLimit(2)
+                    Text(count == 1 ? "1 layout" : "\(count) layouts")
+                        .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Desk.quiet)
+            }
+        }
+        .deskCard(padding: 9)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(count == 1 ? "1 layout" : "\(count) layouts")
     }
 }
 
@@ -119,35 +189,149 @@ struct PresentationThemeDesk: View {
     @ObservedObject var store: StudioStore
     let done: () -> Void
 
+    private var openGallery: PresentationThemeGallery? {
+        store.presentationThemeGalleries.first { $0.id == store.selectedThemeGalleryID }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Themes", symbol: "paintbrush", detail: "Reusable slide designs", done: done) {
-                libraryActions
+            DeskHeading(title: "Themes", symbol: "paintbrush", done: done) {
+                if let gallery = openGallery {
+                    layoutActions(in: gallery)
+                } else {
+                    Button {
+                        let names = store.presentationThemeGalleries.map(\.name)
+                        run("create_theme_gallery", ["name": unusedLibraryName("New gallery", existing: names)])
+                    } label: { Label("New gallery", systemImage: "folder.badge.plus") }
+                        .buttonStyle(DeskControl(floating: true))
+                }
             }
             DeskPageColumn(maxWidth: 940) {
-                if !store.presentationThemes.isEmpty { gallery }
-                if let theme = store.selectedPresentationTheme {
-                    content(theme).id(theme.id)
+                if let gallery = openGallery {
+                    galleryContents(gallery)
+                } else {
+                    galleryIndex
                 }
+            }.id(openGallery?.id)
+        }
+    }
+
+    private var galleryIndex: some View {
+        DeskSection(title: "Galleries") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155, maximum: 264), spacing: 12, alignment: .top)],
+                      alignment: .leading, spacing: 12) {
+                ForEach(store.presentationThemeGalleries) { gallery in
+                    let layouts = store.presentationThemes(in: gallery.id)
+                    Button {
+                        run("open_theme_gallery", ["gallery_id": gallery.id])
+                    } label: {
+                        ThemeGalleryCard(name: gallery.name, count: layouts.count) {
+                            if let first = layouts.first { artwork(first) }
+                        }
+                    }
+                    .buttonStyle(DeskTileButton())
+                    .accessibilityIdentifier("theme-gallery-" + gallery.id)
+                }
+            }
+            .accessibilityIdentifier("theme-galleries")
+        }
+    }
+
+    @ViewBuilder private func galleryContents(_ gallery: PresentationThemeGallery) -> some View {
+        let layouts = store.presentationThemes(in: gallery.id)
+        HStack {
+            Button { run("open_theme_gallery", [:]) } label: {
+                Label("All galleries", systemImage: "chevron.backward")
+            }.buttonStyle(DeskControl())
+            Spacer()
+            galleryActions(gallery, isEmpty: layouts.isEmpty)
+        }
+        EditorWritingField(name: "Gallery name", value: gallery.name) {
+            run("rename_theme_gallery", ["gallery_id": gallery.id, "name": $0])
+        }.frame(maxWidth: 360, alignment: .leading)
+        if layouts.isEmpty {
+            DeskEmpty(icon: "square.stack.3d.up", title: "No layouts in this gallery",
+                      action: "New layout", tapped: { createLayout(in: gallery) })
+        } else {
+            layoutStrip(layouts)
+            if let theme = store.selectedPresentationTheme, theme.resolvedGalleryID == gallery.id {
+                content(theme).id(theme.id)
             }
         }
     }
 
-    /// Each theme is shown on the selected slide so designs can be compared before choosing one to edit.
-    private var gallery: some View {
+    private func galleryActions(_ gallery: PresentationThemeGallery, isEmpty: Bool) -> some View {
+        Menu {
+            if let index = store.presentationThemeGalleries.firstIndex(where: { $0.id == gallery.id }) {
+                Button("Move gallery earlier") { run("move_theme_gallery", ["gallery_id": gallery.id, "index": index - 1]) }
+                    .disabled(index == 0)
+                Button("Move gallery later") { run("move_theme_gallery", ["gallery_id": gallery.id, "index": index + 1]) }
+                    .disabled(index + 1 == store.presentationThemeGalleries.count)
+            }
+            if gallery.id != PresentationThemeGallery.defaultID,
+               let destination = store.presentationThemeGalleries.first(where: { $0.id == PresentationThemeGallery.defaultID }) {
+                Divider()
+                if isEmpty {
+                    Button("Delete empty gallery", role: .destructive) { run("delete_theme_gallery", ["gallery_id": gallery.id]) }
+                } else {
+                    Menu("Delete gallery…") {
+                        Button("Move layouts to \(destination.name) and delete gallery", role: .destructive) {
+                            run("delete_theme_gallery", ["gallery_id": gallery.id])
+                        }
+                    }
+                }
+            }
+        } label: { DeskMenuLabel(title: "Gallery options", symbol: "folder") }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    private func artwork(_ theme: PresentationTheme) -> some View {
+        SlideCanvas(slide: theme.previewSlide(using: store.selectedSlide),
+                    media: store.selectedSlide.flatMap { store.media(for: $0) }, showTransparency: true)
+            .environment(\.slideObjectMedia, theme.media + store.service.media)
+            .environment(\.playsDeskMedia, false)
+            .allowsHitTesting(false)
+    }
+
+    private func createLayout(in gallery: PresentationThemeGallery, from slide: StudioSlide? = nil) {
+        var fields: JSONRecord = ["gallery_id": gallery.id, "name": store.unusedThemeName(slide?.label ?? "New layout")]
+        fields["source_slide_id"] = slide?.id
+        run("create_presentation_theme", fields)
+    }
+
+    private func layoutActions(in gallery: PresentationThemeGallery) -> some View {
+        Menu {
+            Button("New layout") { createLayout(in: gallery) }
+            if let slide = store.selectedSlide {
+                Button("Create from selected slide") { createLayout(in: gallery, from: slide) }
+            }
+            if let theme = store.selectedPresentationTheme, theme.resolvedGalleryID == gallery.id {
+                Button("Duplicate layout") {
+                    run("create_presentation_theme", ["gallery_id": gallery.id, "name": store.unusedThemeName(theme.name + " copy"), "copy_theme_id": theme.id])
+                }
+                Menu("Move layout to gallery") {
+                    ForEach(store.presentationThemeGalleries.filter { $0.id != gallery.id }) { destination in
+                        Button(destination.name) {
+                            run("move_presentation_theme", ["theme_id": theme.id, "gallery_id": destination.id])
+                        }
+                    }
+                }.disabled(store.presentationThemeGalleries.count < 2)
+                Divider()
+                Button("Delete layout", role: .destructive) { run("delete_presentation_theme", ["theme_id": theme.id]) }
+            }
+        } label: { DeskMenuLabel(title: "Manage layouts", symbol: "square.stack.3d.up") }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    private func layoutStrip(_ layouts: [PresentationTheme]) -> some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
-                ForEach(store.presentationThemes) { theme in
+                ForEach(layouts) { theme in
                     let chosen = theme.id == store.selectedPresentationTheme?.id
                     Button { select(theme.id) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
-                                .overlay {
-                                    SlideCanvas(slide: theme.previewSlide(using: store.selectedSlide),
-                                                media: store.selectedSlide.flatMap { store.media(for: $0) }, showTransparency: true)
-                                        .environment(\.slideObjectMedia, theme.media + store.service.media)
-                                        .allowsHitTesting(false)
-                                }
+                                .overlay { artwork(theme) }
                                 .deskPreviewFrame(ring: chosen ? Desk.accent : nil, emphasized: chosen, radius: min(Desk.slideRadius, 7))
                             Text(theme.name).font(Desk.font(size: 11.5, weight: chosen ? .semibold : .medium))
                                 .foregroundStyle(chosen ? Desk.primary : Desk.secondary).lineLimit(1)
@@ -161,32 +345,11 @@ struct PresentationThemeDesk: View {
                 }
             }.padding(.horizontal, 3).padding(.vertical, 6)
         }
-        .scrollIndicators(.hidden)
-        .environment(\.playsDeskMedia, false)
         .accessibilityIdentifier("theme-library")
     }
 
-    private var libraryActions: some View {
-        Menu {
-            Button("New theme") { run("create_presentation_theme", ["name": uniqueName("New theme")]) }
-            if let slide = store.selectedSlide {
-                Button("Create from selected slide") {
-                    run("create_presentation_theme", ["name": uniqueName(slide.label), "source_slide_id": slide.id])
-                }
-            }
-            if let theme = store.selectedPresentationTheme {
-                Button("Duplicate theme") { run("create_presentation_theme", ["name": uniqueName(theme.name + " copy"), "copy_theme_id": theme.id]) }
-                Divider()
-                Button("Delete theme", role: .destructive) { run("delete_presentation_theme", ["theme_id": theme.id]) }
-            }
-        } label: { DeskMenuLabel(title: "Manage themes", symbol: "square.stack.3d.up") }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-    }
-
-    private func uniqueName(_ base: String) -> String { store.unusedThemeName(base) }
-
     @ViewBuilder private func content(_ theme: PresentationTheme) -> some View {
-        EditorWritingField(name: "Theme name", value: theme.name) { name in
+        EditorWritingField(name: "Layout name", value: theme.name) { name in
             run("update_presentation_theme", ["theme_id": theme.id, "name": name])
         }.frame(maxWidth: 360, alignment: .leading)
         VStack(alignment: .leading, spacing: 12) {

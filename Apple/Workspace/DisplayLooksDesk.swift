@@ -106,8 +106,6 @@ private struct DisplayLookSettings: View {
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var chooser = DeskNavigation.shared.displayThemeChooser
 
-    private enum ThemeChoice: Hashable { case inherited, original, custom(String) }
-
     private var followsService: Binding<Bool> {
         Binding(get: { output.displayLook.followsService }, set: { change(["follows_service": $0]) })
     }
@@ -256,13 +254,7 @@ private struct DisplayLookSettings: View {
             VStack(spacing: 7) {
                 ForEach(ItemKind.allCases, id: \.rawValue) { kind in
                     LabeledContent(kind.rawValue.capitalized) {
-                        Picker(kind.rawValue.capitalized + " theme for " + output.name, selection: themeOverride(for: kind)) {
-                            Text("Use default theme").tag(ThemeChoice.inherited)
-                            Text("Use slide design").tag(ThemeChoice.original)
-                            ForEach(store.presentationThemes) { theme in
-                                Text(theme.name).tag(ThemeChoice.custom(theme.id))
-                            }
-                        }.pickerStyle(.menu).labelsHidden()
+                        overrideMenu(for: kind)
                     }
                 }
             }.padding(.top, 7)
@@ -279,21 +271,42 @@ private struct DisplayLookSettings: View {
         .accessibilityIdentifier("look-theme-overrides-" + output.id)
     }
 
-    private func themeOverride(for kind: ItemKind) -> Binding<ThemeChoice> {
-        Binding(get: {
-            guard let theme = output.displayLook.themeOverrides[kind.rawValue] else { return .inherited }
-            return theme.isEmpty ? .original : .custom(theme)
-        }, set: { choice in
+    private func overrideMenu(for kind: ItemKind) -> some View {
+        let selected = output.displayLook.themeOverrides[kind.rawValue]
+        let selectedName = selected.flatMap { id in store.presentationThemes.first { $0.id == id }?.name }
+            ?? (selected == nil ? "Use default theme" : "Use slide design")
+        return Menu {
+            choice("Use default theme", kind: kind, id: nil)
+            choice("Use slide design", kind: kind, id: "")
+            Divider()
+            ThemeGalleryMenus(store: store) { theme in
+                choice(theme.name, kind: kind, id: theme.id)
+            }
+        } label: {
+            Text(selectedName).lineLimit(1)
+        }
+        .accessibilityLabel(kind.rawValue.capitalized + " theme for " + output.name)
+        .accessibilityValue(selectedName)
+    }
+
+    private func choice(_ name: String, kind: ItemKind, id: String?) -> some View {
+        Button {
             var arguments: JSONRecord = ["output_id": output.id, "kind": kind.rawValue]
-            switch choice {
-            case .inherited: arguments["mode"] = "inherit"
-            case .original: arguments["mode"] = "original"
-            case .custom(let id):
+            switch id {
+            case nil: arguments["mode"] = "inherit"
+            case "": arguments["mode"] = "original"
+            case let id?:
                 arguments["mode"] = "theme"
                 arguments["theme_id"] = id
             }
             run("set_output_theme_override", arguments)
-        })
+        } label: {
+            if output.displayLook.themeOverrides[kind.rawValue] == id {
+                Label(name, systemImage: "checkmark").labelStyle(.titleAndIcon)
+            } else {
+                Text(name)
+            }
+        }
     }
 
     private func layerBinding(_ layer: LiveChannel) -> Binding<Bool> {

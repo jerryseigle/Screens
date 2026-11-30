@@ -2,7 +2,7 @@ import Foundation
 
 enum PresentationCommands {
     static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + transitionOverrideCommands
-        + presentationThemeCommands + serviceChannelCommands + slideTimingCommands
+        + presentationThemeCommands + themeGalleryCommands + serviceChannelCommands + slideTimingCommands
     static let named = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     static let itemID = CommandField("item_id", "string", "Stable presentation ID returned by get_service.")

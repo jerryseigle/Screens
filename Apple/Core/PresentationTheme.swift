@@ -6,6 +6,9 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     var name: String
     var elements: [SlideObject]
     var media: [MediaAsset] = []
+    // Layouts saved before galleries were introduced belong to General and keep their original IDs.
+    var galleryID: String?
+    var resolvedGalleryID: String { galleryID ?? PresentationThemeGallery.defaultID }
 
     static let starters: [PresentationTheme] = [
         PresentationTheme(id: "theme-centered", name: "Centered lyrics", elements: [
@@ -119,7 +122,9 @@ extension StudioSession {
     var availablePresentationThemes: [PresentationTheme] { presentationThemeLibrary ?? PresentationTheme.starters }
 
     var selectedPresentationTheme: PresentationTheme? {
-        availablePresentationThemes.first { $0.id == selectedThemeID } ?? availablePresentationThemes.first
+        guard let selectedThemeGalleryID else { return nil }
+        let layouts = presentationThemes(in: selectedThemeGalleryID)
+        return layouts.first { $0.id == selectedThemeID } ?? layouts.first
     }
 
     var selectedThemeElement: SlideObject? {
@@ -129,8 +134,18 @@ extension StudioSession {
 
     func validatePresentationThemes() throws {
         var themeIDs = Set<String>()
+        let galleries = availableThemeGalleries
+        let galleryIDs = Set(galleries.map(\.id))
+        guard galleryIDs.count == galleries.count, galleryIDs.contains(PresentationThemeGallery.defaultID) else {
+            throw StudioError("The theme library contains an invalid set of galleries.")
+        }
+        for gallery in galleries {
+            try StudioValidation.name(gallery.id, "Gallery ID")
+            try StudioValidation.name(gallery.name, "Gallery name")
+        }
         for theme in availablePresentationThemes {
             guard themeIDs.insert(theme.id).inserted else { throw StudioError("The theme library contains duplicate IDs.") }
+            guard galleryIDs.contains(theme.resolvedGalleryID) else { throw StudioError("A layout refers to a missing gallery.") }
             try theme.validate()
             for image in theme.media { try image.validateImage() }
         }

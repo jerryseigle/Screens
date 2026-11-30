@@ -54,7 +54,47 @@ struct PresentationThemeChecks {
         try check(!store.presentationThemes.contains { $0.id == id } && store.service == reopened.service,
                   "Deleting a theme changed a formatted slide.")
         try checkThemeArtwork(store)
-        print("Presentation theme creation, preview, formatting, undo, export, artwork and persistence passed.")
+        try checkGalleries(at: directory.appendingPathComponent("legacy-session.json"))
+        print("Theme galleries, migration, Look assignments, formatting, undo, export, artwork and persistence passed.")
+    }
+
+    @MainActor static func checkGalleries(at url: URL) throws {
+        let original = StudioStore(storageURL: url)
+        let layoutID = try original.perform("create_presentation_theme", ["name": "Sunday lower third", "copy_theme_id": "theme-lower-third"])["theme_id"] as! String
+        try original.perform("set_output_look", ["output_id": "stage", "theme_id": layoutID])
+        try original.perform("set_output_theme_override", ["output_id": "stage", "kind": "song", "mode": "theme", "theme_id": layoutID])
+        try original.perform("save_look_preset", ["name": "Sunday"])
+        // Reproduce the exact absence of the gallery fields in files written by earlier releases.
+        var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! JSONRecord
+        legacy.removeValue(forKey: "themeGalleryLibrary")
+        legacy.removeValue(forKey: "selectedThemeGalleryID")
+        legacy["presentationThemeLibrary"] = (legacy["presentationThemeLibrary"] as! [JSONRecord]).map { $0.filter { $0.key != "galleryID" } }
+        try JSONSerialization.data(withJSONObject: legacy).write(to: url)
+
+        let store = StudioStore(storageURL: url)
+        let general = PresentationThemeGallery.defaultID
+        try check(store.recoveryMessage == nil && store.presentationThemes(in: general).map(\.id) == original.presentationThemes.map(\.id),
+                  "Loading an older theme library should preserve all layout IDs in General.")
+        try store.perform("show_slide", ["output_id": "stage", "slide_id": store.selectedSlide!.id])
+        let outputs = store.outputs
+        let looks = store.lookPresets
+        let galleryID = try store.perform("create_theme_gallery", ["name": "Sunday Worship"])["gallery_id"] as! String
+        try check(store.selectedThemeGalleryID == galleryID && store.presentationThemes(in: galleryID).isEmpty, "A new gallery should open empty.")
+        try store.perform("move_presentation_theme", ["theme_id": layoutID, "gallery_id": galleryID])
+        try store.perform("rename_theme_gallery", ["gallery_id": galleryID, "name": "Weekend"])
+        try store.perform("move_theme_gallery", ["gallery_id": galleryID, "index": 0])
+        let filtered = try store.perform("list_presentation_themes", ["gallery_id": galleryID])["themes"] as! [JSONRecord]
+        try check(filtered.map { $0["theme_id"] as? String } == [layoutID] && filtered.first?["gallery_id"] as? String == galleryID,
+                  "Filtered browsing should report the moved layout and its gallery.")
+        try store.perform("open_theme_gallery")
+        try store.perform("select_presentation_theme", ["theme_id": layoutID])
+        try check(store.selectedThemeGalleryID == galleryID && store.selectedPresentationTheme?.id == layoutID, "Editing by layout ID should open its gallery.")
+        let reloaded = StudioStore(storageURL: url)
+        try check(reloaded.presentationThemeGalleries.first?.id == galleryID && reloaded.presentationThemeGalleries.first?.name == "Weekend"
+                  && reloaded.presentationThemes(in: galleryID).map(\.id) == [layoutID], "Gallery order, name or membership was lost on restart.")
+        try store.perform("delete_theme_gallery", ["gallery_id": galleryID])
+        try check(store.presentationThemes(in: general).contains { $0.id == layoutID } && store.outputs == outputs && store.lookPresets == looks,
+                  "Removing a gallery must preserve its layouts, live content and saved Looks.")
     }
 
     @MainActor static func checkThemeArtwork(_ store: StudioStore) throws {

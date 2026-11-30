@@ -61,9 +61,11 @@ On November 28, 2026, I opened **Screens → Edit Looks** in ProPresenter 21.4 (
 
 ### Themes in a slide's context menu
 
-On November 30, 2026, Jerry supplied a screenshot of a slide's context menu in ProPresenter 21.4. Its **Themes** item opened a submenu headed **Recents**. Each theme had a thumbnail of its layout, its name and an arrow to a further menu, which the screenshot left closed. Below the themes were a checked **Apply Media Actions with Theme Slide** option, **New Theme from Selection** and **New Theme…**. The toolbar's Theme button opens a similar pop-up. Its contents and ProPresenter's theme groups have not been inspected.
+On November 30, 2026, Jerry supplied a screenshot of a slide's context menu in ProPresenter 21.4. Its **Themes** item opened a submenu headed **Recents**. Each theme had a thumbnail, its name and an arrow to a further menu. Below the themes were a checked **Apply Media Actions with Theme Slide** option, **New Theme from Selection** and **New Theme…**.
 
-Screens follows the same route. A slide or service item's **Themes** submenu pictures each theme on that slide and applies the one chosen. **Edit Theme** opens a theme in the Themes workspace. **New Theme from This Slide** and **New Theme…** create one and open it there. Screens themes hold a single layout, so each row applies directly.
+I opened the toolbar’s **Theme** button in the installed ProPresenter 21.4 (build 352583705). Both named themes in the menu had a submenu containing a **Theme Slide** layout, **Edit Theme…** and **Delete Theme**. The parent menu offered **New Theme…** and showed **Apply Media Actions with Theme Slide** checked. I closed the menu after inspecting it without applying a layout.
+
+In Screens, a gallery holds named layouts. A slide or service item’s **Themes** menu groups the available layouts by gallery. The operator can also browse galleries from the theme editor and the per-display Looks workspace. Each display assignment identifies a specific layout, so moving it to another gallery preserves the assignment.
 
 ## What I verified in the compiled program
 

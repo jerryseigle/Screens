@@ -2,6 +2,28 @@ import XCTest
 
 final class OperatorWorkflowTests: XCTestCase {
     #if os(iOS)
+    func testThemeGalleryOpensItsLayoutsAndReturnsToOverview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--screens-ui-test"]
+        app.launch()
+
+        let more = app.buttons["workspace-options"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        app.buttons["Presentation themes…"].firstMatch.tap()
+        let general = app.buttons.matching(NSPredicate(format: "label == %@", "General")).firstMatch
+        XCTAssertTrue(general.waitForExistence(timeout: 5), app.debugDescription)
+        general.tap()
+        let lowerThird = app.buttons["Lower third"].firstMatch
+        XCTAssertTrue(lowerThird.waitForExistence(timeout: 5))
+        lowerThird.tap()
+        XCTAssertTrue(lowerThird.isSelected)
+        app.buttons["All galleries"].firstMatch.tap()
+        XCTAssertTrue(general.waitForExistence(timeout: 5))
+        XCTAssertFalse(lowerThird.exists)
+    }
+
     func testTrailingToolbarOrderAtDifferentWindowWidths() {
         continueAfterFailure = false
         let device = XCUIDevice.shared

@@ -238,6 +238,8 @@ struct StudioSession: Codable, Equatable {
     var selectedSlideID: String?
     var selectedOutputID: String?
     var presentationThemeLibrary: [PresentationTheme]?
+    var themeGalleryLibrary: [PresentationThemeGallery]?
+    var selectedThemeGalleryID: String?
     var selectedThemeID: String?
     var selectedThemeElementID: String?
     var themeEditorPreview: Bool?

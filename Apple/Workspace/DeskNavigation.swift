@@ -97,7 +97,7 @@ final class DeskNavigation: ObservableObject {
             else { expandedLookThemeOutputs.remove(id) }
             return state()
         }
-        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback.",
+        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. The Themes workspace starts at the gallery overview. Use open_theme_gallery to browse a gallery.",
                                  inputs: CommandField.structure(fields), outputSchema: viewState) { [self, weak store] args in
             guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
             let output = args["look_output_id"] as? String
@@ -105,6 +105,9 @@ final class DeskNavigation: ObservableObject {
                 guard view == .looks, store?.outputs.contains(where: { $0.id == output }) == true else {
                     throw StudioError("Choose the Looks workspace and an existing display.")
                 }
+            }
+            if view == .themes {
+                try store?.perform("open_theme_gallery")
             }
             open(view, lookOutputID: output)
             return state()

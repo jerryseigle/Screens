@@ -5,6 +5,7 @@ final class DisplayThemeChooserState: ObservableObject {
     struct Selection {
         let outputID: String
         var themeID: String?
+        var galleryID: String?
     }
 
     @Published private(set) var selection: Selection?
@@ -14,9 +15,10 @@ final class DisplayThemeChooserState: ObservableObject {
     func register(in store: StudioStore, navigation: DeskNavigation) {
         let output = PresentationCommands.outputID
         let candidate = CommandField("theme_id", "string", "Theme from list_presentation_themes. Omit for the original slide design.", required: false)
+        let gallery = CommandField("gallery_id", "string", "Gallery from list_theme_galleries. Omit for the gallery overview.", required: false)
         let result = CommandField.structure([
             CommandField("open", "boolean", "Whether a display theme chooser is open."),
-            CommandField("output_id", "string", "Display being configured.", required: false), candidate,
+            CommandField("output_id", "string", "Display being configured.", required: false), candidate, gallery,
             CommandField("slide_id", "string", "Selected slide used in the comparison.", required: false)
         ])
         let state = { [self, weak store] () -> JSONRecord in
@@ -25,6 +27,7 @@ final class DisplayThemeChooserState: ObservableObject {
             }
             var record: JSONRecord = ["open": true, "output_id": selection.outputID]
             record["theme_id"] = selection.themeID
+            record["gallery_id"] = store.presentationThemeGalleries.first { $0.id == selection.galleryID }?.id
             record["slide_id"] = store.selectedSlide?.id
             return record
         }
@@ -34,9 +37,9 @@ final class DisplayThemeChooserState: ObservableObject {
             }
             return selection
         }
-        store.registerNativeTool(name: "get_display_theme_chooser", description: "Read the display and candidate theme in the visual chooser. Use preview_presentation_theme to inspect a candidate on the selected slide.",
+        store.registerNativeTool(name: "get_display_theme_chooser", description: "Read the display, open gallery and candidate layout in the visual chooser. Use preview_presentation_theme to inspect a candidate on the selected slide.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
-        store.registerNativeTool(name: "open_display_theme_chooser", description: "Browse the original slide and theme thumbnails for one display. Opening starts with its current default theme and leaves playback unchanged.",
+        store.registerNativeTool(name: "open_display_theme_chooser", description: "Browse galleries and the original slide design for one display. The preview starts with its current default layout.",
                                  inputs: CommandField.structure([output]), outputSchema: result) { [self, weak store, weak navigation] args in
             guard let display = store?.outputs.first(where: { $0.id == args["output_id"] as? String }), let navigation else {
                 throw StudioError("Choose an existing display.")
@@ -47,12 +50,28 @@ final class DisplayThemeChooserState: ObservableObject {
             selection = Selection(outputID: display.id, themeID: display.displayLook.themeID)
             return state()
         }
+        store.registerNativeTool(name: "browse_display_theme_gallery", description: "Open a gallery of layouts in the display chooser or return to the gallery overview. Keeps the current preview and display assignment.",
+                                 inputs: CommandField.structure([output, gallery]), outputSchema: result) { [self, weak store] args in
+            var next = try current(args)
+            let id = args["gallery_id"] as? String
+            if let id, store?.presentationThemeGalleries.contains(where: { $0.id == id }) != true {
+                throw StudioError("Choose an available theme gallery.")
+            }
+            next.galleryID = id
+            selection = next
+            return state()
+        }
         store.registerNativeTool(name: "preview_display_theme_choice", description: "Highlight a default theme or the original design in the open chooser. Live content and display settings stay as they are.",
                                  inputs: CommandField.structure([output, candidate]), outputSchema: result) { [self, weak store] args in
             var next = try current(args)
             let id = args["theme_id"] as? String
-            if let id, store?.presentationThemes.contains(where: { $0.id == id }) != true {
-                throw StudioError("Choose an available theme.")
+            if let id {
+                guard let theme = store?.presentationThemes.first(where: { $0.id == id }) else {
+                    throw StudioError("Choose an available theme layout.")
+                }
+                next.galleryID = theme.resolvedGalleryID
+            } else {
+                next.galleryID = nil
             }
             next.themeID = id
             selection = next
@@ -90,9 +109,38 @@ struct DisplayThemeChooser: View {
                 Text([store.selectedItem?.title, slide.label].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Desk.secondary)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 230), spacing: 8)], alignment: .leading, spacing: 9) {
-                tile(theme: nil)
-                ForEach(store.presentationThemes) { theme in tile(theme: theme) }
+            if let gallery = store.presentationThemeGalleries.first(where: { $0.id == selection.galleryID }) {
+                HStack(spacing: 6) {
+                    Button { browse(nil) } label: {
+                        Label("Galleries", systemImage: "chevron.backward")
+                    }
+                    .buttonStyle(DeskControl())
+                    Text(gallery.name).font(Desk.font(size: 12, weight: .semibold)).lineLimit(2)
+                }
+                let layouts = store.presentationThemes(in: gallery.id)
+                if layouts.isEmpty {
+                    Text("No layouts in this gallery.").font(.caption).foregroundStyle(Desk.secondary)
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 9) {
+                        ForEach(layouts) { theme in tile(theme: theme) }
+                    }
+                }
+            } else {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 9) {
+                    tile(theme: nil)
+                    ForEach(store.presentationThemeGalleries) { gallery in
+                        let layouts = store.presentationThemes(in: gallery.id)
+                        Button { browse(gallery.id) } label: {
+                            ThemeGalleryCard(name: gallery.name, count: layouts.count) {
+                                if let first = layouts.first {
+                                    DisplayThemeArtwork(store: store, output: output, theme: first)
+                                }
+                            }
+                        }
+                        .buttonStyle(DeskTileButton())
+                        .accessibilityLabel("Open " + gallery.name + " gallery")
+                    }
+                }
             }
             if !output.displayLook.visibleLayers.contains(.slide) {
                 Text("The Slide layer is hidden on this display.").font(.caption).foregroundStyle(Desk.secondary)
@@ -101,7 +149,12 @@ struct DisplayThemeChooser: View {
                     .font(.caption).foregroundStyle(Desk.secondary)
             }
             HStack {
-                Spacer()
+                if let candidate = store.presentationThemes.first(where: { $0.id == selection.themeID }),
+                   candidate.resolvedGalleryID != selection.galleryID {
+                    Text(candidate.name).font(.caption).foregroundStyle(Desk.secondary).lineLimit(2)
+                        .accessibilityLabel("Previewing " + candidate.name)
+                }
+                Spacer(minLength: 0)
                 Button("Cancel") { run("close_display_theme_chooser", ["output_id": output.id]) }
                     .buttonStyle(DeskControl())
                 Button("Use theme") { run("apply_display_theme_choice", ["output_id": output.id]) }
@@ -109,9 +162,17 @@ struct DisplayThemeChooser: View {
                     .disabled(selection.themeID.map { id in !store.presentationThemes.contains { $0.id == id } } ?? false)
             }
         }
-        .padding(12)
-        .background(.black.opacity(0.22), in: Desk.rounded(10))
-        .overlay { Desk.rounded(10).strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
+        .deskCard(padding: 12)
+    }
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 98, maximum: 230), spacing: 8)]
+    }
+
+    private func browse(_ galleryID: String?) {
+        var args: JSONRecord = ["output_id": output.id]
+        args["gallery_id"] = galleryID
+        run("browse_display_theme_gallery", args)
     }
 
     private func tile(theme: PresentationTheme?) -> some View {
