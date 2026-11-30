@@ -1,22 +1,117 @@
 import SwiftUI
 
+/// The Themes submenu of a slide or presentation. Each theme is pictured on the slide it would format.
 struct ApplyThemeMenu: View {
     @ObservedObject var store: StudioStore
     let target: [String: String]
     let run: DeskRun
 
+    /// The slide used for the pictures: the slide itself, or the first slide of a presentation.
+    private var sample: StudioSlide? {
+        if let id = target["slide_id"] {
+            return store.service.items.lazy.flatMap(\.slides).first { $0.id == id }
+        }
+        return store.service.items.first { $0.id == target["item_id"] }?.slides.first
+    }
+
     var body: some View {
-        Menu("Apply theme") {
-            ForEach(store.presentationThemes) { theme in
-                Button(theme.name) {
-                    var fields = target
-                    fields["theme_id"] = theme.id
-                    run("apply_presentation_theme", fields)
+        let themes = store.presentationThemes
+        let sample = self.sample
+        Menu("Themes") {
+            Section(target["slide_id"] == nil ? "Apply to Every Slide" : "Apply to This Slide") {
+                ForEach(themes) { theme in
+                    Button {
+                        var fields = target
+                        fields["theme_id"] = theme.id
+                        run("apply_presentation_theme", fields)
+                    } label: {
+                        Label {
+                            Text(theme.name)
+                        } icon: {
+                            if let picture = ThemeMenuArtwork.picture(of: theme, on: sample, in: store) { picture }
+                            else { Image(systemName: "rectangle.dashed") }
+                        }
+                        // Mac menus leave out a label's picture unless asked for both.
+                        .labelStyle(.titleAndIcon)
+                    }
                 }
             }
             Divider()
-            Button("Edit themes…") { run("open_workspace_view", ["view": "themes"]) }
+            Menu("Edit Theme") {
+                ForEach(themes) { theme in
+                    Button(theme.name) { edit(theme.id) }
+                }
+            }.disabled(themes.isEmpty)
+            if let slideID = target["slide_id"] {
+                Button("New Theme from This Slide") {
+                    create(["name": store.unusedThemeName(sample?.label ?? "New theme"), "source_slide_id": slideID])
+                }
+            }
+            Button("New Theme…") { create(["name": store.unusedThemeName("New theme")]) }
         }
+    }
+
+    /// The Themes workspace opens on the theme so it can be named and adjusted.
+    private func edit(_ themeID: String) {
+        run("select_presentation_theme", ["theme_id": themeID])
+        run("open_workspace_view", ["view": "themes"])
+    }
+
+    private func create(_ fields: JSONRecord) {
+        do {
+            try store.perform("create_presentation_theme", fields)
+            try store.perform("open_workspace_view", ["view": "themes"])
+        } catch { ServiceFiles.shared.issue = error.localizedDescription }
+    }
+}
+
+/// Menus accept pictures, not live views, so each theme is drawn once and kept until it or the slide changes.
+@MainActor
+enum ThemeMenuArtwork {
+    private struct Entry {
+        let theme: PresentationTheme
+        let slide: StudioSlide?
+        let mediaID: String?
+        let picture: Image
+    }
+    private static var entries: [String: Entry] = [:]
+
+    static func picture(of theme: PresentationTheme, on slide: StudioSlide?, in store: StudioStore) -> Image? {
+        let media = slide.flatMap { store.media(for: $0) }
+        let key = theme.id + "|" + (slide?.id ?? "")
+        if let known = entries[key], known.theme == theme, known.slide == slide, known.mediaID == media?.id {
+            return known.picture
+        }
+        let size = CGSize(width: 112, height: 63)
+        let canvas = SlideCanvas(slide: theme.previewSlide(using: slide), media: media, showTransparency: true)
+            .environment(\.slideObjectMedia, theme.media + store.service.media)
+            // Draw photos and movie posters immediately instead of loading them after the menu is open.
+            .environment(\.capturesDeskMedia, true)
+            .frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: canvas)
+        renderer.scale = 2
+        #if os(macOS)
+        guard let drawn = renderer.nsImage else { return nil }
+        drawn.size = size
+        let picture = Image(nsImage: drawn)
+        #else
+        guard let drawn = renderer.uiImage else { return nil }
+        let picture = Image(uiImage: drawn)
+        #endif
+        if entries.count > 240 { entries.removeAll() }
+        entries[key] = Entry(theme: theme, slide: slide, mediaID: media?.id, picture: picture)
+        return picture
+    }
+}
+
+extension StudioStore {
+    /// A theme name that is not in the library yet, numbered when the suggestion is taken.
+    func unusedThemeName(_ base: String) -> String {
+        let existing = Set(presentationThemes.map(\.name))
+        var candidate = base
+        var number = 2
+        while existing.contains(candidate) { candidate = base + " " + String(number); number += 1 }
+        return candidate
     }
 }
 
@@ -85,16 +180,10 @@ struct PresentationThemeDesk: View {
                 Button("Delete theme", role: .destructive) { run("delete_presentation_theme", ["theme_id": theme.id]) }
             }
         } label: { DeskMenuLabel(title: "Manage themes", symbol: "square.stack.3d.up") }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
 
-    private func uniqueName(_ base: String) -> String {
-        let existing = Set(store.presentationThemes.map(\.name))
-        var candidate = base
-        var number = 2
-        while existing.contains(candidate) { candidate = base + " " + String(number); number += 1 }
-        return candidate
-    }
+    private func uniqueName(_ base: String) -> String { store.unusedThemeName(base) }
 
     @ViewBuilder private func content(_ theme: PresentationTheme) -> some View {
         EditorWritingField(name: "Theme name", value: theme.name) { name in

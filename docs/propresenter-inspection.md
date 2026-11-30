@@ -59,6 +59,12 @@ On November 28, 2026, I opened **Screens → Edit Looks** in ProPresenter 21.4 (
 
 **More → Theme Editor** opened a workspace with a theme-slide list, an object list and a canvas. The selected theme slide had a Text object. Its inspector offered a screen size, an optional background and a media action. Renewed Vision documents that assigning an alternate theme in a Look reformats that screen while preserving the presentation. Screens uses this separation for its screen previews, per-content theme choices and independent playback. [Themes in ProPresenter](https://support.renewedvision.com/hc/en-us/articles/11910559859603-Themes-in-ProPresenter) · [Audience Looks](https://support.renewedvision.com/hc/en-us/articles/360041407174-Using-Looks-to-Show-Different-Screen-Content-in-ProPresenter)
 
+### Themes in a slide's context menu
+
+On November 30, 2026, Jerry supplied a screenshot of a slide's context menu in ProPresenter 21.4. Its **Themes** item opened a submenu headed **Recents**. Each theme had a thumbnail of its layout, its name and an arrow to a further menu, which the screenshot left closed. Below the themes were a checked **Apply Media Actions with Theme Slide** option, **New Theme from Selection** and **New Theme…**. The toolbar's Theme button opens a similar pop-up. Its contents and ProPresenter's theme groups have not been inspected.
+
+Screens follows the same route. A slide or service item's **Themes** submenu pictures each theme on that slide and applies the one chosen. **Edit Theme** opens a theme in the Themes workspace. **New Theme from This Slide** and **New Theme…** create one and open it there. Screens themes hold a single layout, so each row applies directly.
+
 ## What I verified in the compiled program
 
 I compared the system and user Applications copies by relative path, SHA-256 digest for every regular file, and symbolic-link target. Both contained **1,374 regular files**, **288 subdirectories** and **18 symbolic links** with zero differences in those checks. The main executable’s SHA-256 digest was `3d9829bc522bcd1e807174c8a803029bfa09cb222a7e64a692c266113a11f0e8`. The package had 42 Mac executables and libraries, plus compiled interface and graphics resources. All 42 contained both Intel and Apple silicon code.
