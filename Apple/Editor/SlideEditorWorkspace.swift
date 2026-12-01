@@ -43,12 +43,8 @@ struct SlideEditorWorkspace: View {
                 let inspector = Binding(get: { state.page }, set: { setEditor(["inspector": $0.rawValue], slide: slide) })
                 let margin: CGFloat = compact ? 8 : 12
                 insertBar(slide, compact: compact).padding(.horizontal, margin)
-                StudioArtboard(slide: slide, media: store.media(for: slide), selection: selection,
-                               animationPreview: state.previewID, edit: { inspector.wrappedValue = .format },
-                               update: { id, fields in editObject(id, fields) },
-                               move: { id, dx, dy in
-                                   run("drag_editor_object", ["slide_id": slide.id, "object_id": id, "dx": dx, "dy": dy])
-                               })
+                StudioArtboard(slide: slide, media: store.media(for: slide), target: ["slide_id": slide.id], selection: selection,
+                               animationPreview: state.previewID, edit: { inspector.wrappedValue = .format }, run: run)
                     .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
                 filmstrip(item, slide: slide, compact: compact).padding(.horizontal, margin)
@@ -242,10 +238,6 @@ struct SlideEditorWorkspace: View {
 
     private func setEditor(_ fields: JSONRecord, slide: StudioSlide) {
         run("set_slide_editor", fields.merging(["slide_id": slide.id]) { _, id in id })
-    }
-
-    private func editObject(_ id: String, _ fields: JSONRecord) {
-        run("edit_slide_object", fields.merging(["object_id": id]) { _, incoming in incoming })
     }
 
     private func run(_ command: String, _ fields: JSONRecord) {

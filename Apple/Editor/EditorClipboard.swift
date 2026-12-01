@@ -105,6 +105,14 @@ extension View {
 
 #if os(macOS)
 struct EditorSlideCommands: Commands {
+    enum CanvasMenuTitle: String, CaseIterable {
+        case grid = "Show Grid"
+        case snap = "Snap to Grid"
+        case guides = "Show Alignment Guides"
+        case centers = "Line Up Centers"
+        case edges = "Line Up Edges"
+    }
+
     @ObservedObject var store: StudioStore
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var canvas = EditorCanvasOptions.shared
@@ -113,10 +121,14 @@ struct EditorSlideCommands: Commands {
         CommandGroup(after: .pasteboard) {
             if navigation.destination == .edit || navigation.destination == .themes {
                 Divider()
-                Toggle("Show Grid", isOn: Binding(get: { canvas.showsGrid }, set: { execute("set_editor_canvas", ["show_grid": $0]) }))
+                Toggle(CanvasMenuTitle.grid.rawValue, isOn: Binding(get: { canvas.showsGrid }, set: { execute("set_editor_canvas", ["show_grid": $0]) }))
                     .keyboardShortcut("'", modifiers: .command)
-                Toggle("Snap to Grid and Center", isOn: Binding(get: { canvas.snaps }, set: { execute("set_editor_canvas", ["snap": $0]) }))
-                Toggle("Show Center Guides", isOn: Binding(get: { canvas.showsGuides }, set: { execute("set_editor_canvas", ["show_guides": $0]) }))
+                Toggle(CanvasMenuTitle.snap.rawValue, isOn: Binding(get: { canvas.snaps }, set: { execute("set_editor_canvas", ["snap": $0]) }))
+                Toggle(CanvasMenuTitle.guides.rawValue, isOn: Binding(get: { canvas.showsGuides }, set: { execute("set_editor_canvas", ["show_guides": $0]) }))
+                Toggle(CanvasMenuTitle.centers.rawValue, isOn: Binding(get: { canvas.centerGuides }, set: { execute("set_editor_canvas", ["center_guides": $0]) }))
+                    .disabled(!canvas.showsGuides)
+                Toggle(CanvasMenuTitle.edges.rawValue, isOn: Binding(get: { canvas.edgeGuides }, set: { execute("set_editor_canvas", ["edge_guides": $0]) }))
+                    .disabled(!canvas.showsGuides)
             }
             if navigation.destination == .edit {
                 Divider()

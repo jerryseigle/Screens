@@ -17,6 +17,7 @@ enum Desk {
     static var selected: Color { OperatorAppearance.shared.color(.selected) }
     static var live: Color { OperatorAppearance.shared.color(.live) }
     static var next: Color { OperatorAppearance.shared.color(.next) }
+    static var guide: Color { OperatorAppearance.shared.color(.guide) }
 
     /// Label color that stays legible on a fill of the given appearance tone.
     static func label(on tone: OperatorAppearance.Tone) -> Color {

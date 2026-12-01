@@ -175,8 +175,8 @@ extension OperatorInterface {
             })
             appendMenu(menu, path: "Open menu")
         }
-        let editTitles: Set<String> = ["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide",
-                                       "Show Grid", "Snap to Grid and Center", "Show Center Guides"]
+        let editTitles = Set(["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide"])
+            .union(EditorSlideCommands.CanvasMenuTitle.allCases.map(\.rawValue))
         for item in NSApp.mainMenu?.items ?? [] {
             guard let menu = item.submenu else { continue }
             if ["Presentation", "Displays", "Live"].contains(item.title) { appendMenu(menu, path: item.title) }

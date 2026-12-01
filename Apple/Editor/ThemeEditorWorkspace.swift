@@ -256,13 +256,9 @@ struct ThemeEditorWorkspace: View {
     }
 
     private func artboard(_ theme: PresentationTheme) -> some View {
-        StudioArtboard(slide: theme.editorSlide, media: nil, selection: Binding(get: { store.selectedThemeElement?.id }, set: {
+        StudioArtboard(slide: theme.editorSlide, media: nil, target: ["theme_id": theme.id], selection: Binding(get: { store.selectedThemeElement?.id }, set: {
             if let id = $0 { select(theme.id, element: id) }
-        }), animationPreview: nil, edit: {}, update: { id, fields in
-            if let element = theme.elements.first(where: { $0.id == id }) { edit(theme, element, fields) }
-        }, move: { id, dx, dy in
-            run("drag_editor_object", ["theme_id": theme.id, "object_id": id, "dx": dx, "dy": dy])
-        })
+        }), animationPreview: nil, edit: {}, run: run)
     }
 
     /// The selected object's place on a 1920 × 1080 canvas, and the switch between layout and preview.
@@ -296,8 +292,8 @@ struct ThemeEditorWorkspace: View {
             }
             HStack(spacing: 0) {
                 canvasToggle("grid", "Show grid", canvas.showsGrid) { run("set_editor_canvas", ["show_grid": !canvas.showsGrid]) }
-                canvasToggle("dot.squareshape.split.2x2", "Snap to grid and center", canvas.snaps) { run("set_editor_canvas", ["snap": !canvas.snaps]) }
-                canvasToggle("plus.viewfinder", "Show center guides", canvas.showsGuides) { run("set_editor_canvas", ["show_guides": !canvas.showsGuides]) }
+                canvasToggle("dot.squareshape.split.2x2", "Snap to grid", canvas.snaps) { run("set_editor_canvas", ["snap": !canvas.snaps]) }
+                guidesMenu
             }
             HStack(spacing: 2) {
                 DeskTab(title: "Layout", active: !store.themeEditorPreview, identifier: "theme-canvas-layout") {
@@ -470,6 +466,26 @@ struct ThemeEditorWorkspace: View {
             } label: { Text(current).lineLimit(1) }
             .fixedSize().deskIcon("Media action")
         }
+    }
+
+    /// Alignment guide options, like the guide options in ProPresenter's editor status bar. Each one is also in the Edit menu.
+    private var guidesMenu: some View {
+        Menu {
+            Toggle("Show Alignment Guides", isOn: canvasSetting("show_guides", canvas.showsGuides))
+            Divider()
+            Toggle("Line Up Centers", isOn: canvasSetting("center_guides", canvas.centerGuides)).disabled(!canvas.showsGuides)
+            Toggle("Line Up Edges", isOn: canvasSetting("edge_guides", canvas.edgeGuides)).disabled(!canvas.showsGuides)
+        } label: {
+            Image(systemName: "plus.viewfinder")
+        }
+        .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(DeskIconButton(size: 26, active: canvas.showsGuides))
+        .deskIcon("Alignment guides. Hold Command while dragging to place an object freely.")
+        .accessibilityAddTraits(canvas.showsGuides ? .isSelected : [])
+    }
+
+    private func canvasSetting(_ name: String, _ value: Bool) -> Binding<Bool> {
+        Binding(get: { value }, set: { run("set_editor_canvas", [name: $0]) })
     }
 
     private func canvasToggle(_ symbol: String, _ title: String, _ on: Bool, action: @escaping () -> Void) -> some View {

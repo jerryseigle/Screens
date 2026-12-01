@@ -67,7 +67,7 @@ struct VerifyConnection {
         precondition(asyncResult?["completed"] as? Bool == true)
         #if canImport(Screens)
         try await verifyOperatorControls(store, endpoint: endpoint)
-        try await verifyThemeAndMediaControls(store, endpoint: endpoint)
+        try await verifyThemeAndMediaControls(store, endpoint: endpoint, catalog: list!)
         #endif
         let shutdownRequest = ["id": 4, "method": "tools/call", "params": ["name": "test_revoke"]] as [String: Any]
         let closing = try await Task.detached {
@@ -80,7 +80,7 @@ struct VerifyConnection {
 
     #if canImport(Screens)
     @MainActor
-    private static func verifyThemeAndMediaControls(_ store: StudioStore, endpoint: String) async throws {
+    private static func verifyThemeAndMediaControls(_ store: StudioStore, endpoint: String, catalog: [JSONRecord]) async throws {
         func call(_ name: String, _ arguments: JSONRecord = [:]) async throws -> JSONRecord {
             let messages: [JSONRecord] = Array(legacyRequests[1...2]) + [
                 ["id": 3, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
@@ -109,6 +109,7 @@ struct VerifyConnection {
         let moved = try await call("drag_editor_object", ["slide_id": slide.id, "object_id": object.id,
                                                           "dx": 0.503 - object.x, "dy": 0.503 - object.y])
         precondition(moved["x"] as? Double == 0.5 && store.selectedSlide?.objects.first?.y == 0.5)
+        try await verifyEditorGestures(itemID: store.selectedItem!.id, catalog: catalog, call: call)
         precondition(store.outputs == outputsBeforeEditing, "Editing a theme or draft must preserve live outputs.")
 
         let media = try await call("get_media_browser")
@@ -116,6 +117,86 @@ struct VerifyConnection {
         let played = try await call("play_browser_media", ["entry_id": entries.first!["id"]!])
         precondition(played["target_output_ids"] as? [String] == media["target_output_ids"] as? [String])
         print("Passed MCP discovery, theme application, snapped editing and scoped Media playback.")
+    }
+
+    @MainActor
+    private static func verifyEditorGestures(itemID: String, catalog: [JSONRecord],
+                                             call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        func inputs(_ name: String) -> JSONRecord {
+            let tool = catalog.first { $0["name"] as? String == name }
+            let schema = tool?["inputSchema"] as? JSONRecord
+            return schema?["properties"] as? JSONRecord ?? [:]
+        }
+        let moveInputs = inputs("drag_editor_object"), resizeInputs = inputs("resize_editor_object")
+        precondition(moveInputs["constrain_axis"] != nil && moveInputs["preview_only"] != nil && resizeInputs["preview_only"] != nil)
+        let handles = (resizeInputs["handle"] as? JSONRecord)?["enum"] as? [String] ?? []
+        precondition(Set(handles) == Set(["top_left", "top", "top_right", "right", "bottom_right", "bottom", "bottom_left", "left"]))
+
+        let slide = try await call("add_slide", ["item_id": itemID, "label": "Canvas commands"])
+        let slideID = slide["slide_id"] as! String
+        let shape = try await call("insert_slide_object", ["slide_id": slideID, "kind": "rectangle",
+                                                           "x": 0.25, "y": 0.495, "width": 0.2, "height": 0.12])
+        let objectID = shape["object_id"] as! String
+        func readShape() async throws -> JSONRecord {
+            let response = try await call("get_service", [:])
+            let items = (response["service"] as! JSONRecord)["items"] as! [JSONRecord]
+            let slides = items.flatMap { $0["slides"] as! [JSONRecord] }
+            let objects = slides.first { $0["id"] as? String == slideID }!["objects"] as! [JSONRecord]
+            return objects.first { $0["id"] as? String == objectID }!
+        }
+        func check(_ record: JSONRecord, _ field: String, _ expected: Double) {
+            guard let actual = record[field] as? Double else { preconditionFailure("Missing numeric " + field) }
+            precondition(abs(actual - expected) < 1e-9, "\(field) was \(actual), expected \(expected)")
+        }
+        func checkVerticalGuide(_ record: JSONRecord, position: Double) {
+            let guides = record["guides"] as! [JSONRecord]
+            let guide = guides.first { $0["orientation"] as? String == "vertical" && $0["slide"] as? Bool == true }!
+            check(guide, "position", position)
+            check(guide, "start", 0)
+            check(guide, "end", 1)
+        }
+        _ = try await call("set_editor_canvas", ["snap": false, "show_guides": true, "center_guides": true, "edge_guides": true])
+        // Horizontal travel is greater in pixels. The locked Y coordinate starts within snapping distance of center.
+        var drag: JSONRecord = ["slide_id": slideID, "object_id": objectID, "dx": 0.247, "dy": 0.27,
+                                "constrain_axis": true, "preview_only": true]
+        let predictedMove = try await call("drag_editor_object", drag)
+        checkVerticalGuide(predictedMove, position: 0.5)
+        check(predictedMove, "x", 0.5)
+        check(predictedMove, "y", 0.495)
+        check(try await readShape(), "x", 0.25)
+        drag["preview_only"] = false
+        let moved = try await call("drag_editor_object", drag)
+        checkVerticalGuide(moved, position: 0.5)
+        let movedShape = try await readShape()
+        check(movedShape, "x", 0.5)
+        check(movedShape, "y", 0.495)
+
+        // Drag the left handle almost to the slide edge. The right side stays at 0.6.
+        var resize: JSONRecord = ["slide_id": slideID, "object_id": objectID, "handle": "left",
+                                  "dx": -0.397, "dy": 0, "preview_only": true]
+        let predictedResize = try await call("resize_editor_object", resize)
+        checkVerticalGuide(predictedResize, position: 0)
+        check(predictedResize, "x", 0.3)
+        check(predictedResize, "width", 0.6)
+        check(try await readShape(), "width", 0.2)
+        resize["preview_only"] = false
+        let resized = try await call("resize_editor_object", resize)
+        checkVerticalGuide(resized, position: 0)
+        let resizedShape = try await readShape()
+        check(resizedShape, "x", 0.3)
+        check(resizedShape, "width", 0.6)
+        check(resizedShape, "height", 0.12)
+        let bounds = try await call("get_editor_object_geometry", ["slide_id": slideID, "object_id": objectID])
+        check(bounds, "width", 0.6)
+        check(bounds, "height", 0.12)
+        precondition(bounds["natural_height"] as? Bool == false && Set(bounds["resize_handles"] as! [String]) == Set(handles))
+        let line = try await call("insert_slide_object", ["slide_id": slideID, "kind": "line"])
+        let lineBounds = try await call("get_editor_object_geometry", ["slide_id": slideID, "object_id": line["object_id"]!])
+        precondition(Set(lineBounds["resize_handles"] as! [String]) == Set(["left", "right"]))
+        let text = try await call("add_text", ["slide_id": slideID, "text": "First line\nSecond line"])
+        let textBounds = try await call("get_editor_object_geometry", ["slide_id": slideID, "object_id": text["object_id"]!])
+        precondition(textBounds["natural_height"] as? Bool == true && (textBounds["height"] as! Double) > 0)
+        print("Passed MCP canvas gesture discovery, constrained dragging, handle resizing, guide spans and preview readback.")
     }
 
     @MainActor

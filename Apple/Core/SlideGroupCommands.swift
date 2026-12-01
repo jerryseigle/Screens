@@ -11,6 +11,14 @@ extension StudioSlide {
         return objects.indices.filter { ids.contains(objects[$0].id) || objects[$0].groupID.map(groups.contains) == true }
     }
 
+    func movableIndices(_ objectIDs: [String], includeGroups: Bool) throws -> [Int] {
+        let indices = try indicesForSelection(objectIDs, includeGroups: includeGroups)
+        guard !indices.contains(where: { objects[$0].isLocked }) else {
+            throw StudioError("A selected object is locked. Unlock it before moving it.")
+        }
+        return indices
+    }
+
     func constrainedMove(_ indices: [Int], dx: Double, dy: Double) -> (x: Double, y: Double) {
         let members = indices.map { objects[$0] }
         let xs = members.map(\.x), ys = members.map(\.y)
@@ -49,10 +57,7 @@ extension PresentationCommands {
                           result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
             var slide = state.session.service.items[p.item].slides[p.slide]
-            let indices = try slide.indicesForSelection(args.raw["object_ids"] as? [String] ?? [], includeGroups: true)
-            if indices.contains(where: { slide.objects[$0].isLocked }) {
-                throw StudioError("A selected object is locked. Unlock it before moving it.")
-            }
+            let indices = try slide.movableIndices(args.raw["object_ids"] as? [String] ?? [], includeGroups: true)
             let shift = slide.constrainedMove(indices, dx: args.number("dx", default: 0), dy: args.number("dy", default: 0))
             for index in indices {
                 slide.objects[index].x += shift.x

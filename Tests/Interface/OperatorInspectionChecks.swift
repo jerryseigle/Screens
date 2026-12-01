@@ -26,6 +26,18 @@ struct OperatorInspectionChecks {
         header.submenu = presentation
         menuBar.addItem(header)
         presentation.addItem(withTitle: "Review example", action: #selector(MenuTarget.inspectExample(_:)), keyEquivalent: "").target = menuTarget
+        let edit = NSMenu(title: "Edit")
+        let editHeader = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editHeader.submenu = edit
+        menuBar.addItem(editHeader)
+        edit.autoenablesItems = false
+        let canvasOptions = ["Show Grid", "Snap to Grid", "Show Alignment Guides", "Line Up Centers", "Line Up Edges"]
+        for title in canvasOptions {
+            let item = edit.addItem(withTitle: title, action: #selector(MenuTarget.inspectExample(_:)), keyEquivalent: "")
+            item.target = menuTarget
+            item.state = title == "Show Grid" ? .on : .off
+            item.isEnabled = !["Line Up Centers", "Line Up Edges"].contains(title)
+        }
         app.mainMenu = menuBar
         var done = false
         let view = VStack {
@@ -36,7 +48,7 @@ struct OperatorInspectionChecks {
             Button("Cancel") { fatalError("A disabled navigation action ran.") }.disabled(true)
             ScrollView { VStack { ForEach(0..<100) { n in Text("Example \(n)") } } }
         }
-        .background { OperatorWindowAnchor().accessibilityHidden(true) }
+        .background { OperatorWindowAnchor(layout: .wide).accessibilityHidden(true) }
         .environment(\.accessibilityEnabled, true)
         window.contentView = NSHostingView(rootView: view)
         window.orderBack(nil)
@@ -49,6 +61,18 @@ struct OperatorInspectionChecks {
         try require(!encoded.contains(hidden) && !encoded.contains(editable), "The control snapshot included editable text.")
         try require(state["width"] as? CGFloat == 1024 && state["height"] as? CGFloat == 650, "Window size was inaccurate.")
         let controls = state["controls"] as! [JSONRecord]
+        for title in canvasOptions {
+            let option = controls.first { $0["label"] as? String == "Edit › " + title }
+            let enabled = !["Line Up Centers", "Line Up Edges"].contains(title)
+            try require(option?["enabled"] as? Bool == enabled && option?["selected"] as? Bool == (title == "Show Grid"),
+                        "Missing or incorrect Edit menu state for " + title)
+            try require((option?["action_id"] != nil) == enabled, "Incorrect Edit menu action availability for " + title)
+        }
+        guard let guide = controls.first(where: { $0["label"] as? String == "Edit › Show Alignment Guides" }),
+              let guideID = guide["action_id"] as? String else { throw StudioError("Missing alignment guide action.") }
+        _ = try store.perform("activate_operator_control", ["action_id": guideID, "action": "select_menu_item"])
+        try require(menuTarget.ran, "The alignment guide menu action did not run.")
+        menuTarget.ran = false
         try require(controls.contains(where: { $0["value"] as? String == "Display ready" }), "Missing native SwiftUI status text.")
         try require(controls.contains(where: { $0["label"] as? String == "Cancel" && $0["enabled"] as? Bool == false && $0["action_id"] == nil }), "Disabled controls must remain disabled.")
         let finish = controls.first { $0["label"] as? String == "Done" }

@@ -6,6 +6,23 @@ struct LinkedTextSource: Equatable {
     var presentationTitle: String?
     var serviceTitle: String?
     var songCredits: String?
+
+    func words(for object: SlideObject, at date: Date = .now) -> String {
+        let link = object.styling.choice("linked_text", LinkedText.none)
+        switch link {
+        case .none: return object.text
+        case .slideLabel: return slideLabel ?? object.text
+        case .presentationTitle: return presentationTitle ?? object.text
+        case .serviceTitle: return serviceTitle ?? object.text
+        case .songCredits: return songCredits ?? object.text
+        case .time: return date.formatted(date: .omitted, time: .shortened)
+        case .timeSeconds: return date.formatted(date: .omitted, time: .standard)
+        case .time24: return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        case .date: return date.formatted(date: .abbreviated, time: .omitted)
+        case .dateLong: return date.formatted(date: .complete, time: .omitted)
+        case .weekday: return date.formatted(.dateTime.weekday(.wide))
+        }
+    }
 }
 
 private struct LinkedTextSourceKey: EnvironmentKey { static let defaultValue = LinkedTextSource() }
@@ -25,6 +42,17 @@ struct SlideObjectArtwork: View {
 
     private var style: ObjectStyle { object.styling }
     private var scale: CGFloat { size.width / 1920 }
+
+    /// Ask the same text layout that draws the slide for its size in canvas pixels.
+    /// Reading the layout size does not allocate or draw a slide-sized image.
+    @MainActor static func naturalTextHeight(of object: SlideObject, words: String) -> CGFloat {
+        let size = CGSize(width: CanvasAlignment.width, height: CanvasAlignment.height)
+        let text = StyledSlideText(object: object, size: size, fitsLyricPreview: false)
+        let renderer = ImageRenderer(content: text.box(words: words))
+        var height: CGFloat = 0
+        renderer.render { size, _ in height = size.height }
+        return max(10, height)
+    }
 
     var body: some View {
         let feather = CGFloat(style.number("feather") ?? 0) * scale
@@ -216,35 +244,13 @@ private struct StyledSlideText: View {
 
     var body: some View {
         if link.isClock {
-            TimelineView(.periodic(from: .now, by: 1)) { context in box(words: Self.clock(link, at: context.date)) }
+            TimelineView(.periodic(from: .now, by: 1)) { context in box(words: source.words(for: object, at: context.date)) }
         } else {
-            box(words: linkedWords ?? object.text)
+            box(words: source.words(for: object))
         }
     }
 
-    private var linkedWords: String? {
-        switch link {
-        case .slideLabel: source.slideLabel
-        case .presentationTitle: source.presentationTitle
-        case .serviceTitle: source.serviceTitle
-        case .songCredits: source.songCredits
-        default: nil
-        }
-    }
-
-    static func clock(_ link: LinkedText, at date: Date) -> String {
-        switch link {
-        case .time: date.formatted(date: .omitted, time: .shortened)
-        case .timeSeconds: date.formatted(date: .omitted, time: .standard)
-        case .time24: date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-        case .date: date.formatted(date: .abbreviated, time: .omitted)
-        case .dateLong: date.formatted(date: .complete, time: .omitted)
-        case .weekday: date.formatted(.dateTime.weekday(.wide))
-        default: ""
-        }
-    }
-
-    @ViewBuilder private func box(words: String) -> some View {
+    @ViewBuilder fileprivate func box(words: String) -> some View {
         let width = size.width * object.boxWidth
         let scaling = style.choice("scaling", TextScaling.none)
         let fixedHeight: CGFloat? = scaling == .container ? nil

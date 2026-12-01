@@ -59,6 +59,7 @@ struct WorkspaceCommandChecks {
         try checked("submit_operator_form", ["location": "workspace"])
         precondition(store.outputs.first(where: { $0.id == "main" })?.name == "Fixture display")
         let originalCanvas = try checked("get_editor_canvas")
+        try checkOffscreenTextResize()
         let canvas = try checked("set_editor_canvas", ["show_grid": true, "snap": true, "grid_size": 120])
         precondition(canvas["show_grid"] as? Bool == true && canvas["grid_size"] as? Double == 120)
         precondition(EditorCanvasOptions.shared.snapped(0.503, along: 1920) == 0.5 && EditorCanvasOptions.shared.snapped(0.124, along: 1920) == 0.125)
@@ -74,6 +75,39 @@ struct WorkspaceCommandChecks {
         try checked("edit_theme_element", ["theme_id": dragLayout.id, "element_id": dragSlot.id, "x": dragSlot.x, "y": dragSlot.y])
         expectError("drag_editor_object", ["slide_id": draggedSlide.id, "theme_id": dragLayout.id, "object_id": draggedObject.id, "dx": 0, "dy": 0])
         expectError("set_editor_canvas", ["grid_size": 2])
+        let guideSettings = try checked("set_editor_canvas", ["show_guides": true, "center_guides": false, "edge_guides": true, "snap": false])
+        precondition(guideSettings["center_guides"] as? Bool == false && guideSettings["edge_guides"] as? Bool == true
+                     && EditorCanvasOptions.shared.guideOptions() == CanvasGuideOptions(centers: false, edges: true))
+        try checked("set_editor_canvas", ["center_guides": true])
+
+        // A handle resize keeps the opposite side, on slides and layouts, and reports the guides it reached.
+        let box = try checked("insert_slide_object", ["slide_id": draggedSlide.id, "kind": "rectangle", "x": 0.3, "y": 0.4, "width": 0.2, "height": 0.2])["object_id"] as! String
+        let widened = try checked("resize_editor_object", ["slide_id": draggedSlide.id, "object_id": box, "handle": "right", "dx": 0.05, "dy": 0.3, "snap": false])
+        let resizedBox = store.selectedSlide!.objects.first { $0.id == box }!
+        precondition(abs(resizedBox.boxWidth - 0.25) < 1e-9 && abs((resizedBox.x - resizedBox.boxWidth / 2) - 0.2) < 1e-9 && resizedBox.boxHeight == 0.2)
+        precondition(widened["width"] as? Double == resizedBox.boxWidth && (widened["guides"] as? [JSONRecord])?.isEmpty == true)
+        try checked("resize_editor_object", ["slide_id": draggedSlide.id, "object_id": box, "handle": "top_left", "dx": -0.05, "dy": 0, "keep_proportions": true, "snap": false])
+        let grown = store.selectedSlide!.objects.first { $0.id == box }!
+        precondition(abs((grown.x + grown.boxWidth / 2) - 0.45) < 1e-9 && abs((grown.y + grown.boxHeight / 2) - 0.5) < 1e-9
+                      && abs(grown.boxWidth * 1920 / (grown.boxHeight * 1080) - 0.25 * 1920 / (0.2 * 1080)) < 1e-6)
+        // The left edge snaps to the slide's center line when it comes within reach.
+        let toCenter = try checked("resize_editor_object", ["slide_id": draggedSlide.id, "object_id": box, "handle": "right",
+                                                            "dx": 0.5 - (grown.x + grown.boxWidth / 2) - 0.004, "dy": 0])
+        let centeredEdge = store.selectedSlide!.objects.first { $0.id == box }!
+        precondition(abs((centeredEdge.x + centeredEdge.boxWidth / 2) - 0.5) < 1e-9)
+        precondition((toCenter["guides"] as! [JSONRecord]).contains { $0["orientation"] as? String == "vertical" && $0["slide"] as? Bool == true })
+        try checked("edit_slide_object", ["object_id": box, "locked": true])
+        expectError("resize_editor_object", ["slide_id": draggedSlide.id, "object_id": box, "handle": "left", "dx": 0.1, "dy": 0])
+        expectError("resize_editor_object", ["slide_id": draggedSlide.id, "object_id": box, "handle": "middle", "dx": 0.1, "dy": 0])
+        try checked("delete_slide_object", ["object_id": box])
+        let band = store.presentationThemes.first { $0.id == "theme-lower-third" }!.elements.first { $0.id == "lower-third-band" }!
+        try checked("resize_editor_object", ["theme_id": "theme-lower-third", "object_id": band.id, "handle": "top", "dx": 0, "dy": -0.04, "snap": false])
+        let taller = store.presentationThemes.first { $0.id == "theme-lower-third" }!.elements.first { $0.id == band.id }!
+        precondition(abs(taller.boxHeight - 0.28) < 1e-9 && abs((taller.y + taller.boxHeight / 2) - (band.y + band.boxHeight / 2)) < 1e-9)
+        try checked("edit_theme_element", ["theme_id": "theme-lower-third", "element_id": band.id, "x": band.x, "y": band.y, "width": band.boxWidth, "height": band.boxHeight])
+        let freeDrag = try checked("drag_editor_object", ["slide_id": draggedSlide.id, "object_id": draggedObject.id, "dx": 0.001, "dy": 0, "snap": false])
+        precondition(abs((freeDrag["x"] as! Double) - (draggedObject.x + 0.001)) < 1e-9 && (freeDrag["guides"] as? [JSONRecord])?.isEmpty == true)
+        try checked("undo")
         try checked("set_editor_canvas", originalCanvas)
         let layout = store.presentationThemes.first { $0.id == "theme-lower-third" }!
         let beforeApply = store.selectedItem!
@@ -235,5 +269,37 @@ struct WorkspaceCommandChecks {
         precondition(store.selectedOutput?.live?.slide.id == "vision-2" && store.servicePlaybackSlideID == "vision-1")
         expectDestination(try checked("set_playback_scope", ["scope": "service"]), "service", "No Following Displays", [])
         print("Operator form, removal, panel, live draft, transition, broadcast, picker and playback destination checks passed.")
+    }
+
+    /// A captured theme reuses its source object's ID, but replaces the words with a short slot label.
+    @MainActor private static func checkOffscreenTextResize() throws {
+        let store = StudioStore(storageURL: nil)
+        EditorCanvasOptions.shared.register(in: store)
+        let slide = store.selectedSlide!
+        let words = "One line\nTwo lines\nThree lines\nFour lines"
+        let added = try store.perform("insert_slide_object", ["slide_id": slide.id, "kind": "text", "text": words, "font_size": 56])
+        let id = added["object_id"] as! String
+        let layout = try store.perform("create_presentation_theme", ["name": "Text bounds", "source_slide_id": slide.id])
+        let resize: JSONRecord = ["object_id": id, "handle": "bottom", "dx": 0, "dy": 0.05, "snap": false]
+        let slideSize = try store.perform("resize_editor_object", resize.merging(["slide_id": slide.id]) { _, new in new })
+        let themeSize = try store.perform("resize_editor_object", resize.merging(["theme_id": layout["theme_id"]!]) { _, new in new })
+        let slideHeight = slideSize["height"] as! Double
+        let themeHeight = themeSize["height"] as! Double
+        precondition(slideHeight > themeHeight + 0.09, "Natural text should resize from its rendered height even before opening an editor.")
+        var linked = SlideObject(id: id, text: "One line", fontSize: 56, width: 0.8)
+        var style = ObjectStyle()
+        style.set("linked_text", .text("slide_label"))
+        linked.style = style
+        let canvas = EditorCanvasOptions.shared
+        let first = canvas.naturalHeight(of: linked, in: slide.id, source: LinkedTextSource(slideLabel: "Short"))!
+        let second = canvas.naturalHeight(of: linked, in: slide.id, source: LinkedTextSource(slideLabel: words))!
+        precondition(second > first * 2, "Changing linked text should refresh the measured height of the same object.")
+        try store.perform("edit_slide_object", ["object_id": id, "height": 0.85, "scaling": "container"])
+        let side = try store.perform("resize_editor_object", ["slide_id": slide.id, "object_id": id, "handle": "right",
+                                                              "dx": -0.05, "dy": 0, "snap": false])
+        precondition(side["width"] != nil && store.selectedSlide?.objects.first(where: { $0.id == id })?.styling.text("scaling") == "container")
+        let fixed = try store.perform("resize_editor_object", resize.merging(["slide_id": slide.id]) { _, new in new })
+        precondition(abs((fixed["height"] as! Double) - slideHeight) < 0.01)
+        precondition(store.selectedSlide?.objects.first(where: { $0.id == id })?.styling.text("scaling") == "none")
     }
 }

@@ -46,6 +46,8 @@ final class OperatorAppearance {
     enum Tone: String, CaseIterable {
         case canvas, panel, header, inset, edge, primary, secondary, quiet, accent, selected, live, next
         case checkerDark = "checker_dark", checkerLight = "checker_light"
+        /// Alignment guides drawn in the slide and theme editors.
+        case guide
 
         var standard: String {
             switch self {
@@ -63,6 +65,7 @@ final class OperatorAppearance {
             case .next: "#4FD6A0"
             case .checkerDark: "#1B1C1F"
             case .checkerLight: "#2B2C30"
+            case .guide: "#FFD60A"
             }
         }
     }
