@@ -6,10 +6,10 @@ enum SlideLayout: String, CaseIterable { case automatic, grid, list }
 struct SlideGridScale {
     static let compactZoom = 0.10
     let available: Double
+    let minimumGutter: Double
 
     private static let narrowestTile = 128.0
     private static let widestGutter = 18.0
-    private static let narrowestGutter = 10.0
     private static let widestInset = 6.0
 
     private var maximumColumns: Int {
@@ -38,7 +38,7 @@ struct SlideGridScale {
 
     private func row(columns: Int, progress: Double) -> Row {
         let inset = Self.widestInset * (1 - progress)
-        let gutter = Self.widestGutter + (Self.narrowestGutter - Self.widestGutter) * progress
+        let gutter = Self.widestGutter + (minimumGutter - Self.widestGutter) * progress
         let tiles = available - 2 * inset - Double(columns - 1) * gutter
         return Row(columns: columns, gutter: gutter, inset: inset, tileWidth: max(1, tiles / Double(columns)))
     }
@@ -68,7 +68,9 @@ final class SlideViewSettings: ObservableObject {
     @Published private var zoom: Double?
     @Published private var fixedWidth: Double?
     private let defaults: UserDefaults
-    private var currentScale = SlideGridScale(available: 830)
+    var currentPhoneLayout = false
+    private var availableWidth = 830.0
+    private var currentScale: SlideGridScale { scale(for: availableWidth) }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -86,13 +88,22 @@ final class SlideViewSettings: ObservableObject {
 
     var isCompact: Bool { fixedWidth.map { $0 < 165 } ?? (sliderPosition(in: currentScale) <= 0.13) }
 
-    func setAvailableWidth(_ width: Double) { currentScale = SlideGridScale(available: width) }
+    func effectiveLayout(phoneLayout: Bool) -> SlideLayout {
+        layout == .automatic ? (phoneLayout ? .list : .grid) : layout
+    }
+
+    func scale(for width: Double) -> SlideGridScale {
+        SlideGridScale(available: width, minimumGutter: OperatorAppearance.shared.number(.gridGutter))
+    }
+
+    func setAvailableWidth(_ width: Double) { availableWidth = width }
 
     func sliderPosition(in scale: SlideGridScale) -> Double {
         fixedWidth.map { scale.zoom(forWidth: $0) } ?? zoom ?? scale.defaultZoom
     }
 
-    func register(in store: StudioStore) {
+    func register(in store: StudioStore, playback settings: PlaybackButtonSettings? = nil) {
+        let playback = settings ?? .shared
         let layoutField = CommandField("layout", "string", "Grid, list, or automatic for the current device.", required: false,
                                        choices: SlideLayout.allCases.map(\.rawValue))
         let zoomField = CommandField("zoom", "number", "Relative grid zoom from 0 to 1. Each available column count gets equal slider travel. The largest previews are two across.", required: false, min: 0, max: 1)
@@ -100,14 +111,29 @@ final class SlideViewSettings: ObservableObject {
         let inputs = CommandField.structure([layoutField, widthField, zoomField])
         let result = CommandField.structure([layoutField, CommandField("width", "number", "Preferred thumbnail width in points."), zoomField,
                                              CommandField("columns", "integer", "Number of columns at this zoom in the most recently displayed Run grid."),
-                                             CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points.")])
-        func state() -> JSONRecord {
+                                             CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points."),
+                                             CommandField("column_spacing", "number", "Horizontal gap between thumbnails in this grid, in points."),
+                                             CommandField("effective_layout", "string", "Grid or list after adapting the layout preference to the most recent Run workspace.", choices: ["grid", "list"]),
+                                             CommandField("live_slide_id", "string", "Slide marked Live in Run for the current playback scope, when present.", required: false),
+                                             CommandField("next_slide_id", "string", "Slide marked Next in Run, including an active auto-advance loop.", required: false),
+                                             CommandField("live_item_id", "string", "Presentation marked Live in the service sidebar.", required: false),
+                                             CommandField("next_item_id", "string", "Presentation marked Next in the service sidebar.", required: false)])
+        let state = { [self, weak store] () -> JSONRecord in
             let position = sliderPosition(in: currentScale)
             let row = currentScale.row(at: position)
-            return ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
-                    "columns": row.columns, "tile_width": row.tileWidth]
+            var fields: JSONRecord = ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
+                                      "columns": row.columns, "tile_width": row.tileWidth, "column_spacing": row.gutter,
+                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue]
+            if let store {
+                let cues = CueHighlights(store: store, playback: playback)
+                fields["live_slide_id"] = cues.current
+                fields["next_slide_id"] = cues.next
+                fields["live_item_id"] = cues.currentItem
+                fields["next_item_id"] = cues.nextItem
+            }
+            return fields
         }
-        store.registerNativeTool(name: "get_slide_view", description: "Read slide layout, thumbnail width and grid zoom.",
+        store.registerNativeTool(name: "get_slide_view", description: "Read the Run layout, thumbnail sizing, and the slide and presentation IDs marked Live and Next for the current playback scope.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
         store.registerNativeTool(name: "reset_thumbnail_size", description: "Restore the Run grid's default preview size, which adapts to the available pane width.",
                                  inputs: CommandField.structure([]), outputSchema: result) { [self] _ in
@@ -136,5 +162,53 @@ final class SlideViewSettings: ObservableObject {
             }
             return state()
         }
+    }
+}
+
+struct CueHighlights {
+    let current: String?
+    let next: String?
+    let currentItem: String?
+    let nextItem: String?
+
+    @MainActor
+    init(store: StudioStore, playback: PlaybackButtonSettings) {
+        let current = playback.currentSlideID(in: store)
+        self.current = current
+        currentItem = current.flatMap { id in store.service.items.first { $0.slides.contains { $0.id == id } }?.id }
+        nextItem = currentItem.flatMap { store.service.playableItem(after: $0)?.id }
+        if let timed = Self.nextTimedSlide(in: store, scope: playback.scope) {
+            next = timed
+            return
+        }
+        let ordered = store.service.items.flatMap(\.slides)
+        if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
+            next = ordered[index + 1].id
+        } else {
+            next = nil
+        }
+    }
+
+    @MainActor
+    private static func nextTimedSlide(in store: StudioStore, scope: PlaybackScope) -> String? {
+        let targets = scope == .service ? store.outputs.filter { $0.displayLook.followsService } : [store.selectedOutput].compactMap { $0 }
+        for output in targets {
+            let takeID: String?
+            if scope == .service {
+                takeID = store.servicePlaybackTakeID
+            } else if let position = output.announcementPlayback, position.serviceID == store.service.id {
+                takeID = position.takeID
+            } else {
+                takeID = output.cue(in: store.service)?.takeID
+            }
+            guard let takeID else { continue }
+            let channel: LiveChannel
+            if output.channels?.announcement?.takeID == takeID { channel = .announcement }
+            else if output.live?.takeID == takeID { channel = .slide }
+            else { continue }
+            if output.displayLook.visibleLayers.contains(channel),
+               let next = store.nextTimedSlideID(outputID: output.id, channel: channel) { return next }
+        }
+        return nil
     }
 }

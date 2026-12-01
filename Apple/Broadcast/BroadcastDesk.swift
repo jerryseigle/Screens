@@ -22,7 +22,6 @@ struct BroadcastDesk: View {
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @Environment(\.deskClose) private var deskClose
     private var preset: BroadcastSettings { broadcast.draft }
-    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +40,7 @@ struct BroadcastDesk: View {
                         metrics(vertical: false)
                     }
                 }
-                if let error = problem ?? broadcast.issue {
+                if let error = broadcast.displayedIssue {
                     Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Desk.live)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .deskCard(padding: 12, highlight: Desk.live)
@@ -52,8 +51,8 @@ struct BroadcastDesk: View {
                         Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
                         Spacer()
                         Button {
-                            do { try store.perform("set_recording_share_picker", ["open": true]); problem = nil }
-                            catch { problem = error.localizedDescription }
+                            do { try store.perform("set_recording_share_picker", ["open": true]) }
+                            catch { broadcast.controlIssue = error.localizedDescription }
                         } label: { Label("Share recording", systemImage: "square.and.arrow.up") }.buttonStyle(DeskControl())
                     }.deskCard(padding: 12)
                 }
@@ -92,7 +91,10 @@ struct BroadcastDesk: View {
                                 Toggle("Reconnect automatically", isOn: draftField("reconnect", preset.reconnect))
                                     .toggleStyle(.switch).controlSize(.small)
                                 Spacer()
-                                Button("Save settings") { do { try save() } catch { problem = error.localizedDescription } }
+                                Button("Save settings") {
+                                    do { try store.perform("save_broadcast_draft") }
+                                    catch { broadcast.controlIssue = error.localizedDescription }
+                                }
                                     .buttonStyle(DeskControl())
                             }
                         }.deskCard(padding: 14)
@@ -160,8 +162,8 @@ struct BroadcastDesk: View {
 
     private func draftField<Value>(_ key: String, _ current: Value) -> Binding<Value> {
         Binding(get: { current }, set: { value in
-            do { try store.perform("set_broadcast_draft", [key: value]); problem = nil }
-            catch { problem = error.localizedDescription }
+            do { try store.perform("set_broadcast_draft", [key: value]) }
+            catch { broadcast.controlIssue = error.localizedDescription }
         })
     }
     private var sizePicker: some View {
@@ -184,16 +186,10 @@ struct BroadcastDesk: View {
         .deskCard(padding: 11)
         .accessibilityElement(children: .combine)
     }
-    private func save() throws {
-        try store.perform("save_broadcast_draft")
-        problem = nil
-    }
     private func action(_ name: String) {
         Task { @MainActor in
-            do {
-                _ = try await store.performAsync(name)
-                problem = nil
-            } catch { problem = error.localizedDescription }
+            do { _ = try await store.performAsync(name) }
+            catch { broadcast.controlIssue = error.localizedDescription }
         }
     }
 }

@@ -35,6 +35,17 @@ enum SlideTypeface: String, Codable, CaseIterable {
 
 enum SlideElementKind: String, Codable, CaseIterable {
     case text, rectangle, ellipse, image
+    case triangle, rightTriangle = "right_triangle", rhombus, polygon, star, arrow, doubleArrow = "double_arrow", line
+
+    /// Kinds drawn as a filled outline. Text and images draw their contents instead.
+    var isShape: Bool { self != .text && self != .image }
+    var displayName: String {
+        switch self {
+        case .rightTriangle: "Right triangle"
+        case .doubleArrow: "Double arrow"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 enum SlideTextAlignment: String, Codable, CaseIterable {
@@ -71,13 +82,14 @@ struct SlideObject: Identifiable, Codable, Equatable {
     var fontFamily: String?
     var groupID: String?
     var themeDecoration: Bool?
+    var style: ObjectStyle?
 
     var elementKind: SlideElementKind { kind ?? .text }
     var boxWidth: Double { width ?? (elementKind == .text ? 0.93 : 0.30) }
     var boxHeight: Double { height ?? 0.28 }
 
     enum CodingKeys: String, CodingKey {
-        case id, text, x, y, z, color, animation, duration, typeface, kind, width, height, angle, opacity, alignment, weight, hidden
+        case id, text, x, y, z, color, animation, duration, typeface, kind, width, height, angle, opacity, alignment, weight, hidden, style
         case themeDecoration = "theme_decoration"
         case mediaID = "media_id"
         case fontFamily = "font_family"
@@ -102,6 +114,9 @@ struct StudioSlide: Identifiable, Codable, Equatable {
     var transitionOverrides: CueTransitionOverrides?
     var announcementMode: AnnouncementMode?
     var autoAdvanceSeconds: Double?
+    /// A color drawn on the slide layer, above Media and behind the slide's objects.
+    var backgroundColor: String?
+    var backgroundOpacity: Double?
 
     var hasAssignedMedia: Bool { backgroundMediaID != nil || triggersTheme != false }
     var text: String { objects.filter { $0.elementKind == .text && $0.hidden != true }.map(\.text).joined(separator: "\n") }
@@ -162,6 +177,17 @@ struct SongCredits: Codable, Equatable {
     var source: String
     var licenseNumber: String?
     var sourceFooter: String?
+
+    /// The credit line linked text shows: writers, copyright and the song and license numbers.
+    var displayLine: String {
+        if let sourceFooter, !sourceFooter.isEmpty { return sourceFooter }
+        var parts: [String] = []
+        if !authors.isEmpty { parts.append(authors.joined(separator: ", ")) }
+        if let copyright, !copyright.isEmpty { parts.append("© " + copyright) }
+        if let ccliNumber, !ccliNumber.isEmpty { parts.append("CCLI Song # " + ccliNumber) }
+        if let licenseNumber, !licenseNumber.isEmpty { parts.append("CCLI License # " + licenseNumber) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct ServicePlan: Identifiable, Codable, Equatable {
@@ -248,6 +274,12 @@ struct StudioSession: Codable, Equatable {
     var savedLooks: [DisplayLookPreset]?
     var activeLookPresetID: String?
     var servicePlayback: ServicePlaybackPosition?
+    /// Layouts applied most recently, newest first.
+    var recentThemeIDs: [String]?
+    /// Whether applying a layout also applies its media action. Defaults to true.
+    var appliesThemeMediaActions: Bool?
+    /// The style copied with Copy Style, kept for Paste Style.
+    var copiedObjectStyle: SlideObject?
 
     mutating func repairSelection() {
         let item = service.items.first { $0.id == selectedItemID } ?? service.items.first
@@ -334,6 +366,7 @@ extension ServicePlan {
                 try claim(slide.id)
                 try StudioValidation.name(slide.label, "Slide label")
                 if let seconds = slide.autoAdvanceSeconds { try SlideTiming.validate(seconds) }
+                try StudioValidation.background(color: slide.backgroundColor, opacity: slide.backgroundOpacity)
                 try slide.transitionOverrides?.validate()
                 if let mediaID = slide.backgroundMediaID, !mediaIDs.contains(mediaID) {
                     throw StudioError("The slide references a photo that is missing from this service.")
@@ -372,5 +405,13 @@ enum StudioValidation {
               (-180...180).contains(object.angle ?? 0), (0...1).contains(object.opacity ?? 1) else {
             throw StudioError("Check the object dimensions, rotation and opacity.")
         }
+        try object.style?.validate()
+    }
+
+    static func background(color: String?, opacity: Double?) throws {
+        if let color, color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) == nil {
+            throw StudioError("Use a six-digit hex color for the background, such as #000000.")
+        }
+        guard (0...1).contains(opacity ?? 1) else { throw StudioError("Background opacity must be between 0 and 1.") }
     }
 }

@@ -13,8 +13,17 @@ final class OperatorFormDrafts: ObservableObject {
         var values: JSONRecord
         var target: JSONRecord = [:]
         var returnView = DeskDestination.run
+        var issue: String?
+
+        func saveEnabled(at location: FormLocation) -> Bool {
+            location == .workspace || !(values["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
     @Published private(set) var drafts: [FormLocation: Draft] = [:]
+
+    func setIssue(_ message: String, at location: FormLocation) {
+        drafts[location]?.issue = message
+    }
 
     func cancel(_ location: FormLocation) { drafts.removeValue(forKey: location) }
 
@@ -65,7 +74,7 @@ final class OperatorFormDrafts: ObservableObject {
     func binding<T>(_ key: String, default fallback: T, at location: FormLocation, store: StudioStore) -> Binding<T> {
         Binding(get: { self.drafts[location]?.values[key] as? T ?? fallback }, set: { value in
             do { try store.perform("set_operator_form_draft", ["location": location.rawValue, key: value]) }
-            catch { ServiceFiles.shared.issue = error.localizedDescription }
+            catch { self.setIssue(error.localizedDescription, at: location) }
         })
     }
 
@@ -82,6 +91,8 @@ final class OperatorFormDrafts: ObservableObject {
         let result = CommandField.structure(fieldDefinitions + [
             locationField, CommandField("save_command", "string", "Operation that saving this form performs."),
             CommandField("service_id", "string", "Service active when the form was opened."),
+            CommandField("save_enabled", "boolean", "The Create or Save button is enabled in this form."),
+            CommandField("issue", "string", "The message currently shown in the form.", required: false),
             CommandField("item_id", "string", "Presentation being edited.", required: false),
             CommandField("output_id", "string", "Display being edited.", required: false),
             CommandField("preset_id", "string", "Look being renamed.", required: false)
@@ -93,9 +104,11 @@ final class OperatorFormDrafts: ObservableObject {
             return (location, draft)
         }
         func state(_ draft: Draft, _ location: FormLocation) -> JSONRecord {
-            draft.values.merging(draft.target) { _, value in value }.merging([
-                "location": location.rawValue, "save_command": draft.command, "service_id": draft.serviceID
+            var fields = draft.values.merging(draft.target) { _, value in value }.merging([
+                "location": location.rawValue, "save_command": draft.command, "service_id": draft.serviceID, "save_enabled": draft.saveEnabled(at: location)
             ]) { _, value in value }
+            fields["issue"] = draft.issue
+            return fields
         }
         store.registerNativeTool(name: "get_operator_form_draft", description: "Read the values currently typed in an unsaved service, presentation, display or Look form.",
                                  inputs: CommandField.structure([locationField]), outputSchema: result, readOnly: true) { args in
@@ -111,21 +124,28 @@ final class OperatorFormDrafts: ObservableObject {
                 if key == "scheduled_date", ServiceSchedule.date(value as? String ?? "") == nil { throw StudioError("Choose a date in YYYY-MM-DD format.") }
                 draft.values[key] = value
             }
+            draft.issue = nil
             drafts[location] = draft
             return state(draft, location)
         }
         store.registerNativeTool(name: "submit_operator_form", description: "Save the active operator form and return to its workspace, as pressing Save would.",
                                  inputs: CommandField.structure([locationField]), outputSchema: PresentationCommands.ack) { [weak store] args in
             let (location, draft) = try lookup(args)
-            guard let store, draft.serviceID == store.service.id else { throw StudioError("The current service changed. Reopen the form.") }
-            var values = draft.values.merging(draft.target) { _, value in value }
-            if let scheduled = values.removeValue(forKey: "scheduled") as? Bool, !scheduled {
-                values.removeValue(forKey: "scheduled_date")
-                if draft.command == "rename_service" { values["unschedule"] = true }
+            do {
+                guard draft.saveEnabled(at: location) else { throw StudioError("Enter a title before saving.") }
+                guard let store, draft.serviceID == store.service.id else { throw StudioError("The current service changed. Reopen the form.") }
+                var values = draft.values.merging(draft.target) { _, value in value }
+                if let scheduled = values.removeValue(forKey: "scheduled") as? Bool, !scheduled {
+                    values.removeValue(forKey: "scheduled_date")
+                    if draft.command == "rename_service" { values["unschedule"] = true }
+                }
+                try store.perform(draft.command, values)
+                if location == .sidebar { try store.perform("set_service_sidebar", ["tab": "service"]) }
+                else { try store.perform("open_workspace_view", ["view": draft.returnView.rawValue]) }
+            } catch {
+                self.setIssue(error.localizedDescription, at: location)
+                throw error
             }
-            try store.perform(draft.command, values)
-            if location == .sidebar { try store.perform("set_service_sidebar", ["tab": "service"]) }
-            else { try store.perform("open_workspace_view", ["view": draft.returnView.rawValue]) }
             return ["ok": true]
         }
     }

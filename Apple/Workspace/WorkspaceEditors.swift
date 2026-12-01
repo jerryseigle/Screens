@@ -44,11 +44,10 @@ private struct ItemForm: View {
     private func close() {
         if case .look = mode {
             do { try store.perform("open_workspace_view", ["view": "looks"]) }
-            catch { errorMessage = error.localizedDescription }
+            catch { drafts.setIssue(error.localizedDescription, at: .workspace) }
         } else if let deskClose { deskClose() } else { dismiss() }
     }
     @ObservedObject private var drafts = OperatorFormDrafts.shared
-    @State private var errorMessage: String?
 
     private var value: Binding<String> {
         switch mode {
@@ -81,11 +80,11 @@ private struct ItemForm: View {
                             }.labelsHidden()
                         }
                     }
-                    if let errorMessage { Text(errorMessage).font(.callout).foregroundStyle(Desk.live) }
+                    if let errorMessage = drafts.drafts[.workspace]?.issue { Text(errorMessage).font(.callout).foregroundStyle(Desk.live) }
                     if case .item(let item?) = mode {
                         Button("Delete service item", role: .destructive) {
                             do { try store.perform("request_operator_removal", ["kind": "presentation", "target_id": item.id, "form": "workspace"]) }
-                            catch { errorMessage = error.localizedDescription }
+                            catch { drafts.setIssue(error.localizedDescription, at: .workspace) }
                         }.buttonStyle(DeskControl())
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
@@ -108,7 +107,7 @@ private struct ItemForm: View {
 
     private func save() {
         do { try store.perform("submit_operator_form", ["location": "workspace"]) }
-        catch { errorMessage = error.localizedDescription }
+        catch { drafts.setIssue(error.localizedDescription, at: .workspace) }
     }
 
 

@@ -4,14 +4,19 @@ import SwiftUI
 import WebKit
 
 struct OperatorWindowAnchor: NSViewRepresentable {
+    let layout: WorkspaceLayout
     final class Anchor: NSView {
+        var layoutClass: WorkspaceLayout? { didSet { recordLayout() } }
+        func recordLayout() {
+            if let window, let layoutClass { OperatorInterface.record(layoutClass, for: window) }
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { OperatorInterface.windows.add(window) }
+            recordLayout()
         }
     }
     func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ view: Anchor, context: Context) {}
+    func updateNSView(_ view: Anchor, context: Context) { view.layoutClass = layout }
 }
 
 /// Capture only a menu opened by an identified control on the operator window.
@@ -58,19 +63,23 @@ extension OperatorInterface {
     static func contentSize(_ window: NSWindow) -> CGSize { window.contentView?.bounds.size ?? .zero }
     static func modalActive(_ window: NSWindow) -> Bool { window.attachedSheet != nil || NSApp.modalWindow != nil }
 
+    private static func popovers(of window: NSWindow) -> [NSWindow] {
+        (window.childWindows ?? []).filter { $0.isVisible && $0.className.contains("Popover") }
+    }
+
     static func visibleControls(_ window: NSWindow) -> [Control] {
         guard let root = window.contentView else { return [] }
         let bounds = window.convertToScreen(root.convert(root.visibleRect, to: nil))
         var controls: [Control] = []
         var visited = Set<ObjectIdentifier>()
         let privateRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
-        func inspect(_ raw: Any, within clip: CGRect) {
+        func inspect(_ raw: Any, within clip: CGRect, in host: NSWindow) {
             guard let object = raw as? NSObject, visited.insert(ObjectIdentifier(object)).inserted else { return }
             // SwiftUI supplies virtual elements that implement the individual public
             // accessibility methods without conforming to the aggregate AppKit protocol.
             let node: AnyObject = object
             let view = raw as? NSView
-            if let view, view.window !== window || view.isHiddenOrHasHiddenAncestor || view is WKWebView { return }
+            if let view, view.window !== host || view.isHiddenOrHasHiddenAncestor || view is WKWebView { return }
             let role = node.accessibilityRole?()?.rawValue ?? ""
             if role == "AXWebArea" || role == "AXSheet" || role == "AXWindow" || role == "AXMenuBar" { return }
             let frame = node.accessibilityFrame?() ?? .zero
@@ -80,6 +89,9 @@ extension OperatorInterface {
                 return
             }
             var children: [Any] = node.accessibilityChildren?() ?? []
+            // In a pop-up, SwiftUI can leave scrolling content out of the accessibility children
+            // of the view that hosts it, so the walk continues through that view's subviews.
+            if children.isEmpty, host !== window, let view, !(view is NSScroller) { children = view.subviews }
             if let scroll = view as? NSScrollView, let document = scroll.documentView {
                 children.append(contentsOf: scroll.accessibilityContents() ?? [])
                 children.append(document)
@@ -119,20 +131,24 @@ extension OperatorInterface {
                 }
             }
             let nextClip = role == "AXScrollArea" && !frame.isEmpty ? clip.intersection(frame) : clip
-            for child in children { inspect(child, within: nextClip) }
+            for child in children { inspect(child, within: nextClip, in: host) }
         }
-        inspect(root, within: bounds)
+        inspect(root, within: bounds, in: window)
         // The title toolbar is a sibling of the content view in the window's accessibility tree.
         if window.toolbar?.isVisible == true {
             for child in window.accessibilityChildren() ?? [] where (child as AnyObject).accessibilityRole?() == .toolbar {
-                inspect(child, within: window.frame)
+                inspect(child, within: window.frame, in: window)
             }
             for accessory in window.titlebarAccessoryViewControllers {
                 let view = accessory.view
                 if ["workspace-title", "workspace-clock"].contains(view.accessibilityIdentifier()) {
-                    inspect(view, within: window.frame)
+                    inspect(view, within: window.frame, in: window)
                 }
             }
+        }
+        // A pop-up such as Themes is drawn in its own small window attached to the operator window.
+        for popover in popovers(of: window) {
+            if let content = popover.contentView { inspect(content, within: popover.frame, in: popover) }
         }
         // These menus are defined by ScreensApp. The system's Services and recent-document menus are excluded.
         func appendMenu(_ menu: NSMenu, path: String, allowed: Set<String>? = nil, enabled: Bool = true) {
@@ -159,7 +175,8 @@ extension OperatorInterface {
             })
             appendMenu(menu, path: "Open menu")
         }
-        let editTitles: Set<String> = ["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide"]
+        let editTitles: Set<String> = ["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide",
+                                       "Show Grid", "Snap to Grid and Center", "Show Center Guides"]
         for item in NSApp.mainMenu?.items ?? [] {
             guard let menu = item.submenu else { continue }
             if ["Presentation", "Displays", "Live"].contains(item.title) { appendMenu(menu, path: item.title) }
@@ -180,7 +197,10 @@ extension OperatorInterface {
                 if range.width > 0.5 || range.height > 0.5 {
                     let x = normalized(visible.minX - doc.bounds.minX, in: range.width)
                     let y = normalized(doc.isFlipped ? visible.minY - doc.bounds.minY : doc.bounds.maxY - visible.maxY, in: range.height)
-                    let rect = root.convert(scroll.visibleRect, from: scroll)
+                    // Popovers have their own window coordinates. Report every area relative to the requested window.
+                    guard let host = scroll.window else { return }
+                    let global = host.convertToScreen(scroll.convert(scroll.visibleRect, to: nil))
+                    let rect = root.convert(window.convertFromScreen(global), from: nil)
                     let top = root.isFlipped ? rect.minY - root.bounds.minY : root.bounds.maxY - rect.maxY
                     result.append(ScrollArea(view: scroll, position: CGPoint(x: x, y: y), range: range,
                                              frame: CGRect(x: rect.minX, y: top, width: rect.width, height: rect.height)))
@@ -189,6 +209,9 @@ extension OperatorInterface {
             for child in view.subviews { visit(child) }
         }
         visit(root)
+        for popup in popovers(of: window) {
+            if let content = popup.contentView { visit(content) }
+        }
         return result
     }
 

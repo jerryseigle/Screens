@@ -16,7 +16,7 @@ struct SlideDesk: View {
         GeometryReader { geo in
             let tight = geo.size.width < 500
             let margin = OperatorAppearance.shared.number(.gridMargin)
-            let scale = SlideGridScale(available: max(1, geo.size.width - 2 * margin))
+            let scale = layout.scale(for: max(1, geo.size.width - 2 * margin))
             let cues = CueHighlights(store: store, playback: playback)
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
@@ -54,6 +54,7 @@ struct SlideDesk: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .onChange(of: scale.available, initial: true) { _, width in layout.setAvailableWidth(width) }
+                .onChange(of: phoneLayout, initial: true) { _, compact in layout.currentPhoneLayout = compact }
         }
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onChange(of: useList) { _, _ in dropPreview.clear() }
@@ -335,7 +336,7 @@ struct SlideDesk: View {
             .padding(7)
     }
 
-    private var useList: Bool { layout.layout == .list || (layout.layout == .automatic && phoneLayout) }
+    private var useList: Bool { layout.effectiveLayout(phoneLayout: phoneLayout) == .list }
 
     private func layoutButton(_ mode: SlideLayout, symbol: String, active: Bool) -> some View {
         Button { run("set_slide_view", ["layout": mode.rawValue]) } label: {
@@ -377,49 +378,7 @@ struct SlideDesk: View {
 
 }
 
-private struct CueHighlights {
-    let current: String?
-    let next: String?
-
-    @MainActor
-    init(store: StudioStore, playback: PlaybackButtonSettings) {
-        let current = playback.currentSlideID(in: store)
-        self.current = current
-        if let timed = Self.nextTimedSlide(in: store, scope: playback.scope) {
-            next = timed
-            return
-        }
-        let ordered = store.service.items.flatMap(\.slides)
-        if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
-            next = ordered[index + 1].id
-        } else {
-            next = nil
-        }
-    }
-
-    @MainActor
-    private static func nextTimedSlide(in store: StudioStore, scope: PlaybackScope) -> String? {
-        let targets = scope == .service ? store.outputs.filter { $0.displayLook.followsService } : [store.selectedOutput].compactMap { $0 }
-        for output in targets {
-            let takeID: String?
-            if scope == .service {
-                takeID = store.servicePlaybackTakeID
-            } else if let position = output.announcementPlayback, position.serviceID == store.service.id {
-                takeID = position.takeID
-            } else {
-                takeID = output.cue(in: store.service)?.takeID
-            }
-            guard let takeID else { continue }
-            let channel: LiveChannel
-            if output.channels?.announcement?.takeID == takeID { channel = .announcement }
-            else if output.live?.takeID == takeID { channel = .slide }
-            else { continue }
-            if output.displayLook.visibleLayers.contains(channel),
-               let next = store.nextTimedSlideID(outputID: output.id, channel: channel) { return next }
-        }
-        return nil
-    }
-
+private extension CueHighlights {
     func marker(for id: String) -> (title: String, color: Color, live: Bool)? {
         if id == current { return ("Live", Desk.live, true) }
         if id == next { return ("Next", Desk.next, false) }

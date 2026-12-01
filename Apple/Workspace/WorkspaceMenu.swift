@@ -25,7 +25,6 @@ struct WorkspaceMenuAction: Identifiable {
          Self("Connections…", "link", .view(.connections))],
         [Self("Display setup…", "display.2", .view(.displays)),
          Self("Display looks…", "rectangle.3.group", .view(.looks)),
-         Self("Presentation themes…", "textformat", .view(.themes)),
          Self("Broadcast studio…", "dot.radiowaves.left.and.right", .view(.broadcast))],
         [Self("Undo edit", "arrow.uturn.backward", .command("undo")),
          Self("Redo edit", "arrow.uturn.forward", .command("redo"))],

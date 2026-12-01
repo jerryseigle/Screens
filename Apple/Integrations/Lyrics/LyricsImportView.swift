@@ -7,6 +7,17 @@ final class LyricImportDraft: ObservableObject {
     @Published private(set) var section = "Worship"
     @Published private(set) var includesCredits = false
 
+    @Published var issue: String?
+
+    func preview(in store: StudioStore) -> ServiceItem? {
+        guard let item = try? store.perform("preview_lyrics_text", inputs)["item"] else { return nil }
+        return try? StudioJSON.decode(ServiceItem.self, from: item)
+    }
+
+    func canImport(_ item: ServiceItem?) -> Bool {
+        item != nil && !section.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var inputs: JSONRecord { ["text": text, "section": section, "include_credits_slide": includesCredits] }
 
     func register(in store: StudioStore) {
@@ -15,10 +26,24 @@ final class LyricImportDraft: ObservableObject {
             CommandField("section", "string", "Destination section.", required: false),
             CommandField("include_credits_slide", "boolean", "Append a slide with the source credits.", required: false)
         ]
+        let status = fields + [
+            CommandField("can_import", "boolean", "The current lyric sheet and destination enable Add to service."),
+            CommandField("credits_available", "boolean", "The preview offers an optional credits slide."),
+            CommandField("issue", "string", "The message shown in the lyric import workspace.", required: false)
+        ]
         store.registerNativeTool(name: "get_lyric_import_draft", description: "Read the operator's unsaved lyric import fields. preview_lyrics_text and import_lyrics_text accept these fields directly.",
-                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(fields), readOnly: true) { [self] _ in inputs }
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(status), readOnly: true) { [self, weak store] _ in
+            guard let store else { throw StudioError("The service workspace has closed.") }
+            let item = preview(in: store)
+            var state = inputs
+            state["can_import"] = canImport(item)
+            state["credits_available"] = item?.songCredits?.sourceFooter != nil
+            state["issue"] = issue
+            return state
+        }
         store.registerNativeTool(name: "set_lyric_import_draft", description: "Update the visible lyric import fields without importing or changing any outputs. Open the lyrics workspace to show the draft.",
                                  inputs: CommandField.structure(fields), outputSchema: PresentationCommands.ack) { [self] args in
+            issue = nil
             if let value = args["text"] as? String { text = value }
             if let value = args["section"] as? String { section = value }
             if let value = args["include_credits_slide"] as? Bool { includesCredits = value }
@@ -28,7 +53,16 @@ final class LyricImportDraft: ObservableObject {
                                  inputs: CommandField.structure([CommandField("accept", "boolean", "Add the song if true, discard this draft if false.")]),
                                  outputSchema: PresentationCommands.ack) { [self, weak store] args in
             guard let store else { throw StudioError("The service workspace has closed.") }
-            if args["accept"] as? Bool == true { try store.perform("import_lyrics_text", inputs) }
+            if args["accept"] as? Bool == true {
+                do {
+                    guard !section.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StudioError("Choose a service section.") }
+                    try store.perform("import_lyrics_text", inputs)
+                } catch {
+                    issue = error.localizedDescription
+                    throw error
+                }
+            }
+            issue = nil
             text = ""
             section = "Worship"
             includesCredits = false
@@ -43,20 +77,14 @@ struct LyricsImportView: View {
     @ObservedObject private var draft = LyricImportDraft.shared
     private func finish(accept: Bool) {
         do { try store.perform("finish_lyric_import", ["accept": accept]) }
-        catch { errorMessage = error.localizedDescription }
+        catch { draft.issue = error.localizedDescription }
     }
     private func edit(_ fields: JSONRecord) {
         do { try store.perform("set_lyric_import_draft", fields) }
-        catch { errorMessage = error.localizedDescription }
+        catch { draft.issue = error.localizedDescription }
     }
-    @State private var errorMessage: String?
-    private var preview: ServiceItem? {
-        guard let item = try? store.perform("preview_lyrics_text", draft.inputs)["item"] else { return nil }
-        return try? StudioJSON.decode(ServiceItem.self, from: item)
-    }
-
     var body: some View {
-        let preview = self.preview
+        let preview = draft.preview(in: store)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 DeskSymbolTile(symbol: "music.note.list")
@@ -68,13 +96,13 @@ struct LyricsImportView: View {
                 Spacer(minLength: 8)
                 Button("Cancel") { finish(accept: false) }.buttonStyle(DeskControl(floating: true)).keyboardShortcut(.cancelAction)
                 Button("Add to service") { finish(accept: true) }.buttonStyle(DeskControl(primary: true))
-                    .disabled(preview == nil || draft.section.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!draft.canImport(preview))
             }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
             DeskPageColumn(maxWidth: 720) {
                 DeskSection(title: "Lyric sheet") {
                     Button {
                         do { try store.perform("choose_lyric_file") }
-                        catch { errorMessage = error.localizedDescription }
+                        catch { draft.issue = error.localizedDescription }
                     } label: { Label("Choose text file…", systemImage: "doc.text") }.buttonStyle(DeskControl())
                 } content: {
                     VStack(alignment: .leading, spacing: 12) {
@@ -115,7 +143,7 @@ struct LyricsImportView: View {
                         .deskCard(padding: 0)
                     }
                 }
-                if let errorMessage { Text(errorMessage).foregroundStyle(Desk.live) }
+                if let errorMessage = draft.issue { Text(errorMessage).foregroundStyle(Desk.live) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

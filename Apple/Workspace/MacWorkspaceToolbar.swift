@@ -42,7 +42,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSToolbarDelegate, NSMenuDelegate {
+    final class Coordinator: NSObject, NSToolbarDelegate, NSMenuDelegate, NSPopoverDelegate {
         private typealias ID = NSToolbarItem.Identifier
         private static let sidebarID = ID("workspace-sidebar")
         private static let modesID = ID("workspace-modes")
@@ -54,7 +54,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private static let utilitiesID = ID("workspace-utilities")
 
         private enum Mode: String, CaseIterable {
-            case run = "Run", edit = "Edit", bible = "Bible", media = "Media"
+            case run = "Run", edit = "Edit", bible = "Bible", media = "Media", themes = "Themes"
             var identifier: String { "workspace-" + rawValue.lowercased() }
             var symbol: String {
                 switch self {
@@ -62,6 +62,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 case .edit: "pencil"
                 case .bible: "book"
                 case .media: "photo.on.rectangle"
+                case .themes: "swatchpalette"
                 }
             }
 
@@ -73,6 +74,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 case .edit: return desk.destination == .edit && desk.form == nil
                 case .bible: return desk.destination == .bible
                 case .media: return desk.mediaOpen
+                case .themes: return desk.themeBrowserOpen || (desk.destination == .themes && desk.form == nil)
                 }
             }
         }
@@ -90,6 +92,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private var titleAccessory: TitlebarReadout?
         private var clockAccessory: TitlebarReadout?
         private var broadcastColor: NSColor?
+        private var themePopover: NSPopover?
+        private var themePopoverClosed = Date.distantPast
         private lazy var toolbar: NSToolbar = {
             let bar = NSToolbar(identifier: "Screens.OperatorToolbar")
             bar.delegate = self
@@ -121,6 +125,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         }
 
         func detach() {
+            themePopover?.close()
             remove(titleAccessory)
             remove(clockAccessory)
             titleAccessory = nil
@@ -259,6 +264,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         }
 
         private func refresh() {
+            syncThemeBrowser()
             for item in toolbar.items {
                 switch item.itemIdentifier {
                 case Self.modesID:
@@ -351,7 +357,41 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             case .edit: open(.edit)
             case .bible: open(.bible)
             case .media: run("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen])
+            case .themes:
+                // Pressing the button while its pop-up is open has already dismissed it.
+                let justClosed = Date().timeIntervalSince(themePopoverClosed) < 0.35
+                run("show_theme_browser", ["visible": !DeskNavigation.shared.themeBrowserOpen && !justClosed])
             }
+        }
+
+        /// The Themes pop-up follows the shared navigation state, so its button and a command open the same thing.
+        private func syncThemeBrowser() {
+            guard DeskNavigation.shared.themeBrowserOpen else {
+                themePopover?.close()
+                return
+            }
+            guard themePopover?.isShown != true, let window, window.isVisible,
+                  let group = toolbar.items.first(where: { $0.itemIdentifier == Self.modesID }) as? NSToolbarItemGroup,
+                  let index = Mode.allCases.firstIndex(of: .themes) else { return }
+            let popover = NSPopover()
+            popover.behavior = .transient
+            popover.delegate = self
+            popover.appearance = NSAppearance(named: .darkAqua)
+            let content = ThemeBrowser(store: store)
+                .frame(width: ThemeBrowser.size.width, height: ThemeBrowser.size.height)
+                .preferredColorScheme(.dark)
+            popover.contentViewController = NSHostingController(rootView: content)
+            popover.contentSize = ThemeBrowser.size
+            themePopover = popover
+            // A segmented group has no view of its own to anchor to. Its segments are toolbar items.
+            popover.show(relativeTo: group.subitems.indices.contains(index) ? group.subitems[index] : group)
+        }
+
+        func popoverDidClose(_ notification: Notification) {
+            guard notification.object as? NSPopover === themePopover else { return }
+            themePopover = nil
+            themePopoverClosed = Date()
+            if DeskNavigation.shared.themeBrowserOpen { run("show_theme_browser", ["visible": false]) }
         }
 
         private func updateBroadcast(_ item: NSToolbarItem, in group: NSToolbarItemGroup) {

@@ -20,11 +20,7 @@ struct DisplayLooksDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DeskHeading(title: "Looks", symbol: "rectangle.3.group", detail: "Changes take effect on your displays immediately.", done: done) {
-                Button { run("open_workspace_view", ["view": "themes"]) } label: {
-                    Label("Edit themes", systemImage: "paintbrush")
-                }.buttonStyle(DeskControl(floating: true))
-            }
+            DeskHeading(title: "Looks", symbol: "rectangle.3.group", detail: "Changes take effect on your displays immediately.", done: done)
             DeskPageColumn(maxWidth: 1080, spacing: 20) {
                 Picker("Display to configure", selection: displaySelection) {
                     Text("All displays").tag(nil as String?)

@@ -50,6 +50,9 @@ extension PresentationCommands {
             let p = try state.session.slideLocation(args.string("slide_id"))
             var slide = state.session.service.items[p.item].slides[p.slide]
             let indices = try slide.indicesForSelection(args.raw["object_ids"] as? [String] ?? [], includeGroups: true)
+            if indices.contains(where: { slide.objects[$0].isLocked }) {
+                throw StudioError("A selected object is locked. Unlock it before moving it.")
+            }
             let shift = slide.constrainedMove(indices, dx: args.number("dx", default: 0), dy: args.number("dy", default: 0))
             for index in indices {
                 slide.objects[index].x += shift.x

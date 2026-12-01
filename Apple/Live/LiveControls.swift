@@ -1,6 +1,16 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension StudioOutput {
+    @MainActor var mediaClearEnd: Date? {
+        channels?.clearingMedia.map { $0.beganAt.addingTimeInterval(($0.transition ?? TransitionSettings.shared.media).seconds) }
+    }
+
+    @MainActor func canClearAll(at date: Date) -> Bool {
+        hasContent || mediaClearEnd.map { date < $0 } == true
+    }
+}
+
 struct LiveClearStrip: View {
     @ObservedObject var store: StudioStore
     let run: DeskRun

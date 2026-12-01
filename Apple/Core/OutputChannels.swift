@@ -54,9 +54,12 @@ extension StudioOutput {
         let hasContent = live.slide.objects.contains { object in
             guard object.hidden != true, (object.opacity ?? 1) > 0 else { return false }
             switch object.elementKind {
-            case .text: return object.text.contains { !$0.isWhitespace }
+            case .text:
+                // A clock or date fills itself in while the slide is on screen.
+                let clock = object.style?.text("linked_text").flatMap(LinkedText.init(rawValue:))?.isClock == true
+                return clock || object.text.contains { !$0.isWhitespace }
             case .image: return live.objectMedia?.contains { $0.id == object.mediaID } == true
-            case .rectangle, .ellipse: return true
+            default: return true
             }
         }
         return hasContent ? live : nil
@@ -169,7 +172,8 @@ extension StudioSession {
             slide: slide.resolvedTransition(for: .slide, in: item, asset: media),
             media: slide.hasAssignedMedia ? slide.resolvedTransition(for: .media, in: item, asset: media) : nil)
         return LiveCue(
-            serviceID: service.id, itemID: item.id, itemTitle: item.title, slide: slide, backgroundOnly: backgroundOnly,
+            serviceID: service.id, itemID: item.id, itemTitle: item.title,
+            slide: slide.resolvingLinkedText(presentation: item, serviceTitle: service.title), backgroundOnly: backgroundOnly,
             backgroundMedia: media, objectMedia: objectIDs.isEmpty ? nil : service.media.filter { objectIDs.contains($0.id) },
             transitionOverrides: transitions.nonempty, itemKind: item.kind)
     }

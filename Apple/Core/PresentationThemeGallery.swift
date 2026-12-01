@@ -31,12 +31,24 @@ extension StudioSession {
         return name
     }
 
-    mutating func openThemeGallery(_ id: String?) throws {
-        if let id { _ = try themeGalleryIndex(id) }
-        guard selectedThemeGalleryID != id else { return }
+    /// The theme editor always shows one gallery. Without a choice it shows the first.
+    mutating func openThemeGallery(_ requested: String?) throws {
+        if let requested { _ = try themeGalleryIndex(requested) }
+        guard let id = requested ?? availableThemeGalleries.first?.id, selectedThemeGalleryID != id else { return }
         selectedThemeGalleryID = id
-        selectedThemeID = id.flatMap { presentationThemes(in: $0).first?.id }
+        selectedThemeID = presentationThemes(in: id).first?.id
         selectedThemeElementID = nil
+    }
+
+    /// The gallery the theme editor shows, including before the editor has been opened in this session.
+    var editedThemeGalleryID: String? {
+        let galleries = availableThemeGalleries
+        return galleries.first { $0.id == selectedThemeGalleryID }?.id ?? galleries.first?.id
+    }
+
+    /// The first layout a display or saved Look still depends on.
+    func assignedPresentationTheme(in galleryID: String) -> PresentationTheme? {
+        presentationThemes(in: galleryID).first { usesPresentationTheme($0.id) }
     }
 
     mutating func selectThemeLayout(_ theme: PresentationTheme, element: String? = nil) {

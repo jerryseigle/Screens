@@ -119,9 +119,7 @@ struct ServicePanel: View {
     }
 
     private var serviceOrder: some View {
-        let slideID = playback.currentSlideID(in: store)
-        let liveItem = slideID.flatMap { id in store.service.items.first { item in item.slides.contains { $0.id == id } }?.id }
-        let nextItem = liveItem.flatMap { store.service.playableItem(after: $0)?.id }
+        let cues = CueHighlights(store: store, playback: playback)
         return ScrollView {
             if store.service.items.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
@@ -135,7 +133,7 @@ struct ServicePanel: View {
                     SectionCaption(label: items.first?.section ?? "").padding(.horizontal, 15)
                         .padding(.top, 14).padding(.bottom, 4)
                     ForEach(items) { item in
-                        itemRow(item, live: item.id == liveItem, next: item.id == nextItem)
+                        itemRow(item, live: item.id == cues.currentItem, next: item.id == cues.nextItem)
                             .draggable(ServiceItemDrag(itemID: item.id, sourceServiceID: store.service.id))
                             .serviceDropZone(store: store, target: .append(item.id), section: item.section) { accept([$0], before: item) }
                     }

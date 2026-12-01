@@ -15,12 +15,18 @@ extension PresentationCommands {
             state.session.selectedItemID = state.session.service.items[i].id
             return selectedResult(state.session)
         },
-        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media or individual announcement designation.", [
-            slideID, CommandField("label", "string", "Slide cue label.", required: false), theme(), announcementMode("announcement_mode")
+        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media, background color or individual announcement designation.", [
+            slideID, CommandField("label", "string", "Slide cue label.", required: false), theme(), announcementMode("announcement_mode"),
+            CommandField("background_color", "string", "Color drawn above Media and behind the slide's objects. Six-digit RGB starting with #. An empty string removes it.", required: false),
+            CommandField("background_opacity", "number", "Opacity of the background color from 0 to 1.", required: false, min: 0, max: 1)
         ], result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
             var slide = state.session.service.items[p.item].slides[p.slide]
             slide.label = args.string("label", default: slide.label)
+            if let color = args.raw["background_color"] as? String { slide.backgroundColor = color.isEmpty ? nil : color }
+            if let opacity = args.raw["background_opacity"] as? NSNumber { slide.backgroundOpacity = opacity.doubleValue }
+            if slide.backgroundColor == nil { slide.backgroundOpacity = nil }
+            try StudioValidation.background(color: slide.backgroundColor, opacity: slide.backgroundOpacity)
             if let mode = AnnouncementMode(rawValue: args.string("announcement_mode")) { slide.announcementMode = mode }
             slide.theme = SlideTheme(rawValue: args.string("theme")) ?? slide.theme
             if args.raw["theme"] != nil {

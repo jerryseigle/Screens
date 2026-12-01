@@ -6,6 +6,17 @@ final class DisplayThemeChooserState: ObservableObject {
         let outputID: String
         var themeID: String?
         var galleryID: String?
+
+        @MainActor func canApply(in store: StudioStore) -> Bool {
+            guard let themeID else { return true }
+            return store.presentationThemes.contains { $0.id == themeID }
+        }
+
+        func notice(for output: StudioOutput, kind: ItemKind?) -> String? {
+            if !output.displayLook.visibleLayers.contains(.slide) { return "The Slide layer is hidden on this display." }
+            if let kind, output.displayLook.themeOverrides[kind.rawValue] != nil { return "This content uses its own setting under Themes by content." }
+            return nil
+        }
     }
 
     @Published private(set) var selection: Selection?
@@ -19,16 +30,20 @@ final class DisplayThemeChooserState: ObservableObject {
         let result = CommandField.structure([
             CommandField("open", "boolean", "Whether a display theme chooser is open."),
             CommandField("output_id", "string", "Display being configured.", required: false), candidate, gallery,
-            CommandField("slide_id", "string", "Selected slide used in the comparison.", required: false)
+            CommandField("slide_id", "string", "Selected slide used in the comparison.", required: false),
+            CommandField("can_apply", "boolean", "Whether Use theme is enabled for the current choice.", required: false),
+            CommandField("notice", "string", "Visible notice about the selected display’s Slide layer or content-specific theme.", required: false)
         ])
         let state = { [self, weak store] () -> JSONRecord in
-            guard let selection, let store, store.outputs.contains(where: { $0.id == selection.outputID }) else {
+            guard let selection, let store, let display = store.outputs.first(where: { $0.id == selection.outputID }) else {
                 return ["open": false]
             }
             var record: JSONRecord = ["open": true, "output_id": selection.outputID]
             record["theme_id"] = selection.themeID
             record["gallery_id"] = store.presentationThemeGalleries.first { $0.id == selection.galleryID }?.id
             record["slide_id"] = store.selectedSlide?.id
+            record["can_apply"] = selection.canApply(in: store)
+            record["notice"] = selection.notice(for: display, kind: store.selectedItem?.kind)
             return record
         }
         func current(_ args: JSONRecord) throws -> Selection {
@@ -142,11 +157,8 @@ struct DisplayThemeChooser: View {
                     }
                 }
             }
-            if !output.displayLook.visibleLayers.contains(.slide) {
-                Text("The Slide layer is hidden on this display.").font(.caption).foregroundStyle(Desk.secondary)
-            } else if let kind = store.selectedItem?.kind, output.displayLook.themeOverrides[kind.rawValue] != nil {
-                Text("This content uses its own setting under Themes by content.")
-                    .font(.caption).foregroundStyle(Desk.secondary)
+            if let notice = selection.notice(for: output, kind: store.selectedItem?.kind) {
+                Text(notice).font(.caption).foregroundStyle(Desk.secondary)
             }
             HStack {
                 if let candidate = store.presentationThemes.first(where: { $0.id == selection.themeID }),
@@ -159,7 +171,7 @@ struct DisplayThemeChooser: View {
                     .buttonStyle(DeskControl())
                 Button("Use theme") { run("apply_display_theme_choice", ["output_id": output.id]) }
                     .buttonStyle(DeskControl(primary: true))
-                    .disabled(selection.themeID.map { id in !store.presentationThemes.contains { $0.id == id } } ?? false)
+                    .disabled(!selection.canApply(in: store))
             }
         }
         .deskCard(padding: 12)

@@ -1,7 +1,7 @@
 import Foundation
 
 enum PresentationCommands {
-    static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + transitionOverrideCommands
+    static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + styleCommands + transitionOverrideCommands
         + presentationThemeCommands + themeGalleryCommands + serviceChannelCommands + slideTimingCommands
     static let named = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
@@ -23,7 +23,9 @@ enum PresentationCommands {
     ]
     static let textSchema = CommandField.structure([CommandField("id", "string", "Stable slide object ID.")] + textFields.map {
         CommandField($0.name, schema: $0.schema, required: $0.name != "typeface")
-    } + elementFields + [CommandField("group_id", "string", "Stable group within this slide.", required: false),
+    } + elementFields.filter { !ObjectStyleOptions.names.contains($0.name) && $0.name != ObjectStyleOptions.resetField.name }
+      + [CommandField("style", schema: ObjectStyleOptions.schema, required: false),
+         CommandField("group_id", "string", "Stable group within this slide.", required: false),
                           CommandField("theme_decoration", "boolean", "Decoration placed by a presentation theme.", required: false),
                           CommandField("kind", "string", "Slide object type. Omitted on existing text objects.", required: false, choices: SlideElementKind.allCases.map(\.rawValue))])
     static func theme(_ required: Bool = false) -> CommandField {
@@ -44,7 +46,9 @@ enum PresentationCommands {
         CommandField("triggersTheme", "boolean", "Whether this slide triggers its built-in Media design when no library media is attached.", required: false),
         transitionOverridesField, announcementMode("announcementMode"),
         CommandField("stageNotes", "string", "Private stage notes for this slide.", required: false),
-        CommandField("chords", "string", "Chord cues for a song slide.", required: false)
+        CommandField("chords", "string", "Chord cues for a song slide.", required: false),
+        CommandField("backgroundColor", "string", "Color drawn above Media and behind the slide's objects.", required: false),
+        CommandField("backgroundOpacity", "number", "Opacity of the slide background color.", required: false, min: 0, max: 1)
     ])
     static let itemSchema = CommandField.structure([
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),

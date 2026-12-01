@@ -24,13 +24,16 @@ struct ScreensApp: App {
     }
 
     var body: some Scene {
-        Window("CHURCHBUILT SCREENS", id: "operator") {
+        Window("SCREENS", id: "operator") {
             OperatorRoot(store: store)
                 .frame(minWidth: 760, minHeight: 500)
                 .onOpenURL { ServiceFiles.shared.prepare($0) }
         }
         .defaultSize(width: 1400, height: 880)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(AboutScreens.name)") { execute("show_about_window", ["visible": true]) }
+            }
             EditorSlideCommands(store: store)
             CommandGroup(after: .newItem) {
                 Button(WorkspaceMenuAction.openFile.title) { WorkspaceMenuAction.openFile.perform(in: store) }
@@ -45,7 +48,7 @@ struct ScreensApp: App {
                 Button("Bible") { openView("bible") }.keyboardShortcut("b", modifiers: [.command,.shift])
                 Button("Media browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }
                 Button("Transitions…") { openView("transitions") }
-                Button("Presentation themes…") { openView("themes") }
+                Button("Themes…") { execute("show_theme_browser", ["visible": true]) }
                 Button("Connections…") { openView("connections") }
             }
             CommandMenu("Displays") {

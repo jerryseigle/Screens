@@ -23,7 +23,7 @@ struct DisplaySetupDesk: View {
 
     private func outputCard(_ output: StudioOutput, number: Int) -> some View {
         let route = router.routes[output.id]
-        let destination = router.destinations.first { $0.id == route }
+        let destination = router.destinations.first { $0.contains(route: route) }
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 18) {
                 preview(output).frame(width: 232)
@@ -70,6 +70,13 @@ struct DisplaySetupDesk: View {
                 Menu {
                     Button("Configure Look…") { run("open_workspace_view", ["view": "looks", "look_output_id": output.id]) }
                     Button("Rename display") { show(.renameOutput(output)) }
+                    if let preview = router.destinations.first(where: { $0.id == "preview" }),
+                       let fullScreenID = preview.fullScreenID {
+                        let fullScreen = router.routes[output.id] == fullScreenID
+                        Button(fullScreen ? "Open in preview window" : "Fill this screen") {
+                            run("open_output", ["output_id": output.id, "destination_id": fullScreen ? preview.id : fullScreenID])
+                        }
+                    }
                     Divider()
                     Button("Remove display", role: .destructive) {
                         run("request_operator_removal", ["kind": "display", "target_id": output.id])
@@ -91,6 +98,7 @@ struct DisplaySetupDesk: View {
 
     private func destinationRow(_ destination: OutputDestination, output: StudioOutput, active: Bool) -> some View {
         let window = destination.id == "preview"
+        let fillsDisplay = !window || (active && router.routes[output.id] != "preview")
         return Button {
             if active { run("close_output", ["output_id": output.id]) }
             else { run("open_output", ["output_id": output.id, "destination_id": destination.id]) }
@@ -103,7 +111,7 @@ struct DisplaySetupDesk: View {
                     .background((active ? Desk.next : .white).opacity(active ? 0.16 : 0.07), in: Desk.rounded(8))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(destination.name).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1)
-                    Text(window ? "A window on this screen" : "Fills this display")
+                    Text(fillsDisplay ? "Fills this display" : "A window on this screen")
                         .font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary)
                 }
                 Spacer(minLength: 4)

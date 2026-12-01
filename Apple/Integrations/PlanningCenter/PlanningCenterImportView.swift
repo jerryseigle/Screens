@@ -5,8 +5,6 @@ struct PlanningCenterImportView: View {
     var onFinish: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var connection = PlanningCenterConnection.shared
-    @State private var issue: String?
-    @State private var working = false
     @State private var task: Task<Void, Never>?
 
     var body: some View {
@@ -21,7 +19,7 @@ struct PlanningCenterImportView: View {
                 Spacer()
                 if onFinish == nil { Button("Close") { dismiss() }.buttonStyle(DeskControl()).keyboardShortcut(.cancelAction) }
             }.padding(.horizontal, 14).padding(.bottom, 6)
-            if working { ProgressView().progressViewStyle(.linear) }
+            if connection.browserLoading { ProgressView().progressViewStyle(.linear) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch browser.page {
@@ -60,10 +58,10 @@ struct PlanningCenterImportView: View {
                             }
                         }
                     }
-                    if let issue { Text(issue).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+                    if let issue = connection.browserIssue { Text(issue).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
                 }
                 .frame(maxWidth: 620, alignment: .leading)
-                .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: .infinity).disabled(working)
+                .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: .infinity).disabled(connection.browserLoading)
             }
             if browser.page == .preview, let preview = browser.preview {
                 HStack {
@@ -72,7 +70,7 @@ struct PlanningCenterImportView: View {
                         do {
                             try store.perform("import_planning_plan", ["preview_id": preview.preview_id])
                             if let onFinish { onFinish() } else { dismiss() }
-                        } catch { issue = error.localizedDescription }
+                        } catch { connection.browserIssue = error.localizedDescription }
                     }.buttonStyle(DeskControl(primary: true))
                 }
                 .padding(.horizontal, 10).frame(height: 46)
@@ -102,21 +100,12 @@ struct PlanningCenterImportView: View {
     }
 
     private func navigate(_ page: String, _ args: JSONRecord = [:]) {
-        run {
-            var fields = args
-            fields["page"] = page
-            try await store.performAsync("set_planning_browser", fields)
-        }
-    }
-
-    private func run(_ action: @escaping @MainActor () async throws -> Void) {
-        guard !working else { return }
-        issue = nil
-        working = true
+        guard !connection.browserLoading else { return }
+        var fields = args
+        fields["page"] = page
         task = Task { @MainActor in
-            defer { working = false }
-            do { try await action() }
-            catch { if !Task.isCancelled { issue = error.localizedDescription } }
+            // The command publishes loading, results, and errors for both the window and MCP.
+            _ = try? await store.performAsync("set_planning_browser", fields)
         }
     }
 }

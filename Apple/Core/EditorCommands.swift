@@ -11,25 +11,29 @@ extension PresentationCommands {
         CommandField("media_id", "string", "Service photo ID used by an image object.", required: false),
         CommandField("font_family", "string", "Installed font family name from list_font_families. An empty string restores the built-in typeface.", required: false),
         CommandField("hidden", "boolean", "Hide the object on this draft and on future takes.", required: false)
+    ] + ObjectStyleOptions.fields
+
+    static let elementEditFields = elementFields + [
+        CommandField("align_to_canvas", "string", "Position the object's box at a canvas edge or center after resizing. Center is horizontal, middle is vertical. Keep the coordinate on that axis unspecified.", required: false, choices: SlideAlignment.allCases.map(\.rawValue))
     ]
 
     static let editorCommands: [CommandDefinition] = [
         listFonts, arrangeObjects,
-        CommandDefinition("insert_slide_object", "Place a text box, rectangle, ellipse or imported photo above existing objects in a slide. Optional initial styling and geometry are applied in one undo step.", [
+        CommandDefinition("insert_slide_object", "Place a text box, shape or imported photo above existing objects in a slide. Choose the shape in kind. Optional initial styling and geometry are applied in one undo step.", [
             slideID, CommandField("kind", "string", "Element to insert.", choices: SlideElementKind.allCases.map(\.rawValue))
-        ] + textFields + elementFields, result: objectResult, draftEdit: true) { state, args in
+        ] + textFields + elementEditFields, result: objectResult, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
             let slide = state.session.service.items[p.item].slides[p.slide]
             let kind = SlideElementKind(rawValue: args.string("kind")) ?? .text
             var object = SlideObject(text: kind == .text ? "New text" : "", z: min(10_000, (slide.objects.map(\.z).max() ?? -1) + 1), kind: kind)
-            if kind == .rectangle || kind == .ellipse { object.color = "#609BE9" }
-            if kind != .text { object.width = 0.32; object.height = 0.32 }
+            if kind.isShape { object.color = "#609BE9" }
+            if kind != .text { object.width = 0.32; object.height = kind == .line ? 0.02 : 0.32 }
             try object.applyEditorValues(args)
             state.session.service.items[p.item].slides[p.slide].objects.append(object)
             return ["object_id": object.id]
         },
         CommandDefinition("edit_slide_object", "Change specified properties of one slide object. Missing properties and other objects are preserved. A new take is required to show draft changes live.",
-                          [objectID] + textFields + elementFields, result: objectResult, draftEdit: true) { state, args in
+                          [objectID] + textFields + elementEditFields, result: objectResult, draftEdit: true) { state, args in
             let p = try state.session.objectLocation(args.string("object_id"))
             try state.session.service.items[p.item].slides[p.slide].objects[p.object].applyEditorValues(args)
             return ["object_id": args.string("object_id")]
@@ -99,6 +103,13 @@ extension PresentationCommands {
 
 extension SlideObject {
     mutating func applyEditorValues(_ args: CommandValues) throws {
+        // A locked object keeps its place unless the same change unlocks it.
+        let geometry = ["x", "y", "width", "height", "angle", "align_to_canvas"].filter { args.raw[$0] != nil }
+        if isLocked, !geometry.isEmpty, args.raw["locked"] as? Bool != false {
+            throw StudioError("This object is locked. Unlock it before moving, resizing or rotating it.")
+        }
+        let proportional = args.raw["keep_proportions"] as? Bool ?? styling.flag("keep_proportions")
+        let previousWidth = boxWidth, previousHeight = boxHeight
         text = args.string("text", default: text)
         x = args.number("x", default: x)
         y = args.number("y", default: y)
@@ -126,5 +137,20 @@ extension SlideObject {
             guard elementKind == .image else { throw StudioError("Choose an image object before assigning a photo.") }
             mediaID = value
         }
+        if proportional, previousWidth > 0, previousHeight > 0 {
+            let ratio = previousHeight / previousWidth
+            if args.raw["width"] != nil, args.raw["height"] == nil, height != nil || elementKind != .text {
+                height = min(2, max(0.01, boxWidth * ratio))
+            } else if args.raw["height"] != nil, args.raw["width"] == nil {
+                width = min(2, max(0.01, boxHeight / ratio))
+            }
+        }
+        if let edge = SlideAlignment(rawValue: args.string("align_to_canvas")) {
+            guard args.raw[edge.horizontal ? "x" : "y"] == nil else {
+                throw StudioError("Choose canvas alignment or an exact coordinate on the same axis.")
+            }
+            edge.apply(to: &self)
+        }
+        try ObjectStyleOptions.apply(args, to: &style)
     }
 }

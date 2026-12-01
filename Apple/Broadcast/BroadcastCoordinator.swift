@@ -61,6 +61,8 @@ final class BroadcastCoordinator: ObservableObject {
     @Published private(set) var configuring = false
     @Published private(set) var lastFile: URL?
     @Published private(set) var issue: String?
+    @Published var controlIssue: String?
+    var displayedIssue: String? { controlIssue ?? issue }
     @Published private(set) var dropped = 0
     @Published private(set) var sentKbps = 0
     @Published private(set) var encodedFPS = 0
@@ -358,6 +360,7 @@ final class BroadcastCoordinator: ObservableObject {
     var statusRecord: JSONRecord {
         [
             "state": state.rawValue, "recording": recording, "streaming": streaming, "dropped_frames": dropped,
+            "configuring": configuring, "settings_editable": !busy, "studio_issue": displayedIssue ?? "",
             "encoded_fps": encodedFPS, "send_kbps": sentKbps, "reconnect_attempts": attempts, "output_id": feedingOutput,
             "last_recording": lastFile?.path ?? "", "share_picker_open": recordingShare.file != nil, "issue": issue ?? ""
         ]

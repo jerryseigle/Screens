@@ -55,6 +55,12 @@ final class PlanningCenterConnection: ObservableObject {
     @Published private(set) var showingToken = false
     @Published private(set) var tokenReady = false
     @Published private(set) var connectingToken = false
+    @Published var setupWorking = false
+    @Published var setupIssue: String?
+
+    var canSignIn: Bool { !connected && !publicClientID.isEmpty && !editingSetup && !setupWorking && !connectingToken }
+    var canSaveSetup: Bool { canSetClientID && !draftClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canConnectToken: Bool { !connected && showingToken && tokenReady && !connectingToken && !setupWorking }
     private var pendingTokenClient: PlanningCenterClient?
 
     enum AccountPage: String { case applications, personalTokens = "personal_tokens"
@@ -108,6 +114,8 @@ final class PlanningCenterConnection: ObservableObject {
         var preview: PlanningPreview?
     }
     @Published private(set) var browser = Browser()
+    @Published private(set) var browserLoading = false
+    @Published var browserIssue: String?
     private var browserRevision = UUID()
 
     @Published private(set) var connected = false
@@ -149,6 +157,8 @@ final class PlanningCenterConnection: ObservableObject {
     private func disconnect(resetBrowser: Bool = true) {
         generation = UUID()
         browserRevision = UUID()
+        browserLoading = false
+        browserIssue = nil
         browser = Browser()
         client = nil
         types.removeAll()
@@ -344,6 +354,8 @@ final class PlanningCenterConnection: ObservableObject {
             previews.removeAll { $0.id == entry.id }
             if browser.preview?.preview_id == entry.id {
                 browserRevision = UUID()
+                browserLoading = false
+                browserIssue = nil
                 browser = Browser()
             }
             return ["ok": true]
@@ -365,10 +377,20 @@ final class PlanningCenterConnection: ObservableObject {
         store.registerNativeTool(name: "get_planning_setup_form", description: "Read the public sign-in form state and whether the operator has supplied a personal token for this session.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure(editFields + [
                                     CommandField("token_ready", "boolean", "Operator-entered token fields are ready to submit."),
+                                    CommandField("can_sign_in", "boolean", "The browser sign-in button is available."),
+                                    CommandField("can_save_setup", "boolean", "The public ID in the setup form is ready to save."),
+                                    CommandField("can_connect_token", "boolean", "The private token can be submitted."),
+                                    CommandField("working", "boolean", "The Connections progress indicator is active."),
+                                    CommandField("callback_url", "string", "Public callback URL shown for configuring the application."),
+                                    CommandField("issue", "string", "Feedback shown on the connection setup form.", required: false),
                                     CommandField("connecting_token", "boolean", "An operator-entered token is being verified.")
                                  ]), readOnly: true) { [self] _ in
-            ["editing_public_id": publicClientID.isEmpty || editingSetup, "public_id_draft": draftClientID,
-             "show_personal_token": showingToken, "token_ready": tokenReady, "connecting_token": connectingToken]
+            var result: JSONRecord = ["editing_public_id": publicClientID.isEmpty || editingSetup, "public_id_draft": draftClientID,
+                                      "show_personal_token": showingToken, "token_ready": tokenReady, "connecting_token": connectingToken,
+                                      "can_sign_in": canSignIn, "can_save_setup": canSaveSetup, "can_connect_token": canConnectToken,
+                                      "working": setupWorking || connectingToken || browserLoading, "callback_url": PlanningCenterAuthorization.callback]
+            result["issue"] = setupIssue ?? browserIssue
+            return result
         }
         store.registerNativeTool(name: "set_planning_setup_form", description: "Change the public fields and disclosures in the Planning Center connection form. Use set_planning_public_client_id to save setup.",
                                  inputs: CommandField.structure(editFields), outputSchema: PresentationCommands.ack) { [self] args in
@@ -417,10 +439,13 @@ final class PlanningCenterConnection: ObservableObject {
                                     page, type, CommandField("service_types", "array", "Service types on this account.", items: choice),
                                     CommandField("plans", "array", "Current list of plans.", items: choice),
                                     CommandField("has_more", "boolean", "Another page of plans is available."),
+                                    CommandField("loading", "boolean", "The import browser is loading its next page."),
+                                    CommandField("issue", "string", "Message displayed in the import browser.", required: false),
                                     CommandField("preview", schema: selectedPreview, required: false)
                                  ]), readOnly: true) { [self] _ in
             var result: JSONRecord = ["page": browser.page.rawValue, "service_types": browser.serviceTypes.map(\.fields),
-                                      "plans": browser.plans.map(\.fields), "has_more": browser.cursor != nil]
+                                      "plans": browser.plans.map(\.fields), "has_more": browser.cursor != nil, "loading": browserLoading]
+            result["issue"] = browserIssue
             if let id = browser.selectedType?.id { result["service_type_id"] = id }
             if let preview = browser.preview { result["preview"] = try StudioJSON.dictionary(preview) }
             return result
@@ -429,56 +454,68 @@ final class PlanningCenterConnection: ObservableObject {
                                       inputs: CommandField.structure([CommandField("page", "string", "Destination page or pagination action.", choices: pages + ["more_plans"]), type, plan]),
                                       outputSchema: PresentationCommands.ack) { [self, weak store] args in
             guard let store else { throw StudioError("The service workspace has closed.") }
-            let destination = args["page"] as? String
-            if destination != "connection", !connected { throw StudioError("Connect your Planning Center account first.") }
             let revision = UUID()
             browserRevision = revision
-            var next = browser
-            switch destination {
-            case "connection":
-                next = Browser()
-            case "service_types":
-                let result = try await store.performAsync("list_planning_service_types")
-                next = Browser(page: .serviceTypes, serviceTypes: try StudioJSON.decode([PlanningChoice].self, from: result["service_types"] ?? []))
-            case "plans", "more_plans":
-                let typeID = args["service_type_id"] as? String ?? browser.selectedType?.id ?? ""
-                guard let record = types[typeID] else { throw StudioError("Choose a listed service type first.") }
-                let isMore = destination == "more_plans"
-                var inputs: JSONRecord = ["service_type_id": typeID]
-                if isMore {
-                    guard browser.page == .plans, browser.selectedType?.id == typeID, let cursor = browser.cursor else {
-                        throw StudioError("There are no more plans on this page.")
-                    }
-                    inputs["cursor"] = cursor
-                    next.seenCursors.insert(cursor)
-                } else if browser.page == .preview && browser.selectedType?.id == typeID {
-                    next.page = .plans
-                    next.preview = nil
-                    break
-                } else {
-                    next.plans = []
-                    next.seenCursors = []
-                }
-                let result = try await store.performAsync("list_planning_plans", inputs)
-                let rows = try StudioJSON.decode([PlanningChoice].self, from: result["plans"] ?? [])
-                var seen = Set(next.plans.map(\.id))
-                next.plans += rows.filter { seen.insert($0.id).inserted }
-                next.selectedType = PlanningChoice(record)
-                next.cursor = (result["next_cursor"] as? String).flatMap { next.seenCursors.contains($0) ? nil : $0 }
-                next.preview = nil
-                next.page = .plans
-            case "preview":
-                guard let type = browser.selectedType?.id, let plan = args["plan_id"] as? String else { throw StudioError("Choose a service type and plan first.") }
-                let result = try await store.performAsync("preview_planning_plan", ["service_type_id": type, "plan_id": plan])
-                next.preview = try StudioJSON.decode(PlanningPreview.self, from: result)
-                next.page = .preview
-            default: throw StudioError("Choose a Planning Center page.")
+            browserIssue = nil
+            browserLoading = true
+            defer { if revision == browserRevision { browserLoading = false } }
+            do {
+                try await navigateBrowser(args, in: store, revision: revision)
+            } catch {
+                if revision == browserRevision && !Task.isCancelled { browserIssue = error.localizedDescription }
+                throw error
             }
-            try Task.checkCancellation()
-            guard browserRevision == revision else { throw StudioError("The Planning Center page changed while loading.") }
-            browser = next
             return ["ok": true]
         }
+    }
+
+    private func navigateBrowser(_ args: JSONRecord, in store: StudioStore, revision: UUID) async throws {
+        let destination = args["page"] as? String
+        if destination != "connection", !connected { throw StudioError("Connect your Planning Center account first.") }
+        var next = browser
+        switch destination {
+        case "connection":
+            next = Browser()
+        case "service_types":
+            let result = try await store.performAsync("list_planning_service_types")
+            next = Browser(page: .serviceTypes, serviceTypes: try StudioJSON.decode([PlanningChoice].self, from: result["service_types"] ?? []))
+        case "plans", "more_plans":
+            let typeID = args["service_type_id"] as? String ?? browser.selectedType?.id ?? ""
+            guard let record = types[typeID] else { throw StudioError("Choose a listed service type first.") }
+            let isMore = destination == "more_plans"
+            var inputs: JSONRecord = ["service_type_id": typeID]
+            if isMore {
+                guard browser.page == .plans, browser.selectedType?.id == typeID, let cursor = browser.cursor else {
+                    throw StudioError("There are no more plans on this page.")
+                }
+                inputs["cursor"] = cursor
+                next.seenCursors.insert(cursor)
+            } else if browser.page == .preview && browser.selectedType?.id == typeID {
+                next.page = .plans
+                next.preview = nil
+                break
+            } else {
+                next.plans = []
+                next.seenCursors = []
+            }
+            let result = try await store.performAsync("list_planning_plans", inputs)
+            let rows = try StudioJSON.decode([PlanningChoice].self, from: result["plans"] ?? [])
+            var seen = Set(next.plans.map(\.id))
+            next.plans += rows.filter { seen.insert($0.id).inserted }
+            next.selectedType = PlanningChoice(record)
+            next.cursor = (result["next_cursor"] as? String).flatMap { next.seenCursors.contains($0) ? nil : $0 }
+            next.preview = nil
+            next.page = .plans
+        case "preview":
+            guard let type = browser.selectedType?.id, let plan = args["plan_id"] as? String else { throw StudioError("Choose a service type and plan first.") }
+            let result = try await store.performAsync("preview_planning_plan", ["service_type_id": type, "plan_id": plan])
+            next.preview = try StudioJSON.decode(PlanningPreview.self, from: result)
+            next.page = .preview
+        default: throw StudioError("Choose a Planning Center page.")
+        }
+        try Task.checkCancellation()
+        guard browserRevision == revision else { throw StudioError("The Planning Center page changed while loading.") }
+        browser = next
     }
 
     private var canSetClientID: Bool {

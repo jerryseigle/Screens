@@ -65,8 +65,7 @@ struct MediaBrowser: View {
         let playing = playingID == entry.id
         return Button {
             do {
-                if playback.scope == .service { try store.perform("play_service_media", entry.commandFields) }
-                else if let output = store.selectedOutput { try store.perform("show_media", entry.playbackFields(on: output.id)) }
+                try store.perform("play_browser_media", ["entry_id": entry.id])
             }
             catch { ServiceFiles.shared.issue = error.localizedDescription }
         } label: {
@@ -88,8 +87,7 @@ struct MediaBrowser: View {
                 Button("Attach to selected slide") { place(entry, at: .background(slide.id)) }
             }
             if let item = store.selectedItem {
-                if let slide = store.selectedSlide,
-                   let next = item.slides.drop(while: { $0.id != slide.id }).dropFirst().first {
+                if let next = browser.nextSlide(in: store) {
                     Button("Insert slide after selection") { place(entry, at: .insert(item: item.id, before: next.id)) }
                 }
                 Button("Create slide from media") { place(entry, at: .append(item.id)) }

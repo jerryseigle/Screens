@@ -20,9 +20,13 @@ enum ScreensSession {
         OperatorAppearance.shared.register(in: store)
         OperatorInterface.register(in: store)
         OperatorWindowCommands.register(in: store)
+        #if os(macOS)
+        AboutWindow.shared.register(in: store)
+        #endif
         WorkspacePreferences.register(in: store)
         EditorClipboard.register(in: store)
         EditorWorkspaceState.shared.register(in: store)
+        EditorCanvasOptions.shared.register(in: store)
         MediaBrowserState.shared.register(in: store)
         DeskNavigation.shared.register(in: store)
         SlideViewSettings.shared.register(in: store)
@@ -47,7 +51,6 @@ struct OperatorRoot: View {
             .modifier(MobileWorkspaceToolbar(store: store))
             #endif
             .modifier(WorkspaceFileDialogs(store: store))
-            .background { OperatorWindowAnchor().accessibilityHidden(true) }
             .environment(\.accessibilityEnabled, true)
             .onAppear {
                 if let recovery = store.recoveryMessage { files.issue = recovery }

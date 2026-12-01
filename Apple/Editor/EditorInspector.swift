@@ -170,6 +170,9 @@ struct EditorInspector: View {
                 Spacer()
                 Button("Delete slide", role: .destructive) { run("delete_slide", ["slide_id": slide.id]) }
             }.font(.callout)
+            SlideBackgroundRow(color: slide.backgroundColor, opacity: slide.backgroundOpacity) { fields in
+                run("edit_slide", fields.merging(["slide_id": slide.id]) { _, id in id })
+            }
         }.padding(.horizontal, 14).padding(.vertical, 8)
     }
 }
@@ -214,19 +217,12 @@ private struct EditorStageNotes: View {
 }
 
 extension SlideObject {
-    var editorSymbol: String {
-        switch elementKind {
-        case .text: return "textformat"
-        case .rectangle: return "rectangle"
-        case .ellipse: return "circle"
-        case .image: return "photo"
-        }
-    }
+    var editorSymbol: String { elementKind.editorSymbol }
     func editorName(media: [MediaAsset]) -> String {
         switch elementKind {
         case .text: return text.split(separator: "\n").first.map(String.init) ?? "Text"
         case .image: return media.first { $0.id == mediaID }?.name ?? "Image"
-        default: return elementKind.rawValue.capitalized
+        default: return elementKind.displayName
         }
     }
 }
@@ -296,7 +292,6 @@ struct EditorObjectFormat: View {
     let run: DeskRun
     var editingTheme = false
     let apply: (JSONRecord) -> Void
-    @Environment(\.self) private var environment
     @ObservedObject private var editor = EditorWorkspaceState.shared
     private var browsingFonts: Bool { editor.selection(in: store).fontBrowserOpen }
     private var fontQuery: String { editor.selection(in: store).fontQuery }
@@ -332,6 +327,11 @@ struct EditorObjectFormat: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { paint; entrance }
                 VStack(alignment: .leading, spacing: 10) { paint; entrance }
+            }
+            if !editingTheme {
+                DeskRule().padding(.vertical, 2)
+                ObjectStyleControls(object: object, apply: apply)
+                ObjectStyleClipboard(store: store, target: ["object_id": object.id], run: run)
             }
         }
     }
@@ -417,30 +417,13 @@ struct EditorObjectFormat: View {
     }
 
     private var alignment: some View {
-        HStack(spacing: 1) {
-            ForEach(SlideTextAlignment.allCases, id: \.self) { option in
-                let chosen = (object.alignment ?? .center) == option
-                Button { apply(["alignment": option.rawValue]) } label: {
-                    Image(systemName: "text.align" + option.rawValue)
-                        .font(Desk.font(size: 12, weight: .medium))
-                        .foregroundStyle(chosen ? Desk.primary : Desk.secondary)
-                        .frame(width: 30, height: 22)
-                        .background(.white.opacity(chosen ? 0.14 : 0), in: Desk.rounded(6))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).deskIcon("Align " + option.rawValue)
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-            }
-        }.padding(2).background(.white.opacity(0.06), in: Desk.rounded(8))
+        EditorAlignmentPicker(value: object.alignment ?? .center) { apply(["alignment": $0.rawValue]) }
     }
 
     private var paint: some View {
         HStack(spacing: 9) {
             if object.elementKind != .image {
-                ColorPicker("Color", selection: Binding(get: { Color(slideHex: object.color) }, set: { color in
-                    let rgb = color.resolve(in: environment)
-                    func byte(_ component: Float) -> Int { Int((Double(max(0, min(1, component))) * 255).rounded()) }
-                    apply(["color": String(format: "#%02X%02X%02X", byte(rgb.red), byte(rgb.green), byte(rgb.blue))])
-                }), supportsOpacity: false).fixedSize()
+                EditorColorWell(title: "Color", hex: object.color) { apply(["color": $0]) }
             }
             number("%", (object.opacity ?? 1) * 100, "Opacity") { apply(["opacity": $0 / 100]) }
         }
@@ -458,7 +441,70 @@ struct EditorObjectFormat: View {
     }
 }
 
-private struct NumberBox: View {
+/// A color drawn above Media and behind the objects of a slide or of every slide a layout formats.
+struct SlideBackgroundRow: View {
+    let color: String?
+    let opacity: Double?
+    let change: (JSONRecord) -> Void
+
+    var body: some View {
+        StyleRow("Background") {
+            if let color {
+                EditorColorWell(title: "Background color", hex: color, showsTitle: false) { change(["background_color": $0]) }
+                NumberBox(caption: "%", value: (opacity ?? 1) * 100, title: "Background opacity") {
+                    change(["background_opacity": min(1, max(0, $0 / 100))])
+                }
+                Button { change(["background_color": ""]) } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(DeskIconButton(size: 22)).deskIcon("Remove background color")
+            } else {
+                Button("Add color") { change(["background_color": "#000000"]) }.buttonStyle(DeskControl())
+            }
+        }
+        .font(Desk.font(size: 11.5, weight: .medium))
+    }
+}
+
+struct EditorAlignmentPicker: View {
+    let value: SlideTextAlignment
+    let choose: (SlideTextAlignment) -> Void
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(SlideTextAlignment.allCases, id: \.self) { option in
+                let chosen = value == option
+                Button { choose(option) } label: {
+                    Image(systemName: "text.align" + option.rawValue)
+                        .font(Desk.font(size: 12, weight: .medium))
+                        .foregroundStyle(chosen ? Desk.primary : Desk.secondary)
+                        .frame(width: 30, height: 22)
+                        .background(.white.opacity(chosen ? 0.14 : 0), in: Desk.rounded(6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).deskIcon("Align " + option.rawValue)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }.padding(2).background(.white.opacity(0.06), in: Desk.rounded(8))
+    }
+}
+
+/// Reports the chosen color as the six-digit RGB value slide objects store.
+struct EditorColorWell: View {
+    let title: String
+    let hex: String
+    var showsTitle = true
+    let commit: (String) -> Void
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        let picker = ColorPicker(title, selection: Binding(get: { Color(slideHex: hex) }, set: { color in
+            let rgb = color.resolve(in: environment)
+            func byte(_ component: Float) -> Int { Int((Double(max(0, min(1, component))) * 255).rounded()) }
+            commit(String(format: "#%02X%02X%02X", byte(rgb.red), byte(rgb.green), byte(rgb.blue)))
+        }), supportsOpacity: false)
+        if showsTitle { picker.fixedSize() } else { picker.labelsHidden().fixedSize() }
+    }
+}
+
+struct NumberBox: View {
     let caption: String
     let value: Double
     let title: String

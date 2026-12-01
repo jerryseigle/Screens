@@ -69,7 +69,7 @@ final class OperatorAppearance {
 
     enum Dimension: String, CaseIterable {
         case interfaceScale = "interface_scale", serviceWidth = "service_panel_scale", outputWidth = "display_panel_scale"
-        case gridMargin = "grid_margin", rowSpacing = "grid_row_spacing", checkerColumns = "checker_columns"
+        case gridMargin = "grid_margin", gridGutter = "grid_minimum_gutter", rowSpacing = "grid_row_spacing", checkerColumns = "checker_columns"
         case insertionSpacing = "slide_insertion_spacing"
         case panelRadius = "panel_corner_radius", cardRadius = "card_corner_radius", slideRadius = "slide_corner_radius"
         case panelInset = "panel_inset", backdropGlow = "backdrop_glow"
@@ -83,6 +83,7 @@ final class OperatorAppearance {
             case .serviceWidth: "Service panel width"
             case .outputWidth: "Display panel width"
             case .gridMargin: "Grid side margin"
+            case .gridGutter: "Minimum space between slide columns"
             case .rowSpacing: "Space between slide rows"
             case .insertionSpacing: "Slide insertion spacing"
             case .checkerColumns: "Transparency squares across"
@@ -102,6 +103,7 @@ final class OperatorAppearance {
             case .interfaceScale: "Scale the workspace beneath the system toolbar. 1 is standard."
             case .serviceWidth, .outputWidth: "Scale this panel's standard width when sidebars are visible. 1 is standard."
             case .gridMargin, .rowSpacing: "Spacing in layout points."
+            case .gridGutter: "Spacing in layout points between columns at the largest tile size in each zoom band."
             case .insertionSpacing: "Extra gap in points shown between slides while hovering at an insertion point. Use 0 for the insertion line alone."
             case .checkerColumns: "Target number of squares across a transparent slide preview. Smaller numbers make larger squares."
             case .panelRadius: "Corner radius in points of the Service, Display and Media panels."
@@ -119,6 +121,7 @@ final class OperatorAppearance {
             switch self {
             case .interfaceScale, .serviceWidth, .outputWidth: 1
             case .gridMargin: 12
+            case .gridGutter: 10
             case .rowSpacing: 14
             case .insertionSpacing: 12
             case .checkerColumns: 48
@@ -138,6 +141,7 @@ final class OperatorAppearance {
             case .interfaceScale: 0.8...1.4
             case .serviceWidth, .outputWidth: 0.8...1.25
             case .gridMargin: 0...32
+            case .gridGutter: 0...16
             case .rowSpacing: 0...36
             case .insertionSpacing: 0...24
             case .checkerColumns: 12...100

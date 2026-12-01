@@ -32,6 +32,27 @@ extension BroadcastCoordinator {
             ["output_id": value.outputID, "resolution": value.resolution.rawValue, "fps": value.fps,
              "bitrate_kbps": value.kbps, "audio_source": value.source.rawValue, "reconnect": value.reconnect, "server": value.server]
         }
+        // Both the native controls and chatbot commands report failures in Broadcast Studio.
+        func report<T>(_ action: () throws -> T) rethrows -> T {
+            do {
+                let result = try action()
+                controlIssue = nil
+                return result
+            } catch {
+                controlIssue = error.localizedDescription
+                throw error
+            }
+        }
+        func reportCapture(_ action: () async throws -> JSONRecord) async rethrows -> JSONRecord {
+            do {
+                let result = try await action()
+                controlIssue = nil
+                return result
+            } catch {
+                controlIssue = error.localizedDescription
+                throw error
+            }
+        }
         func draftRecord() -> JSONRecord {
             fields(draft).merging(["has_stream_key": !draftKey.isEmpty]) { _, value in value }
         }
@@ -39,7 +60,7 @@ extension BroadcastCoordinator {
                                  inputs: noInput, outputSchema: settingsResult, readOnly: true) { _ in draftRecord() }
         store.registerNativeTool(name: "set_broadcast_draft", description: "Edit the visible Broadcast Studio fields without saving, recording or streaming.",
                                  inputs: CommandField.structure(patchFields), outputSchema: settingsResult) { [self] args in
-            try editDraft(args)
+            try report { try editDraft(args) }
             return draftRecord()
         }
         func saveDraft() throws {
@@ -49,8 +70,8 @@ extension BroadcastCoordinator {
             try configure(args)
         }
         store.registerNativeTool(name: "save_broadcast_draft", description: "Validate and save the prepared Broadcast Studio settings without starting capture.",
-                                 inputs: noInput, outputSchema: settingsResult) { [self] _ in
-            try saveDraft()
+                                 inputs: noInput, outputSchema: settingsResult) { _ in
+            try report { try saveDraft() }
             return draftRecord()
         }
         store.registerNativeTool(
@@ -58,7 +79,7 @@ extension BroadcastCoordinator {
             description: "Configure the source display, resolution, audio, retry, bitrate and ingest destination while idle.",
             inputs: CommandField.structure(patchFields), outputSchema: PresentationCommands.ack
         ) { [self] args in
-            try configure(args)
+            try report { try configure(args) }
             return ["ok": true]
         }
         store.registerNativeTool(
@@ -73,6 +94,9 @@ extension BroadcastCoordinator {
                 "Read stream health, local capture drops, send rate, encoder frame rate, retry count and recording status.",
             inputs: noInput, outputSchema: CommandField.structure([
                 CommandField("state", "string", "Encoder and network health.", choices: BroadcastState.allCases.map(\.rawValue)),
+                CommandField("configuring", "boolean", "Capture is changing state and the Record and Stream buttons are temporarily disabled."),
+                CommandField("settings_editable", "boolean", "The source, encoding and destination controls are enabled."),
+                CommandField("studio_issue", "string", "The message currently shown in Broadcast Studio, including a rejected edit, or empty."),
                 CommandField("recording", "boolean", "Whether local recording is running."),
                 CommandField("streaming", "boolean", "Whether transmission is connecting, active or retrying."),
                 CommandField("dropped_frames", "integer", "Local capture frames missed or rejected.", min: 0),
@@ -87,10 +111,12 @@ extension BroadcastCoordinator {
         ) { [self] _ in statusRecord }
         store.registerNativeTool(name: "set_recording_share_picker", description: "Open the system share picker for the last completed recording or dismiss it. The operator chooses its recipient in the system sheet.",
                                  inputs: CommandField.structure([CommandField("open", "boolean", "Open or dismiss the system share picker.")]), outputSchema: PresentationCommands.ack) { [self] args in
-            if args["open"] as? Bool == true {
-                guard let url = lastFile else { throw StudioError("Finish a recording before sharing it.") }
-                try recordingShare.open(url)
-            } else { recordingShare.close() }
+            try report {
+                if args["open"] as? Bool == true {
+                    guard let url = lastFile else { throw StudioError("Finish a recording before sharing it.") }
+                    try recordingShare.open(url)
+                } else { recordingShare.close() }
+            }
             return ["ok": true]
         }
         store.registerNativeAsyncTool(
@@ -98,13 +124,15 @@ extension BroadcastCoordinator {
             description: "Apply prepared settings and start recording the configured output to an H.264 MP4 in Screens Recordings.", inputs: noInput,
             outputSchema: recordingResult
         ) { [self] _ in
-            if !busy && hasPreparedSettings { try saveDraft() }
-            return try await startRecording()
+            try await reportCapture {
+                if !busy && hasPreparedSettings { try saveDraft() }
+                return try await startRecording()
+            }
         }
         store.registerNativeAsyncTool(
             name: "stop_recording", description: "Finish the MP4 and return its local path.", inputs: noInput,
             outputSchema: recordingResult
-        ) { [self] _ in try await stopRecording() }
+        ) { [self] _ in try await reportCapture { try await stopRecording() } }
         store.registerNativeAsyncTool(
             name: "start_stream",
             description:
@@ -114,14 +142,17 @@ extension BroadcastCoordinator {
                 CommandField("status", "string", "Initial stream state.", choices: [BroadcastState.connecting.rawValue])
             ])
         ) { [self] _ in
-            if !busy && hasPreparedSettings { try saveDraft() }
-            return try await startStream()
+            try await reportCapture {
+                if !busy && hasPreparedSettings { try saveDraft() }
+                return try await startStream()
+            }
         }
         store.registerNativeTool(
             name: "stop_stream", description: "End streaming and cancel pending reconnects. Local recording continues.",
             inputs: noInput, outputSchema: PresentationCommands.ack
         ) { [self] _ in
             stopStream()
+            controlIssue = nil
             return ["ok": true]
         }
     }

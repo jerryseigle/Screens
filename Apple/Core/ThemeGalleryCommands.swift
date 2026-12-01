@@ -11,7 +11,7 @@ extension PresentationCommands {
         CommandField("theme_count", "integer", "Number of layouts in this gallery."),
         CommandField("is_default", "boolean", "The permanent gallery for existing layouts and layouts from a deleted gallery.")
     ])
-    static let selectedGallery = CommandField("selected_gallery_id", "string", "Open gallery in the theme editor. Omitted at the gallery overview.", required: false)
+    static let selectedGallery = CommandField("selected_gallery_id", "string", "Gallery shown in the theme editor.", required: false)
 
     static let themeGalleryCommands: [CommandDefinition] = [
         CommandDefinition("list_theme_galleries", "List theme galleries in library order. Pass a gallery_id to list_presentation_themes to read its layouts.", [],
@@ -23,10 +23,10 @@ extension PresentationCommands {
                  "is_default": gallery.id == PresentationThemeGallery.defaultID]
             }
             var result: JSONRecord = ["galleries": galleries]
-            result["selected_gallery_id"] = state.session.selectedThemeGalleryID
+            result["selected_gallery_id"] = state.session.editedThemeGalleryID
             return result
         },
-        CommandDefinition("open_theme_gallery", "Choose the gallery shown in the theme editor, or omit gallery_id for its overview. To navigate there from another workspace, first call open_workspace_view with view themes, then call this command.", [optionalGalleryID],
+        CommandDefinition("open_theme_gallery", "Choose the gallery shown in the theme editor, or omit gallery_id for the first gallery. To show the editor, call open_workspace_view with view themes. To browse galleries in the Themes pop-up instead, use show_theme_browser.", [optionalGalleryID],
                           result: ack) { state, args in
             try state.session.openThemeGallery(args.raw["gallery_id"] as? String)
             return ["ok": true]
@@ -61,24 +61,39 @@ extension PresentationCommands {
             }
             return ["ok": true]
         },
-        CommandDefinition("delete_theme_gallery", "Remove a gallery and append its layouts to the default gallery. Layout IDs and saved Look assignments are preserved. The default gallery cannot be removed.", [galleryID],
-                          result: ack) { state, args in
+        CommandDefinition("delete_theme_gallery", "Remove a gallery. With delete_layouts true its layouts are deleted with it, unless a display or saved Look still uses one. Otherwise its layouts are appended to the default gallery and keep their IDs and Look assignments. The default gallery cannot be removed. The operator's Delete buttons ask first through request_operator_removal.", [
+            galleryID, CommandField("delete_layouts", "boolean", "Delete the gallery's layouts instead of moving them to the default gallery.", required: false)
+        ], result: CommandField.structure([
+            CommandField("ok", "boolean", "Command completed."),
+            CommandField("deleted_theme_count", "integer", "Layouts deleted with the gallery."),
+            CommandField("moved_theme_count", "integer", "Layouts moved to the default gallery.")
+        ])) { state, args in
             let id = args.string("gallery_id")
             let index = try state.session.themeGalleryIndex(id)
             guard id != PresentationThemeGallery.defaultID else { throw StudioError("Keep the default gallery for layouts without another gallery.") }
-            let moved = state.session.presentationThemes(in: id).map { theme in
-                var layout = theme
-                layout.galleryID = PresentationThemeGallery.defaultID
-                return layout
-            }
-            if !moved.isEmpty {
-                state.session.presentationThemeLibrary = state.session.availablePresentationThemes.filter { $0.resolvedGalleryID != id } + moved
+            let layouts = state.session.presentationThemes(in: id)
+            let deleting = args.raw["delete_layouts"] as? Bool == true
+            let remaining = state.session.availablePresentationThemes.filter { $0.resolvedGalleryID != id }
+            if deleting {
+                if let assigned = state.session.assignedPresentationTheme(in: id) {
+                    throw StudioError("“\(assigned.name)” is assigned to a display or saved Look. Choose another theme there first.")
+                }
+                if !layouts.isEmpty { state.session.presentationThemeLibrary = remaining }
+            } else if !layouts.isEmpty {
+                state.session.presentationThemeLibrary = remaining + layouts.map { theme in
+                    var layout = theme
+                    layout.galleryID = PresentationThemeGallery.defaultID
+                    return layout
+                }
             }
             var galleries = state.session.availableThemeGalleries
             galleries.remove(at: index)
             state.session.themeGalleryLibrary = galleries
-            if state.session.selectedThemeGalleryID == id { try state.session.openThemeGallery(nil) }
-            return ["ok": true]
+            if state.session.selectedThemeGalleryID == id {
+                state.session.selectedThemeGalleryID = nil
+                try state.session.openThemeGallery(nil)
+            }
+            return ["ok": true, "deleted_theme_count": deleting ? layouts.count : 0, "moved_theme_count": deleting ? 0 : layouts.count]
         },
         CommandDefinition("move_presentation_theme", "Move a layout to the end of another gallery. Its ID, artwork, and display assignments stay the same.", [presentationThemeID, galleryID],
                           result: ack) { state, args in

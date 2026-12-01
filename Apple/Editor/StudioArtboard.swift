@@ -9,8 +9,10 @@ struct StudioArtboard: View {
     let update: (String, JSONRecord) -> Void
     let move: (String, Double, Double) -> Void
     @State private var moving: GroupDrag?
+    @ObservedObject private var canvas = EditorCanvasOptions.shared
 
     private struct GroupDrag {
+        let primary: String
         let members: Set<String>
         let dx: Double
         let dy: Double
@@ -26,6 +28,10 @@ struct StudioArtboard: View {
                 ZStack {
                     SlideCanvas(slide: slide, media: media, backgroundOnly: true, showTransparency: !slide.hasAssignedMedia)
                         .onTapGesture { selection = nil }
+                    if let color = slide.backgroundColor {
+                        Color(slideHex: color).opacity(slide.backgroundOpacity ?? 1).allowsHitTesting(false)
+                    }
+                    if canvas.showsGrid { EditorCanvasGrid(stage: stage, gridSize: canvas.gridSize) }
                     if animationPreview != nil {
                         SlideCanvas(slide: slide, media: media, animate: true, hideBackdrop: true)
                             .id(animationPreview).allowsHitTesting(false)
@@ -39,19 +45,21 @@ struct StudioArtboard: View {
                                                 select: { selection = object.id }, inspect: edit,
                                                 commit: { fields in update(object.id, fields) },
                                                 drag: { delta, completed in
-                                                    let members = (try? slide.indicesForSelection([object.id], includeGroups: true)) ?? []
-                                                    let shift = slide.constrainedMove(members, dx: delta.width / stage.width, dy: delta.height / stage.height)
+                                                    let dx = delta.width / stage.width, dy = delta.height / stage.height
                                                     if completed {
                                                         moving = nil
-                                                        move(object.id, shift.x, shift.y)
+                                                        move(object.id, dx, dy)
                                                     } else {
-                                                        moving = GroupDrag(members: Set(members.map { slide.objects[$0].id }), dx: shift.x, dy: shift.y)
+                                                        let members = (try? slide.indicesForSelection([object.id], includeGroups: true)) ?? []
+                                                        let shift = canvas.dragShift(in: slide, object: object, members: members, dx: dx, dy: dy)
+                                                        moving = GroupDrag(primary: object.id, members: Set(members.map { slide.objects[$0].id }), dx: shift.x, dy: shift.y)
                                                     }
                                                 }, cancelMove: { moving = nil })
                         }
                     }
                 }
                 .frame(width: stage.width, height: stage.height)
+                .overlay { guides(stage: stage) }
                 .coordinateSpace(name: "editable-slide")
                 .clipped()
                 .overlay { Rectangle().strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
@@ -60,6 +68,18 @@ struct StudioArtboard: View {
         }
         .onChange(of: slide.id) { moving = nil }
 
+    }
+
+    /// Lines across the middle of the canvas while a dragged object's center crosses it.
+    @ViewBuilder private func guides(stage: CGSize) -> some View {
+        if canvas.showsGuides, let moving, let object = slide.objects.first(where: { $0.id == moving.primary }) {
+            let x = object.x + moving.dx, y = object.y + moving.dy
+            ZStack {
+                if abs(x - 0.5) < 0.003 { Rectangle().fill(Desk.live).frame(width: 1).frame(maxHeight: .infinity) }
+                if abs(y - 0.5) < 0.003 { Rectangle().fill(Desk.live).frame(height: 1).frame(maxWidth: .infinity) }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 
@@ -92,9 +112,17 @@ private struct EditableSlideObject: View {
             }
             .onTapGesture(count: 2) { select(); inspect() }
             .onTapGesture { select() }
-            .gesture(moveGesture)
+            // A locked object can be selected and formatted but stays where it is.
+            .gesture(moveGesture, including: object.isLocked ? .subviews : .all)
+            .overlay(alignment: .topTrailing) {
+                if selected && object.isLocked {
+                    Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                        .padding(4).background(Desk.accent, in: Circle()).offset(x: 9, y: -9)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
-                if selected {
+                if selected && !object.isLocked {
                     handle(size: 9).frame(width: 23, height: 23)
                         .contentShape(Rectangle()).highPriorityGesture(resizeGesture)
                         .offset(x: 11, y: 11)
@@ -143,7 +171,9 @@ private struct EditableSlideObject: View {
         let dy = delta.width * sin(angle) + delta.height * cos(angle)
         var next = object
         next.width = min(2, max(0.01, object.boxWidth + 2 * dx / stage.width))
-        if object.elementKind != .text || object.height != nil {
+        if object.styling.flag("keep_proportions"), object.elementKind != .text || object.height != nil {
+            next.height = min(2, max(0.01, object.boxHeight * next.boxWidth / object.boxWidth))
+        } else if object.elementKind != .text || object.height != nil {
             next.height = min(2, max(0.01, object.boxHeight + 2 * dy / stage.height))
         }
         return next

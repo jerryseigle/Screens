@@ -10,6 +10,27 @@ import UIKit
 struct OutputDestination: Identifiable {
     let id: String
     let name: String
+    var fullScreenID: String?
+
+    func contains(route: String?) -> Bool {
+        guard let route else { return false }
+        return route == id || route == fullScreenID
+    }
+
+    func label(for route: String?) -> String {
+        route != nil && fullScreenID == route ? "Full screen on this display" : name
+    }
+}
+
+enum OutputCardStatus: String, CaseIterable {
+    case live = "Live", clear = "Clear", preview = "Preview", cued = "Cued"
+
+    init(output: StudioOutput, route: String?, broadcastOutputID: String?) {
+        if broadcastOutputID == output.id { self = .live }
+        else if !output.hasContent { self = .clear }
+        else if route == "preview" { self = .preview }
+        else { self = route == nil ? .cued : .live }
+    }
 }
 
 @MainActor
@@ -27,36 +48,63 @@ final class OutputRouter: NSObject, ObservableObject {
     #endif
 
     var destinations: [OutputDestination] {
-        var result = [OutputDestination(id: "preview", name: "Preview window")]
         #if os(macOS)
-        result += NSScreen.screens.compactMap { screen in
-            guard let id = Self.screenID(screen) else { return nil }
+        let localID = operatorScreen.flatMap(Self.screenID)
+        let otherScreens: [OutputDestination] = NSScreen.screens.compactMap { screen in
+            guard let id = Self.screenID(screen), id != localID else { return nil }
             return OutputDestination(id: id, name: screen.localizedName)
         }
         #else
-        result += externalWindows.keys.sorted().enumerated().map { index, key in
+        let localID: String? = nil
+        let otherScreens = externalWindows.keys.sorted().enumerated().map { index, key in
             OutputDestination(id: key, name: "External display \(index + 1)")
         }
         #endif
-        return result
+        return [OutputDestination(id: "preview", name: "Preview window", fullScreenID: localID)] + otherScreens
     }
 
     func registerCommands(in store: StudioStore) {
         let outputID = CommandField("output_id", "string", "Configured output ID returned by list_outputs.")
-        let destinationID = CommandField("destination_id", "string", "Destination ID returned by list_output_destinations.")
+        let destinationID = CommandField("destination_id", "string", "A destination id or its full_screen_id from list_output_destinations.")
         let route = CommandField.structure([outputID, destinationID])
-        let dest = CommandField.structure([CommandField("id", "string", "Session destination ID."), CommandField("name", "string", "Display name.")])
+        let dest = CommandField.structure([
+            CommandField("id", "string", "Default destination ID."),
+            CommandField("name", "string", "Display name."),
+            CommandField("full_screen_id", "string", "Alternate destination ID to fill the operator monitor on Mac.", required: false)
+        ])
+        let card = CommandField.structure([
+            outputID,
+            CommandField("status", "string", "Status shown beside this output’s name in the Display panel.", choices: OutputCardStatus.allCases.map(\.rawValue)),
+            CommandField("content_summary", "string", "Content label shown on the output card."),
+            CommandField("can_clear_all", "boolean", "Whether Clear All is available for this display, including during a Media fade-out."),
+            CommandField("destination_label", "string", "Connected destination label shown below the preview.", required: false)
+        ])
         var destinationState = [
             CommandField("destinations", "array", "Displays and preview windows.", items: dest),
+            CommandField("output_cards", "array", "Display panel cards in operator order. For individual layers, use get_output_state.", items: card),
             CommandField("routes", schema: ["type": "object", "description": "Open output IDs mapped to their destination IDs.", "additionalProperties": ["type": "string"]])
         ]
         #if os(macOS)
         destinationState.append(CommandField("main_destination_id", "string", "Mac system main display. Escape releases only the output on this destination."))
         #endif
         store.registerNativeTool(name: "list_output_destinations",
-                                 description: "List physical audience destinations, the local preview, and each open output's destination.",
-                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(destinationState), readOnly: true) { [self] _ in
-            var state: JSONRecord = ["destinations": destinations.map { ["id": $0.id, "name": $0.name] }, "routes": routes]
+                                 description: "Read the connected displays and the operator’s Display panel, including its Live, Clear, Preview or Cued status for each output.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure(destinationState), readOnly: true) { [self, weak store] _ in
+            let available = destinations
+            let choices = available.map { destination in
+                var entry = ["id": destination.id, "name": destination.name]
+                entry["full_screen_id"] = destination.fullScreenID
+                return entry
+            }
+            let cards: [JSONRecord] = (store?.outputs ?? []).map { output in
+                let route = routes[output.id]
+                let status = OutputCardStatus(output: output, route: route, broadcastOutputID: BroadcastCoordinator.shared.onAirOutputID)
+                var row: JSONRecord = ["output_id": output.id, "status": status.rawValue, "content_summary": output.contentSummary,
+                                       "can_clear_all": output.canClearAll(at: .now)]
+                row["destination_label"] = available.first { $0.contains(route: route) }?.label(for: route)
+                return row
+            }
+            var state: JSONRecord = ["destinations": choices, "routes": routes, "output_cards": cards]
             #if os(macOS)
             state["main_destination_id"] = Self.destinationID(CGMainDisplayID())
             #endif
@@ -68,7 +116,7 @@ final class OutputRouter: NSObject, ObservableObject {
             guard let store, let id = args["output_id"] as? String,
                   let target = args["destination_id"] as? String,
                   let output = store.outputs.first(where: { $0.id == id }),
-                  destinations.contains(where: { $0.id == target }) else {
+                  destinations.contains(where: { $0.contains(route: target) }) else {
                 throw StudioError("Choose an existing output and an available destination.")
             }
             try present(output, at: target, store: store)
@@ -102,6 +150,9 @@ final class OutputRouter: NSObject, ObservableObject {
         }
         #if os(macOS)
         mainDisplayEscape.register(in: store, router: self)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(operatorWindowChangedScreen(_:)),
+                                               name: NSWindow.didChangeScreenNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(screenConfigurationChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -124,7 +175,15 @@ final class OutputRouter: NSObject, ObservableObject {
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 864, height: 486),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             window.contentAspectRatio = NSSize(width: 16, height: 9)
-            window.center()
+            if let screen = operatorScreen {
+                let area = screen.visibleFrame
+                let size = window.frame.size
+                let centered = NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
+                                      width: size.width, height: size.height)
+                window.setFrame(window.constrainFrameRect(centered, to: screen), display: false)
+            } else {
+                window.center()
+            }
         } else if let previous = routes.first(where: { $0.value == target })?.key,
                   let existing = windows[previous] as? AudienceWindow {
             // Reuse the audience window so reassignment never reveals the desktop.
@@ -197,6 +256,16 @@ final class OutputRouter: NSObject, ObservableObject {
         displayID(screen).map(destinationID)
     }
 
+    private var operatorScreen: NSScreen? {
+        let window = OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first
+        return window?.screen ?? NSScreen.screens.first
+    }
+
+    @objc private func operatorWindowChangedScreen(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, OperatorInterface.windows.contains(window) else { return }
+        objectWillChange.send()
+    }
+
     @objc private func closeWindowsOnQuit() {
         for id in Array(windows.keys) { close(id) }
     }
@@ -255,14 +324,15 @@ struct OutputWindowButton: View {
     var body: some View {
         Menu {
             ForEach(router.destinations) { destination in
-                Button {
-                    perform("open_output", ["output_id": outputID, "destination_id": destination.id])
-                } label: {
-                    if router.routes[outputID] == destination.id {
-                        Label(destination.name, systemImage: "checkmark")
-                    } else {
-                        Text(destination.name)
+                if let fullScreenID = destination.fullScreenID {
+                    Menu {
+                        routeButton("Open window", id: destination.id)
+                        routeButton("Fill this screen", id: fullScreenID)
+                    } label: {
+                        routeLabel(destination.name, active: destination.contains(route: router.routes[outputID]))
                     }
+                } else {
+                    routeButton(destination.name, id: destination.id)
                 }
             }
             if router.routes[outputID] != nil {
@@ -277,6 +347,17 @@ struct OutputWindowButton: View {
         .accessibilityLabel("Open audience window")
         .help("Choose where to show this output")
 
+    }
+
+    private func routeButton(_ title: String, id: String) -> some View {
+        Button { perform("open_output", ["output_id": outputID, "destination_id": id]) } label: {
+            routeLabel(title, active: router.routes[outputID] == id)
+        }
+    }
+
+    @ViewBuilder private func routeLabel(_ title: String, active: Bool) -> some View {
+        if active { Label(title, systemImage: "checkmark") }
+        else { Text(title) }
     }
 
     private func perform(_ name: String, _ args: [String: Any]) {

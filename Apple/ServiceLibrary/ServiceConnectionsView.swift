@@ -13,8 +13,6 @@ struct ServiceConnectionsView: View {
     @Environment(\.openURL) private var openURL
     @State private var applicationID = ""
     @State private var secret = ""
-    @State private var issue: String?
-    @State private var working = false
     @State private var task: Task<Void, Never>?
 
     private var clientID: String { account.publicClientID }
@@ -49,10 +47,10 @@ struct ServiceConnectionsView: View {
                                 if clientID.isEmpty || account.editingSetup { setup }
                                 Button {
                                     do { try store.perform("request_planning_sign_in") }
-                                    catch { issue = error.localizedDescription }
+                                    catch { account.setupIssue = error.localizedDescription }
                                 } label: {
                                     Label("Sign in with Planning Center", systemImage: "arrow.up.forward.square")
-                                }.buttonStyle(DeskControl(primary: true)).disabled(clientID.isEmpty || account.editingSetup || working)
+                                }.buttonStyle(DeskControl(primary: true)).disabled(!account.canSignIn)
                                 if !clientID.isEmpty && !account.editingSetup && account.bundledClientID.isEmpty {
                                     Button("Edit sign-in setup") {
                                         setForm(["editing_public_id": true])
@@ -62,16 +60,16 @@ struct ServiceConnectionsView: View {
                                     tokenFields.padding(.top, 10)
                                 }.font(.callout.weight(.medium))
                             }
-                            if working || account.connectingToken { ProgressView().progressViewStyle(.linear) }
-                            if let issue { Text(issue).font(.callout).foregroundStyle(Desk.live).textSelection(.enabled) }
+                            if account.setupWorking || account.connectingToken || account.browserLoading { ProgressView().progressViewStyle(.linear) }
+                            if let issue = account.setupIssue ?? account.browserIssue { Text(issue).font(.callout).foregroundStyle(Desk.live).textSelection(.enabled) }
                         }.frame(maxWidth: .infinity, alignment: .leading).deskCard(padding: 18)
                 }
             }
         }.foregroundStyle(Desk.primary).tint(Desk.accent)
             .onChange(of: account.browserSignIn, initial: true) { _, phase in
-                if phase == .requested, !working, let id = account.beginBrowserSignIn() { signIn(id) }
+                if phase == .requested, !account.setupWorking, let id = account.beginBrowserSignIn() { signIn(id) }
             }
-            .onChange(of: working) { _, busy in
+            .onChange(of: account.setupWorking) { _, busy in
                 if !busy, let id = account.beginBrowserSignIn() { signIn(id) }
             }
             .onChange(of: account.accountLink?.id, initial: true) { _, _ in
@@ -91,8 +89,8 @@ struct ServiceConnectionsView: View {
 
     private var disconnectButton: some View {
         Button("Disconnect") {
-            do { try store.perform("disconnect_planning_center"); issue = nil }
-            catch { issue = error.localizedDescription }
+            do { try store.perform("disconnect_planning_center"); account.setupIssue = nil }
+            catch { account.setupIssue = error.localizedDescription }
         }.buttonStyle(DeskControl())
     }
 
@@ -109,8 +107,8 @@ struct ServiceConnectionsView: View {
             Button("Save sign-in setup") {
                 do {
                     try store.perform("set_planning_public_client_id", ["public_client_id": account.draftClientID])
-                } catch { issue = error.localizedDescription }
-            }.buttonStyle(DeskControl()).disabled(account.draftClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } catch { account.setupIssue = error.localizedDescription }
+            }.buttonStyle(DeskControl()).disabled(!account.canSaveSetup)
             accountPage("Manage Planning Center applications", page: .applications)
         }
     }
@@ -128,7 +126,7 @@ struct ServiceConnectionsView: View {
                 perform {
                     try await store.performAsync("connect_planning_personal_token")
                 }
-            }.buttonStyle(DeskControl()).disabled(!account.tokenReady || account.connectingToken || working)
+            }.buttonStyle(DeskControl()).disabled(!account.canConnectToken)
             accountPage("Manage personal access tokens", page: .personalTokens)
         }
     }
@@ -136,13 +134,13 @@ struct ServiceConnectionsView: View {
     private func accountPage(_ title: String, page: PlanningCenterConnection.AccountPage) -> some View {
         Button(title) {
             do { try store.perform("open_planning_account_page", ["page": page.rawValue]) }
-            catch { issue = error.localizedDescription }
+            catch { account.setupIssue = error.localizedDescription }
         }.buttonStyle(.plain).font(.caption).foregroundStyle(Desk.accent)
     }
 
     private func setForm(_ fields: JSONRecord) {
         do { try store.perform("set_planning_setup_form", fields) }
-        catch { issue = error.localizedDescription }
+        catch { account.setupIssue = error.localizedDescription }
     }
 
     private func stageToken() {
@@ -166,13 +164,13 @@ struct ServiceConnectionsView: View {
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
-        guard !working else { return }
-        working = true; issue = nil
+        guard !account.setupWorking else { return }
+        account.setupWorking = true; account.setupIssue = nil
         task = Task { @MainActor in
-            defer { working = false }
+            defer { account.setupWorking = false }
             do { try await action() }
             catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin { }
-            catch { if !Task.isCancelled { issue = error.localizedDescription } }
+            catch { if !Task.isCancelled { account.setupIssue = error.localizedDescription } }
         }
     }
 

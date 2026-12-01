@@ -4,14 +4,19 @@ import UIKit
 import WebKit
 
 struct OperatorWindowAnchor: UIViewRepresentable {
+    let layout: WorkspaceLayout
     final class Anchor: UIView {
+        var layoutClass: WorkspaceLayout? { didSet { recordLayout() } }
+        func recordLayout() {
+            if let window, let layoutClass { OperatorInterface.record(layoutClass, for: window) }
+        }
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window { OperatorInterface.windows.add(window) }
+            recordLayout()
         }
     }
     func makeUIView(context: Context) -> Anchor { Anchor() }
-    func updateUIView(_ view: Anchor, context: Context) {}
+    func updateUIView(_ view: Anchor, context: Context) { view.layoutClass = layout }
 }
 
 extension OperatorInterface {

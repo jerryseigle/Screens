@@ -95,6 +95,22 @@ struct PresentationThemeChecks {
         try store.perform("delete_theme_gallery", ["gallery_id": galleryID])
         try check(store.presentationThemes(in: general).contains { $0.id == layoutID } && store.outputs == outputs && store.lookPresets == looks,
                   "Removing a gallery must preserve its layouts, live content and saved Looks.")
+        try check(store.editedThemeGalleryID == general, "The theme editor should fall back to the first gallery.")
+
+        // Deleting a gallery together with its layouts.
+        let retired = try store.perform("create_theme_gallery", ["name": "Retired"])["gallery_id"] as! String
+        let spare = try store.perform("create_presentation_theme", ["name": "Retired layout", "gallery_id": retired,
+                                                                    "copy_theme_id": "theme-centered"])["theme_id"] as! String
+        try store.perform("move_presentation_theme", ["theme_id": layoutID, "gallery_id": retired])
+        var refused = false
+        do { try store.perform("delete_theme_gallery", ["gallery_id": retired, "delete_layouts": true]) } catch { refused = true }
+        try check(refused && store.presentationThemes(in: retired).count == 2,
+                  "A gallery holding a layout used by a display or saved Look must not be deleted with its layouts.")
+        try store.perform("move_presentation_theme", ["theme_id": layoutID, "gallery_id": general])
+        let deleted = try store.perform("delete_theme_gallery", ["gallery_id": retired, "delete_layouts": true])
+        try check(deleted["deleted_theme_count"] as? Int == 1 && !store.presentationThemes.contains { $0.id == spare }
+                  && !store.presentationThemeGalleries.contains { $0.id == retired } && store.outputs == outputs,
+                  "Deleting a gallery with its layouts should remove only that gallery's unused layouts.")
     }
 
     @MainActor static func checkThemeArtwork(_ store: StudioStore) throws {

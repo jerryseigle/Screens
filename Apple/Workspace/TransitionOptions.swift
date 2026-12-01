@@ -16,7 +16,6 @@ struct TransitionOptions: View {
         self.onChange = onChange
     }
     @ObservedObject private var settings = TransitionSettings.shared
-    @State private var problem: String?
     @FocusState private var editingDuration: Bool
     private var spec: TransitionSpec { value ?? settings.spec(for: channel) }
 
@@ -54,8 +53,8 @@ struct TransitionOptions: View {
                         var args = spec.favoriteKey.record
                         args["favorite"] = favorite == nil
                         try store.perform("set_transition_favorite", args)
-                        problem = nil
-                    } catch { problem = error.localizedDescription }
+                        workspace.issue = nil
+                    } catch { workspace.issue = error.localizedDescription }
                 } label: {
                     Image(systemName: favorite == nil ? "star" : "star.fill")
                 }.buttonStyle(DeskIconButton(size: 26, tint: favorite == nil ? nil : channel.tint)).accessibilityLabel(favorite == nil ? "Save transition favorite" : "Remove transition favorite")
@@ -99,7 +98,7 @@ struct TransitionOptions: View {
                 Divider()
                 TransitionGallery(store: store, channel: channel, spec: spec, apply: apply, rename: editName)
             }
-            if let problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
+            if let problem = workspace.issue { Text(problem).font(.caption).foregroundStyle(Desk.live) }
         }
         .onChange(of: spec) { _, _ in workspace.clearDurationDraft() }
         .alert("Name transition favorite", isPresented: Binding(get: { workspace.namingPreset != nil }, set: { _ in }),
@@ -130,8 +129,8 @@ struct TransitionOptions: View {
 
     private func commitDuration() {
         guard workspace.durationText != nil else { return }
-        do { try store.perform("edit_transition_duration_field", ["action": "commit"]); problem = nil }
-        catch { problem = error.localizedDescription }
+        do { try store.perform("edit_transition_duration_field", ["action": "commit"]); workspace.issue = nil }
+        catch { workspace.issue = error.localizedDescription }
     }
     private func setDuration(_ seconds: Double) {
         var updated = spec
@@ -148,7 +147,7 @@ struct TransitionOptions: View {
                 fields["channel"] = channel.rawValue
                 try store.perform("set_transition", fields)
             }
-            problem = nil
-        } catch { problem = error.localizedDescription }
+            workspace.issue = nil
+        } catch { workspace.issue = error.localizedDescription }
     }
 }

@@ -21,6 +21,9 @@ enum OperatorWindowCommands {
         let info = CommandField.structure([
             CommandField("window_id", "string", "The Screens operator window."),
             CommandField("title", "string", "The name shown in the Mac operator title bar."),
+            CommandField("app_name", "string", "The macOS application name used in the app menu and About window."),
+            CommandField("about_description", "string", "The description in About ChurchBuilt Screens. get_about_window reads each line separately.", required: false),
+            CommandField("about_credits", "string", "The full credits and attribution notice in About ChurchBuilt Screens.", required: false),
             CommandField("mode", schema: mode.schema),
             CommandField("frame", schema: rect),
             CommandField("screen_id", "string", "The monitor containing this window.", required: false),
@@ -30,6 +33,15 @@ enum OperatorWindowCommands {
         store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's title, position, size, mode and connected monitor work areas, including when minimized.",
                                  inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
             try snapshot(operatorWindow())
+        }
+        store.registerNativeTool(name: "get_app_license", description: "Read the complete license agreement included with this copy of ChurchBuilt Screens.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("text", "string", "The full license text.")]), readOnly: true) { _ in
+            ["text": try AboutSection.license.text()]
+        }
+        store.registerNativeTool(name: "open_app_license", description: "Open the license agreement shown under License in About ChurchBuilt Screens in the Mac’s text viewer.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("opened", "boolean", "The license file was opened.")])) { _ in
+            guard try NSWorkspace.shared.open(AboutSection.license.url()) else { throw StudioError("The Mac could not open the license agreement.") }
+            return ["opened": true]
         }
         store.registerNativeAsyncTool(name: "set_operator_window", description: "Move or resize the Mac operator window, minimize it, restore it to windowed mode, or enter full screen. A screen ID alone moves the window to that monitor. Frame changes apply in windowed mode. Results report the actual frame accepted by macOS.",
                                       inputs: CommandField.structure([mode, CommandField("screen_id", "string", "Target monitor ID from get_operator_window.", required: false)] + coordinates),
@@ -102,7 +114,7 @@ enum OperatorWindowCommands {
         return window
     }
 
-    private static func screen(overlapping frame: CGRect) -> NSScreen? {
+    static func screen(overlapping frame: CGRect) -> NSScreen? {
         NSScreen.screens.filter { $0.frame.intersects(frame) }.max {
             let first = $0.frame.intersection(frame), second = $1.frame.intersection(frame)
             return first.width * first.height < second.width * second.height
@@ -126,6 +138,9 @@ enum OperatorWindowCommands {
         }
         var result: JSONRecord = ["window_id": "operator", "title": window.title, "mode": Mode(window).rawValue,
                                   "frame": rect(window.frame), "screens": screens, "changing": changing]
+        result["app_name"] = AboutScreens.name
+        result["about_description"] = AboutScreens.summary + " " + AboutScreens.detail
+        result["about_credits"] = AboutScreens.credits
         if let current = try? targetScreen(nil, window: window), let id = OutputRouter.screenID(current) { result["screen_id"] = id }
         return result
     }

@@ -16,9 +16,10 @@ struct WorkspaceView: View {
 
     private var workspace: some View {
         GeometryReader { size in
-            let wide = size.size.width >= 970 && size.size.height > 440
-            let medium = !wide && size.size.width >= 640 && size.size.height > 440
-            let compact = !wide && !medium
+            let layout = WorkspaceLayout(size: size.size)
+            let wide = layout == .wide
+            let medium = layout == .medium
+            let compact = layout == .compact
             let inset = Desk.panelInset
             VStack(spacing: 0) {
                 if !compact || navigation.page == .slides {
@@ -26,27 +27,32 @@ struct WorkspaceView: View {
                 }
                 if wide {
                     let showingSlides = navigation.destination == .run && navigation.form == nil && navigation.composer == nil
+                    // Like ProPresenter, the theme editor gives the service list's room to its canvas.
+                    // The Display panel stays so the operator can still see what is live.
+                    let editingThemes = !navigation.showsService(in: layout)
                     let serviceWidth = showingSlides
                         ? min(218, max(180, size.size.width * 0.15))
                         : min(243, max(184, size.size.width * 0.169))
-                    let displayWidth = showingSlides
+                    let displayWidth = showingSlides || editingThemes
                         ? min(288, max(212, size.size.width * 0.19))
                         : min(342, max(218, size.size.width * 0.22))
                     HStack(spacing: 0) {
-                        service.frame(width: serviceWidth * OperatorAppearance.shared.number(.serviceWidth))
-                            .deskPanel().padding([.leading, .bottom], inset)
-                        center(compact: false)
+                        if !editingThemes {
+                            service.frame(width: serviceWidth * OperatorAppearance.shared.number(.serviceWidth))
+                                .deskPanel().padding([.leading, .bottom], inset)
+                        }
+                        center(compact: false).padding(.leading, editingThemes ? inset : 0)
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
                             .deskPanel().padding([.trailing, .bottom], inset)
                     }
                 } else if medium {
                     HStack(spacing: 0) {
-                        if navigation.serviceOnly {
+                        if navigation.showsService(in: layout) {
                             service.frame(width: 225 * OperatorAppearance.shared.number(.serviceWidth))
                                 .deskPanel().padding([.leading, .bottom], inset)
                         }
                         center(compact: false)
-                        if !navigation.serviceOnly {
+                        if navigation.showsDisplays(in: layout) {
                             displays.frame(width: min(240, size.size.width * 0.27) * OperatorAppearance.shared.number(.outputWidth))
                                 .deskPanel().padding([.trailing, .bottom], inset)
                         }
@@ -60,6 +66,7 @@ struct WorkspaceView: View {
                     pageTabs
                 }
             }
+            .background { OperatorWindowAnchor(layout: layout).accessibilityHidden(true) }
             #if os(macOS)
             .background {
                 MacWorkspaceToolbar(store: store, showsSidebarToggle: medium, showsClock: wide)
@@ -110,7 +117,7 @@ struct WorkspaceView: View {
 
     private func center(compact: Bool) -> some View {
         GeometryReader { area in
-            let media = navigation.mediaOpen && [.run, .edit].contains(navigation.destination) && navigation.form == nil && navigation.composer == nil
+            let media = navigation.showsMediaInCenter
             let side = media && area.size.width >= 660
             let inset = compact ? 0 : Desk.panelInset
             VStack(spacing: 0) {
@@ -153,7 +160,7 @@ struct WorkspaceView: View {
             case .assistant: AssistantSettingsView(store: store)
             case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
             case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
-            case .themes: PresentationThemeDesk(store: store, done: { open(.run) })
+            case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) })
             }
         }
     }
@@ -208,11 +215,9 @@ struct WorkspaceView: View {
     }
     private var clearDisplay: some View {
         let output = store.selectedOutput
-        let removal = output?.channels?.clearingMedia
-        let end = removal.map { $0.beganAt.addingTimeInterval(($0.transition ?? TransitionSettings.shared.media).seconds) }
-        let refreshDates = [Date()] + (end.map { [$0] } ?? [])
+        let refreshDates = [Date()] + (output?.mediaClearEnd.map { [$0] } ?? [])
         return TimelineView(.explicit(refreshDates.sorted())) { tick in
-            clearAllButton(output: output, active: output?.hasContent == true || end.map { tick.date < $0 } == true)
+            clearAllButton(output: output, active: output?.canClearAll(at: tick.date) == true)
         }
     }
 

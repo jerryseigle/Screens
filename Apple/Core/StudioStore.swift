@@ -137,6 +137,12 @@ final class StudioStore: ObservableObject {
     var presentationThemes: [PresentationTheme] { state.session.availablePresentationThemes }
     var presentationThemeGalleries: [PresentationThemeGallery] { state.session.availableThemeGalleries }
     var selectedThemeGalleryID: String? { state.session.selectedThemeGalleryID }
+    var editedThemeGalleryID: String? { state.session.editedThemeGalleryID }
+    var recentPresentationThemes: [PresentationTheme] { state.session.recentPresentationThemes }
+    var appliesThemeMediaActions: Bool { state.session.appliesThemeMediaActions ?? true }
+    var copiedObjectStyle: SlideObject? { state.session.copiedObjectStyle }
+    func usesPresentationTheme(_ id: String) -> Bool { state.session.usesPresentationTheme(id) }
+    func assignedPresentationTheme(in galleryID: String) -> PresentationTheme? { state.session.assignedPresentationTheme(in: galleryID) }
     func presentationThemes(in galleryID: String) -> [PresentationTheme] { state.session.presentationThemes(in: galleryID) }
     var selectedPresentationTheme: PresentationTheme? { state.session.selectedPresentationTheme }
     var selectedThemeElement: SlideObject? { state.session.selectedThemeElement }

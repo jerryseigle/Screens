@@ -6,7 +6,8 @@ import Foundation
 struct WorkspaceCommandChecks {
     @MainActor static func main() throws {
         let store = StudioStore(storageURL: nil)
-        DeskNavigation.shared.register(in: store)
+        var currentLayout: WorkspaceLayout?
+        DeskNavigation.shared.register(in: store, currentLayout: { currentLayout })
         let suite = "screens-workspace-fixture-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -16,6 +17,7 @@ struct WorkspaceCommandChecks {
         TransitionWorkspace(settings: transitionSettings).register(in: store)
         let broadcast = BroadcastCoordinator(defaults: defaults)
         broadcast.register(in: store)
+        EditorCanvasOptions.shared.register(in: store)
         let catalog = Dictionary(uniqueKeysWithValues: store.tools.map { ($0["name"] as! String, $0) })
         @discardableResult
         func checked(_ name: String, _ args: JSONRecord = [:]) throws -> JSONRecord {
@@ -31,6 +33,16 @@ struct WorkspaceCommandChecks {
         let beforeClock = OperatorClock.text(at: .now)
         let clock = try checked("get_workspace_view")["clock"] as? String
         precondition(clock == beforeClock || clock == OperatorClock.text(at: .now))
+        currentLayout = .wide
+        let wide = try checked("get_workspace_view")
+        precondition(wide["visible_panels"] as? [String] == ["service", "slides", "displays"])
+        currentLayout = .compact
+        let compact = try checked("set_workspace_panel", ["panel": "service"])
+        precondition(compact["visible_panels"] as? [String] == ["service"])
+        currentLayout = .medium
+        let medium = try checked("get_workspace_view")
+        precondition(medium["visible_panels"] as? [String] == ["service", "slides"])
+        currentLayout = .wide
 
         try checked("open_service_form", ["form": "new_service"])
         try checked("set_operator_form_draft", ["location": "sidebar", "title": "Fixture"])
@@ -46,6 +58,47 @@ struct WorkspaceCommandChecks {
         try checked("set_operator_form_draft", ["location": "workspace", "name": "Fixture display"])
         try checked("submit_operator_form", ["location": "workspace"])
         precondition(store.outputs.first(where: { $0.id == "main" })?.name == "Fixture display")
+        let originalCanvas = try checked("get_editor_canvas")
+        let canvas = try checked("set_editor_canvas", ["show_grid": true, "snap": true, "grid_size": 120])
+        precondition(canvas["show_grid"] as? Bool == true && canvas["grid_size"] as? Double == 120)
+        precondition(EditorCanvasOptions.shared.snapped(0.503, along: 1920) == 0.5 && EditorCanvasOptions.shared.snapped(0.124, along: 1920) == 0.125)
+        let draggedSlide = store.selectedSlide!, draggedObject = draggedSlide.objects[0]
+        let snapped = try checked("drag_editor_object", ["slide_id": draggedSlide.id, "object_id": draggedObject.id,
+                                                          "dx": 0.124 - draggedObject.x, "dy": 0.503 - draggedObject.y])
+        precondition(snapped["x"] as? Double == 0.125 && store.selectedSlide!.objects[0].y == 0.5)
+        try checked("undo")
+        let dragLayout = store.presentationThemes[0], dragSlot = dragLayout.elements[0]
+        let snappedLayout = try checked("drag_editor_object", ["theme_id": dragLayout.id, "object_id": dragSlot.id,
+                                                                "dx": 0.124 - dragSlot.x, "dy": 0])
+        precondition(snappedLayout["x"] as? Double == 0.125 && store.presentationThemes[0].elements[0].x == 0.125)
+        try checked("edit_theme_element", ["theme_id": dragLayout.id, "element_id": dragSlot.id, "x": dragSlot.x, "y": dragSlot.y])
+        expectError("drag_editor_object", ["slide_id": draggedSlide.id, "theme_id": dragLayout.id, "object_id": draggedObject.id, "dx": 0, "dy": 0])
+        expectError("set_editor_canvas", ["grid_size": 2])
+        try checked("set_editor_canvas", originalCanvas)
+        let layout = store.presentationThemes.first { $0.id == "theme-lower-third" }!
+        let beforeApply = store.selectedItem!
+        let beforeOutputs = store.outputs
+        let selected = store.selectedSlide!
+        expectError("apply_theme_browser_layout", ["theme_id": layout.id])
+        let browser = try checked("show_theme_browser", ["visible": true, "gallery_id": PresentationThemeGallery.defaultID, "scope": "presentation"])
+        precondition(browser["theme_browser_open"] as? Bool == true && browser["theme_browser_scope"] as? String == "presentation"
+                     && browser["theme_browser_gallery_id"] as? String == PresentationThemeGallery.defaultID)
+        precondition(browser["theme_browser_target_id"] as? String == beforeApply.id && browser["theme_browser_status"] as? String == beforeApply.title)
+        let appliedSlide = try checked("apply_theme_browser_layout", ["theme_id": layout.id, "scope": "slide"])
+        precondition(appliedSlide["theme_browser_scope"] as? String == "presentation" && appliedSlide["theme_browser_status"] as? String == "Applied " + layout.name)
+        precondition(store.selectedSlide != selected && store.selectedItem!.slides.filter { $0.id != selected.id } == beforeApply.slides.filter { $0.id != selected.id })
+        try checked("apply_theme_browser_layout", ["theme_id": layout.id])
+        precondition(store.selectedItem!.slides.last != beforeApply.slides.last && store.outputs == beforeOutputs)
+        let scoped = try checked("show_theme_browser", ["visible": true, "scope": "slide"])
+        precondition(scoped["theme_browser_target_id"] as? String == selected.id && scoped["theme_browser_status"] as? String == selected.label)
+        expectError("show_theme_browser", ["visible": true, "gallery_id": "missing-gallery"])
+        let galleries = try checked("show_theme_browser", ["visible": true, "gallery_id": ""])
+        precondition(galleries["theme_browser_gallery_id"] == nil)
+        let editor = try checked("open_workspace_view", ["view": "themes"])
+        precondition(editor["theme_browser_open"] as? Bool == false && store.editedThemeGalleryID == PresentationThemeGallery.defaultID)
+        precondition(editor["visible_panels"] as? [String] == ["slides", "displays"] && editor["theme_browser_status"] == nil)
+        currentLayout = nil
+        try checked("show_theme_browser", ["visible": false, "scope": "slide"])
         let initialTarget = store.selectedOutput?.id
         let lookView = try checked("open_workspace_view", ["view": "looks", "look_output_id": "stage"])
         precondition(lookView["look_output_id"] as? String == "stage" && store.selectedOutput?.id == initialTarget)
@@ -55,7 +108,7 @@ struct WorkspaceCommandChecks {
         try checked("show_slide", ["output_id": "stage", "slide_id": store.selectedSlide!.id])
         let beforeBrowsing = store.outputs
         let chooserOverview = try checked("open_display_theme_chooser", ["output_id": "stage"])
-        precondition(chooserOverview["gallery_id"] == nil)
+        precondition(chooserOverview["gallery_id"] == nil && chooserOverview["can_apply"] as? Bool == true)
         let starterGallery = store.presentationThemes.first { $0.id == "theme-lower-third" }!.resolvedGalleryID
         let openedGallery = try checked("browse_display_theme_gallery", ["output_id": "stage", "gallery_id": starterGallery])
         precondition(openedGallery["gallery_id"] as? String == starterGallery && openedGallery["theme_id"] == nil)
@@ -78,6 +131,12 @@ struct WorkspaceCommandChecks {
         try checked("preview_display_theme_choice", ["output_id": "stage"])
         try checked("apply_display_theme_choice", ["output_id": "stage"])
         precondition(store.outputs == beforeBrowsing)
+        try checked("open_display_theme_chooser", ["output_id": "stage"])
+        try checked("set_output_look", ["output_id": "stage", "visible_layers": []])
+        let hidden = try checked("get_display_theme_chooser")
+        precondition(hidden["notice"] as? String == "The Slide layer is hidden on this display.")
+        try checked("close_display_theme_chooser", ["output_id": "stage"])
+        try checked("reset_output_look", ["output_id": "stage"])
         expectError("open_workspace_view", ["view": "looks", "look_output_id": "missing"])
         try checked("open_workspace_form", ["form": "save_look_preset"])
         try checked("set_operator_form_draft", ["location": "workspace", "name": "Sunday morning"])
@@ -95,6 +154,14 @@ struct WorkspaceCommandChecks {
         expectError("resolve_operator_removal", ["target_id": "wrong", "confirm": true])
         try checked("resolve_operator_removal", ["target_id": item.id, "confirm": false])
         precondition(store.service.items.contains { $0.id == item.id })
+        let temporaryGallery = try checked("create_theme_gallery", ["name": "Retiring gallery"])["gallery_id"] as! String
+        try checked("request_operator_removal", ["kind": "theme_gallery", "target_id": temporaryGallery])
+        let lateLayout = try checked("create_presentation_theme", ["name": "Added after confirmation", "gallery_id": temporaryGallery])["theme_id"] as! String
+        expectError("resolve_operator_removal", ["target_id": temporaryGallery, "confirm": true])
+        precondition(store.presentationThemes(in: temporaryGallery).contains { $0.id == lateLayout })
+        try checked("request_operator_removal", ["kind": "theme_gallery", "target_id": temporaryGallery])
+        try checked("resolve_operator_removal", ["target_id": temporaryGallery, "confirm": true, "keep_layouts": true])
+        precondition(store.presentationThemes(in: PresentationThemeGallery.defaultID).contains { $0.id == lateLayout })
 
         try checked("open_live_controls", ["channel": "message", "output_id": "main"])
         try checked("set_live_draft", ["text": "Fixture announcement"])

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Reads native controls only inside a window explicitly attached by OperatorRoot.
+/// Reads native controls in Screens-owned operator windows.
 @MainActor
 enum OperatorInterface {
     #if os(macOS)
@@ -12,6 +12,17 @@ enum OperatorInterface {
     #endif
 
     static let windows = NSHashTable<Window>.weakObjects()
+    private static let layouts = NSMapTable<Window, NSString>.weakToStrongObjects()
+
+    static func record(_ layout: WorkspaceLayout, for window: Window) {
+        windows.add(window)
+        layouts.setObject(layout.rawValue as NSString, forKey: window)
+    }
+
+    static var activeLayout: WorkspaceLayout? {
+        guard let window = activeWindow, let raw = layouts.object(forKey: window) else { return nil }
+        return WorkspaceLayout(rawValue: raw as String)
+    }
     private static let controlIDs = NSMapTable<AnyObject, NSString>.weakToStrongObjects()
     private static let scrollIDs = NSMapTable<ScrollView, NSString>.weakToStrongObjects()
 
@@ -62,6 +73,21 @@ enum OperatorInterface {
     }
 
     static func register(in store: StudioStore) {
+        #if os(macOS)
+        let windowFields = [CommandField("window", "string", "Inspect the operator (default) or the open About window.", required: false, choices: ["operator", "about"])]
+        #else
+        let windowFields: [CommandField] = []
+        #endif
+        func target(_ args: JSONRecord) throws -> Window {
+            #if os(macOS)
+            if args["window"] as? String == "about" {
+                guard let window = AboutWindow.shared.visibleWindow else { throw StudioError("Open the About window first.") }
+                return window
+            }
+            #endif
+            guard let window = activeWindow else { throw StudioError("Open the Screens operator window first.") }
+            return window
+        }
         let position = [
             CommandField("x", "number", "Horizontal scroll position from left (0) to right (1).", required: false, min: 0, max: 1),
             CommandField("y", "number", "Vertical scroll position from top (0) to bottom (1).", required: false, min: 0, max: 1)
@@ -89,10 +115,10 @@ enum OperatorInterface {
             CommandField("scroll_areas", "array", "Visible operator scroll areas and their normalized position.", items: area)
         ])
         store.registerNativeTool(name: "get_operator_interface", description: "Inspect the active Screens operator window: visible accessible labels, readouts, app menus, enabled states, content size and scroll positions. Text entry values and separate system dialogs are excluded.",
-                                 inputs: CommandField.structure([CommandField("offset", "integer", "Start of the control list. Defaults to zero.", required: false, min: 0),
+                                 inputs: CommandField.structure(windowFields + [CommandField("offset", "integer", "Start of the control list. Defaults to zero.", required: false, min: 0),
                                                                 CommandField("limit", "integer", "Controls per page, default 150.", required: false, min: 1, max: 500)]),
                                  outputSchema: output, readOnly: true) { args in
-            guard let window = activeWindow else { throw StudioError("Open the Screens operator window first.") }
+            let window = try target(args)
             let size = contentSize(window)
             let modal = modalActive(window)
             let controls = modal ? [] : visibleControls(window)
@@ -104,10 +130,11 @@ enum OperatorInterface {
             return result
         }
         store.registerNativeTool(name: "activate_operator_control", description: "Use the native semantic action on a currently enabled app menu, disclosure or navigation button. Get its action_id from the operator interface. Product edits and live playback have dedicated commands. System dialogs and text entry are excluded.",
-                                 inputs: CommandField.structure([CommandField("action_id", "string", "Current action_id from get_operator_interface."),
+                                 inputs: CommandField.structure(windowFields + [CommandField("action_id", "string", "Current action_id from get_operator_interface."),
                                                                CommandField("action", "string", "The action advertised alongside the ID.")]),
                                  outputSchema: CommandField.structure([CommandField("ok", "boolean", "The native control accepted its semantic action.")])) { args in
-            guard let window = activeWindow, !modalActive(window),
+            let window = try target(args)
+            guard !modalActive(window),
                   let control = visibleControls(window).first(where: {
                       $0.record["action_id"] as? String == args["action_id"] as? String && $0.record["action"] as? String == args["action"] as? String
                   }), let invoke = control.invoke, invoke() else {
@@ -116,8 +143,9 @@ enum OperatorInterface {
             return ["ok": true]
         }
         store.registerNativeTool(name: "scroll_operator_area", description: "Scroll a currently visible area of the Screens operator window to a normalized position. Only the supplied axes move. Use the direct feature commands for edits and live actions.",
-                                 inputs: CommandField.structure([CommandField("id", "string", "Current scroll area ID from get_operator_interface.")] + position), outputSchema: area) { args in
-            guard let window = activeWindow, !modalActive(window),
+                                 inputs: CommandField.structure(windowFields + [CommandField("id", "string", "Current scroll area ID from get_operator_interface.")] + position), outputSchema: area) { args in
+            let window = try target(args)
+            guard !modalActive(window),
                   let scroll = scrollAreas(window).first(where: { id(for: $0.view) == args["id"] as? String }) else {
                 throw StudioError("This scroll area is unavailable. Inspect the operator window again.")
             }

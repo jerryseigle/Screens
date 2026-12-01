@@ -10,6 +10,16 @@ enum OperatorClock {
     }
 }
 
+enum WorkspaceLayout: String, CaseIterable {
+    case compact, medium, wide
+
+    init(size: CGSize) {
+        if size.height <= 440 || size.width < 640 { self = .compact }
+        else if size.width < 970 { self = .medium }
+        else { self = .wide }
+    }
+}
+
 @MainActor
 final class DeskNavigation: ObservableObject {
     static let shared = DeskNavigation()
@@ -28,6 +38,49 @@ final class DeskNavigation: ObservableObject {
     @Published private(set) var serviceForm: ServiceDeskForm?
     @Published private(set) var libraryScope = "services"
     @Published private(set) var libraryQuery = ""
+    /// The Themes pop-up beside Run, Edit, Bible and Media.
+    @Published private(set) var themeBrowserOpen = false
+    @Published private(set) var themeBrowserGalleryID: String?
+    @Published private(set) var themeBrowserScope = ThemeApplyScope.slide
+    @Published private var lastAppliedTheme: (name: String, slideID: String?, itemID: String?)?
+
+    func showsService(in layout: WorkspaceLayout) -> Bool {
+        switch layout {
+        case .wide: destination != .themes || form != nil
+        case .medium: serviceOnly
+        case .compact: page == .service
+        }
+    }
+
+    func showsDisplays(in layout: WorkspaceLayout) -> Bool {
+        switch layout {
+        case .wide: true
+        case .medium: !serviceOnly
+        case .compact: page == .displays
+        }
+    }
+
+    var showsMediaInCenter: Bool {
+        mediaOpen && [.run, .edit].contains(destination) && form == nil && composer == nil
+    }
+
+    func themeBrowserTarget(_ scope: ThemeApplyScope, in store: StudioStore) -> (fields: JSONRecord, name: String)? {
+        switch scope {
+        case .slide: store.selectedSlide.map { (["slide_id": $0.id], $0.label) }
+        case .presentation: store.selectedItem.flatMap { $0.slides.isEmpty ? nil : (["item_id": $0.id], $0.title) }
+        }
+    }
+
+    func themeBrowserNotice(in store: StudioStore) -> String? {
+        guard let applied = lastAppliedTheme, applied.slideID == store.selectedSlide?.id,
+              applied.itemID == store.selectedItem?.id else { return nil }
+        return "Applied " + applied.name
+    }
+
+    func themeBrowserStatus(in store: StudioStore) -> String {
+        themeBrowserNotice(in: store) ?? themeBrowserTarget(themeBrowserScope, in: store)?.name
+            ?? (themeBrowserScope == .slide ? "Select a slide first" : "Select a presentation first")
+    }
 
     func open(_ destination: DeskDestination, lookOutputID: String? = nil) {
         TransitionWorkspace.shared.close()
@@ -36,13 +89,15 @@ final class DeskNavigation: ObservableObject {
         OperatorFormDrafts.shared.cancel(.workspace)
         liveDraft = nil
         audioPickerOpen = false
+        themeBrowserOpen = false
+        lastAppliedTheme = nil
         serviceOnly = false
         page = .slides
         self.lookOutputID = lookOutputID
         self.destination = destination
     }
 
-    func register(in store: StudioStore) {
+    func register(in store: StudioStore, currentLayout: @escaping @MainActor () -> WorkspaceLayout? = { OperatorInterface.activeLayout }) {
         registerLiveDraft(in: store)
         OperatorFormDrafts.shared.register(in: store)
         OperatorRemoval.shared.register(in: store)
@@ -57,17 +112,25 @@ final class DeskNavigation: ObservableObject {
         let panels = DeskPage.allCases.map(\.rawValue)
         let scopes = ["services", "presentations"]
         let tabs = ["service", "library"]
+        let themeScopes = ThemeApplyScope.allCases.map(\.rawValue)
         let viewState = CommandField.structure(fields + [
             CommandField("clock", "string", "Operator clock in the device's local time and preferred format, including seconds."),
             CommandField("theme_chooser_output_id", "string", "Display currently browsing theme previews.", required: false),
             CommandField("expanded_look_theme_outputs", "array", "Displays with the Themes by content section expanded in Looks.", items: ["type": "string"]),
             CommandField("panel", "string", "Page on compact devices.", choices: panels),
+            CommandField("layout", "string", "Layout currently displayed by the operator window. Omitted before the workspace appears.", required: false, choices: WorkspaceLayout.allCases.map(\.rawValue)),
+            CommandField("visible_panels", "array", "Panels actually visible at the current window size: service, slides (center workspace), displays and media. Omitted before the workspace appears.", required: false, items: ["type": "string", "enum": panels + ["media"]]),
             CommandField("service_sidebar_visible", "boolean", "Whether a medium-width window shows the service sidebar."),
             CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
             CommandField("library_scope", "string", "Library search scope.", choices: scopes),
             CommandField("library_query", "string", "Library search text."),
             CommandField("sidebar_form", "string", "Current service sidebar form.", required: false),
             CommandField("media_open", "boolean", "The operator has opened the media browser."),
+            CommandField("theme_browser_open", "boolean", "The Themes pop-up is showing."),
+            CommandField("theme_browser_gallery_id", "string", "Gallery whose layouts the Themes pop-up shows. Omitted while it lists the galleries.", required: false),
+            CommandField("theme_browser_scope", "string", "What a layout chosen in the Themes pop-up formats: the selected slide or every slide of the selected presentation.", choices: themeScopes),
+            CommandField("theme_browser_status", "string", "The text shown in the open Themes footer.", required: false),
+            CommandField("theme_browser_target_id", "string", "The selected slide or presentation the open Themes browser will format, if available.", required: false),
             CommandField("channel", "string", "Live channel being prepared.", required: false, choices: channelNames),
             CommandField("form", "string", "Active editing form.", required: false)
         ])
@@ -78,6 +141,27 @@ final class DeskNavigation: ObservableObject {
                                       "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
                                       "sidebar_tab": library ? "library" : "service",
                                       "library_scope": libraryScope, "library_query": libraryQuery]
+            result["theme_browser_open"] = themeBrowserOpen
+            result["theme_browser_scope"] = themeBrowserScope.rawValue
+            if themeBrowserOpen, let store {
+                result["theme_browser_status"] = themeBrowserStatus(in: store)
+                let target = themeBrowserTarget(themeBrowserScope, in: store)
+                result["theme_browser_target_id"] = target?.fields[themeBrowserScope == .slide ? "slide_id" : "item_id"]
+            }
+            if let layout = currentLayout() {
+                var visible: [String] = []
+                if showsService(in: layout) { visible.append("service") }
+                if layout != .compact || page == .slides {
+                    visible.append("slides")
+                    if showsMediaInCenter { visible.append("media") }
+                }
+                if showsDisplays(in: layout) { visible.append("displays") }
+                result["layout"] = layout.rawValue
+                result["visible_panels"] = visible
+            }
+            if let id = themeBrowserGalleryID, store?.presentationThemeGalleries.contains(where: { $0.id == id }) == true {
+                result["theme_browser_gallery_id"] = id
+            }
             if let serviceForm { result["sidebar_form"] = serviceForm.id }
             if let lookOutputID, outputs.contains(lookOutputID) { result["look_output_id"] = lookOutputID }
             if let id = displayThemeChooser.selection?.outputID, outputs.contains(id) { result["theme_chooser_output_id"] = id }
@@ -97,7 +181,46 @@ final class DeskNavigation: ObservableObject {
             else { expandedLookThemeOutputs.remove(id) }
             return state()
         }
-        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. The Themes workspace starts at the gallery overview. Use open_theme_gallery to browse a gallery.",
+        store.registerNativeTool(name: "show_theme_browser", description: "Show or hide the Themes pop-up beside Run, Edit, Bible and Media. It lists the galleries, then the layouts of the one chosen. Use apply_theme_browser_layout to format the selected slide or presentation as clicking a layout does.",
+                                 inputs: CommandField.structure([
+                                    CommandField("visible", "boolean", "Show the pop-up."),
+                                    CommandField("gallery_id", "string", "Gallery whose layouts to show, from list_theme_galleries. An empty string returns to the list of galleries. Omit to stay on the current page.", required: false),
+                                    CommandField("scope", "string", "What a chosen layout formats.", required: false, choices: themeScopes)
+                                 ]), outputSchema: viewState) { [self, weak store] args in
+            if let id = args["gallery_id"] as? String {
+                guard id.isEmpty || store?.presentationThemeGalleries.contains(where: { $0.id == id }) == true else {
+                    throw StudioError("Choose a gallery from the theme library.")
+                }
+                if themeBrowserGalleryID != (id.isEmpty ? nil : id) { lastAppliedTheme = nil }
+                themeBrowserGalleryID = id.isEmpty ? nil : id
+            }
+            if let name = args["scope"] as? String {
+                guard let scope = ThemeApplyScope(rawValue: name) else { throw StudioError("Choose the slide or the presentation.") }
+                if themeBrowserScope != scope { lastAppliedTheme = nil }
+                themeBrowserScope = scope
+            }
+            themeBrowserOpen = args["visible"] as? Bool == true
+            if !themeBrowserOpen { lastAppliedTheme = nil }
+            return state()
+        }
+        store.registerNativeTool(name: "apply_theme_browser_layout", description: "Apply a layout from the open Themes pop-up to its current target and update the visible confirmation. An explicit scope works like the tile’s Apply to This Slide or Apply to All Slides action.",
+                                 inputs: CommandField.structure([
+                                     CommandField("theme_id", "string", "Layout ID from list_presentation_themes."),
+                                     CommandField("scope", "string", "Override the current browser scope for this action only.", required: false, choices: themeScopes)
+                                 ]), outputSchema: viewState) { [self, weak store] args in
+            guard themeBrowserOpen, let store else { throw StudioError("Open the Themes pop-up first.") }
+            guard let id = args["theme_id"] as? String, let theme = store.presentationThemes.first(where: { $0.id == id }) else {
+                throw StudioError("Choose an available theme layout.")
+            }
+            let scope = (args["scope"] as? String).flatMap(ThemeApplyScope.init(rawValue:)) ?? themeBrowserScope
+            guard let target = themeBrowserTarget(scope, in: store) else { throw StudioError("Select a slide or presentation with slides first.") }
+            var fields = target.fields
+            fields["theme_id"] = id
+            try store.perform("apply_presentation_theme", fields)
+            lastAppliedTheme = (theme.name, store.selectedSlide?.id, store.selectedItem?.id)
+            return state()
+        }
+        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. The themes view is the theme editor, which shows one gallery at a time. Choose it with open_theme_gallery and a layout with select_presentation_theme.",
                                  inputs: CommandField.structure(fields), outputSchema: viewState) { [self, weak store] args in
             guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
             let output = args["look_output_id"] as? String
@@ -106,8 +229,8 @@ final class DeskNavigation: ObservableObject {
                     throw StudioError("Choose the Looks workspace and an existing display.")
                 }
             }
-            if view == .themes {
-                try store?.perform("open_theme_gallery")
+            if view == .themes, let store, store.selectedThemeGalleryID != store.editedThemeGalleryID {
+                try store.perform("open_theme_gallery")
             }
             open(view, lookOutputID: output)
             return state()

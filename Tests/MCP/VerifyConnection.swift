@@ -67,6 +67,7 @@ struct VerifyConnection {
         precondition(asyncResult?["completed"] as? Bool == true)
         #if canImport(Screens)
         try await verifyOperatorControls(store, endpoint: endpoint)
+        try await verifyThemeAndMediaControls(store, endpoint: endpoint)
         #endif
         let shutdownRequest = ["id": 4, "method": "tools/call", "params": ["name": "test_revoke"]] as [String: Any]
         let closing = try await Task.detached {
@@ -78,6 +79,45 @@ struct VerifyConnection {
     }
 
     #if canImport(Screens)
+    @MainActor
+    private static func verifyThemeAndMediaControls(_ store: StudioStore, endpoint: String) async throws {
+        func call(_ name: String, _ arguments: JSONRecord = [:]) async throws -> JSONRecord {
+            let messages: [JSONRecord] = Array(legacyRequests[1...2]) + [
+                ["id": 3, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
+            ]
+            let frames = try await Task.detached { try exchangeMessages(messages, endpoint: endpoint) }.value
+            guard let reply = frames.last?["result"] as? JSONRecord, let data = reply["structuredContent"] as? JSONRecord,
+                  let schema = store.tools.first(where: { $0["name"] as? String == name })?["outputSchema"] as? JSONRecord else {
+                throw StudioError("Missing MCP result for " + name)
+            }
+            try CommandValidation.validate(data, schema: schema, key: name)
+            return data
+        }
+
+        let outputsBeforeEditing = store.outputs
+        let themes = try await call("list_presentation_themes")
+        let layouts = themes["themes"] as! [JSONRecord]
+        let layout = layouts.first!
+        let browser = try await call("show_theme_browser", ["visible": true, "gallery_id": layout["gallery_id"]!, "scope": "slide"])
+        precondition(browser["theme_browser_target_id"] as? String == store.selectedSlide?.id)
+        let applied = try await call("apply_theme_browser_layout", ["theme_id": layout["theme_id"]!])
+        let workspace = try await call("get_workspace_view")
+        precondition(applied["theme_browser_status"] as? String == workspace["theme_browser_status"] as? String)
+        _ = try await call("show_theme_browser", ["visible": false])
+        let slide = store.selectedSlide!, object = slide.objects.first!
+        _ = try await call("set_editor_canvas", ["snap": true, "grid_size": 120])
+        let moved = try await call("drag_editor_object", ["slide_id": slide.id, "object_id": object.id,
+                                                          "dx": 0.503 - object.x, "dy": 0.503 - object.y])
+        precondition(moved["x"] as? Double == 0.5 && store.selectedSlide?.objects.first?.y == 0.5)
+        precondition(store.outputs == outputsBeforeEditing, "Editing a theme or draft must preserve live outputs.")
+
+        let media = try await call("get_media_browser")
+        let entries = media["entries"] as! [JSONRecord]
+        let played = try await call("play_browser_media", ["entry_id": entries.first!["id"]!])
+        precondition(played["target_output_ids"] as? [String] == media["target_output_ids"] as? [String])
+        print("Passed MCP discovery, theme application, snapped editing and scoped Media playback.")
+    }
+
     @MainActor
     private static func verifyOperatorControls(_ store: StudioStore, endpoint: String) async throws {
         let calls: [(String, JSONRecord)] = [

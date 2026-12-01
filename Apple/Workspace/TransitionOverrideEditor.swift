@@ -39,7 +39,6 @@ private struct TransitionOverrideEditor: View {
     let done: () -> Void
     @ObservedObject private var settings = TransitionSettings.shared
     @ObservedObject private var workspace = TransitionWorkspace.shared
-    @State private var problem: String?
 
     private var item: ServiceItem? {
         switch target {
@@ -55,14 +54,8 @@ private struct TransitionOverrideEditor: View {
         if case .asset(let id) = target { return store.service.media.first { $0.id == id } }
         return slide.flatMap { store.media(for: $0) }
     }
-    private var channels: [TransitionChannel] {
-        switch target {
-        case .asset: [.media]
-        case .presentation: [.slide, .media]
-        case .slide: slide?.hasAssignedMedia == true ? [.slide, .media] : [.slide]
-        }
-    }
-    private var channel: TransitionChannel { channels.contains(workspace.channel) ? workspace.channel : channels[0] }
+    private var channels: [TransitionChannel] { workspace.channels(for: target, in: store) }
+    private var channel: TransitionChannel { workspace.effectiveChannel(in: store) }
     private var current: TransitionSpec? {
         switch target {
         case .presentation: item?.transitionOverrides?[channel]
@@ -144,7 +137,7 @@ private struct TransitionOverrideEditor: View {
                     TransitionOptions(store: store, channel: channel, value: current) { try save($0) }
                         .id(channel)
                 }
-                if let problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
+                if current == nil, let problem = workspace.issue { Text(problem).font(.caption).foregroundStyle(Desk.live) }
             } else {
                 Text("This item is no longer in the service.").font(.callout)
             }
@@ -163,7 +156,7 @@ private struct TransitionOverrideEditor: View {
         try store.perform("set_transition_override", fields)
     }
     private func update(_ value: TransitionSpec?) {
-        do { try save(value); problem = nil }
-        catch { problem = error.localizedDescription }
+        do { try save(value); workspace.issue = nil }
+        catch { workspace.issue = error.localizedDescription }
     }
 }

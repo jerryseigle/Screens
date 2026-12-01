@@ -41,9 +41,9 @@ struct DisplayPanel: View {
     private func outputCard(_ output: StudioOutput, index: Int) -> some View {
         let isSelected = store.selectedOutput?.id == output.id
         let route = router.routes[output.id]
-        let onAir = broadcast.onAirOutputID == output.id || (output.hasContent && route != nil && route != "preview")
-        let cueColor = onAir ? Desk.live : !output.hasContent ? Desk.quiet : Desk.accent
-        let cueStatus = onAir ? "Live" : !output.hasContent ? "Clear" : route == "preview" ? "Preview" : "Cued"
+        let status = OutputCardStatus(output: output, route: route, broadcastOutputID: broadcast.onAirOutputID)
+        let onAir = status == .live
+        let cueColor = onAir ? Desk.live : status == .clear ? Desk.quiet : Desk.accent
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Button { run("select_output", ["output_id": output.id]) } label: {
@@ -58,8 +58,8 @@ struct DisplayPanel: View {
                 }.buttonStyle(.plain).deskIcon("Target \(output.name)")
                     .accessibilityIdentifier("target-output-" + output.id)
                 Spacer(minLength: 2)
-                DeskPill(text: cueStatus, color: cueColor, filled: onAir, label: Desk.label(on: .live))
-                    .operatorFeedback(for: cueStatus)
+                DeskPill(text: status.rawValue, color: cueColor, filled: onAir, label: Desk.label(on: .live))
+                    .operatorFeedback(for: status)
             }
             ZStack {
                 Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
@@ -117,8 +117,8 @@ struct DisplayPanel: View {
                 OutputWindowButton(outputID: output.id, store: store)
                     .controlSize(.small)
             }
-            if let route, let destination = router.destinations.first(where: { $0.id == route }) {
-                Label(destination.name, systemImage: route == "preview" ? "macwindow" : "cable.connector")
+            if let route, let destination = router.destinations.first(where: { $0.contains(route: route) }) {
+                Label(destination.label(for: route), systemImage: route == "preview" ? "macwindow" : "cable.connector")
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

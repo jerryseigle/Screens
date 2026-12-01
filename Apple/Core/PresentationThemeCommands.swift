@@ -5,11 +5,15 @@ extension PresentationCommands {
     private static let themeElementID = CommandField("element_id", "string", "Theme object ID from get_presentation_theme.")
     private static let themeName = CommandField("name", "string", "Name shown in the Themes library.")
     private static let themeIdentity = CommandField.structure([presentationThemeID, themeName, galleryID])
+    private static let themeBackgroundColor = CommandField("background_color", "string", "Color drawn on formatted slides above Media and behind their objects. Six-digit RGB starting with #. An empty string removes it.", required: false)
+    private static let themeBackgroundOpacity = CommandField("background_opacity", "number", "Opacity of the background color from 0 to 1.", required: false, min: 0, max: 1)
+    private static let themeMediaAction = CommandField("media_action", "string", "Media a formatted slide starts when media actions are applied: a media_id from list_media, or theme:<name> for a built-in design. An empty string removes it.", required: false)
     private static let themeRecordSchema = CommandField.structure([
         presentationThemeID, themeName, galleryID, CommandField("elements", "array", "Ordered text slots and artwork.", items: textSchema),
-        CommandField("media", "array", "Image assets used by this theme.", items: assetSummary)
+        CommandField("media", "array", "Image assets used by this theme.", items: assetSummary),
+        themeBackgroundColor, themeBackgroundOpacity, themeMediaAction
     ])
-    private static let themeElementInputs = textFields + elementFields
+    private static let themeElementInputs = textFields + elementEditFields
     private static let themeElementResult = CommandField.structure([presentationThemeID, themeElementID])
 
     static let presentationThemeCommands: [CommandDefinition] = [
@@ -18,7 +22,9 @@ extension PresentationCommands {
                             CommandField("themes", "array", "Available layouts in library order, with their gallery IDs.", items: themeIdentity), selectedGallery,
                             CommandField("editor_mode", "string", "The theme canvas shows the editable layout or a preview of the selected slide.", choices: ["layout", "preview"]),
                             CommandField("selected_theme_id", "string", "Theme selected in the theme editor.", required: false),
-                            CommandField("selected_element_id", "string", "Object selected in the theme editor.", required: false)
+                            CommandField("selected_element_id", "string", "Object selected in the theme editor.", required: false),
+                            CommandField("recent_theme_ids", "array", "Layouts applied most recently, newest first.", items: ["type": "string"]),
+                            CommandField("apply_media_actions", "boolean", "Whether applying a layout also starts its media action.")
                           ]), readOnly: true) { state, args in
             let themes: [PresentationTheme]
             if let id = args.raw["gallery_id"] as? String {
@@ -28,11 +34,25 @@ extension PresentationCommands {
                 themes = state.session.availablePresentationThemes
             }
             var result: JSONRecord = ["themes": themes.map(\.identityRecord)]
-            result["selected_gallery_id"] = state.session.selectedThemeGalleryID
+            result["selected_gallery_id"] = state.session.editedThemeGalleryID
             result["editor_mode"] = state.session.themeEditorPreview == true ? "preview" : "layout"
             result["selected_theme_id"] = state.session.selectedPresentationTheme?.id
             result["selected_element_id"] = state.session.selectedThemeElement?.id
+            result["recent_theme_ids"] = state.session.recentPresentationThemes.map(\.id)
+            result["apply_media_actions"] = state.session.appliesThemeMediaActions ?? true
             return result
+        },
+        CommandDefinition("set_theme_options", "Choose whether applying a layout also starts its media action, or clear the recently applied layouts.", [
+            CommandField("apply_media_actions", "boolean", "Apply each layout's media action with it.", required: false),
+            CommandField("clear_recents", "boolean", "Empty the list of recently applied layouts.", required: false)
+        ], result: CommandField.structure([
+            CommandField("apply_media_actions", "boolean", "Whether applying a layout also starts its media action."),
+            CommandField("recent_theme_ids", "array", "Layouts applied most recently, newest first.", items: ["type": "string"])
+        ])) { state, args in
+            if let apply = args.raw["apply_media_actions"] as? Bool { state.session.appliesThemeMediaActions = apply }
+            if args.flag("clear_recents") { state.session.recentThemeIDs = nil }
+            return ["apply_media_actions": state.session.appliesThemeMediaActions ?? true,
+                    "recent_theme_ids": state.session.recentPresentationThemes.map(\.id)]
         },
         CommandDefinition("set_theme_editor_mode", "Switch the theme canvas between editing the layout and previewing the selected slide.", [
             CommandField("mode", "string", "Canvas mode.", choices: ["layout", "preview"])
@@ -46,6 +66,9 @@ extension PresentationCommands {
             var result = theme.identityRecord
             result["elements"] = try theme.elements.map(StudioJSON.dictionary)
             result["media"] = theme.media.map(\.summary)
+            result["background_color"] = theme.backgroundColor
+            result["background_opacity"] = theme.backgroundOpacity
+            result["media_action"] = theme.mediaAction
             return result
         },
         CommandDefinition("select_presentation_theme", "Select a layout in its gallery and optionally an object in the theme editor.", [
@@ -96,9 +119,28 @@ extension PresentationCommands {
             state.session.selectThemeLayout(theme)
             return theme.identityRecord
         },
-        CommandDefinition("update_presentation_theme", "Rename a reusable presentation theme.", [presentationThemeID, themeName], result: themeIdentity) { state, args in
+        CommandDefinition("update_presentation_theme", "Rename a layout or change its background color and media action.", [
+            presentationThemeID, CommandField("name", schema: themeName.schema, required: false), themeBackgroundColor, themeBackgroundOpacity, themeMediaAction
+        ], result: themeIdentity) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
-            theme.name = args.string("name")
+            theme.name = args.string("name", default: theme.name)
+            if let color = args.raw["background_color"] as? String { theme.backgroundColor = color.isEmpty ? nil : color }
+            if let opacity = args.raw["background_opacity"] as? NSNumber { theme.backgroundOpacity = opacity.doubleValue }
+            if theme.backgroundColor == nil { theme.backgroundOpacity = nil }
+            if let action = args.raw["media_action"] as? String {
+                if action.isEmpty || action.hasPrefix("theme:") {
+                    guard action.isEmpty || SlideTheme(rawValue: String(action.dropFirst(6))) != nil else {
+                        throw StudioError("Choose a built-in design: " + SlideTheme.allCases.map { "theme:" + $0.rawValue }.joined(separator: ", ") + ".")
+                    }
+                    theme.mediaAction = action.isEmpty ? nil : action
+                } else {
+                    guard state.session.service.media.contains(where: { $0.id == action }) || theme.media.contains(where: { $0.id == action }) else {
+                        throw StudioError("Choose an item from the service's media library.")
+                    }
+                    theme.mediaAction = action
+                }
+                theme.collectImages(from: state.session.service.media)
+            }
             try state.session.storePresentationTheme(theme)
             return theme.identityRecord
         },
@@ -122,7 +164,8 @@ extension PresentationCommands {
             let kind = SlideElementKind(rawValue: args.string("kind")) ?? .text
             var element = SlideObject(text: kind == .text ? "Text " + String(theme.elements.filter { $0.elementKind == .text }.count + 1) : "",
                                       z: min(10_000, (theme.elements.map(\.z).max() ?? -1) + 1), kind: kind)
-            if [.rectangle, .ellipse].contains(kind) { element.color = "#609BE9" }
+            if kind.isShape { element.color = "#609BE9" }
+            if kind != .text { element.width = 0.32; element.height = kind == .line ? 0.02 : 0.32 }
             try element.applyEditorValues(args)
             theme.elements.append(element)
             theme.collectImages(from: state.session.service.media)
@@ -151,8 +194,9 @@ extension PresentationCommands {
             if state.session.selectedThemeID == theme.id && state.session.selectedThemeElementID == id { state.session.selectedThemeElementID = nil }
             return ["ok": true]
         },
-        CommandDefinition("apply_presentation_theme", "Apply a theme's layout, editable text styles and artwork to a draft slide or every current slide in a presentation. Keeps each slide's words and Media cues. Undo restores the previous formatting.", [
-            presentationThemeID, CommandField("slide_id", schema: slideID.schema, required: false), CommandField("item_id", schema: itemID.schema, required: false)
+        CommandDefinition("apply_presentation_theme", "Apply a theme's layout, editable text styles, background and artwork to a draft slide or every current slide in a presentation. Keeps each slide's words. Its media action replaces the slides' Media cues when media actions are on (see set_theme_options) or apply_media is true. Undo restores the previous formatting.", [
+            presentationThemeID, CommandField("slide_id", schema: slideID.schema, required: false), CommandField("item_id", schema: itemID.schema, required: false),
+            CommandField("apply_media", "boolean", "Apply the layout's media action this time, overriding the saved option.", required: false)
         ], result: CommandField.structure([CommandField("slide_count", "integer", "Number of formatted slides.")]), draftEdit: true) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
             let slideID = args.raw["slide_id"] as? String
@@ -169,12 +213,15 @@ extension PresentationCommands {
                 slides = Array(state.session.service.items[item].slides.indices)
             }
             guard !slides.isEmpty else { throw StudioError("Add a slide to the presentation first.") }
+            let withMedia = theme.mediaAction != nil && (args.raw["apply_media"] as? Bool ?? state.session.appliesThemeMediaActions ?? true)
             for index in slides {
                 let source = state.session.service.items[item].slides[index]
-                state.session.service.items[item].slides[index] = theme.applying(to: source)
+                let formatted = theme.applying(to: source)
+                state.session.service.items[item].slides[index] = withMedia ? theme.applyingMediaAction(to: formatted) : formatted
             }
             let existing = Set(state.session.service.media.map(\.id))
             state.session.service.media.append(contentsOf: theme.media.filter { !existing.contains($0.id) })
+            state.session.recentThemeIDs = Array(([theme.id] + (state.session.recentThemeIDs ?? []).filter { $0 != theme.id }).prefix(6))
             return ["slide_count": slides.count]
         }
     ]

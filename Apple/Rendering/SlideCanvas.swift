@@ -16,7 +16,7 @@ struct SlideCanvas: View {
               object.x == 0.5, object.y == 0.5, object.width == nil, object.height == nil,
               (object.alignment ?? .center) == .center, (object.angle ?? 0) == 0,
               (object.opacity ?? 1) == 1, object.fontFamily == nil,
-              (object.typeface ?? .sans) == .sans, object.animation == .none else { return nil }
+              (object.typeface ?? .sans) == .sans, object.animation == .none, object.style == nil else { return nil }
         return object
     }
 
@@ -36,6 +36,9 @@ struct SlideCanvas: View {
                         } else {
                             Color.clear
                         }
+                        if !backgroundOnly, let color = slide.backgroundColor {
+                            Color(slideHex: color).opacity(slide.backgroundOpacity ?? 1)
+                        }
                         if !backgroundOnly {
                             if let gridLyric {
                                 SlideObjectArtwork(object: gridLyric, size: frame.size, fitsLyricPreview: true)
@@ -49,6 +52,7 @@ struct SlideCanvas: View {
                     .clipped()
                 }
             }
+            .transformEnvironment(\.linkedTextSource) { $0.slideLabel = slide.label }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(backgroundOnly ? (slide.hasAssignedMedia ? "Media only" : "No media assigned") : slide.text)
     }
@@ -59,25 +63,57 @@ private struct ProjectedObject: View {
     let size: CGSize
     let animate: Bool
     @State private var visible = false
+    @State private var exited = false
     @Environment(\.captureEntranceTime) private var captureTime
 
+    private var style: ObjectStyle { object.styling }
+    private var delay: Double { style.number("build_delay") ?? 0 }
+    private var exitAnimation: TextAnimation { style.choice("exit_animation", TextAnimation.none) }
+    private var exitDuration: Double { style.number("exit_duration") ?? 0.5 }
+    /// Seconds after the slide appears when the exit begins, if the object leaves on its own.
+    private var exitStart: Double? { style.number("exit_after").map { delay + (object.animation == .none ? 0 : object.duration) + $0 } }
+    private var hasEntrance: Bool { object.animation != .none || delay > 0 }
+
     var body: some View {
-        let entering = animate && object.animation != .none && !visible
-        let fraction: Double = {
-            guard let time = captureTime, object.animation != .none, object.duration > 0 else { return entering ? 0 : 1 }
-            let elapsed = min(1, max(0, time / object.duration))
-            return 1 - pow(1 - elapsed, 2)
+        let entrance: Double = {
+            if let time = captureTime {
+                guard hasEntrance else { return 1 }
+                let elapsed = time - delay
+                guard elapsed >= 0 else { return 0 }
+                guard object.animation != .none, object.duration > 0 else { return 1 }
+                return 1 - pow(1 - min(1, elapsed / object.duration), 2)
+            }
+            return animate && hasEntrance && !visible ? 0 : 1
+        }()
+        let exit: Double = {
+            if let time = captureTime {
+                guard let start = exitStart, time >= start else { return 0 }
+                guard exitAnimation != .none, exitDuration > 0 else { return 1 }
+                return pow(min(1, (time - start) / exitDuration), 2)
+            }
+            return animate && exited ? 1 : 0
         }()
         SlideObjectArtwork(object: object, size: size)
             .rotationEffect(.degrees(object.angle ?? 0))
-            .scaleEffect(object.animation == .zoom ? 0.78 + 0.22 * fraction : 1)
-            .opacity(fraction * (object.opacity ?? 1))
-            .offset(x: object.animation == .slide ? -size.width * 0.09 * (1 - fraction) : 0,
-                    y: object.animation == .rise ? size.height * 0.055 * (1 - fraction) : 0)
+            .scaleEffect((object.animation == .zoom ? 0.78 + 0.22 * entrance : 1) * (exitAnimation == .zoom ? 1 - 0.22 * exit : 1))
+            .opacity(entrance * (1 - exit) * (object.opacity ?? 1))
+            .offset(x: (object.animation == .slide ? -size.width * 0.09 * (1 - entrance) : 0) + (exitAnimation == .slide ? size.width * 0.09 * exit : 0),
+                    y: (object.animation == .rise ? size.height * 0.055 * (1 - entrance) : 0) - (exitAnimation == .rise ? size.height * 0.055 * exit : 0))
             .position(x: size.width * object.x, y: size.height * object.y)
-            .onAppear {
-                guard animate && object.animation != .none else { return }
-                withAnimation(.easeOut(duration: object.duration)) { visible = true }
+            .task(id: animate) {
+                guard animate, captureTime == nil else { return }
+                if hasEntrance {
+                    if object.animation == .none {
+                        try? await Task.sleep(for: .seconds(delay))
+                        visible = true
+                    } else {
+                        withAnimation(.easeOut(duration: object.duration).delay(delay)) { visible = true }
+                    }
+                }
+                guard let start = exitStart else { return }
+                try? await Task.sleep(for: .seconds(start))
+                guard !Task.isCancelled else { return }
+                withAnimation(exitAnimation == .none ? nil : .easeIn(duration: exitDuration)) { exited = true }
             }
     }
 }
@@ -98,77 +134,6 @@ extension EnvironmentValues {
     var slideObjectMedia: [MediaAsset] {
         get { self[SlideObjectMediaKey.self] }
         set { self[SlideObjectMediaKey.self] = newValue }
-    }
-}
-
-/// The editor and the audience share the same object geometry, wrapping and color.
-struct SlideObjectArtwork: View {
-    let object: SlideObject
-    let size: CGSize
-    var fitsLyricPreview = false
-    @Environment(\.slideObjectMedia) private var media
-
-    var body: some View {
-        let width = size.width * object.boxWidth
-        let height = size.height * object.boxHeight
-        let scale = size.width / 1920
-        switch object.elementKind {
-        case .text:
-            let text = Text(verbatim: object.text)
-                .font(font(size: object.fontSize * scale * (fitsLyricPreview ? 1.32 : 1)))
-                .multilineTextAlignment(alignment)
-                .foregroundStyle(Color(slideHex: object.color))
-                .shadow(color: .black.opacity(0.65), radius: 3 * scale, y: 2 * scale)
-            if fitsLyricPreview {
-                text.minimumScaleFactor(0.5)
-                    .frame(width: width, height: size.height * 0.84)
-                    .clipped()
-            } else {
-                text.frame(width: width, alignment: textBoxAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(height: object.height.map { $0 * size.height })
-                    .clipped()
-            }
-        case .rectangle:
-            Rectangle().fill(Color(slideHex: object.color)).frame(width: width, height: height)
-        case .ellipse:
-            Ellipse().fill(Color(slideHex: object.color)).frame(width: width, height: height)
-        case .image:
-            if let asset = media.first(where: { $0.id == object.mediaID }) {
-                MediaBackdrop(asset: asset, matte: false).frame(width: width, height: height)
-            }
-        }
-    }
-
-    private func font(size: CGFloat) -> Font {
-        if let family = object.fontFamily, SlideFonts.resolves(family) {
-            return Font.custom(family, fixedSize: size).weight(fontWeight)
-        }
-        return .system(size: size, weight: fontWeight, design: fontDesign)
-    }
-
-    private var textBoxAlignment: Alignment {
-        switch object.alignment ?? .center { case .left: return .leading; case .center: return .center; case .right: return .trailing }
-    }
-    private var alignment: TextAlignment {
-        switch object.alignment ?? .center { case .left: return .leading; case .center: return .center; case .right: return .trailing }
-    }
-    private var fontWeight: Font.Weight {
-        switch object.weight ?? (object.typeface == .serif ? .medium : .semibold) {
-        case .regular: return .regular
-        case .medium: return .medium
-        case .semibold: return .semibold
-        case .bold: return .bold
-        case .heavy: return .heavy
-        }
-    }
-    private var fontDesign: Font.Design {
-        switch object.typeface ?? .sans {
-        case .sans: return .default
-        case .serif: return .serif
-        case .rounded: return .rounded
-        case .monospaced: return .monospaced
-        }
     }
 }
 

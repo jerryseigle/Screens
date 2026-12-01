@@ -107,9 +107,17 @@ extension View {
 struct EditorSlideCommands: Commands {
     @ObservedObject var store: StudioStore
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var canvas = EditorCanvasOptions.shared
 
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
+            if navigation.destination == .edit || navigation.destination == .themes {
+                Divider()
+                Toggle("Show Grid", isOn: Binding(get: { canvas.showsGrid }, set: { execute("set_editor_canvas", ["show_grid": $0]) }))
+                    .keyboardShortcut("'", modifiers: .command)
+                Toggle("Snap to Grid and Center", isOn: Binding(get: { canvas.snaps }, set: { execute("set_editor_canvas", ["snap": $0]) }))
+                Toggle("Show Center Guides", isOn: Binding(get: { canvas.showsGuides }, set: { execute("set_editor_canvas", ["show_guides": $0]) }))
+            }
             if navigation.destination == .edit {
                 Divider()
                 Button("Copy Slide") { execute("copy_slide_to_clipboard", targetSlide) }

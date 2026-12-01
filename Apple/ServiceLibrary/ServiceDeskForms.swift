@@ -18,7 +18,6 @@ struct ServiceDeskFormView: View {
     let form: ServiceDeskForm
     let close: () -> Void
     @ObservedObject private var drafts = OperatorFormDrafts.shared
-    @State private var problem: String?
     @FocusState private var focus: Bool
 
     private func fieldBinding<T>(_ key: String, _ fallback: T) -> Binding<T> {
@@ -70,14 +69,14 @@ struct ServiceDeskFormView: View {
                         }.labelsHidden()
                     }
                 }
-                if let problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
+                if let problem = drafts.drafts[.sidebar]?.issue { Text(problem).font(.caption).foregroundStyle(Desk.live) }
                 Button(isNew ? "Create " + (isService ? "service" : "item") : "Save changes", action: save)
                     .buttonStyle(DeskControl(primary: true))
-                    .disabled(fieldBinding("title", "").wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(drafts.drafts[.sidebar]?.saveEnabled(at: .sidebar) != true)
                 if case .itemDetails(let item) = form {
                     Button("Remove from service", role: .destructive) {
                         do { try store.perform("request_operator_removal", ["kind": "presentation", "target_id": item.id, "form": "sidebar"]) }
-                        catch { problem = error.localizedDescription }
+                        catch { drafts.setIssue(error.localizedDescription, at: .sidebar) }
                     }.font(.caption).buttonStyle(.plain).foregroundStyle(Desk.live)
                 }
             }.padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -98,6 +97,6 @@ struct ServiceDeskFormView: View {
     private func save() {
         do {
             try store.perform("submit_operator_form", ["location": "sidebar"])
-        } catch { problem = error.localizedDescription }
+        } catch { drafts.setIssue(error.localizedDescription, at: .sidebar) }
     }
 }

@@ -13,8 +13,9 @@ struct MobileWorkspaceToolbar: ViewModifier {
                 let scale = OperatorAppearance.shared.number(.interfaceScale)
                 let width = window.size.width / scale
                 let height = window.size.height / scale
-                let wide = width >= 970 && height > 440
-                let medium = !wide && width >= 640 && height > 440
+                let layout = WorkspaceLayout(size: CGSize(width: width, height: height))
+                let wide = layout == .wide
+                let medium = layout == .medium
                 let chatFits = window.size.width >= 400
                 let showsLabels = window.size.width >= 740 && !typeSize.isAccessibilitySize
 
@@ -43,6 +44,17 @@ struct MobileWorkspaceToolbar: ViewModifier {
                             }
                             workspaceButton("Media", icon: "photo.on.rectangle", showsLabel: showsLabels, selected: navigation.mediaOpen) {
                                 perform("show_media_browser", ["visible": !navigation.mediaOpen])
+                            }
+                            workspaceButton("Themes", icon: "swatchpalette", showsLabel: showsLabels,
+                                            selected: navigation.themeBrowserOpen || navigation.destination == .themes) {
+                                perform("show_theme_browser", ["visible": !navigation.themeBrowserOpen])
+                            }
+                            .popover(isPresented: Binding(get: { navigation.themeBrowserOpen }, set: { showing in
+                                if !showing && navigation.themeBrowserOpen { perform("show_theme_browser", ["visible": false]) }
+                            })) {
+                                ThemeBrowser(store: store)
+                                    .frame(minWidth: 320, idealWidth: ThemeBrowser.size.width, minHeight: 360, idealHeight: ThemeBrowser.size.height)
+                                    .preferredColorScheme(.dark)
                             }
                         }
                         ToolbarItemGroup(placement: .topBarTrailing) {

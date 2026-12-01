@@ -24,6 +24,8 @@ struct SlideEditorWorkspace: View {
             }
         }
         .environment(\.slideObjectMedia, store.service.media)
+        .environment(\.linkedTextSource, LinkedTextSource(slideLabel: store.selectedSlide?.label, presentationTitle: store.selectedItem?.title,
+                                                          serviceTitle: store.service.title, songCredits: store.selectedItem?.songCredits?.displayLine))
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onDisappear { dropPreview.clear() }
         .foregroundStyle(Desk.primary)
@@ -45,7 +47,7 @@ struct SlideEditorWorkspace: View {
                                animationPreview: state.previewID, edit: { inspector.wrappedValue = .format },
                                update: { id, fields in editObject(id, fields) },
                                move: { id, dx, dy in
-                                   run("move_slide_objects", ["slide_id": slide.id, "object_ids": [id], "dx": dx, "dy": dy])
+                                   run("drag_editor_object", ["slide_id": slide.id, "object_id": id, "dx": dx, "dy": dy])
                                })
                     .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
@@ -120,9 +122,9 @@ struct SlideEditorWorkspace: View {
                 label: { toolLabel("Text", "textformat") }
                 .accessibilityLabel("Add text box").accessibilityIdentifier("editor-add-text")
             Menu {
-                ForEach([SlideElementKind.rectangle, .ellipse], id: \.self) { type in
-                    Button(type.rawValue.capitalized) {
-                        selectNew("insert_slide_object", ["slide_id": slide.id, "kind": type.rawValue])
+                ForEach(ShapeChoice.allCases) { shape in
+                    Button { selectNew("insert_slide_object", shape.fields.merging(["slide_id": slide.id]) { _, id in id }) } label: {
+                        Label(shape.title, systemImage: shape.symbol)
                     }
                 }
             } label: { Label("Shape", systemImage: "square.on.circle") }

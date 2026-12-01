@@ -22,6 +22,22 @@ final class TransitionWorkspace: ObservableObject {
     @Published private(set) var durationText: String?
     @Published private(set) var namingPreset: TransitionSpec?
     @Published private(set) var favoriteName = ""
+    @Published var issue: String?
+
+    func channels(for target: TransitionEditTarget?, in store: StudioStore) -> [TransitionChannel] {
+        switch target {
+        case .asset: return [.media]
+        case .slide(let itemID, let slideID):
+            let slide = store.service.items.first { $0.id == itemID }?.slides.first { $0.id == slideID }
+            return slide?.hasAssignedMedia == true ? [.slide, .media] : [.slide]
+        default: return [.slide, .media]
+        }
+    }
+
+    func effectiveChannel(in store: StudioStore) -> TransitionChannel {
+        let available = channels(for: target, in: store)
+        return available.contains(channel) ? channel : available[0]
+    }
 
     func clearDurationDraft() { durationText = nil }
 
@@ -30,16 +46,16 @@ final class TransitionWorkspace: ObservableObject {
     private func currentSpec(in store: StudioStore) throws -> TransitionSpec {
         if let target {
             var fields = target.commandFields
-            fields["channel"] = channel.rawValue
+            fields["channel"] = effectiveChannel(in: store).rawValue
             let record = try store.perform("get_transition_override", fields)
             if let value = (record["override"] ?? record["inherited"]) as? JSONRecord { return try PresentationCommands.transitionSpec(value) }
         }
-        return settings.spec(for: channel)
+        return settings.spec(for: effectiveChannel(in: store))
     }
 
     private func canEditSpec(in store: StudioStore) throws -> Bool {
         guard let target else { return true }
-        let args = target.commandFields.merging(["channel": channel.rawValue]) { _, new in new }
+        let args = target.commandFields.merging(["channel": effectiveChannel(in: store).rawValue]) { _, new in new }
         return try store.perform("get_transition_override", args)["inherits"] as? Bool == false
     }
 
@@ -74,6 +90,7 @@ final class TransitionWorkspace: ObservableObject {
     }
 
     func close() {
+        issue = nil
         target = nil
         footer = false
         panel = .gallery
@@ -99,6 +116,9 @@ final class TransitionWorkspace: ObservableObject {
         let queryField = CommandField("query", "string", "Search effects and favorite names.", required: false)
         let progressField = CommandField("progress", "number", "Preview position from 0 to 1.", required: false, min: 0, max: 1)
         let result = CommandField.structure([scopeField, idField, channelField, panelField, filterField, queryField, progressField,
+                                             CommandField("channels", "array", "Available layers for the open transition target.", items: ["type": "string"]),
+                                             CommandField("editable", "boolean", "Whether the visible effect can be edited directly."),
+                                             CommandField("issue", "string", "Feedback displayed by the open transition editor.", required: false),
                                              CommandField("duration_text", "string", "Text in the duration field when this effect has an editable duration.", required: false),
                                              CommandField("favorite_name", "string", "Text in the open favorite-name dialog.", required: false),
                                              CommandField("naming_preset", schema: PresentationCommands.transitionSpecSchema, required: false),
@@ -111,7 +131,12 @@ final class TransitionWorkspace: ObservableObject {
             values.merge(["channel": channel.rawValue, "panel": panel.rawValue, "filter": filter.rawValue, "query": query,
                           "progress": progress, "playing": playing, "reversed": reversed,
                           "visible": target != nil || footer || DeskNavigation.shared.destination == .transitions]) { _, new in new }
-            if visible, let store, (try? canEditSpec(in: store)) == true, let spec = try? currentSpec(in: store), spec.kind != .cut {
+            values["channels"] = store.map { channels(for: target, in: $0).map(\.rawValue) } ?? []
+            let editable = visible && store.map { (try? canEditSpec(in: $0)) == true } == true
+            values["editable"] = editable
+            if let store { values["channel"] = effectiveChannel(in: store).rawValue }
+            if visible { values["issue"] = issue }
+            if editable, let store, let spec = try? currentSpec(in: store), spec.kind != .cut {
                 values["duration_text"] = durationText ?? spec.duration.formatted(.number.precision(.fractionLength(0...3)))
             }
             if let namingPreset { values["naming_preset"] = namingPreset.record; values["favorite_name"] = favoriteName }
@@ -120,9 +145,8 @@ final class TransitionWorkspace: ObservableObject {
 
         func resolveChannel(_ requested: String?, target: TransitionEditTarget?, store: StudioStore) throws -> TransitionChannel {
             let selected = requested.flatMap(TransitionChannel.init(rawValue:)) ?? (target?.isAsset == true ? .media : .slide)
-            if case .asset = target, selected != .media { throw StudioError("Choose Media for a media asset.") }
-            if case .slide(let itemID, let id) = target, selected == .media {
-                guard store.service.items.first(where: { $0.id == itemID })?.slides.first(where: { $0.id == id })?.hasAssignedMedia == true else { throw StudioError("This slide has no assigned media.") }
+            guard channels(for: target, in: store).contains(selected) else {
+                throw StudioError(target?.isAsset == true ? "Choose Media for a media asset." : "This slide has no assigned media.")
             }
             return selected
         }
@@ -209,6 +233,7 @@ final class TransitionWorkspace: ObservableObject {
             var spec = try currentSpec(in: store)
             guard spec.kind != .cut else { throw StudioError("Cut is instantaneous.") }
             guard try canEditSpec(in: store) else { throw StudioError("Choose Customize before editing this override.") }
+            issue = nil
             if let text = args["text"] as? String { durationText = text }
             switch args["action"] as? String {
             case "edit": break
@@ -216,11 +241,13 @@ final class TransitionWorkspace: ObservableObject {
                 if let text = durationText {
                     guard let duration = try? Double(text, format: .number), (0.1...5).contains(duration) else {
                         durationText = nil
-                        throw StudioError("Enter a duration between 0.1 and 5 seconds.")
+                        let failure = StudioError("Enter a duration between 0.1 and 5 seconds.")
+                        issue = failure.localizedDescription
+                        throw failure
                     }
                     spec.duration = duration
                     var fields = spec.record
-                    fields["channel"] = channel.rawValue
+                    fields["channel"] = effectiveChannel(in: store).rawValue
                     if let target { try store.perform("set_transition_override", fields.merging(target.commandFields) { _, new in new }) }
                     else { try store.perform("set_transition", fields) }
                 }

@@ -2,24 +2,21 @@ import XCTest
 
 final class OperatorWorkflowTests: XCTestCase {
     #if os(iOS)
-    func testThemeGalleryOpensItsLayoutsAndReturnsToOverview() {
+    func testThemesPopoverOpensAGalleryAndReturnsToTheGalleries() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--screens-ui-test"]
         app.launch()
 
-        let more = app.buttons["workspace-options"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 8))
-        more.tap()
-        app.buttons["Presentation themes…"].firstMatch.tap()
-        let general = app.buttons.matching(NSPredicate(format: "label == %@", "General")).firstMatch
+        let themes = app.buttons["workspace-themes"].firstMatch
+        XCTAssertTrue(themes.waitForExistence(timeout: 8))
+        themes.tap()
+        let general = app.buttons["theme-browser-gallery-gallery-general"].firstMatch
         XCTAssertTrue(general.waitForExistence(timeout: 5), app.debugDescription)
         general.tap()
-        let lowerThird = app.buttons["Lower third"].firstMatch
+        let lowerThird = app.buttons["theme-browser-layout-theme-lower-third"].firstMatch
         XCTAssertTrue(lowerThird.waitForExistence(timeout: 5))
-        lowerThird.tap()
-        XCTAssertTrue(lowerThird.isSelected)
-        app.buttons["All galleries"].firstMatch.tap()
+        app.buttons["theme-browser-back"].firstMatch.tap()
         XCTAssertTrue(general.waitForExistence(timeout: 5))
         XCTAssertFalse(lowerThird.exists)
     }

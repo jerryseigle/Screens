@@ -1,5 +1,25 @@
 import Foundation
 
+/// Align one object's unrotated box to the canvas, in both the slide and layout editors.
+enum SlideAlignment: String, CaseIterable {
+    case left, center, right, top, middle, bottom
+
+    var horizontal: Bool { self == .left || self == .center || self == .right }
+
+    func apply(to object: inout SlideObject) {
+        let halfWidth = min(0.5, object.boxWidth / 2)
+        let halfHeight = min(0.5, object.boxHeight / 2)
+        switch self {
+        case .left: object.x = halfWidth
+        case .center: object.x = 0.5
+        case .right: object.x = 1 - halfWidth
+        case .top: object.y = halfHeight
+        case .middle: object.y = 0.5
+        case .bottom: object.y = 1 - halfHeight
+        }
+    }
+}
+
 enum ObjectArrangement: String, CaseIterable {
     case alignX = "align_x", alignY = "align_y"
     case distributeX = "distribute_x", distributeY = "distribute_y"
@@ -61,6 +81,7 @@ extension PresentationCommands {
         let ids = Set(requested)
         let indices = slide.objects.indices.filter { ids.contains(slide.objects[$0].id) }
         guard indices.count == ids.count else { throw StudioError("One of the selected objects is no longer on this slide.") }
+        guard !indices.contains(where: { slide.objects[$0].isLocked }) else { throw StudioError("A selected object is locked. Unlock it before arranging it.") }
         try mode.apply(to: indices, in: &slide)
         state.session.service.items[location.item].slides[location.slide] = slide
         return ["ok": true]
