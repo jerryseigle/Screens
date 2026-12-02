@@ -98,6 +98,8 @@ struct SlideObject: Identifiable, Codable, Equatable {
     var pathPoints: [PathPoint]?
     /// Show the object only when these conditions are met.
     var visibility: ObjectVisibility?
+    /// Formatting on parts of the words: bold, italic, colors, sizes and fonts.
+    var spans: [TextSpan]?
 
     var elementKind: SlideElementKind { kind ?? .text }
     /// Library media the object shows: its own photo or video, and a media fill.
@@ -115,7 +117,7 @@ struct SlideObject: Identifiable, Codable, Equatable {
         case groupID = "group_id"
         case fontSize = "font_size"
         case pathPoints = "path_points"
-        case visibility
+        case visibility, spans
     }
 }
 
@@ -138,6 +140,12 @@ struct StudioSlide: Identifiable, Codable, Equatable {
     /// A color drawn on the slide layer, above Media and behind the slide's objects.
     var backgroundColor: String?
     var backgroundOpacity: Double?
+    /// Steps that run each time the slide goes live, such as changing the Look or starting a timer.
+    var actions: [ShowAction]?
+    /// The song section this slide belongs to, such as Verse 1 or Chorus.
+    var groupID: String?
+    /// Objects that wait for Next presses before they appear, in order. Next shows the next build before moving on.
+    var builds: [SlideBuild]?
 
     var hasAssignedMedia: Bool { backgroundMediaID != nil || triggersTheme != false }
     var text: String { objects.filter { $0.elementKind == .text && $0.hidden != true }.map(\.text).joined(separator: "\n") }
@@ -155,6 +163,17 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     var loopsSlides = false
     /// Guide lines placed in the slide editor, shown on every slide of this presentation.
     var guides: [PlacedGuide]?
+    /// Song sections such as Verse 1 and Chorus, and running orders built from them.
+    var sections: [SongSection]?
+    var arrangements: [SongArrangement]?
+    var arrangementID: String?
+    /// The key the chords are written in, and the key the band plays.
+    var chartKey: String?
+    var playingKey: String?
+    /// When each slide comes in the song's recording, for Sync.
+    var timing: SongTiming?
+    /// A place kept in the service order for something to fill later.
+    var placeholder: Bool?
 
     var playsAsAnnouncement: Bool { announcementMode == .include }
 
@@ -183,6 +202,13 @@ extension ServiceItem {
         transitionOverrides = try fields.decodeIfPresent(CueTransitionOverrides.self, forKey: .transitionOverrides)
         announcementMode = try fields.decodeIfPresent(AnnouncementMode.self, forKey: .announcementMode)
         guides = try fields.decodeIfPresent([PlacedGuide].self, forKey: .guides)
+        sections = try? fields.decodeIfPresent([SongSection].self, forKey: .sections)
+        arrangements = try? fields.decodeIfPresent([SongArrangement].self, forKey: .arrangements)
+        arrangementID = try? fields.decodeIfPresent(String.self, forKey: .arrangementID)
+        chartKey = try? fields.decodeIfPresent(String.self, forKey: .chartKey)
+        playingKey = try? fields.decodeIfPresent(String.self, forKey: .playingKey)
+        timing = try? fields.decodeIfPresent(SongTiming.self, forKey: .timing)
+        placeholder = try? fields.decodeIfPresent(Bool.self, forKey: .placeholder)
         var previousTheme: SlideTheme?
         for index in slides.indices {
             let theme = slides[index].theme
@@ -261,6 +287,10 @@ struct LiveCue: Codable, Equatable {
     var itemKind: ItemKind?
     var followsServiceTiming: Bool?
     var hasExplicitDestination: Bool?
+    /// How many of the slide's builds are showing.
+    var buildStep: Int?
+    /// A camera, NDI source or app window playing on the Media layer instead of a file.
+    var liveSource: LiveSourceRef?
 }
 
 struct StudioOutput: Identifiable, Codable, Equatable {
@@ -304,6 +334,10 @@ struct StudioSession: Codable, Equatable {
     var appliesThemeMediaActions: Bool?
     /// The style copied with Copy Style, kept for Paste Style.
     var copiedObjectStyle: SlideObject?
+    /// Timers, macros, messages, overlays and the other settings a church keeps from week to week.
+    var show: ShowSetup?
+    /// Running timers and other live show state. Not saved, like live display content.
+    var showLive: ShowLive?
 
     mutating func repairSelection() {
         let item = service.items.first { $0.id == selectedItemID } ?? service.items.first
@@ -315,6 +349,7 @@ struct StudioSession: Codable, Equatable {
     func persisted() -> StudioSession {
         var copy = self
         copy.servicePlayback = nil
+        copy.showLive = nil
         for index in copy.outputs.indices {
             copy.outputs[index].live = nil
             copy.outputs[index].channels = nil
@@ -377,8 +412,8 @@ extension ServicePlan {
             try asset.transition?.validate()
             if libraryChanged {
                 let previous = previousByID[asset.id]
-                if previous?.mimeType != asset.mimeType || previous?.data != asset.data { try asset.validateImage() }
-                guard uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same photo.") }
+                if previous?.mimeType != asset.mimeType || previous?.data != asset.data || previous?.path != asset.path { try asset.validateImage() }
+                guard asset.isLinked || uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same photo.") }
             }
         }
         for item in items {

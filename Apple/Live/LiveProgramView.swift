@@ -6,11 +6,13 @@ struct LiveProgramView: View {
     var animate = true
     var playsMedia = true
     var captureMoment: CaptureMoment?
+    /// Leave transparent where nothing shows, for keyed outputs.
+    var transparent = false
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var videoInputs = VideoInputs.shared
 
     var body: some View {
-        Color.black.aspectRatio(16.0 / 9, contentMode: .fit).overlay {
+        (transparent ? Color.clear : Color.black).aspectRatio(16.0 / 9, contentMode: .fit).overlay {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 ZStack {
@@ -23,6 +25,7 @@ struct LiveProgramView: View {
                         if let cue = output.visibleForeground { foreground(cue) }
                         if let announcement = output.channels?.announcement { cueView(announcement, backgroundOnly: false) }
                     }
+                    if let overlays = output.channels?.overlays, !overlays.isEmpty { OverlayLayer(overlays: overlays) }
                     if let photo = output.channels?.overlayImage {
                         MediaBackdrop(asset: photo, matte: false, scaling: .fit)
                             .aspectRatio(16.0 / 9, contentMode: .fit)
@@ -35,9 +38,12 @@ struct LiveProgramView: View {
                             .padding(width * 0.035)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
+                    if let message = output.channels?.message, let style = output.channels?.messageStyle {
+                        StyledMessage(text: message, style: style, width: width)
+                    }
                     VStack(spacing: width * 0.012) {
                         Spacer()
-                        if let message = output.channels?.message { banner(message, width: width, color: .white) }
+                        if let message = output.channels?.message, output.channels?.messageStyle == nil { banner(LiveTokens.resolve(message), width: width, color: .white) }
                         if let stage = output.channels?.stage { banner(stage, width: width, color: .yellow) }
                     }.padding(width * 0.032)
                 }.frame(width: geometry.size.width, height: geometry.size.height)
@@ -62,6 +68,7 @@ struct LiveProgramView: View {
         SlideCanvas(slide: cue.slide, media: cue.backgroundMedia, backgroundOnly: backgroundOnly, animate: animate)
             .environment(\.slideObjectMedia, cue.objectMedia ?? [])
             .environment(\.mediaPlaybackID, cue.takeID)
+            .environment(\.liveBackdrop, cue.liveSource)
     }
     private func banner(_ text: String, width: CGFloat, color: Color) -> some View {
         Text(text).font(.system(size: width * 0.039, weight: .semibold))

@@ -365,6 +365,21 @@ struct ObjectStyleControls: View {
         case .presentationTitle: "Presentation title"
         case .serviceTitle: "Service title"
         case .songCredits: "Song credits"
+        case .timer: "Timer"
+        case .currentText: "Current slide words"
+        case .nextText: "Next slide words"
+        case .stageNotes: "Stage notes"
+        case .currentSection: "Current section"
+        case .nextSection: "Next section"
+        case .currentItem: "Current presentation"
+        case .nextItem: "Next presentation"
+        case .stageMessage: "Stage message"
+        case .videoCountdown: "Video time left"
+        case .videoElapsed: "Video time played"
+        case .musicTrack: "Music track"
+        case .musicRemaining: "Music time left"
+        case .songKey: "Song key"
+        case .slideNumber: "Slide number"
         }
     }
 }

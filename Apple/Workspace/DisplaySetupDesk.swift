@@ -17,6 +17,7 @@ struct DisplaySetupDesk: View {
                 ForEach(Array(store.outputs.enumerated()), id: \.element.id) { index, output in
                     outputCard(output, number: index + 1)
                 }
+                CanvasesSection(store: store, run: run)
             }
         }
     }
@@ -35,13 +36,15 @@ struct DisplaySetupDesk: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottomLeading) { EmptyView() }
+        .safeAreaInset(edge: .bottom, spacing: 12) { OutputExtras(store: store, output: output, run: run) }
         .deskCard(padding: 16)
     }
 
     private func preview(_ output: StudioOutput) -> some View {
         Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
-                LiveProgramView(output: output)
+                OutputSurface(output: output)
                 if !output.hasContent && output.channels?.clearingMedia == nil {
                     VStack(spacing: 6) {
                         Image(systemName: "display").font(Desk.font(size: 20, weight: .light))

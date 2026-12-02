@@ -37,6 +37,12 @@ extension ServiceItem {
         var copy = self
         copy.id = UUID().uuidString
         copy.slides = slides.map { $0.independentCopy() }
+        // Song timing follows its slides to their new IDs.
+        if var timing = copy.timing {
+            let renamed = Dictionary(uniqueKeysWithValues: zip(slides.map(\.id), copy.slides.map(\.id)))
+            timing.cues = timing.cues.compactMap { cue in renamed[cue.slideID].map { var moved = cue; moved.slideID = $0; return moved } }
+            copy.timing = timing
+        }
         return copy
     }
 }

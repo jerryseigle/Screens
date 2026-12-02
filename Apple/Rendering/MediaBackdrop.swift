@@ -43,15 +43,22 @@ struct MediaBackdrop: View {
         GeometryReader { geometry in
             let longestEdge = max(geometry.size.width, geometry.size.height) * scale
             let bucket = [320, 640, 1280, 2048, 4096].first { CGFloat($0) >= longestEdge } ?? 4096
+            // A background uses the media's own adjustments; a video object keeps its object settings.
+            let adjust = objectKey == nil ? asset.adjustments : nil
+            let fit = adjust?.mediaScaling ?? scaling
+            let play = adjust?.playback ?? playback
             ZStack {
                 if matte { Color.black }
-                if asset.isMovie {
-                    MovieBackdrop(asset: asset, scaling: scaling, playback: playback, objectKey: objectKey)
-                } else if capture, let still = PhotoDecoder.shared.image(for: asset, edge: bucket) {
-                    MediaPicture(image: Image(decorative: still, scale: 1), scaling: scaling)
-                } else if let decoded, imageID == asset.id {
-                    MediaPicture(image: Image(decorative: decoded, scale: 1), scaling: scaling)
+                Group {
+                    if asset.isMovie {
+                        MovieBackdrop(asset: asset, scaling: fit, playback: play, objectKey: objectKey)
+                    } else if capture, let still = PhotoDecoder.shared.image(for: asset, edge: bucket) {
+                        MediaPicture(image: Image(decorative: still, scale: 1), scaling: fit)
+                    } else if let decoded, imageID == asset.id {
+                        MediaPicture(image: Image(decorative: decoded, scale: 1), scaling: fit)
+                    }
                 }
+                .modifier(MediaLook(adjustments: adjust, size: geometry.size))
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
@@ -62,6 +69,28 @@ struct MediaBackdrop: View {
                 decoded = result
                 imageID = asset.id
             }
+        }
+    }
+}
+
+
+/// Zoom, position, flips, color and blur from a media's adjustments.
+private struct MediaLook: ViewModifier {
+    let adjustments: MediaAdjustments?
+    let size: CGSize
+
+    func body(content: Content) -> some View {
+        if let a = adjustments, a.changesPicture {
+            content
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(x: a.zoom * (a.flipHorizontal ? -1 : 1), y: a.zoom * (a.flipVertical ? -1 : 1))
+                .offset(x: a.offsetX * size.width, y: a.offsetY * size.height)
+                .brightness(a.brightness)
+                .contrast(a.contrast)
+                .saturation(a.saturation)
+                .blur(radius: a.blur * size.width / 1920)
+        } else {
+            content
         }
     }
 }

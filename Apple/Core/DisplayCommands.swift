@@ -67,6 +67,7 @@ extension PresentationCommands {
             state.session.outputs[i].live = nil
             state.session.outputs[i].channels = nil
             state.session.outputs[i].announcementPlayback = nil
+            state.session.live.testPatterns[state.session.outputs[i].id] = nil
             return ["output": try state.session.outputRecord(i)]
         },
         stepCommand("next_slide", step: 1),

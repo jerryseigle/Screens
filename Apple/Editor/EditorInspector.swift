@@ -309,8 +309,7 @@ struct EditorObjectFormat: View {
                 if editingTheme {
                     EditorWritingField(name: "Text slot name", value: object.text) { apply(["text": $0]) }
                 } else {
-                    EditorWritingField(name: "Text", value: object.text, multiline: true, emptyHint: "Enter slide text…") { apply(["text": $0]) }
-                        .frame(minHeight: 68)
+                    EditorRichTextField(store: store, object: object, run: run) { apply(["text": $0]) }
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { fontFields; alignment }

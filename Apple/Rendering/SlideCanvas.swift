@@ -4,6 +4,7 @@ import SwiftUI
 struct SlideCanvas: View {
     let slide: StudioSlide
     @Environment(\.visibilityFacts) private var visibilityFacts
+    @Environment(\.liveBackdrop) private var liveBackdrop
     var media: MediaAsset? = nil
     var backgroundOnly = false
     var showTransparency = false
@@ -30,6 +31,8 @@ struct SlideCanvas: View {
                             Color.clear
                         } else if showTransparency && !slide.hasAssignedMedia {
                             TransparencyPattern()
+                        } else if let liveBackdrop, media == nil {
+                            LiveSourcePicture(source: liveBackdrop)
                         } else if let media {
                             MediaBackdrop(asset: media)
                         } else if slide.hasAssignedMedia {
@@ -144,7 +147,7 @@ extension Color {
     }
 }
 
-private struct TransparencyPattern: View {
+struct TransparencyPattern: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {

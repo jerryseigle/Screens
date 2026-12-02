@@ -39,6 +39,15 @@ struct OutputChannels: Codable, Equatable {
     var announcement: LiveCue?
     var stage: String?
     var audio: String?
+    /// Saved overlays on screen, bottom to top.
+    var overlays: [ActiveOverlay]?
+    /// How a message from a template looks, and which template it came from.
+    var messageStyle: MessageStyle?
+    var messageID: String?
+    var messageShownAt: Date?
+    var messageAutoHide: Double?
+    /// The stage message flashes to catch the eye.
+    var stageFlash: Bool?
 }
 
 struct MediaClear: Codable, Equatable {
@@ -79,7 +88,7 @@ extension StudioOutput {
         switch channel {
         case .slide: return visibleForeground != nil
         case .media: return visibleMedia != nil
-        case .overlay: return channels?.overlayText != nil || channels?.overlayImage != nil
+        case .overlay: return channels?.overlayText != nil || channels?.overlayImage != nil || channels?.overlays?.isEmpty == false
         case .message: return channels?.message != nil
         case .announcement: return channels?.announcement != nil
         case .stage: return channels?.stage != nil
@@ -90,7 +99,9 @@ extension StudioOutput {
         var result: JSONRecord = ["active": LiveChannel.allCases.filter(isActive).map(\.rawValue)]
         result["overlay_text"] = channels?.overlayText
         result["overlay_media_id"] = channels?.overlayImage?.id
+        result["overlay_ids"] = channels?.overlays?.map(\.overlayID)
         result["message"] = channels?.message
+        result["message_id"] = channels?.messageID
         result["announcement_slide_id"] = channels?.announcement?.slide.id
         result["announcement_transition"] = channels?.announcement?.transitionOverrides?.slide?.record
         result["slide_transition"] = visibleForeground?.transitionOverrides?.slide?.record
@@ -98,6 +109,7 @@ extension StudioOutput {
         if let cue = visibleMedia {
             result["media_transition"] = cue.transitionOverrides?.media?.record
             if let media = cue.backgroundMedia { result["media_id"] = media.id }
+            else if let source = cue.liveSource { result["media_source"] = source.fillID }
             else { result["media_theme"] = cue.slide.theme.rawValue }
         }
         result["stage"] = channels?.stage
@@ -124,11 +136,19 @@ extension StudioOutput {
         case .overlay:
             channels?.overlayText = nil
             channels?.overlayImage = nil
-        case .message: channels?.message = nil
+            channels?.overlays = nil
+        case .message:
+            channels?.message = nil
+            channels?.messageStyle = nil
+            channels?.messageID = nil
+            channels?.messageShownAt = nil
+            channels?.messageAutoHide = nil
         case .announcement:
             if announcementPlayback?.takeID == channels?.announcement?.takeID { announcementPlayback = nil }
             channels?.announcement = nil
-        case .stage: channels?.stage = nil
+        case .stage:
+            channels?.stage = nil
+            channels?.stageFlash = nil
         case .audio: channels?.audio = nil
         }
     }
@@ -188,7 +208,9 @@ extension PresentationCommands {
         CommandField("active", "array", "Channels currently contributing to this output.", items: ["type": "string"]),
         CommandField("overlay_text", "string", "Persistent overlay text.", required: false),
         CommandField("overlay_media_id", "string", "Persistent image overlay.", required: false),
+        CommandField("overlay_ids", "array", "Saved overlays on screen, from list_overlays.", required: false, items: ["type": "string"]),
         CommandField("message", "string", "Audience message.", required: false),
+        CommandField("message_id", "string", "Message template the message came from.", required: false),
         CommandField("announcement_slide_id", "string", "Independent announcement slide.", required: false),
         CommandField("announcement_transition", schema: transitionSpecSchema, required: false),
         CommandField("slide_transition", schema: transitionSpecSchema, required: false),
@@ -196,6 +218,7 @@ extension PresentationCommands {
         CommandField("media_transition", schema: transitionSpecSchema, required: false),
         CommandField("media_id", "string", "Library asset currently playing on the Media layer.", required: false),
         CommandField("media_theme", "string", "Built-in design currently playing on the Media layer.", required: false),
+        CommandField("media_source", "string", "Live camera, NDI source or window on the Media layer, from list_live_sources.", required: false),
         CommandField("stage", "string", "Stage direction visible on this output.", required: false),
         CommandField("audio_id", "string", "Playing audio clip.", required: false)
     ])

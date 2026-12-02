@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkspaceView: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var showWorkspace = ShowWorkspace.shared
     @AppStorage(WorkspacePreference.transparency.key, store: ScreensPreferences.current) private var transparency = WorkspacePreference.transparency.initial
 
     var body: some View {
@@ -139,6 +140,10 @@ struct WorkspaceView: View {
                     MediaBrowser(store: store, horizontal: true, close: toggleMedia).frame(height: 132)
                         .deskPanel().padding([.horizontal, .bottom], compact ? 8 : inset)
                 }
+                if showWorkspace.drawerOpen, [.run, .show].contains(navigation.destination), navigation.form == nil, navigation.composer == nil {
+                    ControlsDrawer(store: store, run: run).frame(height: min(320, max(200, area.size.height * 0.36)))
+                        .deskPanel().padding([.horizontal, .bottom], compact ? 8 : inset)
+                }
             }
         }
     }
@@ -166,6 +171,11 @@ struct WorkspaceView: View {
             case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
             case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
             case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .content)
+            case .show: ShowModeDesk(store: store, run: run, show: show)
+            case .control: ControlDesk(store: store, run: run, done: { open(.run) })
+            case .band: BandDesk(store: store, run: run, done: { open(.run) })
+            case .library: LibraryDesk(store: store, run: run, done: { open(.run) })
+            case .song: SongDesk(store: store, run: run, done: { open(.run) })
             }
         }
     }
@@ -185,7 +195,9 @@ struct WorkspaceView: View {
                 HStack(spacing: 10) {
                     playbackBar(nameWidth: nameWidth)
                     displayBar(nameWidth: nameWidth, fills: false)
+                    controlsButton
                     Spacer(minLength: 0)
+                    ComingUpStrip(store: store, run: run)
                 }
             }
         }
@@ -201,6 +213,18 @@ struct WorkspaceView: View {
             }
         }
         .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : 2).padding(.bottom, compact ? 6 : 10)
+    }
+
+    /// Opens the controls drawer: macros, timers, messages, overlays and music.
+    private var controlsButton: some View {
+        Button { run("toggle_controls_drawer", [:]) } label: {
+            Label("Controls", systemImage: "slider.horizontal.3").font(Desk.font(size: 12, weight: .semibold))
+                .foregroundStyle(showWorkspace.drawerOpen ? Desk.accent : Desk.primary)
+                .padding(.horizontal, 13).frame(height: Desk.barHeight)
+        }
+        .buttonStyle(.plain).deskGlass(in: Capsule(), interactive: true)
+        .accessibilityIdentifier("controls-drawer-button")
+        .help("Macros, timers, messages, overlays and music")
     }
 
     private var barRule: some View {
@@ -282,7 +306,7 @@ struct WorkspaceView: View {
         }
     }
     private func run(_ command: String, _ args: JSONRecord) {
-        do { try store.perform(command,args) } catch { ServiceFiles.shared.issue = error.localizedDescription }
+        store.dispatch(command, args) { ServiceFiles.shared.issue = $0.localizedDescription }
     }
 }
 enum DeskPage: String, CaseIterable {

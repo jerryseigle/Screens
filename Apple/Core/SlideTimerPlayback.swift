@@ -81,8 +81,11 @@ final class SlideTimers {
     private struct Pending {
         let seconds: Double
         let task: Task<Void, Never>
+        var started = Date()
     }
     private var pending: [SlideTimerKey: Pending] = [:]
+    /// When each waiting slide will advance, for the Coming up strip.
+    var deadlines: [SlideTimerKey: Date] { pending.mapValues { $0.started.addingTimeInterval($0.seconds) } }
 
     deinit { for timer in pending.values { timer.task.cancel() } }
 

@@ -97,6 +97,7 @@ final class BroadcastCoordinator: ObservableObject {
     func register(in store: StudioStore) {
         self.store = store
         OutputAudio.shared.register(in: store)
+        ExtraDestinations.shared.register(in: store)
         registerBroadcastCommands(in: store)
     }
     func editDraft(_ args: JSONRecord) throws {
@@ -159,6 +160,7 @@ final class BroadcastCoordinator: ObservableObject {
                     guard let self else { return }
                     _ = self.writer?.append(sample)
                     if let transport = self.transport { await transport.audio(sample) }
+                    await ExtraDestinations.shared.audio(sample)
                 }
             }
             try await mic.start()
@@ -228,10 +230,12 @@ final class BroadcastCoordinator: ObservableObject {
         attempts = 0
         state = .connecting
         networkTask = Task { [weak self] in await self?.publishLoop(id) }
+        ExtraDestinations.shared.startAll()
         runFeed()
         return ["streaming": true, "status": BroadcastState.connecting.rawValue]
     }
     func stopStream() {
+        ExtraDestinations.shared.stopAll()
         streamID = nil
         networkTask?.cancel()
         networkTask = nil
@@ -332,6 +336,7 @@ final class BroadcastCoordinator: ObservableObject {
                 if let audio = self.programAudio?.next(outputID: output.id, now: time) {
                     _ = self.writer?.append(audio)
                     if let transport = self.transport { await transport.audio(audio) }
+                    await ExtraDestinations.shared.audio(audio)
                 }
                 guard let image = capture.image(for: output),
                     let sample = capture.videoSample(image, at: time, fps: self.settings.fps)
@@ -344,6 +349,7 @@ final class BroadcastCoordinator: ObservableObject {
                     if writer.error != nil { _ = try? await self.stopRecording() }
                 }
                 if let transport = self.transport { await transport.video(sample) }
+                await ExtraDestinations.shared.video(sample)
             }
         }
     }

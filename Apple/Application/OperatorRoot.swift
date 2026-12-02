@@ -5,7 +5,10 @@ enum ScreensSession {
     static let store: StudioStore = {
         let testing = ProcessInfo.processInfo.arguments.contains("--screens-ui-test")
         let store = configured(testing ? StudioStore(storageURL: nil) : StudioStore())
-        if !testing { AssistantBridge.shared.start(store: store) }
+        if !testing {
+            AssistantBridge.shared.start(store: store)
+            ShowServices.start(store)
+        }
         return store
     }()
 
@@ -39,6 +42,7 @@ enum ScreensSession {
         LiveInformation.register(in: store)
         PenTool.shared.register(in: store)
         ThemeSelection.shared.register(in: store)
+        ShowServices.register(in: store)
         return store
     }
 }

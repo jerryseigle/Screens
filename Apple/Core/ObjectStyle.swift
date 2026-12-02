@@ -28,6 +28,7 @@ struct ObjectStyle: Codable, Equatable {
     private(set) var values: [String: StyleValue] = [:]
 
     init() {}
+    init(_ values: [String: StyleValue]) { self.values = values }
     init(from decoder: Decoder) throws { values = try decoder.singleValueContainer().decode([String: StyleValue].self) }
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -81,9 +82,19 @@ enum TextScrollDirection: String, CaseIterable { case none, left, right, up, dow
 enum LinkedText: String, CaseIterable {
     case none, time, timeSeconds = "time_seconds", time24 = "time_24h", date, dateLong = "date_long", weekday
     case slideLabel = "slide_label", presentationTitle = "presentation_title", serviceTitle = "service_title", songCredits = "song_credits"
+    /// Live information for stage layouts and lower thirds, filled in by the display that draws it.
+    case timer
+    case currentText = "current_text", nextText = "next_text", stageNotes = "stage_notes", currentSection = "current_section", nextSection = "next_section"
+    case currentItem = "current_item", nextItem = "next_item", stageMessage = "stage_message", videoCountdown = "video_countdown"
+    case videoElapsed = "video_elapsed", musicTrack = "music_track", musicRemaining = "music_remaining", songKey = "song_key", slideNumber = "slide_number"
 
     /// Values that change while a slide is on screen are drawn by the renderer. The rest are filled in when the slide is taken.
-    var isClock: Bool { [.time, .timeSeconds, .time24, .date, .dateLong, .weekday].contains(self) }
+    var isClock: Bool { [.time, .timeSeconds, .time24, .date, .dateLong, .weekday].contains(self) || isLive }
+    /// Values a display looks up from what is live right now.
+    var isLive: Bool {
+        [.timer, .currentText, .nextText, .stageNotes, .currentSection, .nextSection, .currentItem, .nextItem, .stageMessage,
+         .videoCountdown, .videoElapsed, .musicTrack, .musicRemaining, .songKey, .slideNumber].contains(self)
+    }
 }
 
 struct StyleOption {
@@ -229,7 +240,11 @@ enum ObjectStyleOptions {
         StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker.", defaultValue: .text("none")),
         StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120.", defaultValue: .number(120)),
         StyleOption(name: "linked_text", kind: .choice(choices(LinkedText.self)), section: .text,
-                    summary: "Show live information instead of the typed words: the time or date, the slide label, the presentation or service title, or the song's credits.", defaultValue: .text("none")),
+                    summary: "Show live information instead of the typed words: the time or date, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, the slide's stage notes, the current and next section and presentation, the stage message, the time left in the playing video or music, the song's key and the slide number.", defaultValue: .text("none")),
+        StyleOption(name: "linked_timer_id", kind: .text(maxLength: 200), section: .text,
+                    summary: "Timer from list_timers that the text shows when linked_text is timer."),
+        StyleOption(name: "chord_style", kind: .choice(["letters", "nashville"]), section: .text,
+                    summary: "How a chord chart fill writes chords: letters such as G and Em, or Nashville numbers such as 1 and 6m.", defaultValue: .text("letters")),
         // Media
         StyleOption(name: "media_scaling", kind: .choice(choices(MediaScaling.self)), section: .media,
                     summary: "How a photo or video fills its box: fill crops it to cover the box, fit shows all of it, stretch distorts it to the box. Defaults to fill.", defaultValue: .text("fill")),

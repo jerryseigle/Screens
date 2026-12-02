@@ -1,0 +1,208 @@
+import SwiftUI
+
+/// What the operator sees of the show controls: the controls drawer under the slides, the editor open in it,
+/// Show mode, and the Coming up list. Every piece has a command, so a chatbot sees and changes the same state.
+@MainActor
+final class ShowWorkspace: ObservableObject {
+    static let shared = ShowWorkspace()
+
+    enum Tab: String, CaseIterable, Identifiable {
+        case macros, timers, messages, overlays, music
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        var symbol: String {
+            switch self {
+            case .macros: "bolt.fill"
+            case .timers: "timer"
+            case .messages: "text.bubble"
+            case .overlays: "square.2.layers.3d"
+            case .music: "music.note"
+            }
+        }
+    }
+
+    enum Editor: Equatable {
+        case macro(String), timer(String), message(String), overlay(String), musicPlaylist(String), slideActions(String), mapping(String)
+        var kind: String {
+            switch self {
+            case .macro: "macro"
+            case .timer: "timer"
+            case .message: "message"
+            case .overlay: "overlay"
+            case .musicPlaylist: "music_playlist"
+            case .slideActions: "slide_actions"
+            case .mapping: "mapping"
+            }
+        }
+        var id: String {
+            switch self {
+            case .macro(let id), .timer(let id), .message(let id), .overlay(let id), .musicPlaylist(let id), .slideActions(let id), .mapping(let id): id
+            }
+        }
+    }
+
+    @Published private(set) var drawerOpen = ScreensPreferences.current.bool(forKey: "studio.show.drawer_open")
+    @Published private(set) var tab = Tab(rawValue: ScreensPreferences.current.string(forKey: "studio.show.drawer_tab") ?? "") ?? .macros
+    @Published private(set) var editor: Editor?
+    @Published private(set) var showModeActive = false
+    @Published private(set) var comingUpOpen = false
+    @Published var messageValues: [String: [String: String]] = [:]
+    /// Displays whose More display settings are open in Display setup.
+    @Published private(set) var expandedDisplaySettings = Set<String>()
+    @Published private(set) var issue: String?
+
+    /// Parts of the window a destination belongs to, for Show mode's locks.
+    static func part(for destination: DeskDestination) -> ShowModeProfile.Part? {
+        switch destination {
+        case .edit, .song: .editing
+        case .looks: .looks
+        case .displays: .displays
+        case .themes: .themes
+        case .bible: .bible
+        case .transitions: .transitions
+        case .broadcast: .broadcast
+        case .assistant: .assistant
+        case .connections, .appearance, .control, .band, .library, .lyrics: .settings
+        case .run, .show: nil
+        }
+    }
+
+    /// Whether Show mode lets the operator reach a part of the window.
+    func allows(_ part: ShowModeProfile.Part, in store: StudioStore) -> Bool {
+        !showModeActive || store.showSetup.showMode.state(part) == .open
+    }
+
+    func check(_ destination: DeskDestination, store: StudioStore) throws {
+        guard showModeActive, let part = Self.part(for: destination), store.showSetup.showMode.state(part) != .open else { return }
+        throw StudioError("Show mode keeps \(part.title.lowercased()) closed during the service. Leave Show mode to use it.")
+    }
+
+    /// The drawer shows under the slides in Run and in Show mode; opening it elsewhere goes back to Run so the
+    /// operator sees what opened.
+    private func revealDrawer() {
+        let navigation = DeskNavigation.shared
+        if ![.run, .show].contains(navigation.destination) { navigation.open(.run) }
+    }
+
+    func register(in store: StudioStore) {
+        let state = CommandField.structure([
+            CommandField("drawer_open", "boolean", "The controls drawer is open under the slides."),
+            CommandField("tab", "string", "Drawer tab.", choices: Tab.allCases.map(\.rawValue)),
+            CommandField("editor_kind", "string", "The editor open in the drawer.", required: false),
+            CommandField("editor_id", "string", "What it edits.", required: false),
+            CommandField("show_mode", "boolean", "Show mode is on."),
+            CommandField("coming_up_open", "boolean", "The Coming up list is open."),
+            CommandField("message_values", "object", "Words typed into each message's blanks, by message ID."),
+            CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"])
+        ])
+        func snapshot() -> JSONRecord {
+            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "coming_up_open": comingUpOpen, "message_values": messageValues,
+                                      "expanded_display_settings": expandedDisplaySettings.sorted()]
+            result["editor_kind"] = editor?.kind
+            result["editor_id"] = editor?.id
+            return result
+        }
+        store.registerNativeTool(name: "get_show_controls", description: "Read the show controls the operator sees: whether the controls drawer is open and on which tab, the editor open in it, Show mode, the Coming up list and the words typed into message blanks.",
+                                 inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
+        store.registerNativeTool(name: "show_controls_drawer", description: "Open or close the controls drawer under the slides, and choose its tab: macros, timers, messages, overlays or music.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the drawer."),
+                                                                 CommandField("tab", "string", "Tab to show.", required: false, choices: Tab.allCases.map(\.rawValue))]),
+                                 outputSchema: state) { [self] args in
+            drawerOpen = args["visible"] as? Bool ?? true
+            ScreensPreferences.current.set(drawerOpen, forKey: "studio.show.drawer_open")
+            if drawerOpen { revealDrawer() }
+            if let name = args["tab"] as? String, let choice = Tab(rawValue: name) {
+                tab = choice
+                ScreensPreferences.current.set(choice.rawValue, forKey: "studio.show.drawer_tab")
+                editor = nil
+            }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "open_show_editor", description: "Open the editor for a macro, timer, message, overlay, music playlist, a slide's actions or a control mapping, as clicking its edit button does. Changes are made with the matching update command.",
+                                 inputs: CommandField.structure([CommandField("kind", "string", "What to edit.", choices: ["macro", "timer", "message", "overlay", "music_playlist", "slide_actions", "mapping"]),
+                                                                 CommandField("id", "string", "Its ID.")]),
+                                 outputSchema: state) { [self, weak store] args in
+            guard let store else { return snapshot() }
+            guard allows(.macros, in: store) || args["kind"] as? String == "message" else { throw StudioError("Show mode keeps editing closed. Leave Show mode to edit.") }
+            let id = args["id"] as? String ?? ""
+            switch args["kind"] as? String {
+            case "macro": editor = .macro(id); tab = .macros
+            case "timer": editor = .timer(id); tab = .timers
+            case "message": editor = .message(id); tab = .messages
+            case "overlay": editor = .overlay(id); tab = .overlays
+            case "music_playlist": editor = .musicPlaylist(id); tab = .music
+            case "slide_actions": editor = .slideActions(id)
+            default: editor = .mapping(id)
+            }
+            // Open the editor where it lives: a slide's actions on the song and slide tools page, a mapping on the
+            // Control page, everything else in the drawer under the slides.
+            switch editor {
+            case .slideActions(let slideID)?:
+                try store.perform("select_slide", ["slide_id": slideID])
+                try store.perform("set_song_tools", ["slide_id": slideID])
+                DeskNavigation.shared.open(.song)
+            case .mapping?:
+                DeskNavigation.shared.open(.control)
+            default:
+                drawerOpen = true
+                revealDrawer()
+            }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "close_show_editor", description: "Close the editor open in the controls drawer.", inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
+            editor = nil
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_message_blanks", description: "Type words into a message's blanks in the Messages tab without showing it yet, as the operator does before pressing Show.",
+                                 inputs: CommandField.structure([ShowCommands.messageID, CommandField("values", "object", "Words for each blank, by name.")]),
+                                 outputSchema: state) { [self] args in
+            let id = args["message_id"] as? String ?? ""
+            messageValues[id] = (args["values"] as? JSONRecord ?? [:]).compactMapValues { $0 as? String }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_show_mode", description: "Turn Show mode on or off. Show mode is the simple, locked view for volunteers during a service: the service, the slides, every display and the macro buttons, with setup closed as the Show mode profile says. Leaving needs the exit code when one is set.",
+                                 inputs: CommandField.structure([CommandField("active", "boolean", "Show mode on."),
+                                                                 CommandField("code", "string", "The exit code, when leaving and one is set.", required: false)]),
+                                 outputSchema: state) { [self, weak store] args in
+            let active = args["active"] as? Bool ?? true
+            if !active, showModeActive, let code = store?.showSetup.showMode.exitCode, !code.isEmpty, (args["code"] as? String) != code {
+                throw StudioError("Enter the exit code to leave Show mode.")
+            }
+            showModeActive = active
+            DeskNavigation.shared.open(active ? .show : .run)
+            return snapshot()
+        }
+        store.registerNativeTool(name: "toggle_controls_drawer", description: "Open the controls drawer if it is closed, or close it if it is open, as the Controls button does.",
+                                 inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
+            drawerOpen.toggle()
+            ScreensPreferences.current.set(drawerOpen, forKey: "studio.show.drawer_open")
+            if drawerOpen { revealDrawer() }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "enter_show_mode", description: "Turn Show mode on, as the Show mode menu item does.", inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
+            showModeActive = true
+            DeskNavigation.shared.open(.show)
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_display_settings_expanded", description: "Open or close a display's More display settings in Display setup.",
+                                 inputs: CommandField.structure([PresentationCommands.outputID, CommandField("expanded", "boolean", "Show the settings.")]), outputSchema: state) { [self] args in
+            let id = args["output_id"] as? String ?? ""
+            if args["expanded"] as? Bool == true { expandedDisplaySettings.insert(id) } else { expandedDisplaySettings.remove(id) }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "show_coming_up", description: "Open or close the Coming up list, which shows what will happen with nobody pressing a button. get_coming_up reads its contents.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the list.")]), outputSchema: state) { [self] args in
+            comingUpOpen = args["visible"] as? Bool ?? true
+            return snapshot()
+        }
+    }
+}
+
+/// Commands that open the new workspaces, registered with the rest of the show services.
+@MainActor
+enum ShowWorkspaceCommands {
+    static func register(in store: StudioStore) {
+        ShowWorkspace.shared.register(in: store)
+        ScreenChoices.shared.register(in: store)
+    }
+}

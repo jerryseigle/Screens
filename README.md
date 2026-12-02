@@ -88,7 +88,33 @@ Drafts save automatically. Use the workspace menu to export a service to another
 - **Import lyrics** accepts pasted lyrics or a plain-text lyric sheet, including SongSelect text exports. Review the slides and supplied credits before adding them. The import preserves the song's CCLI number and the church's license number separately, and can add an editable credits slide.
 - **Connections** offers browser sign-in to Planning Center Services. For your build, register a public Planning Center application with redirect address `church.createit.screens://planning-center/authorized`. Enter its public client ID in Connections or set `SCREENS_PLANNING_CENTER_CLIENT_ID` when building. A church operator can then sign in, review a plan and import it. Matching items retain their prepared slides on reimport. The private build can also connect with a personal access token. Credentials last for the connected session. MultiTracks and Loop Community are planned sources. [Planning Center authentication](https://api.planningcenteronline.com/docs/overview/authentication)
 
+## Show controls, songs and stage
+
+The **Controls** button in the live bar opens a drawer under the slides with five tabs:
+
+- **Macros** are buttons that run several steps in order. Any Screens command can be a step, with waits between steps. A macro marked as a moment of the service, such as Worship, stays lit. In Show mode, number keys 1 to 9 run macros.
+- **Timers** count down, count down to a time of day or to the next service time, or count up. A timer can run steps at a moment, such as putting up a slide with one minute left. Show a timer in any text box with Linked text › Timer, or type `{timer:Name}`.
+- **Messages** have blanks filled in at show time, such as `{Name}, please come to the kids check-in`.
+- **Overlays** are designs made in the theme editor. They can clear themselves after a set time, and an exclusive overlay takes down the others in its group.
+- **Music** plays walk-in and offering playlists with crossfades, shuffle, a fade out and a level meter.
+
+Other new tools:
+
+- **Slide actions.** Set the steps a slide runs when it goes live in **Song and slide tools** (More menu). The same page handles song sections, arrangements with repeated sections, the chart and playing keys with Nashville numbers, builds that reveal one line per Next press, and formatting for chosen words.
+- **Formatting words.** In the slide editor's Format inspector, select words in the Text field with the mouse. The bar beneath it sets bold, italic, underline, strikethrough, color, highlight, size and font. The Format menu (Command-B, I and U) does the same.
+- **Mac folders in the Media bin.** The Media bin's title is a menu that switches between the service's media and folders on this Mac. New files appear by themselves. Click a file to play it; a picture or video joins the service the first time it is used. Videos from a folder, and any video over 64 MB, play from where they are on the Mac instead of being copied into the service. The Library page can copy them into the library's Videos folder.
+- **Show mode.** More › Show mode is a locked view for volunteers. It shows the slides, every display with a red edge while it is live, and the macro buttons. The Show mode profile decides what stays open, and an exit code can guard leaving it. The **Coming up** strip in the live bar lists what will happen on its own, with a way to cancel each item.
+- **Stage layouts.** These are theme layouts that show live information: the current and next slide, sections, notes, chords in the band's key, the clock, timers and the stage message. Choose one per display in Display setup or in a Look.
+- **Display setup.** Each display's More display settings covers test patterns, screen shape (shown region, soft edges, rounded corners, a mask picture and flips), its own transitions, NDI, and SDI. Canvases spread media across several displays.
+- **Control and MIDI** (More menu). Set up MIDI mappings with Learn, the MIDI note map (in ProPresenter's published layout), TCP, UDP, OSC, HTTP and RossTalk commands, the ProPresenter-compatible API, Lightkey, and following ProPresenter. Other computers are refused unless allowed.
+- **Sync** (More menu). Slides keep in step with a playback app, MIDI section markers, the spoken guide track or the singer. You can also time a song from its recording.
+- **Library** (More menu). This page has the Changes list, imports from ProPresenter 7 and 6, Keynote, OpenLyrics, ChordPro, pictures, PDFs and sermon notes, PraiseCharts, graphics (on the Mac, or OpenAI, Gemini, Grok and Meta Muse Image with your own key), media folders, sound routing, backups, the library folder and crash protection.
+
+NDI is built into the app when the NDI SDK for Apple is installed on the Mac that builds it. The `Embed NDI` build step copies its library into Screens.app. SDI output needs Blackmagic's Desktop Video SDK; see [the progress list](docs/additional-features.md).
+
 ## Stream or record a display
+
+Broadcast studio's **Also stream to** list sends the same stream to more destinations at once. Each one reconnects on its own.
 
 Open **Broadcast Studio** from the broadcast indicator or workspace menu. Choose a display, 720p, 1080p or 4K resolution, frame rate, bitrate and audio source. For a stream, enter the destination’s RTMP or RTMPS server address and stream key. Streaming and recording have separate start and stop controls. The key stays in memory. Choose the system microphone or mixer for a room feed, or use the selected display’s audio.
 
@@ -105,6 +131,8 @@ You can also ask it to operate the workspace. For example, “Open Media and sea
 On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
 
 ## Verify a change
+
+To test by hand or with another assistant, follow [the test plan](docs/testing/additional-features-test-plan.md). `python3 Tests/Manual/screens.py <command> '<json>'` calls any Screens command from a terminal while Screens is open.
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
 

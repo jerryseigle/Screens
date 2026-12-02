@@ -106,6 +106,7 @@ struct BroadcastDesk: View {
                             }
                         }.deskCard(padding: 14)
                     }
+                    ExtraDestinationsSection(store: store)
                 }.disabled(broadcast.busy)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -135,7 +136,7 @@ struct BroadcastDesk: View {
     @ViewBuilder private var program: some View {
         if let output = store.outputs.first(where: { $0.id == preset.outputID }) {
             Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
-                .overlay { LiveProgramView(output: output) }
+                .overlay { OutputSurface(output: output) }
                 .deskPreviewFrame(ring: broadcast.streaming ? Desk.live : nil, emphasized: broadcast.streaming,
                                   radius: min(Desk.cardRadius, 12))
                 .overlay(alignment: .topLeading) {
@@ -197,6 +198,58 @@ struct BroadcastDesk: View {
         Task { @MainActor in
             do { _ = try await store.performAsync(name) }
             catch { broadcast.controlIssue = error.localizedDescription }
+        }
+    }
+}
+
+
+/// Extra places the stream also goes to, managed beside the main destination.
+struct ExtraDestinationsSection: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var extra = ExtraDestinations.shared
+    @ObservedObject private var choices = ScreenChoices.shared
+    private var name: String { choices.field("broadcast", "destination_name") }
+    private var server: String { choices.field("broadcast", "destination_server") }
+    /// The stream key is a secret, so it stays on screen only; add_stream_destination takes it directly.
+    @State private var key = ""
+    private var issue: String { choices.notice("broadcast") }
+
+    private func type(_ field: String) -> Binding<String> {
+        Binding(get: { choices.field("broadcast", field) }, set: { value in _ = try? store.perform("set_page_fields", ["page": "broadcast", "values": [field: value]]) })
+    }
+
+    var body: some View {
+        DeskSection(title: "Also stream to", detail: "Each destination gets the same picture and sound, and reconnects on its own") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(extra.destinations) { destination in
+                    HStack {
+                        Toggle("", isOn: Binding(get: { destination.enabled }, set: { value in
+                            _ = try? store.perform("update_stream_destination", ["destination_id": destination.id, "enabled": value])
+                        })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(destination.name).font(Desk.font(size: 12.5, weight: .semibold))
+                            Text(destination.server).font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        DeskPill(text: extra.status[destination.id] ?? "Off", color: extra.status[destination.id] == "Live" ? Desk.live : Desk.quiet)
+                        Button { _ = try? store.perform("remove_stream_destination", ["destination_id": destination.id]) } label: { Image(systemName: "trash") }
+                            .buttonStyle(DeskIconButton(tint: Desk.live)).deskIcon("Remove " + destination.name)
+                    }
+                }
+                HStack {
+                    TextField("Name", text: type("destination_name")).textFieldStyle(.roundedBorder).frame(width: 110)
+                    TextField("rtmps://server", text: type("destination_server")).textFieldStyle(.roundedBorder)
+                    SecureField("Stream key", text: $key).textFieldStyle(.roundedBorder).frame(width: 150)
+                    Button("Add") {
+                        do {
+                            try store.perform("add_stream_destination", ["name": name.isEmpty ? "Destination" : name, "server": server, "key": key])
+                            try store.perform("set_page_fields", ["page": "broadcast", "values": ["destination_name": "", "destination_server": ""]])
+                            key = ""; choices.report("broadcast", "")
+                        } catch { choices.report("broadcast", error.localizedDescription) }
+                    }.buttonStyle(DeskControl()).disabled(server.isEmpty || key.isEmpty)
+                }
+                if !issue.isEmpty { Text(issue).font(Desk.font(size: 11)).foregroundStyle(Desk.live) }
+            }.deskCard(padding: 14)
         }
     }
 }

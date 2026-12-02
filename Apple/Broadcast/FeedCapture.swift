@@ -24,9 +24,14 @@ final class FeedCapture {
     private var cached: CVPixelBuffer?
     private var moment = CaptureMoment()
     private var lastFrameWasChanging = false
+    private var renderedAt = Date.distantPast
 
-    init(size: FeedSize) throws {
+    /// Keyed captures leave the picture transparent where nothing shows, for NDI and SDI keying.
+    let keyed: Bool
+
+    init(size: FeedSize, keyed: Bool = false) throws {
         self.size = size
+        self.keyed = keyed
         let attributes: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: size.width, kCVPixelBufferHeightKey as String: size.height,
@@ -46,7 +51,9 @@ final class FeedCapture {
         moment.update(output, size: size.size)
         let changing = moment.changing
         defer { lastFrameWasChanging = changing }
-        if !movie, !changing, !lastFrameWasChanging, let cached, lastOutput == output { return cached }
+        // Clocks, timers and live text change on their own, so a still frame is reused for half a second at most.
+        if !movie, !changing, !lastFrameWasChanging, let cached, lastOutput == output, Date().timeIntervalSince(renderedAt) < 0.5 { return cached }
+        renderedAt = Date()
         var pixelBuffer: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess, let pixelBuffer else {
             return nil
@@ -60,11 +67,19 @@ final class FeedCapture {
                 bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: bitmap)
         else { return nil }
-        let canvas = LiveProgramView(output: output, animate: false, captureMoment: moment)
+        var source = output
+        if keyed {
+            // A key carries the words and graphics only; the switcher supplies the picture behind them.
+            source.channels?.media = nil
+            source.live?.mediaHidden = true
+            if source.live?.backgroundOnly == true { source.live = nil }
+            context.clear(CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        }
+        let canvas = OutputSurface(output: source, animate: false, captureMoment: moment, transparent: keyed)
             .environment(\.capturesDeskMedia, true).frame(width: CGFloat(size.width), height: CGFloat(size.height))
         let renderer = ImageRenderer(content: canvas)
         renderer.proposedSize = ProposedViewSize(size.size)
-        renderer.isOpaque = true
+        renderer.isOpaque = !keyed
         renderer.render { _, draw in draw(context) }
         cached = pixelBuffer
         lastOutput = output

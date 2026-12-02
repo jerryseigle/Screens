@@ -9,7 +9,9 @@ extension PresentationCommands {
         "type": "object", "description": "Theme exceptions keyed by presentation kind. A missing kind uses the default display theme. An empty ID uses the original slide design.",
         "additionalProperties": ["type": "string"]
     ])
-    static let lookSchema = CommandField.structure([followsServiceField, visibleLayersField, alternateThemeField, overridesField])
+    private static let stageLayoutField = CommandField("stage_layout_id", "string", "A layout from list_stage_layouts. The display shows it instead of the audience picture. An empty string returns to the audience picture.", required: false)
+    private static let wordsOnlyField = CommandField("words_only_for_songs", "boolean", "While a song is live, leave out the Media layer so this display shows only the words, for a stream key or lower thirds.", required: false)
+    static let lookSchema = CommandField.structure([followsServiceField, visibleLayersField, alternateThemeField, overridesField, stageLayoutField, wordsOnlyField])
     private static let presetIDField = CommandField("preset_id", "string", "Stable ID from list_look_presets.")
     private static let presetNameField = CommandField("name", "string", "Name for this arrangement of displays.")
     private static let presetSchema = CommandField.structure([
@@ -33,7 +35,8 @@ extension PresentationCommands {
         CommandDefinition("set_output_look", "Immediately change the supplied display settings. Hidden layers keep their source content. An independent display accepts direct sends and skips shared service cues.",
                           [outputID, CommandField(followsServiceField.name, schema: followsServiceField.schema, required: false),
                            CommandField(visibleLayersField.name, schema: visibleLayersField.schema, required: false),
-                           alternateThemeField, CommandField("use_slide_design", "boolean", "Set true to remove an alternate theme.", required: false)],
+                           alternateThemeField, CommandField("use_slide_design", "boolean", "Set true to remove an alternate theme.", required: false),
+                           stageLayoutField, wordsOnlyField],
                           result: wrap("look", lookSchema)) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
             var look = state.session.outputs[i].displayLook
@@ -50,6 +53,11 @@ extension PresentationCommands {
                 }
                 look.themeID = themeID
             } else if args.flag("use_slide_design") { look.themeID = nil }
+            if let layout = args.raw["stage_layout_id"] as? String {
+                if !layout.isEmpty { _ = try state.session.presentationTheme(layout) }
+                look.stageLayoutID = layout.isEmpty ? nil : layout
+            }
+            if let wordsOnly = args.raw["words_only_for_songs"] as? Bool { look.wordsOnlyForSongs = wordsOnly }
             state.session.setLook(look, at: i)
             return ["look": look.record]
         },
@@ -138,7 +146,7 @@ extension PresentationCommands {
     ]
 }
 
-private extension StudioSession {
+extension StudioSession {
     mutating func setLook(_ look: OutputLook, at index: Int) {
         guard outputs[index].displayLook != look else { return }
         outputs[index].look = look == OutputLook() ? nil : look

@@ -21,6 +21,31 @@ struct LinkedTextSource: Equatable {
         case .date: return date.formatted(date: .abbreviated, time: .omitted)
         case .dateLong: return date.formatted(date: .complete, time: .omitted)
         case .weekday: return date.formatted(.dateTime.weekday(.wide))
+        default: return object.text.isEmpty ? link.placeholder : object.text
+        }
+    }
+}
+
+extension LinkedText {
+    /// What the editor shows for live information before a display fills it in.
+    var placeholder: String {
+        switch self {
+        case .timer: "0:00"
+        case .currentText: "Current slide words"
+        case .nextText: "Next slide words"
+        case .stageNotes: "Stage notes"
+        case .currentSection: "Chorus"
+        case .nextSection: "Next: Verse 2"
+        case .currentItem: "Current presentation"
+        case .nextItem: "Next presentation"
+        case .stageMessage: "Stage message"
+        case .videoCountdown: "−0:32"
+        case .videoElapsed: "0:28"
+        case .musicTrack: "Music track"
+        case .musicRemaining: "−2:10"
+        case .songKey: "Key of G"
+        case .slideNumber: "3 / 12"
+        default: rawValue
         }
     }
 }
@@ -252,7 +277,7 @@ struct SourceFill: View {
             WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * 1920, height: object.boxHeight * 1080),
                        zoom: style.number("web_zoom") ?? 1, refresh: style.number("web_refresh") ?? 0)
         case let kind where kind.isLiveInformation:
-            LiveInformationFill(kind: kind, outputID: style.text("fill_output_id"))
+            LiveInformationFill(kind: kind, outputID: style.text("fill_output_id"), nashville: style.text("chord_style") == "nashville")
         default:
             Color.clear
         }
@@ -319,14 +344,23 @@ private struct StyledSlideText: View {
     let size: CGSize
     let fitsLyricPreview: Bool
     @Environment(\.linkedTextSource) private var source
+    @Environment(\.liveInformation) private var liveInformation
 
     private var style: ObjectStyle { object.styling }
     private var scale: CGFloat { size.width / 1920 }
     private var link: LinkedText { style.choice("linked_text", LinkedText.none) }
 
     var body: some View {
-        if link.isClock {
+        if link.isLive, let outputID = liveInformation?.outputID, liveInformation?.nested != true || link == .timer {
+            TimelineView(.periodic(from: .now, by: link == .timer || link == .videoCountdown || link == .videoElapsed ? 0.25 : 0.5)) { context in
+                box(words: LiveText.words(link, object: object, outputID: outputID, at: context.date))
+            }
+        } else if link == .timer {
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in box(words: LiveText.words(link, object: object, outputID: nil, at: context.date)) }
+        } else if link.isClock {
             TimelineView(.periodic(from: .now, by: 1)) { context in box(words: source.words(for: object, at: context.date)) }
+        } else if LiveTokens.hasLive(object.text) {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in box(words: LiveTokens.resolve(object.text, at: context.date)) }
         } else {
             box(words: source.words(for: object))
         }
@@ -454,10 +488,12 @@ private struct StyledSlideText: View {
         let body = Group {
             if paragraph > 0 && lines.count > 1 {
                 VStack(alignment: horizontal, spacing: paragraph) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in outlined(attributed(line, pixels: pixels)) }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                        outlined(attributed(line, pixels: pixels, offset: lines.prefix(index).reduce(0) { $0 + $1.count + 1 }))
+                    }
                 }
             } else {
-                outlined(attributed(lines.joined(separator: "\n"), pixels: pixels))
+                outlined(attributed(lines.joined(separator: "\n"), pixels: pixels, offset: 0))
             }
         }
         .multilineTextAlignment(alignment)
@@ -471,7 +507,34 @@ private struct StyledSlideText: View {
         }
     }
 
-    private func attributed(_ line: String, pixels: CGFloat) -> AttributedString {
+    private func attributed(_ line: String, pixels: CGFloat, offset: Int = 0) -> AttributedString {
+        var text = attributedBase(line, pixels: pixels)
+        // Formatting on parts of the words. Spans count characters in the stored words, so they apply when the
+        // displayed lines are those words in order (no list markers or line changes).
+        guard let spans = object.spans, !spans.isEmpty, style.choice("list_style", TextListStyle.none) == .none,
+              style.choice("line_transform", LineTransform.none) == .none else { return text }
+        let count = line.count
+        // Resolved runs combine overlapping formatting, so bold then italic shows bold italic.
+        for span in TextSpan.resolved(spans, count: object.text.count) {
+            let start = max(0, span.start - offset), end = min(count, span.start + span.length - offset)
+            guard start < end else { continue }
+            let lower = text.characters.index(text.characters.startIndex, offsetBy: start)
+            let upper = text.characters.index(text.characters.startIndex, offsetBy: end)
+            var shape = object
+            if let family = span.fontFamily { shape.fontFamily = family }
+            if span.bold == true { shape.weight = .bold } else if span.bold == false { shape.weight = .regular }
+            var font = SlideFonts.font(for: shape, size: pixels * CGFloat(span.scale ?? 1))
+            if span.italic ?? style.flag("italic") { font = font.italic() }
+            text[lower..<upper].font = font
+            if let color = span.color { text[lower..<upper].foregroundColor = Color(slideHex: color) }
+            if let highlight = span.highlight { text[lower..<upper].backgroundColor = Color(slideHex: highlight) }
+            if let underline = span.underline { text[lower..<upper].underlineStyle = underline ? .single : nil }
+            if let strike = span.strikethrough { text[lower..<upper].strikethroughStyle = strike ? .single : nil }
+        }
+        return text
+    }
+
+    private func attributedBase(_ line: String, pixels: CGFloat) -> AttributedString {
         var text = AttributedString(line)
         var font = SlideFonts.font(for: object, size: pixels)
         if style.flag("italic") { font = font.italic() }

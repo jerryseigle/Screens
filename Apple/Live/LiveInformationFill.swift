@@ -20,7 +20,7 @@ extension BroadcastCoordinator {
 private enum LiveFillSource {
     case current(LiveCue?), next(StudioSlide?), preview(StudioOutput?), chords(String), broadcast(Bool)
 
-    @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore) {
+    @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore, nashville: Bool = false) {
         let current = output?.visibleForeground ?? output?.live
         switch kind {
         case .currentSlide: self = .current(current)
@@ -29,7 +29,13 @@ private enum LiveFillSource {
             self = .next(store.service.items.lazy.compactMap { $0.slides.first { $0.id == id } }.first)
         case .screenPreview:
             self = .preview(store.outputs.first { $0.id == previewID && $0.id != output?.id })
-        case .chordChart: self = .chords(current?.slide.chords ?? "")
+        case .chordChart:
+            // Chords sit above their syllables, in the key the band plays, as letters or Nashville numbers.
+            let item = current.flatMap { cue in store.service.items.first { $0.id == cue.itemID } }
+            let target = item?.playingKey ?? item?.chartKey
+            let shift = item?.chartKey.flatMap { from in target.flatMap { Chords.semitones(from: from, to: $0) } } ?? 0
+            let chords = current?.slide.chords ?? ""
+            self = .chords(chords.isEmpty ? "" : Chords.chart(chords, semitones: shift, key: target, nashvilleKey: nashville ? (target ?? "C") : nil))
         case .broadcastStatus: self = .broadcast(BroadcastCoordinator.shared.activeForObjectFills)
         default: return nil
         }
@@ -61,6 +67,7 @@ extension EnvironmentValues {
 struct LiveInformationFill: View {
     let kind: ObjectFillKind
     let outputID: String?
+    var nashville = false
     @Environment(\.liveInformation) private var live
     @ObservedObject private var store = ScreensSession.store
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
@@ -78,7 +85,7 @@ struct LiveInformationFill: View {
 
     @ViewBuilder private func content(for live: LiveInformation) -> some View {
         let output = store.outputs.first { $0.id == live.outputID }
-        switch LiveFillSource(kind: kind, previewID: outputID, output: output, store: store) {
+        switch LiveFillSource(kind: kind, previewID: outputID, output: output, store: store, nashville: nashville) {
         case .current(let cue):
             if let cue {
                 SlideCanvas(slide: cue.slide, media: cue.backgroundMedia)
@@ -92,7 +99,7 @@ struct LiveInformationFill: View {
             } else { Color.black }
         case .preview(let target):
             if let other = target {
-                LiveProgramView(output: other, animate: false)
+                OutputSurface(output: other, animate: false)
             } else { ObjectPlaceholder(symbol: symbol, title: "Choose another display") }
         case .chords(let chords):
             Text(chords.isEmpty ? " " : chords)

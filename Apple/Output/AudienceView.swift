@@ -8,7 +8,7 @@ struct AudienceView: View {
         ZStack {
             Color.black
             if let output = store.outputs.first(where: { $0.id == outputID }) {
-                LiveProgramView(output: output)
+                OutputSurface(output: output)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

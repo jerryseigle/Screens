@@ -5,7 +5,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Show a camera or capture card in a live video object on your slides.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Include your selected microphone or mixer input when recording or streaming a service.</string>
+	<string>Include your selected microphone or mixer input when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Hear section calls on the guide track, follow the singer, and time songs from their recordings. Recognition runs on this device.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

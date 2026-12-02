@@ -64,7 +64,7 @@ struct DisplayPanel: View {
             ZStack {
                 Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
                     .overlay {
-                        LiveProgramView(output: output)
+                        OutputSurface(output: output)
                         if !output.hasContent && output.channels?.clearingMedia == nil {
                             VStack(spacing: 6) {
                                 Image(systemName: "display").font(Desk.font(size: 17, weight: .light))

@@ -7,8 +7,12 @@ struct OutputLook: Equatable, Codable {
     var themeID: String?
     /// Missing entries inherit the display theme. An empty ID explicitly keeps the original slide design.
     var themeOverrides: [String: String] = [:]
+    /// A stage layout from the Stage layouts gallery. The display shows it instead of the audience picture.
+    var stageLayoutID: String?
+    /// While a song is live, leave out the Media layer, so a stream key or lower third shows only the words.
+    var wordsOnlyForSongs = false
 
-    private enum CodingKeys: String, CodingKey { case followsService, visibleLayers, themeID, themeOverrides }
+    private enum CodingKeys: String, CodingKey { case followsService, visibleLayers, themeID, themeOverrides, stageLayoutID, wordsOnlyForSongs }
 
     init() {}
 
@@ -18,6 +22,8 @@ struct OutputLook: Equatable, Codable {
         visibleLayers = try values.decodeIfPresent(Set<LiveChannel>.self, forKey: .visibleLayers) ?? Set(LiveChannel.allCases)
         themeID = try values.decodeIfPresent(String.self, forKey: .themeID)
         themeOverrides = try values.decodeIfPresent([String: String].self, forKey: .themeOverrides) ?? [:]
+        stageLayoutID = try values.decodeIfPresent(String.self, forKey: .stageLayoutID)
+        wordsOnlyForSongs = try values.decodeIfPresent(Bool.self, forKey: .wordsOnlyForSongs) ?? false
     }
 
     func effectiveThemeID(for kind: ItemKind?) -> String? {
@@ -25,12 +31,14 @@ struct OutputLook: Equatable, Codable {
         return themeID
     }
 
-    func referencesTheme(_ id: String) -> Bool { themeID == id || themeOverrides.values.contains(id) }
+    func referencesTheme(_ id: String) -> Bool { themeID == id || themeOverrides.values.contains(id) || stageLayoutID == id }
 
     var record: JSONRecord {
         var result: JSONRecord = ["follows_service": followsService, "theme_overrides": themeOverrides,
                                   "visible_layers": LiveChannel.allCases.filter(visibleLayers.contains).map(\.rawValue)]
         result["theme_id"] = themeID
+        result["stage_layout_id"] = stageLayoutID
+        result["words_only_for_songs"] = wordsOnlyForSongs
         return result
     }
 }
@@ -81,7 +89,7 @@ extension StudioSession {
         let themes = Set(availablePresentationThemes.map(\.id))
         let looks = outputs.compactMap(\.look) + presets.flatMap { $0.settings.values }
         guard looks.allSatisfy({ look in
-            (look.themeID.map(themes.contains) ?? true) && look.themeOverrides.allSatisfy { key, id in
+            (look.themeID.map(themes.contains) ?? true) && (look.stageLayoutID.map(themes.contains) ?? true) && look.themeOverrides.allSatisfy { key, id in
                 ItemKind(rawValue: key) != nil && (id.isEmpty || themes.contains(id))
             }
         }) else {
@@ -91,7 +99,7 @@ extension StudioSession {
 
     /// Project the signal at the display edge. Filtering a layer never clears its source.
     func effectiveOutput(_ source: StudioOutput) -> StudioOutput {
-        guard let look = source.look else { return source }
+        guard let look = source.look else { return applyingScreenTransitions(source) }
         func styled(_ cue: LiveCue, as kind: ItemKind?) -> LiveCue {
             guard let id = look.effectiveThemeID(for: kind),
                   let theme = availablePresentationThemes.first(where: { $0.id == id }) else { return cue }
@@ -103,7 +111,8 @@ extension StudioSession {
         } else if let cue = source.visibleForeground {
             result.live = styled(cue, as: cue.itemKind)
         }
-        if !look.visibleLayers.contains(.media) {
+        let songWordsOnly = look.wordsOnlyForSongs && (source.live?.itemKind == .song && source.live?.backgroundOnly == false)
+        if !look.visibleLayers.contains(.media) || songWordsOnly {
             result.channels?.media = nil
             result.channels?.mediaSourceSlideID = nil
             result.channels?.clearingMedia = nil
@@ -112,6 +121,7 @@ extension StudioSession {
         if !look.visibleLayers.contains(.overlay) {
             result.channels?.overlayText = nil
             result.channels?.overlayImage = nil
+            result.channels?.overlays = nil
         }
         if !look.visibleLayers.contains(.message) { result.channels?.message = nil }
         if !look.visibleLayers.contains(.announcement) {
@@ -121,6 +131,31 @@ extension StudioSession {
         }
         if !look.visibleLayers.contains(.stage) { result.channels?.stage = nil }
         if !look.visibleLayers.contains(.audio) { result.channels?.audio = nil }
+        return applyingScreenTransitions(result)
+    }
+
+    /// A display's own transitions win over the show's, the presentation's and the slide's.
+    private func applyingScreenTransitions(_ original: StudioOutput) -> StudioOutput {
+        var source = original
+        // Objects waiting for a Next press stay off screen until their build comes.
+        if let cue = source.live, let builds = cue.slide.builds, !builds.isEmpty {
+            let waiting = Set(builds.dropFirst(cue.buildStep ?? 0).flatMap(\.objectIDs))
+            source.live?.slide.objects.removeAll { waiting.contains($0.id) }
+        }
+        guard let settings = show?.outputSettings[source.id], settings.slideTransition != nil || settings.mediaTransition != nil else { return source }
+        var result = source
+        func override(_ cue: inout LiveCue?, slide: TransitionSpec?, media: TransitionSpec?) {
+            guard cue != nil else { return }
+            var overrides = cue?.transitionOverrides ?? CueTransitionOverrides()
+            if let slide { overrides.slide = slide }
+            if let media { overrides.media = media }
+            cue?.transitionOverrides = overrides
+        }
+        override(&result.live, slide: settings.slideTransition, media: settings.mediaTransition)
+        if result.channels != nil {
+            override(&result.channels!.announcement, slide: settings.slideTransition, media: nil)
+            override(&result.channels!.media, slide: nil, media: settings.mediaTransition)
+        }
         return result
     }
 }

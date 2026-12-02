@@ -4,6 +4,8 @@ struct ServicePlaybackPosition: Codable, Equatable {
     let serviceID: String
     let slideID: String
     var takeID: String? = nil
+    /// Which time the slide comes in its song's arrangement, when sections repeat.
+    var occurrence: Int? = nil
 }
 
 extension StudioSession {
@@ -54,14 +56,35 @@ extension StudioSession {
             guard let slide = target?.slides.first else { throw StudioError("There is no slide for this service action.") }
             return slide.id
         }
-        let slides = service.items.flatMap(\.slides)
-        guard let position, let i = slides.firstIndex(where: { $0.id == position }) else {
-            guard let slideID = selectedSlideID ?? slides.first?.id else { throw StudioError("Add a slide before presenting.") }
+        // Songs play in their chosen arrangement, so a repeated chorus comes back in its place.
+        let order = servicePlayOrder
+        let occurrence = servicePlayback?.occurrence ?? 1
+        guard let position, let i = order.firstIndex(where: { $0.slideID == position && $0.occurrence == occurrence })
+                ?? order.firstIndex(where: { $0.slideID == position }) else {
+            // A live slide outside the chosen arrangement (a section called on purpose) steps through the slides
+            // as written.
+            let written = service.items.flatMap { $0.slides.map(\.id) }
+            if let position, let w = written.firstIndex(of: position) {
+                let target = w + (action == "next_slide" ? 1 : -1)
+                guard written.indices.contains(target) else { throw StudioError("The service has no slide in that direction.") }
+                return written[target]
+            }
+            guard let slideID = selectedSlideID ?? order.first?.slideID else { throw StudioError("Add a slide before presenting.") }
             return slideID
         }
         let step = action == "next_slide" ? 1 : -1
-        guard slides.indices.contains(i + step) else { throw StudioError("The service has no slide in that direction.") }
-        return slides[i + step].id
+        guard order.indices.contains(i + step) else { throw StudioError("The service has no slide in that direction.") }
+        return order[i + step].slideID
+    }
+
+    /// The occurrence the next step lands on, so the position follows the arrangement.
+    func nextServiceOccurrence(for action: String) -> Int? {
+        guard action == "next_slide" || action == "previous_slide", let position = currentServicePlaybackSlideID else { return nil }
+        let order = servicePlayOrder
+        let occurrence = servicePlayback?.occurrence ?? 1
+        guard let i = order.firstIndex(where: { $0.slideID == position && $0.occurrence == occurrence }) ?? order.firstIndex(where: { $0.slideID == position }) else { return 1 }
+        let target = i + (action == "next_slide" ? 1 : -1)
+        return order.indices.contains(target) ? order[target].occurrence : nil
     }
 }
 
@@ -76,8 +99,21 @@ extension PresentationCommands {
         CommandDefinition("step_service_playback", "Navigate from the shared live service cue, even if the selected display has received a direct send. Move all following displays in a single action.",
                           [CommandField("action", "string", "Service transport action.", choices: ["next_slide", "previous_slide", "next_item", "restart_item"])],
                           result: serviceTakeResult) { state, args in
-            let slideID = try state.session.nextServiceSlide(for: args.string("action"))
-            return try state.session.takeServiceSlide(slideID)
+            let action = args.string("action")
+            // Next first reveals the live slide's remaining builds, and Previous takes them back.
+            if action == "next_slide", state.session.liveSlideHasPendingBuild, let slideID = state.session.currentServicePlaybackSlideID {
+                _ = state.session.stepBuild(forward: true)
+                return ["slide_id": slideID, "output_ids": state.session.serviceFollowerIDs]
+            }
+            if action == "previous_slide", state.session.liveSlideHasShownBuild, let slideID = state.session.currentServicePlaybackSlideID {
+                _ = state.session.stepBuild(forward: false)
+                return ["slide_id": slideID, "output_ids": state.session.serviceFollowerIDs]
+            }
+            let occurrence = state.session.nextServiceOccurrence(for: action)
+            let slideID = try state.session.nextServiceSlide(for: action)
+            let result = try state.session.takeServiceSlide(slideID)
+            state.session.servicePlayback?.occurrence = occurrence
+            return result
         },
         CommandDefinition("play_service_media", "Play one library item or built-in Media design on every following display. Displays with Media hidden keep it available behind their Look. Keeps the current slide, service position and target display.",
                           [CommandField("media_id", "string", "Asset from list_media. Supply exactly one of media_id or theme.", required: false), theme()],

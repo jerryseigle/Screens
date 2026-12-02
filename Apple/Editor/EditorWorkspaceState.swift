@@ -15,11 +15,15 @@ final class EditorWorkspaceState: ObservableObject {
         var previewDuration: Double?
         var fontBrowserOpen = false
         var fontQuery = ""
+        /// Words selected in the text object's Text field, counted in characters from 0. The format bar acts on them.
+        var textStart = 0
+        var textLength = 0
 
         func record(message: String?) -> JSONRecord {
             var result: JSONRecord = ["inspector": page.rawValue, "arranging": arranging,
                                       "object_ids": arrangement.sorted(), "previewing": previewID != nil,
-                                      "font_browser_open": fontBrowserOpen, "font_query": fontQuery]
+                                      "font_browser_open": fontBrowserOpen, "font_query": fontQuery,
+                                      "text_start": textStart, "text_length": textLength]
             result["message"] = message
             result["slide_id"] = slideID
             result["object_id"] = objectID
@@ -52,6 +56,12 @@ final class EditorWorkspaceState: ObservableObject {
             result.fontBrowserOpen = false
             result.fontQuery = ""
         }
+        let words = slide.objects.first { $0.id == result.objectID && $0.elementKind == .text }?.text.count ?? 0
+        if result.objectID != current.objectID || result.textStart + result.textLength > words {
+            result.textStart = min(result.textStart, words)
+            result.textLength = result.objectID == current.objectID ? max(0, min(result.textLength, words - result.textStart)) : 0
+            if result.objectID != current.objectID { result.textStart = 0 }
+        }
         return result
     }
 
@@ -65,14 +75,17 @@ final class EditorWorkspaceState: ObservableObject {
         let slide = CommandField("slide_id", "string", "Optional guard. If supplied, this must still be the selected draft slide.", required: false)
         let fonts = CommandField("font_browser_open", "boolean", "Open or close the typeface browser for the selected text object.", required: false)
         let fontQuery = CommandField("font_query", "string", "Filter installed font family names. Supplying a query opens the font browser.", required: false)
-        let inputs = [slide, object, inspector, multiple, arranging, fonts, fontQuery]
-        let output = CommandField.structure(inputs + [CommandField("previewing", "boolean", "An animation preview is running in the editor."),
+        let textStart = CommandField("text_start", "integer", "Select words in the selected text object's Text field: the first character, counting from 0. format_text and clear_text_formatting take the same start and length.", required: false, min: 0)
+        let textLength = CommandField("text_length", "integer", "Number of selected characters. 0 places the cursor without selecting.", required: false, min: 0)
+        let inputs = [slide, object, inspector, multiple, arranging, fonts, fontQuery, textStart, textLength]
+        let output = CommandField.structure(inputs + [CommandField("selected_text", "string", "The selected words.", required: false),
+                                                     CommandField("previewing", "boolean", "An animation preview is running in the editor."),
                                                      CommandField("preview_duration", "number", "Full preview length in seconds for the selected slide, including delayed entrances, holds and exits.", required: false),
                                                      CommandField("message", "string", "The message currently shown in the editor.", required: false)])
         store.registerNativeTool(name: "get_slide_editor", description: "Read the selected draft slide, object, inspector, arrangement selection and animation preview state.",
                                  inputs: CommandField.structure([]), outputSchema: output, readOnly: true) { [weak store] _ in
             guard let store else { throw StudioError("Open Screens to read its slide editor.") }
-            return self.selection(in: store).record(message: self.message)
+            return self.record(self.selection(in: store), in: store)
         }
         store.registerNativeTool(name: "set_slide_editor", description: "Open the editor for the selected draft slide and change its selection or inspector without affecting live displays. Use select_slide to switch drafts.",
                                  inputs: CommandField.structure(inputs), outputSchema: output) { [weak store] args in
@@ -86,7 +99,18 @@ final class EditorWorkspaceState: ObservableObject {
             let ids = Set(selected.objects.map(\.id))
             if let object = args["object_id"] as? String {
                 guard object.isEmpty || ids.contains(object) else { throw StudioError("Choose an object on the selected slide.") }
+                if next.objectID != (object.isEmpty ? nil : object) { next.textStart = 0; next.textLength = 0 }
                 next.objectID = object.isEmpty ? nil : object
+            }
+            if args["text_start"] != nil || args["text_length"] != nil {
+                guard let words = selected.objects.first(where: { $0.id == next.objectID && $0.elementKind == .text })?.text.count else {
+                    throw StudioError("Choose a text object to select its words.")
+                }
+                let start = (args["text_start"] as? NSNumber)?.intValue ?? next.textStart
+                let length = (args["text_length"] as? NSNumber)?.intValue ?? 0
+                guard start >= 0, length >= 0, start + length <= words else { throw StudioError("Select words inside the text: it has \(words) characters.") }
+                next.textStart = start
+                next.textLength = length
             }
             if let enabled = args["arranging"] as? Bool {
                 if enabled != next.arranging {
@@ -118,7 +142,23 @@ final class EditorWorkspaceState: ObservableObject {
             try self.openEditor(in: store)
             next.previewID = nil
             self.current = next
-            return next.record(message: self.message)
+            return self.record(next, in: store)
+        }
+        store.registerNativeTool(name: "format_selected_words", description: "Turn bold, italic, underline or strikethrough on or off for the words selected in the slide editor's Text field (set_slide_editor text_start and text_length), as the format bar, the Format menu and Command-B, I and U do. Leave out on to switch it: on, unless every selected character already has it.",
+                                 inputs: CommandField.structure([CommandField("style", "string", "The style.", choices: ["bold", "italic", "underline", "strikethrough"]),
+                                                                 CommandField("on", "boolean", "Turn it on or off. Leave out to switch it.", required: false)]),
+                                 outputSchema: CommandField.structure([CommandField("on", "boolean", "Whether the style is now on for the selected words."),
+                                                                       CommandField("spans", "array", "Formatting on the text box.", items: ["type": "object"])])) { [weak store] args in
+            guard let store, let slide = store.selectedSlide else { throw StudioError("Select a slide to edit.") }
+            let current = self.selection(in: store)
+            guard current.textLength > 0, let object = slide.objects.first(where: { $0.id == current.objectID && $0.elementKind == .text }) else {
+                throw StudioError("Select words in the Text field first, or choose them with set_slide_editor text_start and text_length.")
+            }
+            let style = args["style"] as? String ?? "bold"
+            let parts = TextSpan.look(of: object.spans ?? [], start: current.textStart, length: current.textLength, count: object.text.count)
+            let on = args["on"] as? Bool ?? !object.hasStyle(style, throughout: parts)
+            let result = try store.perform("format_text", ["object_id": object.id, "start": current.textStart, "length": current.textLength, style: on])
+            return ["on": on, "spans": result["spans"] ?? []]
         }
         store.registerNativeTool(name: "dismiss_editor_message", description: "Dismiss the message shown at the bottom of the slide editor.",
                                  inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { _ in
@@ -135,6 +175,7 @@ final class EditorWorkspaceState: ObservableObject {
             next.previewID = UUID()
             self.current = next
             self.previewTimer?.cancel()
+            let result = self.record(next, in: store)
             let duration = next.previewDuration ?? 0.6
             self.previewTimer = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(duration))
@@ -142,8 +183,16 @@ final class EditorWorkspaceState: ObservableObject {
                 self?.current.previewID = nil
                 self?.previewSlide = nil
             }
-            return next.record(message: self.message)
+            return result
         }
+    }
+
+    private func record(_ selection: Selection, in store: StudioStore) -> JSONRecord {
+        var result = selection.record(message: message)
+        if selection.textLength > 0, let text = store.selectedSlide?.objects.first(where: { $0.id == selection.objectID })?.text {
+            result["selected_text"] = String(Array(text)[selection.textStart..<selection.textStart + selection.textLength])
+        }
+        return result
     }
 
     private func validateDraft(_ args: JSONRecord, selected: StudioSlide) throws {

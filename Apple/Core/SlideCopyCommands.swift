@@ -31,6 +31,11 @@ extension StudioSlide {
         var copy = self
         copy.id = UUID().uuidString
         copy.objects = objects.copyWithNewIDs()
+        // Builds follow their objects to the new IDs, matched by position.
+        if let builds {
+            let renamed = Dictionary(uniqueKeysWithValues: zip(objects.map(\.id), copy.objects.map(\.id)))
+            copy.builds = builds.map { build in var moved = build; moved.id = UUID().uuidString; moved.objectIDs = build.objectIDs.compactMap { renamed[$0] }; return moved }
+        }
         // A legacy clipboard slide has no surrounding cues to infer a repeated theme from.
         // Record its visible assignment now so reopening the destination cannot reinterpret it.
         if copy.triggersTheme == nil { copy.triggersTheme = true }

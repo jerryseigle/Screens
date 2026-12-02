@@ -155,9 +155,9 @@ private struct DisplayLookSettings: View {
                     let candidate = store.presentationThemes.first { $0.id == chooser.selection?.themeID }
                     DisplayThemeArtwork(store: store, output: output, theme: candidate)
                 } else if current {
-                    LiveProgramView(output: output)
+                    OutputSurface(output: output)
                 } else if let slide = store.selectedSlide, let sample = try? store.lookPreview(outputID: output.id, slideID: slide.id) {
-                    LiveProgramView(output: sample, animate: false, playsMedia: false)
+                    OutputSurface(output: sample, animate: false, playsMedia: false)
                 } else {
                     Text("No slide selected").font(.caption).foregroundStyle(Desk.secondary)
                 }
@@ -252,6 +252,26 @@ private struct DisplayLookSettings: View {
                     LabeledContent(kind.rawValue.capitalized) {
                         overrideMenu(for: kind)
                     }
+                }
+                Toggle("Words only during songs", isOn: Binding(get: { output.displayLook.wordsOnlyForSongs }, set: {
+                    run("set_output_look", ["output_id": output.id, "words_only_for_songs": $0])
+                }))
+                .help("Leave out the Media layer while a song is live, for a stream key or lower thirds.")
+                LabeledContent("Stage layout") {
+                    Picker("", selection: Binding(get: { output.displayLook.stageLayoutID ?? "" }, set: { run("set_output_stage_layout", ["output_id": output.id, "layout_id": $0]) })) {
+                        Text("Audience picture").tag("")
+                        ForEach(store.presentationThemes(in: ShowGalleries.stage.id)) { Text($0.name).tag($0.id) }
+                    }.labelsHidden().frame(width: 160)
+                }
+                LabeledContent("Lower thirds") {
+                    Menu("New design") {
+                        ForEach(["bar", "card", "clean"], id: \.self) { style in
+                            Button(style.capitalized) {
+                                // Songs and Scripture become lower thirds on this display; other slides keep their design.
+                                run("create_lower_third", ["name": "Lower third " + style, "style": style, "output_id": output.id])
+                            }
+                        }
+                    }.menuStyle(.borderlessButton).fixedSize()
                 }
             }.padding(.top, 7)
         } label: {

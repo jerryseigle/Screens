@@ -90,6 +90,7 @@ struct CaptureChannelFrame {
 
     private func artwork(_ cue: LiveCue, elapsed: Double) -> some View {
         SlideCanvas(slide: cue.slide, media: cue.backgroundMedia, backgroundOnly: layer == .media, hideBackdrop: layer == .slide)
+            .environment(\.liveBackdrop, cue.liveSource)
             .environment(\.slideObjectMedia, cue.objectMedia ?? [])
             .environment(\.mediaPlaybackID, cue.takeID)
             .environment(\.captureEntranceTime, elapsed)

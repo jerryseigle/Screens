@@ -139,7 +139,25 @@ struct EditorSlideCommands: Commands {
     @ObservedObject private var canvas = EditorCanvasOptions.shared
     @ObservedObject private var editorSelection = EditorWorkspaceState.shared
 
+    /// Whether words are selected in the slide editor's Text field, for the Format menu.
+    private var wordsSelected: Bool {
+        guard navigation.destination == .edit, let slide = store.selectedSlide else { return false }
+        let current = editorSelection.selection(in: store)
+        return current.textLength > 0 && slide.objects.contains { $0.id == current.objectID && $0.elementKind == .text }
+    }
+
     var body: some Commands {
+        CommandMenu("Format") {
+            Button("Bold") { execute("format_selected_words", ["style": "bold"]) }.keyboardShortcut("b", modifiers: .command).disabled(!wordsSelected)
+            Button("Italic") { execute("format_selected_words", ["style": "italic"]) }.keyboardShortcut("i", modifiers: .command).disabled(!wordsSelected)
+            Button("Underline") { execute("format_selected_words", ["style": "underline"]) }.keyboardShortcut("u", modifiers: .command).disabled(!wordsSelected)
+            Button("Strikethrough") { execute("format_selected_words", ["style": "strikethrough"]) }.keyboardShortcut("x", modifiers: [.command, .shift]).disabled(!wordsSelected)
+            Divider()
+            Button("Clear Formatting") {
+                let current = editorSelection.selection(in: store)
+                if let id = current.objectID { execute("clear_text_formatting", ["object_id": id, "start": current.textStart, "length": current.textLength]) }
+            }.disabled(!wordsSelected)
+        }
         CommandGroup(after: .pasteboard) {
             if navigation.destination == .edit || navigation.destination == .themes {
                 Divider()

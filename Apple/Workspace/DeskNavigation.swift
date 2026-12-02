@@ -2,6 +2,8 @@ import SwiftUI
 
 enum DeskDestination: String, CaseIterable {
     case run, edit, bible, transitions, connections, broadcast, displays, looks, themes, lyrics, assistant, appearance
+    /// Show mode, the controls for MIDI and the network, Sync, the library, and a song's tools.
+    case show, control, band, library, song
 }
 
 enum OperatorClock {
@@ -77,8 +79,8 @@ final class DeskNavigation: ObservableObject {
 
     func showsDisplays(in layout: WorkspaceLayout) -> Bool {
         switch layout {
-        case .wide: !hidesDisplaysForEditing
-        case .medium: !serviceOnly && !hidesDisplaysForEditing
+        case .wide: !hidesDisplaysForEditing && destination != .show
+        case .medium: !serviceOnly && !hidesDisplaysForEditing && destination != .show
         case .compact: page == .displays
         }
     }
@@ -128,7 +130,7 @@ final class DeskNavigation: ObservableObject {
         displayThemeChooser.register(in: store, navigation: self)
         let places = DeskDestination.allCases.map(\.rawValue)
         let fields = [
-            CommandField("view", "string", "Operator workspace.", choices: places),
+            CommandField("view", "string", "Operator workspace. band opens the Sync page (slides that keep in step with the music).", choices: places),
             CommandField("look_output_id", "string", "In the Looks workspace, show settings for this output only. Omit to show all displays.", required: false)
         ]
         let channelNames = LiveChannel.allCases.map(\.rawValue)
@@ -252,6 +254,7 @@ final class DeskNavigation: ObservableObject {
         store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. The themes view is the theme editor, which shows one gallery at a time. Choose it with open_theme_gallery and a layout with select_presentation_theme.",
                                  inputs: CommandField.structure(fields), outputSchema: viewState) { [self, weak store] args in
             guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
+            if let store { try ShowWorkspace.shared.check(view, store: store) }
             let output = args["look_output_id"] as? String
             if let output {
                 guard view == .looks, store?.outputs.contains(where: { $0.id == output }) == true else {

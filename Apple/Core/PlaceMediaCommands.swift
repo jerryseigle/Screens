@@ -6,7 +6,8 @@ extension PresentationCommands {
         CommandField("theme", "string", "Built-in background.", required: false, choices: SlideTheme.allCases.map(\.rawValue)),
         CommandField("name", "string", "File name for a new asset.", required: false),
         CommandField("mime_type", "string", "File type for a new asset.", required: false, choices: MediaAsset.supportedMIMEs),
-        CommandField("data", "string", "Base64 image or movie file.", required: false)
+        CommandField("data", "string", "Base64 image or movie file.", required: false),
+        CommandField("path", "string", "Full path of a video on this Mac to play from where it is, at any size, instead of sending its bytes.", required: false)
     ]
 
     static let placementCommands: [CommandDefinition] = [
@@ -90,7 +91,14 @@ extension PresentationCommands {
 
 private extension ServicePlan {
     mutating func resolvePlacement(_ record: JSONRecord) throws -> (name: String, theme: SlideTheme?, mediaID: String?) {
-        guard ["theme","media_id","data"].filter({ record[$0] != nil }).count == 1 else { throw StudioError("Supply a background, a library asset, or a file.") }
+        guard ["theme","media_id","data","path"].filter({ record[$0] != nil }).count == 1 else { throw StudioError("Supply a background, a library asset, a file, or the path of a video on this Mac.") }
+        if let path = record["path"] as? String {
+            // Large videos play from their place on this Mac instead of being copied into the service.
+            let linked = try MediaAsset.linked(path: path, name: record["name"] as? String)
+            if let existing = media.first(where: { $0.path == linked.path || $0.id == linked.id }) { return (existing.name, nil, existing.id) }
+            media.append(linked)
+            return (linked.name, nil, linked.id)
+        }
         if let name = record["theme"] as? String, let theme = SlideTheme(rawValue: name) { return (name.capitalized, theme, nil) }
         if let id = record["media_id"] as? String {
             guard let asset = media.first(where: { $0.id == id }) else { throw StudioError("This asset is missing from the current service.") }

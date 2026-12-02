@@ -78,12 +78,15 @@ final class VideoInputs: NSObject, ObservableObject {
     func isConnected(_ id: String?) -> Bool {
         if observers.isEmpty { refresh() }
         guard let id, !id.isEmpty else { return !devices.isEmpty }
+        // NDI sources and app windows are live inputs too.
+        if LiveSourceRef.parse(id) != nil { return LiveSources.shared.isConnected(id) }
         return devices.contains { $0.id == id }
     }
 
     /// The name an object's input shows in the editor. An empty ID follows the system's default camera.
     func name(for id: String?) -> String {
         guard let id, !id.isEmpty else { return "Default camera" }
+        if let source = LiveSourceRef.parse(id) { return source.kind == .ndi ? "NDI: " + source.name : "Window: " + (source.name.split(separator: "|").last.map(String.init) ?? source.name) }
         if observers.isEmpty { refresh() }
         return devices.first { $0.id == id }?.name ?? "Disconnected input"
     }
@@ -91,6 +94,7 @@ final class VideoInputs: NSObject, ObservableObject {
     /// The latest frame from a device, starting its capture session if needed. Nil until the first frame arrives,
     /// and always nil without camera permission.
     func frame(for id: String?) -> CGImage? {
+        if let id, LiveSourceRef.parse(id) != nil { return LiveSources.shared.frame(for: id) }
         if observers.isEmpty { refresh() }
         guard access == "authorized" else { return nil }
         let device: AVCaptureDevice? = if let id, !id.isEmpty { AVCaptureDevice(uniqueID: id) } else { AVCaptureDevice.default(for: .video) }

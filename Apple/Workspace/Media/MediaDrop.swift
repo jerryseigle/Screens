@@ -47,13 +47,35 @@ enum DeskMediaFiles {
         return ["name": name.isEmpty ? "Imported media" : name, "data": data.base64EncodedString(), "mime_type": mime]
     }
 
-    static func record(file url: URL) throws -> JSONRecord {
+    /// A file as a place_media record. A video too large to keep inside the service stays where it is and plays
+    /// from there; a temporary copy (from a drag out of another app) is first kept in the Screens library.
+    static func record(file url: URL, temporary: Bool = false) throws -> JSONRecord {
         let scope = url.startAccessingSecurityScopedResource()
         defer { if scope { url.stopAccessingSecurityScopedResource() } }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.intValue ?? 0
+        if let mime = MediaAsset.movieExtensions[url.pathExtension.lowercased()], size > MediaAsset.maximumMovieBytes {
+            let name = url.deletingPathExtension().lastPathComponent
+            let place = temporary ? try keep(url) : url
+            return ["path": place.path, "name": name.isEmpty ? "Imported video" : name, "mime_type": mime]
+        }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let data = try file.read(upToCount: MediaAsset.maximumMovieBytes + 1) ?? Data()
         return try record(data: data, name: url.deletingPathExtension().lastPathComponent, fileExtension: url.pathExtension)
+    }
+
+    /// Copies a file that is about to disappear into the library's Videos folder, under a name not yet taken.
+    static func keep(_ url: URL) throws -> URL {
+        let folder = LibraryPaths.videos
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var target = folder.appendingPathComponent(url.lastPathComponent)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path) {
+            target = folder.appendingPathComponent(url.deletingPathExtension().lastPathComponent + " \(number)").appendingPathExtension(url.pathExtension)
+            number += 1
+        }
+        try FileManager.default.copyItem(at: url, to: target)
+        return target
     }
 
     static func resolve(_ provider: NSItemProvider) async throws -> JSONRecord {
@@ -74,7 +96,7 @@ enum DeskMediaFiles {
                 provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
                     do {
                         guard let url else { throw error ?? StudioError("The file could not be opened.") }
-                        var entry = try record(file: url)
+                        var entry = try record(file: url, temporary: true)
                         if let name = provider.suggestedName { entry["name"] = (name as NSString).deletingPathExtension }
                         continuation.resume(returning: entry)
                     } catch { continuation.resume(throwing: error) }

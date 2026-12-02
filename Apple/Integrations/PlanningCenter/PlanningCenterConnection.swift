@@ -204,6 +204,7 @@ final class PlanningCenterConnection: ObservableObject {
     }
 
     func registerCommands(in store: StudioStore) {
+        registerSongDetails(in: store)
         registerSetup(in: store)
         let empty = CommandField.structure([])
         let typeID = CommandField("service_type_id", "string", "ID from list_planning_service_types.")
@@ -365,6 +366,65 @@ final class PlanningCenterConnection: ObservableObject {
             disconnect()
             stageToken(nil)
             return ["ok": true]
+        }
+    }
+
+    /// Fills songs imported from a plan with their words, chords, key and song order. A song already in the library
+    /// is copied from there; otherwise its slides are built from Planning Center's lyrics and chord chart.
+    private func registerSongDetails(in store: StudioStore) {
+        store.registerNativeAsyncTool(name: "fill_planning_songs", description: "Fill the songs of a service imported from Planning Center with their words, chord charts, the plan's key and the arrangement's song order. A song already in the Screens library is copied from there; otherwise slides are made from Planning Center's lyrics and chord chart. Songs already filled are left alone unless refresh is set.",
+                                      inputs: CommandField.structure([CommandField("refresh", "boolean", "Replace songs that were filled before.", required: false)]),
+                                      outputSchema: CommandField.structure([CommandField("filled", "array", "Songs filled.", items: ["type": "string"]),
+                                                                            CommandField("skipped", "array", "Songs left as they were, and why.", items: ["type": "object"])])) { [self] args in
+            let (client, _) = try authorized()
+            let service = store.service
+            guard service.id.hasPrefix("planning-center/") else { throw StudioError("Open a service imported from Planning Center first.") }
+            let parts = service.id.split(separator: "/")
+            guard parts.count == 3 else { throw StudioError("This service did not come from Planning Center.") }
+            let (serviceType, plan) = (String(parts[1]), String(parts[2]))
+            var filled: [String] = [], skipped: [JSONRecord] = []
+            for item in service.items where item.kind == .song && item.id.hasPrefix("pc-") {
+                guard args["refresh"] as? Bool == true || item.slides.count <= 1 else { continue }
+                let record = item.id.split(separator: "-").last.map(String.init) ?? ""
+                do {
+                    let json = try await client.record(path: "/services/v2/service_types/\(serviceType)/plans/\(plan)/items/\(record)", include: "song,arrangement,key")
+                    let included = json["included"] as? [JSONRecord] ?? []
+                    let attributes = (json["data"] as? JSONRecord)?["attributes"] as? JSONRecord ?? [:]
+                    let arrangement = included.first { $0["type"] as? String == "Arrangement" }?["attributes"] as? JSONRecord ?? [:]
+                    let song = included.first { $0["type"] as? String == "Song" }?["attributes"] as? JSONRecord ?? [:]
+                    let playingKey = (attributes["key_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    var replacement: ServiceItem
+                    if let saved = store.savedPresentations.first(where: { $0.item.title.localizedCaseInsensitiveCompare(item.title) == .orderedSame && $0.item.slides.count > 1 && $0.item.usedMediaIDs.isEmpty }) {
+                        replacement = saved.item.independentCopy()
+                    } else {
+                        let chart = arrangement["chord_chart"] as? String ?? ""
+                        let lyrics = arrangement["lyrics"] as? String ?? ""
+                        var imported = SongFormats.chordPro(chart.contains("[") ? chart : lyrics, title: item.title)
+                        imported.key = (arrangement["chord_chart_key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                        if let author = song["author"] as? String, !author.isEmpty { imported.authors = [author] }
+                        imported.copyright = song["copyright"] as? String
+                        imported.ccli = (song["ccli_number"] as? NSNumber)?.stringValue ?? song["ccli_number"] as? String
+                        imported.source = "Planning Center"
+                        if let sequence = arrangement["sequence"] as? [String] {
+                            let order = sequence.compactMap { name in imported.sections.firstIndex { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame } }
+                            if !order.isEmpty { imported.arrangements = [((arrangement["name"] as? String) ?? "Planning Center", order)] }
+                        }
+                        guard !imported.slides.isEmpty else { skipped.append(["title": item.title, "reason": "Planning Center has no lyrics for it."]); continue }
+                        replacement = try StudioJSON.decode(ServiceItem.self, from: imported.item(section: item.section))
+                    }
+                    replacement.id = item.id
+                    replacement.title = item.title
+                    replacement.section = item.section
+                    if let playingKey { replacement.playingKey = playingKey }
+                    var fields = try StudioJSON.dictionary(replacement)
+                    fields["id"] = item.id
+                    try store.perform("replace_presentation", ["item": fields])
+                    filled.append(item.title)
+                } catch {
+                    skipped.append(["title": item.title, "reason": error.localizedDescription])
+                }
+            }
+            return ["filled": filled, "skipped": skipped]
         }
     }
 

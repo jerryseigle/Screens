@@ -151,7 +151,13 @@ extension SlideObject {
         }
         let proportional = args.raw["keep_proportions"] as? Bool ?? styling.flag("keep_proportions")
         let previousWidth = boxWidth, previousHeight = boxHeight
+        let previousText = text
         text = args.string("text", default: text)
+        // Formatting on parts of the words follows the edit: kept words keep their look.
+        if let spans, previousText != text {
+            let moved = TextSpan.adjust(spans, from: previousText, to: text)
+            self.spans = moved.isEmpty ? nil : moved
+        }
         x = args.number("x", default: x)
         y = args.number("y", default: y)
         z = args.integer("z", default: z)

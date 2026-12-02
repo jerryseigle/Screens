@@ -93,7 +93,7 @@ final class AssistantSession {
                 return failure(id, -32602, "Expected an available tool name and an arguments object.")
             }
             do {
-                let result = try await store.performAsync(name, params["arguments"] as? [String: Any] ?? [:])
+                let result = try await store.performAsync(name, params["arguments"] as? [String: Any] ?? [:], source: "assistant")
                 let json = try JSONSerialization.data(withJSONObject: result)
                 return finish(["structuredContent": result, "content": [
                     ["type": "text", "text": String(decoding: json, as: UTF8.self)]

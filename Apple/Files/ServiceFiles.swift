@@ -8,12 +8,21 @@ extension UTType {
 struct ServiceFile: FileDocument {
     static var readableContentTypes: [UTType] { [.screensService, .json] }
     let data: Data
+    /// Linked videos too long to carry in the file, which stay on this Mac.
+    var linkedVideos: [String] = []
 
     @MainActor
     init(exporting store: StudioStore) throws {
         let result = try store.perform("export_service")
         guard let document = result["document"] else { throw StudioError("The service could not be exported.") }
         data = try JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys])
+        linkedVideos = store.service.portable().linked
+    }
+
+    /// What the operator needs to know about videos that did not travel in the file.
+    var linkedVideosNote: String? {
+        guard !linkedVideos.isEmpty else { return nil }
+        return "These long videos stay on this Mac: " + linkedVideos.joined(separator: ", ") + ". Copy them to the other computer and point Screens at them there (relink_media)."
     }
 
     init(configuration: ReadConfiguration) throws {
@@ -108,7 +117,8 @@ final class ServiceFiles: ObservableObject {
                     export = try ServiceFile(exporting: store)
                     exportTitle = store.service.title
                 }
-                let request = Operation(kind: kind, serviceID: store.service.id)
+                var request = Operation(kind: kind, serviceID: store.service.id)
+                if kind == .export { request.detail = export?.linkedVideosNote }
                 operation = request
                 if kind == .export { saving = true } else { choosing = true }
                 return ["operation_id": request.id]
@@ -194,7 +204,8 @@ final class ServiceFiles: ObservableObject {
             try exchange.checkName(name)
             let file = try ServiceFile(exporting: store)
             let replace = args["replace_existing"] as? Bool == true
-            let request = Operation(kind: .export, serviceID: store.service.id, phase: .loading, fileName: name)
+            var request = Operation(kind: .export, serviceID: store.service.id, phase: .loading, fileName: name)
+            request.detail = file.linkedVideosNote
             operation = request
             do {
                 try await Task.detached(priority: .userInitiated) { try exchange.save(file.data, as: name, replace: replace) }.value
@@ -267,7 +278,7 @@ final class ServiceFiles: ObservableObject {
                 try store.perform("set_lyric_import_draft", ["text": text])
                 operation?.phase = .completed
             } else {
-                let records = try await Task.detached(priority: .userInitiated) { try urls.map(DeskMediaFiles.record(file:)) }.value
+                let records = try await Task.detached(priority: .userInitiated) { try urls.map { try DeskMediaFiles.record(file: $0) } }.value
                 guard store.service.id == request.serviceID else { throw StudioError("The service changed while these files were being imported.") }
                 var fields: JSONRecord = ["target": "library", "assets": records]
                 if request.kind == .image, let slideID = request.slideID {
@@ -294,7 +305,11 @@ final class ServiceFiles: ObservableObject {
     func finishExport(_ result: Result<URL, Error>, operationID: String? = nil) {
         guard let request = operation, request.kind == .export, request.phase == .choosing, operationID == nil || operationID == request.id else { return }
         defer { export = nil }
-        do { _ = try result.get(); operation?.phase = .completed }
+        do {
+            _ = try result.get()
+            operation?.phase = .completed
+            if let note = export?.linkedVideosNote { issue = note }
+        }
         catch { fail(error) }
     }
 

@@ -56,8 +56,10 @@ final class MovieFrames {
         var lastFrame: CGImage?
         var lastRequest = Date()
         var endObserver: NSObjectProtocol?
+        let url: URL
         private(set) var options: MoviePlayback
         init(url: URL, options: MoviePlayback) {
+            self.url = url
             let item = AVPlayerItem(url: url)
             item.add(output)
             if let end = options.end { item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600) }
@@ -91,9 +93,16 @@ final class MovieFrames {
         }
 
         private func applySound() {
+            // Video sound follows the sound routing: its device and the video and main levels.
+            let routing = MainActor.assumeIsolated { ScreensSessionAccess.store?.showSetup.audio } ?? AudioRouting()
             player.isMuted = options.volume == nil
-            player.volume = options.volume ?? 0
+            player.volume = (options.volume ?? 0) * Float(routing.videoLevel * routing.masterLevel)
+            #if os(macOS)
+            player.audioOutputDeviceUniqueID = routing.outputDeviceUID.isEmpty ? nil : routing.outputDeviceUID
+            #endif
         }
+
+        func refreshSound() { applySound() }
         deinit { if let endObserver { NotificationCenter.default.removeObserver(endObserver) }; player.pause() }
     }
     private let posters = NSCache<NSString, CGImage>()
@@ -101,6 +110,18 @@ final class MovieFrames {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var cleanup: Timer?
     private init() { posters.totalCostLimit = 32 * 1024 * 1024 }
+
+    /// How far a playing video is and how long it runs, for stage countdowns.
+    func time(asset: MediaAsset, playbackID: String) -> (elapsed: Double, duration: Double)? {
+        guard let playback = playing[playbackID] ?? playing[asset.id], let item = playback.player.currentItem else { return nil }
+        let duration = (item.forwardPlaybackEndTime.isValid ? item.forwardPlaybackEndTime : item.duration).seconds
+        let elapsed = item.currentTime().seconds
+        guard duration.isFinite, elapsed.isFinite else { return nil }
+        return (elapsed, duration)
+    }
+
+    /// Applies a change of sound device or level to every playing video.
+    func refreshSound() { playing.values.forEach { $0.refreshSound() } }
     func frame(asset: MediaAsset, moving: Bool, playbackID: String? = nil, options: MoviePlayback = .background) -> CGImage? {
         guard asset.isMovie else { return nil }
         let posterKey = (options.start > 0 ? "\(asset.id)@\(options.start)" : asset.id) as NSString
@@ -117,12 +138,27 @@ final class MovieFrames {
                 }
             }
             let key = playbackID ?? asset.id
-            let playback: Playback
+            var playback: Playback
             if let existing = playing[key] {
                 existing.update(options)
                 playback = existing
+                // The soft loop copy was still being made when this video started: switch to it now, at the same
+                // moment of the picture (the copy starts one crossfade into the original).
+                if options.loops, existing.url == asset.movieURL, let blended = SoftLoops.shared.readyURL(for: asset) {
+                    let duration = existing.player.currentItem?.duration.seconds ?? 0
+                    let now = existing.player.currentTime().seconds
+                    let replacement = Playback(url: blended, options: options)
+                    if duration.isFinite, now.isFinite {
+                        let at = max(0, now - SoftLoops.fade(for: duration))
+                        replacement.player.seek(to: CMTime(seconds: at, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
+                    replacement.lastFrame = existing.lastFrame
+                    existing.player.pause()
+                    playing[key] = replacement
+                    playback = replacement
+                }
             } else {
-                playback = Playback(url: asset.movieURL, options: options)
+                playback = Playback(url: SoftLoops.shared.playableURL(for: asset, loops: options.loops), options: options)
                 playing[key] = playback
             }
             playback.lastRequest = Date()
@@ -180,5 +216,18 @@ struct MediaPicture: View {
         case .fit: image.resizable().scaledToFit()
         case .stretch: image.resizable()
         }
+    }
+}
+
+extension MediaAdjustments {
+    /// How a background video plays with these settings.
+    var playback: MoviePlayback {
+        var result = MoviePlayback()
+        result.start = trimStart
+        result.end = trimEnd.flatMap { $0 > trimStart ? $0 : nil }
+        result.rate = rate
+        result.loops = ending == .loop
+        result.volume = volume.map(Float.init)
+        return result
     }
 }

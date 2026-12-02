@@ -2,7 +2,7 @@ import Foundation
 
 enum PresentationCommands {
     static let all = queryCommands + serviceCommands + slideCommands + outputCommands + mediaCommands + songImportCommands + editorCommands + styleCommands + transitionOverrideCommands
-        + presentationThemeCommands + themeGalleryCommands + serviceChannelCommands + slideTimingCommands
+        + presentationThemeCommands + themeGalleryCommands + serviceChannelCommands + slideTimingCommands + ShowCommands.all
     static let named = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     static let itemID = CommandField("item_id", "string", "Stable presentation ID returned by get_service.")
@@ -26,6 +26,7 @@ enum PresentationCommands {
     } + elementFields.filter { !ObjectStyleOptions.names.contains($0.name) && $0.name != ObjectStyleOptions.resetField.name }
       + [CommandField("style", schema: ObjectStyleOptions.schema, required: false),
          CommandField("group_id", "string", "Stable group within this slide.", required: false),
+         CommandField("spans", "array", "Formatting on parts of the words. Use format_text to change it.", required: false, items: ["type": "object"]),
                           CommandField("theme_decoration", "boolean", "Decoration placed by a presentation theme.", required: false),
                           CommandField("kind", "string", "Slide object type. Omitted on existing text objects.", required: false, choices: SlideElementKind.allCases.map(\.rawValue))])
     static func theme(_ required: Bool = false) -> CommandField {
@@ -48,7 +49,10 @@ enum PresentationCommands {
         CommandField("stageNotes", "string", "Private stage notes for this slide.", required: false),
         CommandField("chords", "string", "Chord cues for a song slide.", required: false),
         CommandField("backgroundColor", "string", "Color drawn above Media and behind the slide's objects.", required: false),
-        CommandField("backgroundOpacity", "number", "Opacity of the slide background color.", required: false, min: 0, max: 1)
+        CommandField("backgroundOpacity", "number", "Opacity of the slide background color.", required: false, min: 0, max: 1),
+        CommandField("actions", "array", "Steps the slide runs each time it goes live.", required: false, items: ShowAction.schema),
+        CommandField("groupID", "string", "Song section this slide belongs to, from list_song_sections.", required: false),
+        CommandField("builds", "array", "Objects revealed one Next press at a time.", required: false, items: SlideBuild.schema)
     ])
     static let itemSchema = CommandField.structure([
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),
@@ -56,6 +60,12 @@ enum PresentationCommands {
         CommandField("slides", "array", "Slides in cue order.", items: slideSchema),
         CommandField("guides", "array", "Canvas guides shared by the slides in this presentation.", required: false, items: guideRecord),
         CommandField("loopsSlides", "boolean", "A timed last slide returns to the beginning of this presentation.", required: false),
+        CommandField("sections", "array", "Song sections such as Verse 1 and Chorus.", required: false, items: ShowCommands.sectionsSchema),
+        CommandField("arrangements", "array", "Running orders of sections.", required: false, items: ["type": "object"]),
+        CommandField("arrangementID", "string", "The arrangement that plays.", required: false),
+        CommandField("chartKey", "string", "Key the chords are written in.", required: false),
+        CommandField("playingKey", "string", "Key the band plays.", required: false),
+        CommandField("timing", "object", "When each slide comes in the song's recording.", required: false),
         transitionOverridesField, announcementMode("announcementMode"),
         CommandField("songCredits", schema: CommandField.structure([
             CommandField("authors", "array", "Writers credited by the song provider.", items: ["type": "string"]),
@@ -143,9 +153,9 @@ enum PresentationCommands {
                           [outputID], result: wrap("output", outputSchema), readOnly: true) { state, args in
             ["output": try state.session.outputRecord(state.session.outputIndex(args.string("output_id")))]
         },
-        CommandDefinition("export_service", "Return the portable service document, containing all presentations and slides. Display setup stays on this device.", [],
+        CommandDefinition("export_service", "Return the portable service document, containing all presentations and slides. Display setup stays on this device. Linked videos up to 64 MiB are carried inside it; longer ones stay linked to this Mac (list_media shows them with linked true), to copy along and relink with relink_media.", [],
                           result: wrap("document", serviceSchema), readOnly: true) { state, _ in
-            ["document": try StudioJSON.dictionary(state.session.service)]
+            ["document": try StudioJSON.dictionary(state.session.service.portable().service)]
         }
     ]
 

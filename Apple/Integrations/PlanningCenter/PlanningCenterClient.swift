@@ -85,6 +85,25 @@ struct PlanningCenterClient {
         return try await fetchAll(path: path, type: "Item")
     }
 
+    /// One record with related records included, as JSON, for reading a song's arrangement and key.
+    func record(path: String, include: String) async throws -> JSONRecord {
+        try Task.checkCancellation()
+        var components = URLComponents(url: Self.api, resolvingAgainstBaseURL: false)!
+        components.path = path
+        components.queryItems = [URLQueryItem(name: "include", value: include)]
+        guard let url = components.url else { throw StudioError("Planning Center returned an unexpected page link.") }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(try await authorization(), forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Screens by Create It for Church (church.createit.screens)", forHTTPHeaderField: "User-Agent")
+        request.setValue("2018-11-01", forHTTPHeaderField: "X-PCO-API-Version")
+        let (data, response) = try await session.data(for: request, delegate: redirects)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? JSONRecord else {
+            throw StudioError("Planning Center could not return this song's details.")
+        }
+        return json
+    }
+
     private func checkedID(_ id: String) throws -> String {
         guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else {
             throw StudioError("Planning Center returned an invalid record identifier.")

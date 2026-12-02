@@ -62,7 +62,12 @@ struct OperatorCoverageChecks {
         let item = store.selectedItem!, slide = store.selectedSlide!, object = slide.objects.first!
         let image = try await call("import_media", ["name": "Audit PNG", "mime_type": "image/png",
             "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="])
+        let timer = try await call("create_timer", ["name": "Audit countdown"])
+        let folder = try await call("add_media_folder", ["path": FileManager.default.temporaryDirectory.path, "name": "Audit folder"])
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("screens-audit-notes.txt")
+        try "Audit sermon notes.\n\nSecond point.".write(to: notes, atomically: true, encoding: .utf8)
         let values: JSONRecord = ["item_id": item.id, "slide_id": slide.id, "object_id": object.id,
+                                  "timer_id": timer["timer_id"]!, "folder_id": folder["folder_id"]!, "chords": "[G]Amazing [C]grace", "from_key": "G", "to_key": "A", "source": notes.path,
                                   "theme_id": store.presentationThemes[0].id, "media_id": image["media_id"]!,
                                   "output_id": store.outputs[0].id, "target_id": slide.id, "scope": "slide", "channel": "slide",
                                   "location": "sidebar", "service_type_id": "42", "plan_id": "10",
@@ -73,6 +78,8 @@ struct OperatorCoverageChecks {
             guard let metadata = tool["annotations"] as? JSONRecord, metadata["readOnlyHint"] as? Bool == true,
                   let name = tool["name"] as? String, let inputs = tool["inputSchema"] as? JSONRecord,
                   let output = tool["outputSchema"] as? JSONRecord else { continue }
+            // Reads that need an outside account are checked for valid input only.
+            if ["search_praisecharts"].contains(name) { continue }
             do {
                 if name == "list_visible_transition_effects" { _ = try await call("open_transition_controls", ["scope": "toolbar", "channel": "slide"]) }
                 if name == "get_live_draft" { _ = try await call("open_live_controls", ["channel": "message"]) }

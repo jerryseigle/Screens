@@ -38,11 +38,22 @@ private struct ThemeCheckpoint: Equatable {
 struct DraftCheckpoint: Equatable {
     private let service: ServiceCheckpoint?
     private let themes: ThemeCheckpoint?
+    /// Timers, macros, messages and the other show settings, when the edit changed them.
+    private let show: ShowSetup?
+    /// A short description of the edit, for the Changes list.
+    var summary: String?
+    var source: String?
+    var date: Date?
 
-    init(_ session: StudioSession, serviceChanged: Bool, themesChanged: Bool) {
+    init(_ session: StudioSession, serviceChanged: Bool, themesChanged: Bool, showChanged: Bool = false) {
         service = serviceChanged ? ServiceCheckpoint(session) : nil
         themes = themesChanged ? ThemeCheckpoint(session) : nil
+        show = showChanged ? session.showSetup : nil
     }
+
+    var changesService: Bool { service != nil }
+    var changesThemes: Bool { themes != nil }
+    var changesShow: Bool { show != nil }
 
     func blockedReason(in session: StudioSession) -> String? {
         guard let themes else { return nil }
@@ -55,7 +66,11 @@ struct DraftCheckpoint: Equatable {
 
     func restore(in session: inout StudioSession) throws -> DraftCheckpoint {
         if let reason = blockedReason(in: session) { throw StudioError(reason) }
-        let inverse = DraftCheckpoint(session, serviceChanged: service != nil, themesChanged: themes != nil)
+        var inverse = DraftCheckpoint(session, serviceChanged: service != nil, themesChanged: themes != nil, showChanged: show != nil)
+        inverse.summary = summary
+        inverse.source = source
+        inverse.date = date
+        if let show { session.show = show }
         if let service {
             session.service = service.service
             session.archivedServices = service.archivedServices
@@ -102,6 +117,16 @@ final class StudioStore: ObservableObject {
         }
     }
     private let slideTimers = SlideTimers()
+    /// When each timed slide will advance on its own.
+    var slideAdvanceDeadlines: [(outputIDs: [String], slideID: String, date: Date)] {
+        let plans = state.session.slideTimerPlans()
+        return slideTimers.deadlines.compactMap { key, date in
+            guard let plan = plans[key], state.session.service.items.indices.contains(plan.itemIndex),
+                  state.session.service.items[plan.itemIndex].slides.indices.contains(plan.nextIndex) else { return nil }
+            let ids = plan.outputs.compactMap { state.session.outputs.indices.contains($0) ? state.session.outputs[$0].id : nil }
+            return (ids, state.session.service.items[plan.itemIndex].slides[plan.nextIndex].id, date)
+        }
+    }
 
     private func advanceTimedSlide(_ key: SlideTimerKey) {
         // Recheck ownership at the deadline. A cleared or manually replaced output cannot be revived.
@@ -126,8 +151,12 @@ final class StudioStore: ObservableObject {
     }
     private var nativeTools: [String: NativeTool] = [:]
 
+    /// A library file the operator opened instead of the standard one.
+    static let sessionPathKey = "studio.library.session_path"
+
     static var defaultStorageURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let custom = UserDefaults.standard.string(forKey: sessionPathKey), !custom.isEmpty { return URL(fileURLWithPath: custom) }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Create It for Church/Screens/session-v1.json")
     }
 
@@ -236,6 +265,88 @@ final class StudioStore: ObservableObject {
         PresentationCommands.named[name] != nil || nativeTools[name] != nil
     }
 
+    /// Runs a command for a native control: at once when it answers at once, or in the background when it waits,
+    /// such as a macro with steps. A failure is reported either way.
+    func dispatch(_ name: String, _ args: JSONRecord, failed: @escaping (Error) -> Void) {
+        if let native = nativeTools[name], case .asynchronous = native.handler {
+            Task { [weak self] in
+                guard let self else { return }
+                do { _ = try await self.performAsync(name, args) } catch { failed(error) }
+            }
+            return
+        }
+        do { try perform(name, args) } catch { failed(error) }
+    }
+
+    /// Who is making the current change: "operator" at the Mac, "assistant" through the chatbot connection,
+    /// or the name of the automation, MIDI or network input that triggered it. The Changes list shows it.
+    var commandSource = "operator"
+
+    /// Runs commands on behalf of a source, then restores the previous one.
+    func performAsync(_ name: String, _ args: JSONRecord = [:], source: String) async throws -> JSONRecord {
+        let previous = commandSource
+        commandSource = source
+        defer { commandSource = previous }
+        return try await performAsync(name, args)
+    }
+
+    /// The whole session, for features that read settings and live state without changing them.
+    var session: StudioSession { state.session }
+    var showSetup: ShowSetup { state.session.showSetup }
+    var showLive: ShowLive { state.session.live }
+    var sessionChanges: AnyPublisher<StudioSession, Never> { $state.map(\.session).eraseToAnyPublisher() }
+    /// Recent edits, newest first, for the Changes list.
+    var changeHistory: [DraftCheckpoint] { state.undo.reversed() }
+    var undoneChanges: [DraftCheckpoint] { state.redo.reversed() }
+    /// Every Undo step ever added, so a batch knows how many it added even after old steps fall off the list.
+    private var checkpointsMade = 0
+
+    /// Several commands as one step on the Undo list. When `atomic` is set and one fails, the edits made by the
+    /// earlier ones are taken back too. Actions that leave the Mac, such as a MIDI note, cannot be recalled.
+    func performBatch(_ calls: [(name: String, args: JSONRecord)], atomic: Bool) async throws -> [JSONRecord] {
+        let before = state
+        // Count the steps the batch adds rather than comparing list lengths: the Undo list keeps 64 steps, so
+        // once it is full each new step pushes an old one out and the length stays the same.
+        let firstCheckpoint = checkpointsMade
+        var results: [JSONRecord] = []
+        do {
+            for call in calls { results.append(try await performAsync(call.name, call.args)) }
+        } catch {
+            let added = min(checkpointsMade - firstCheckpoint, state.undo.count)
+            if atomic, added > 0 || state.session.service != before.session.service {
+                collapseUndo(since: before, added: added)
+                if added > 0 { _ = try? perform("undo") }
+                state.redo = before.redo
+            }
+            throw StudioError("Step \(results.count + 1) (\(calls[results.count].name)) failed: \(error.localizedDescription)"
+                              + (atomic ? " Earlier edits in this batch were taken back." : ""))
+        }
+        collapseUndo(since: before, added: min(checkpointsMade - firstCheckpoint, state.undo.count))
+        return results
+    }
+
+    /// Replaces the `added` newest checkpoints with one that restores everything they touched.
+    private func collapseUndo(since before: CommandState, added: Int) {
+        guard added > 1 else { return }
+        let recent = state.undo.suffix(added)
+        var merged = DraftCheckpoint(before.session, serviceChanged: recent.contains { $0.changesService },
+                                     themesChanged: recent.contains { $0.changesThemes }, showChanged: recent.contains { $0.changesShow })
+        merged.summary = "\(added) changes in one step: " + recent.compactMap(\.summary).joined(separator: "; ")
+        merged.source = recent.last?.source
+        merged.date = Date()
+        var next = state
+        next.undo.removeLast(added)
+        next.undo.append(merged)
+        state = next
+    }
+
+    /// Lets automation change live state, such as a timer reaching zero, without a command call.
+    func updateLive(_ change: (inout StudioSession) -> Void) {
+        var next = state
+        change(&next.session)
+        if next.session != state.session { state = next }
+    }
+
     /// Platform coordinators register handlers for actions such as opening a physical audience window.
     func registerNativeTool(name: String, description: String, inputs: JSONRecord,
                             outputSchema: JSONRecord = ["type": "object"], readOnly: Bool = false,
@@ -287,11 +398,18 @@ final class StudioStore: ObservableObject {
             || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
         let libraryChanged = next.session.archivedServices != state.session.archivedServices
             || next.session.savedPresentations != state.session.savedPresentations
-        if command.draftEdit, serviceChanged || libraryChanged || themesChanged {
+        let showChanged = next.session.show != state.session.show
+        if showChanged { try next.session.showSetup.validate() }
+        if command.draftEdit, serviceChanged || libraryChanged || themesChanged || showChanged {
             if serviceChanged { try next.session.service.validate(previousMedia: state.session.service.media) }
-            next.undo.append(DraftCheckpoint(state.session, serviceChanged: serviceChanged || libraryChanged, themesChanged: themesChanged))
+            var checkpoint = DraftCheckpoint(state.session, serviceChanged: serviceChanged || libraryChanged, themesChanged: themesChanged, showChanged: showChanged)
+            checkpoint.summary = ChangeSummary.describe(name, args)
+            checkpoint.source = commandSource
+            checkpoint.date = Date()
+            next.undo.append(checkpoint)
             if next.undo.count > 64 { next.undo.removeFirst() }
             next.redo.removeAll()
+            checkpointsMade += 1
         }
         guard next.session != state.session || next.undo != state.undo || next.redo != state.redo else { return result }
         let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
@@ -300,7 +418,7 @@ final class StudioStore: ObservableObject {
                 $0.id == $1.id && $0.name == $1.name && $0.look == $1.look
             }
         // Taking a live cue or browsing drafts should never block on writing a photo library.
-        if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged), let url = storageURL {
+        if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged || showChanged), let url = storageURL {
             guard !writeBlocked else { throw StudioError(recoveryMessage ?? "The saved service is unavailable.") }
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

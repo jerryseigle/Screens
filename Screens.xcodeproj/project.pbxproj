@@ -142,6 +142,7 @@
 				9B624BA61B806ED4239D4637 /* Sources */,
 				918A141C6D4A53729ABEC9F3 /* Frameworks */,
 				AF7C5E4E5C1DC214CC029859 /* Resources */,
+				5C1DA0E7B2F64A0C9E3D7A11 /* Embed NDI */,
 			);
 			buildRules = (
 			);
@@ -203,6 +204,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5C1DA0E7B2F64A0C9E3D7A11 /* Embed NDI */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Embed NDI";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/embed-ndi.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		141DA38EDA8AD05DC0847ED3 /* Sources */ = {

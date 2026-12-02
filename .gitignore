@@ -12,3 +12,9 @@ xcuserdata/
 *.mobileprovision
 /design/references/
 /design/mockups/screens-live-workspace.png
+
+# The NDI runtime is copied into the app at build time and is not redistributed here.
+/Vendor/NDI/
+
+# Python caches from the manual test helper.
+__pycache__/
