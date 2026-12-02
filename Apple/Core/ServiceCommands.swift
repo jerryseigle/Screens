@@ -90,16 +90,16 @@ extension PresentationCommands {
             state.session.openService(service)
             return ["ok": true]
         },
-        CommandDefinition("undo", "Undo the last change to the editable service. Live outputs are unchanged.", [], result: ack) { state, _ in
+        CommandDefinition("undo", "Undo the last service, library, or theme edit. Undoing a theme edit updates displays that use that theme.", [], result: ack) { state, _ in
             guard let previous = state.undo.popLast() else { throw StudioError("There is no edit to undo.") }
-            state.redo.append(DraftCheckpoint(state.session))
-            state.restore(previous)
+            let inverse = try previous.restore(in: &state.session)
+            state.redo.append(inverse)
             return ["ok": true]
         },
-        CommandDefinition("redo", "Reapply the last undone service edit. Live outputs are unchanged.", [], result: ack) { state, _ in
+        CommandDefinition("redo", "Reapply the last undone service, library, or theme edit.", [], result: ack) { state, _ in
             guard let following = state.redo.popLast() else { throw StudioError("There is no edit to redo.") }
-            state.undo.append(DraftCheckpoint(state.session))
-            state.restore(following)
+            let inverse = try following.restore(in: &state.session)
+            state.undo.append(inverse)
             return ["ok": true]
         }
     ]

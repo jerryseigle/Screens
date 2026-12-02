@@ -361,6 +361,7 @@ final class BroadcastCoordinator: ObservableObject {
         [
             "state": state.rawValue, "recording": recording, "streaming": streaming, "dropped_frames": dropped,
             "configuring": configuring, "settings_editable": !busy, "studio_issue": displayedIssue ?? "",
+            "microphone_access": BroadcastMicrophone.access.rawValue,
             "encoded_fps": encodedFPS, "send_kbps": sentKbps, "reconnect_attempts": attempts, "output_id": feedingOutput,
             "last_recording": lastFile?.path ?? "", "share_picker_open": recordingShare.file != nil, "issue": issue ?? ""
         ]

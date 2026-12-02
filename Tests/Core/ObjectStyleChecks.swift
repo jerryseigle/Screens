@@ -56,7 +56,10 @@ struct ObjectStyleChecks {
 
         // Every shape can be inserted, and resizing one side keeps proportions when asked.
         for kind in SlideElementKind.allCases where kind.isShape {
-            try store.perform("insert_slide_object", ["slide_id": slide.id, "kind": kind.rawValue, "polygon_sides": 6])
+            var fields: JSONRecord = ["slide_id": slide.id, "kind": kind.rawValue]
+            if kind == .path { fields["path_points"] = [["x": 0, "y": 0], ["x": 1, "y": 1]] }
+            if kind == .polygon || kind == .star { fields["polygon_sides"] = 6 }
+            try store.perform("insert_slide_object", fields)
         }
         let star = try store.perform("insert_slide_object", ["slide_id": slide.id, "kind": "star", "keep_proportions": true])["object_id"] as! String
         try store.perform("edit_slide_object", ["object_id": star, "width": 0.64])

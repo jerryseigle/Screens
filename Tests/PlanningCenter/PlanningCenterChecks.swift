@@ -1,6 +1,10 @@
 import Foundation
 
-private final class PlanningFixture: URLProtocol {
+#if canImport(Screens)
+@testable import Screens
+#endif
+
+final class PlanningFixture: URLProtocol {
     static var mode = "normal"
     static var requestCount = 0
     static let root = "https://api.planningcenteronline.com/services/v2/service_types"
@@ -46,6 +50,7 @@ private final class PlanningFixture: URLProtocol {
     override func stopLoading() {}
 }
 
+#if !SCREENS_COVERAGE_CHECK
 @main struct PlanningCenterChecks {
     @MainActor static func main() async throws {
         let config = URLSessionConfiguration.ephemeral
@@ -153,3 +158,4 @@ private final class PlanningFixture: URLProtocol {
         print("Passed offline Planning Center checks for authentication, UI/MCP command dispatch, paging, preview conflicts, import, undo, output isolation and disconnect.")
     }
 }
+#endif

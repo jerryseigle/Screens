@@ -12,6 +12,8 @@ On Mac, the running server generates `tools/list` from the command registrations
 
 ## How changes are checked
 
+The [Mac operator coverage audit](operator-command-coverage.md) records the workflows verified, the repeatable catalog check and the hardware and provider limits.
+
 - A change that adds or changes an operator action identifies the command it uses. Include a parity check through the native control and MCP. This catches a new button that bypasses the command layer, which inspecting the published catalog alone would miss.
 - In automated checks, validate the schemas and unique command names. On each platform, compare discoverable tools with the expected commands for that build and operator. Verify the handler accepts the declared inputs and returns the declared result.
 - For each proposed change, generate command lists from both the target branch and the proposed revision. Report additions and flag removals, renames, newly required inputs, narrower accepted values and removed result fields. Review how a breaking change affects existing callers. Use the released revision as a further comparison when preparing a release.

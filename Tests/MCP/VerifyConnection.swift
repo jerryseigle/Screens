@@ -86,6 +86,10 @@ struct VerifyConnection {
                 ["id": 3, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
             ]
             let frames = try await Task.detached { try exchangeMessages(messages, endpoint: endpoint) }.value
+            if let reply = frames.last?["result"] as? JSONRecord, reply["isError"] as? Bool == true {
+                let content = reply["content"] as? [JSONRecord]
+                throw StudioError(name + " failed: " + (content?.first?["text"] as? String ?? "No detail"))
+            }
             guard let reply = frames.last?["result"] as? JSONRecord, let data = reply["structuredContent"] as? JSONRecord,
                   let schema = store.tools.first(where: { $0["name"] as? String == name })?["outputSchema"] as? JSONRecord else {
                 throw StudioError("Missing MCP result for " + name)
@@ -110,13 +114,98 @@ struct VerifyConnection {
                                                           "dx": 0.503 - object.x, "dy": 0.503 - object.y])
         precondition(moved["x"] as? Double == 0.5 && store.selectedSlide?.objects.first?.y == 0.5)
         try await verifyEditorGestures(itemID: store.selectedItem!.id, catalog: catalog, call: call)
+        try await verifyConditionalCopies(itemID: store.selectedItem!.id, call: call)
+        try await verifyRemovalConfirmation(itemID: store.selectedItem!.id, call: call)
         precondition(store.outputs == outputsBeforeEditing, "Editing a theme or draft must preserve live outputs.")
 
         let media = try await call("get_media_browser")
         let entries = media["entries"] as! [JSONRecord]
         let played = try await call("play_browser_media", ["entry_id": entries.first!["id"]!])
         precondition(played["target_output_ids"] as? [String] == media["target_output_ids"] as? [String])
+        if let flag = CommandLine.arguments.firstIndex(of: "--video-fixture") {
+            let url = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let imported = try await call("import_media", ["name": "MCP video", "mime_type": "video/mp4", "data": data.base64EncodedString()])
+            let id = imported["media_id"] as! String
+            let video = try await call("insert_slide_object", ["slide_id": store.selectedSlide!.id, "kind": "video", "media_id": id])
+            let uses = try await call("get_media_uses", ["media_id": id])["locations"] as! [JSONRecord]
+            precondition(uses.count == 1 && uses[0]["object_id"] as? String == video["object_id"] as? String)
+            print("Passed MCP import and placement of a \(data.count)-byte MP4.")
+        }
         print("Passed MCP discovery, theme application, snapped editing and scoped Media playback.")
+    }
+
+    @MainActor
+    private static func verifyConditionalCopies(itemID: String, call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        let slideID = try await call("add_slide", ["item_id": itemID])["slide_id"] as! String
+        let words = try await call("insert_slide_object", ["slide_id": slideID, "kind": "text", "text": "Verse"])["object_id"] as! String
+        let rule: JSONRecord = ["conditions": [["type": "object_text", "state": "has_text", "object_id": words]]]
+        let pathID = try await call("insert_slide_object", ["slide_id": slideID, "kind": "path", "visibility": rule,
+                                                            "path_points": [["x": 0, "y": 0], ["x": 1, "y": 1]]])["object_id"] as! String
+        let edited = try await call("edit_path_point", ["slide_id": slideID, "object_id": pathID, "index": 0, "action": "insert_after"])
+        precondition((edited["path_points"] as? [JSONRecord])?.count == 3)
+        let region = try await call("select_editor_region", ["slide_id": slideID, "x": 0, "y": 0, "width": 1920, "height": 1080])
+        precondition(Set(region["object_ids"] as! [String]) == Set([words, pathID]))
+        _ = try await call("add_canvas_guide", ["item_id": itemID, "orientation": "horizontal", "position": 350])
+        _ = try await call("get_service", [:])
+        let doc = try await call("export_service", [:])["document"] as! JSONRecord
+        let items = doc["items"] as! [JSONRecord]
+        let guides = items.first { $0["id"] as? String == itemID }!["guides"] as! [JSONRecord]
+        precondition(guides.contains { $0["position"] as? Double == 350 })
+
+        let clip = try await call("export_slide_clip", ["slide_id": slideID])["clip"] as! JSONRecord
+        let pasted = try await call("paste_slide_clip", ["item_id": itemID, "clip": clip])["slide_id"] as! String
+        func checkRule(_ slide: JSONRecord) {
+            let objects = slide["objects"] as! [JSONRecord]
+            let path = objects.first { $0["kind"] as? String == "path" }!
+            let conditions = (path["visibility"] as! JSONRecord)["conditions"] as! [JSONRecord]
+            let actual = objects.first { $0["text"] as? String == "Verse" }!["id"] as! String
+            precondition(actual != words && conditions.first?["object_id"] as? String == actual)
+        }
+        let copied = try await call("export_slide_clip", ["slide_id": pasted])["clip"] as! JSONRecord
+        checkRule(copied["slide"] as! JSONRecord)
+        let layout = try await call("create_presentation_theme", ["name": "Conditional path", "source_slide_id": slideID])["theme_id"] as! String
+        _ = try await call("add_canvas_guide", ["theme_id": layout, "orientation": "vertical", "position": 400])
+        let themeGuides = try await call("get_presentation_theme", ["theme_id": layout])["guides"] as! [JSONRecord]
+        precondition(themeGuides.count == 1 && themeGuides[0]["position"] as? Double == 400)
+        let fresh = try await call("add_slide", ["item_id": itemID, "text": "Verse"])["slide_id"] as! String
+        let preview = try await call("preview_presentation_theme", ["theme_id": layout, "slide_id": fresh])
+        checkRule(preview["slide"] as! JSONRecord)
+        print("Passed MCP schema checks for guided presentations, path clipboard copies and conditional theme previews.")
+    }
+
+    @MainActor
+    private static func verifyRemovalConfirmation(itemID: String, call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        let asset = try await call("import_media", ["name": "Temporary media", "mime_type": "image/png", "data": pixel])["media_id"] as! String
+        let entries = try await call("get_media_browser", [:])["entries"] as! [JSONRecord]
+        precondition(entries.first { $0["media_id"] as? String == asset }?["can_remove"] as? Bool == true)
+        precondition(entries.contains { $0["media_id"] == nil && $0["can_remove"] as? Bool == false })
+        let first = try await call("add_slide", ["item_id": itemID])["slide_id"] as! String
+        let second = try await call("add_slide", ["item_id": itemID, "theme": "aurora"])["slide_id"] as! String
+        _ = try await call("set_slide_media", ["slide_id": first, "media_id": asset])
+        let target: JSONRecord = ["kind": "media", "target_id": asset]
+        let dialog = try await call("request_operator_removal", target)
+        precondition(dialog["confirm_label"] as? String == "Remove from Library")
+        let locations = (dialog["media_usage"] as! JSONRecord)["locations"] as! [JSONRecord]
+        precondition(locations.count == 1 && locations[0]["slide_id"] as? String == first)
+        _ = try await call("clear_slide_media", ["slide_id": first])
+        _ = try await call("set_slide_media", ["slide_id": second, "media_id": asset])
+        do {
+            _ = try await call("resolve_operator_removal", ["target_id": asset, "confirm": true])
+            preconditionFailure("Confirmation removed media from a different slide.")
+        } catch {
+            guard error.localizedDescription.contains("request removal again") else { throw error }
+        }
+        _ = try await call("request_operator_removal", target)
+        _ = try await call("resolve_operator_removal", ["target_id": asset, "confirm": true])
+        let copy = try await call("export_slide_clip", ["slide_id": second])["clip"] as! JSONRecord
+        let cleared = copy["slide"] as! JSONRecord
+        precondition(cleared["backgroundMediaID"] == nil && cleared["triggersTheme"] as? Bool == false)
+        _ = try await call("undo", [:])
+        let restored = try await call("get_media_uses", ["media_id": asset])["locations"] as! [JSONRecord]
+        precondition(restored.count == 1 && restored[0]["slide_id"] as? String == second)
+        print("Passed MCP media usage, confirmation and undo.")
     }
 
     @MainActor

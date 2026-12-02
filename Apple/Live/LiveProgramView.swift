@@ -6,6 +6,8 @@ struct LiveProgramView: View {
     var animate = true
     var playsMedia = true
     var captureMoment: CaptureMoment?
+    @ObservedObject private var broadcast = BroadcastCoordinator.shared
+    @ObservedObject private var videoInputs = VideoInputs.shared
 
     var body: some View {
         Color.black.aspectRatio(16.0 / 9, contentMode: .fit).overlay {
@@ -22,7 +24,7 @@ struct LiveProgramView: View {
                         if let announcement = output.channels?.announcement { cueView(announcement, backgroundOnly: false) }
                     }
                     if let photo = output.channels?.overlayImage {
-                        MediaBackdrop(asset: photo, matte: false, fitContents: true)
+                        MediaBackdrop(asset: photo, matte: false, scaling: .fit)
                             .aspectRatio(16.0 / 9, contentMode: .fit)
                             .frame(width: width * 0.20)
                             .padding(width * 0.035)
@@ -42,6 +44,11 @@ struct LiveProgramView: View {
             }
         }.clipped()
             .environment(\.playsDeskMedia, playsMedia)
+            .environment(\.visibilityFacts, LiveInformation.visibilityFacts(for: output, broadcast: broadcast, inputs: videoInputs))
+            .transformEnvironment(\.liveInformation) { information in
+                // A preview drawn inside a fill stays nested, so it cannot draw fills of its own.
+                if information?.nested != true { information = LiveInformation(outputID: output.id) }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(output.channels?.announcement?.slide.text ?? output.visibleForeground?.slide.text ?? output.contentSummary)
     }

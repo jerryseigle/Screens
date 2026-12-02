@@ -14,6 +14,8 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     var backgroundOpacity: Double?
     /// The Media a formatted slide starts: an asset in `media`, or a built-in design written as theme:<name>.
     var mediaAction: String?
+    /// Guide lines placed in the theme editor.
+    var guides: [PlacedGuide]?
 
     var mediaActionDesign: SlideTheme? {
         guard let action = mediaAction, action.hasPrefix("theme:") else { return nil }
@@ -58,7 +60,7 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     }
 
     mutating func collectImages(from assets: [MediaAsset]) {
-        let needed = Set(elements.compactMap(\.mediaID) + [mediaActionAssetID].compactMap { $0 })
+        let needed = Set(elements.flatMap(\.referencedMediaIDs) + [mediaActionAssetID].compactMap { $0 })
         var collected = Set<String>()
         media = (media + assets).filter { needed.contains($0.id) && collected.insert($0.id).inserted }
     }
@@ -66,13 +68,17 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     func validate() throws {
         try StudioValidation.name(id, "Theme ID")
         try StudioValidation.name(name, "Theme name")
+        try PlacedGuide.validate(guides ?? [])
         var ids = Set<String>()
         let imageIDs = Set(media.map(\.id))
         let actionID = mediaActionAssetID
         guard imageIDs.count == media.count,
-              imageIDs == Set(elements.compactMap(\.mediaID) + [actionID].compactMap { $0 }),
-              media.allSatisfy({ !$0.isMovie || $0.id == actionID }) else {
-            throw StudioError("Theme artwork must use still images from the media library.")
+              imageIDs == Set(elements.flatMap(\.referencedMediaIDs) + [actionID].compactMap { $0 }),
+              media.allSatisfy({ asset in
+                  !asset.isMovie || asset.id == actionID
+                      || elements.contains { ($0.elementKind == .video && $0.mediaID == asset.id) || $0.style?.text("fill_media_id") == asset.id }
+              }) else {
+            throw StudioError("Theme artwork must use photos or videos from the media library.")
         }
         if mediaAction != nil, mediaActionDesign == nil, actionID == nil || !imageIDs.contains(actionID!) {
             throw StudioError("Choose a built-in design or a library item for the layout's media action.")
@@ -82,8 +88,13 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
             try StudioValidation.name(element.id, "Theme object ID")
             guard ids.insert(element.id).inserted else { throw StudioError("Theme object IDs must be unique.") }
             try StudioValidation.object(element)
-            if element.elementKind == .image && !imageIDs.contains(element.mediaID ?? "") {
-                throw StudioError("Choose an image from the media library for this theme object.")
+            if element.elementKind.showsMedia {
+                guard let asset = media.first(where: { $0.id == element.mediaID }) else {
+                    throw StudioError("Choose a photo or video from the media library for this theme object.")
+                }
+                guard asset.isMovie == (element.elementKind == .video) else {
+                    throw StudioError(element.elementKind == .video ? "A video object must show a video." : "An image object must show a photo.")
+                }
             }
         }
     }
@@ -96,7 +107,10 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
         let source = slide.objects.filter { object in
             object.elementKind == .text || (object.themeDecoration != true && !artIDs.contains(object.id))
         }
-        let textCount = source.filter { $0.elementKind == .text && $0.hidden != true }.count
+        let sourceText = source.filter { $0.elementKind == .text && $0.hidden != true }
+        let textCount = sourceText.count
+        var renderedIDs = Dictionary(uniqueKeysWithValues: art.map { ($0.id, slide.id + ":theme:" + $0.id) })
+        for (slot, original) in zip(slots, sourceText) { renderedIDs[slot.id] = original.id }
         var textIndex = 0
         var result = slide
         result.objects = source.map { original in
@@ -106,6 +120,14 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
             styled.id = original.id
             styled.text = original.text
             styled.groupID = original.groupID
+            if styled.visibility == nil {
+                styled.visibility = original.visibility
+            } else {
+                // A repeated slot's self-reference follows the words in that particular box.
+                var references = renderedIDs
+                references[slots[slot].id] = original.id
+                styled.remapVisibilityReferences(using: references)
+            }
             // Extra text boxes share the last slot in reading order rather than covering each other.
             if slot == slots.count - 1, textCount > slots.count {
                 let count = textCount - slot
@@ -120,7 +142,8 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
         }
         for element in art {
             var decoration = element
-            decoration.id = slide.id + ":theme:" + element.id
+            decoration.id = renderedIDs[element.id]!
+            decoration.remapVisibilityReferences(using: renderedIDs)
             decoration.themeDecoration = true
             decoration.groupID = nil
             result.objects.append(decoration)
@@ -146,7 +169,7 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     func applying(to cue: LiveCue) -> LiveCue {
         var result = cue
         result.slide = applying(to: cue.slide)
-        let used = Set(result.slide.objects.compactMap(\.mediaID))
+        let used = Set(result.slide.objects.flatMap(\.referencedMediaIDs))
         var seen = Set<String>()
         let images = ((cue.objectMedia ?? []) + media).filter {
             used.contains($0.id) && seen.insert($0.id).inserted
@@ -171,7 +194,8 @@ extension StudioSession {
     }
 
     var selectedThemeElement: SlideObject? {
-        guard let theme = selectedPresentationTheme else { return nil }
+        // Older layouts use nil to select their first text slot. An explicit empty ID clears the inspector.
+        guard let theme = selectedPresentationTheme, selectedThemeElementID != "" else { return nil }
         return theme.elements.first { $0.id == selectedThemeElementID } ?? theme.elements.first { $0.elementKind == .text } ?? theme.elements.first
     }
 

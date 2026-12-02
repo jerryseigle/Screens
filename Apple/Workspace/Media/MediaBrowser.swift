@@ -94,6 +94,11 @@ struct MediaBrowser: View {
             }
             if case .asset(let asset) = entry {
                 Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
+                Divider()
+                Button("Remove from Library…", role: .destructive) {
+                    do { try store.perform("request_operator_removal", ["kind": "media", "target_id": asset.id]) }
+                    catch { ServiceFiles.shared.issue = error.localizedDescription }
+                }
             }
         }
     }

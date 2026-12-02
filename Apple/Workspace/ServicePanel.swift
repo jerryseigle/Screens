@@ -82,7 +82,7 @@ struct ServicePanel: View {
 
     private var titleBar: some View {
         let plans = connection.serviceChoices(store.scheduledServices)
-        let index = plans.firstIndex { $0.id == store.service.id } ?? 0
+        let adjacent = browser.neighbors(of: store.service.id, in: plans)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Label(store.service.providerName, systemImage: "calendar")
@@ -90,8 +90,8 @@ struct ServicePanel: View {
                 Spacer(minLength: 0)
                 if browser.opening { ProgressView().controlSize(.small) }
                 HStack(spacing: 0) {
-                    arrow("Previous service", "chevron.left", enabled: index > 0) { open(["direction": "previous"]) }
-                    arrow("Next service", "chevron.right", enabled: index + 1 < plans.count) { open(["direction": "next"]) }
+                    arrow("Previous service", "chevron.left", enabled: adjacent.previous != nil) { open(["direction": "previous"]) }
+                    arrow("Next service", "chevron.right", enabled: adjacent.next != nil) { open(["direction": "next"]) }
                 }
             }
             Text(store.service.title).accessibilityIdentifier("active-service-name").font(Desk.font(size: 18, weight: .semibold))

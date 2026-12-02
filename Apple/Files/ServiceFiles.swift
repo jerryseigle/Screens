@@ -41,6 +41,7 @@ final class ServiceFiles: ObservableObject {
         var objectID: String?
         var phase = Phase.choosing
         var detail: String?
+        var fileName: String?
         var mediaIDs: [String] = []
     }
 
@@ -55,7 +56,7 @@ final class ServiceFiles: ObservableObject {
     var contentTypes: [UTType] {
         switch operation?.kind {
         case .media: DeskMediaFiles.allowed
-        case .image: [.jpeg, .png]
+        case .image: operation?.imageUsage == "video_object" ? [.mpeg4Movie, .quickTimeMovie] : [.jpeg, .png]
         case .lyrics: [.plainText]
         default: [.screensService, .json]
         }
@@ -66,7 +67,7 @@ final class ServiceFiles: ObservableObject {
         return [.choosing, .loading, .review].contains(operation.phase)
     }
 
-    func registerCommands(in store: StudioStore) {
+    func registerCommands(in store: StudioStore, exchangeDirectory: URL? = nil) {
         store.registerNativeTool(name: "get_workspace_alert", description: "Read the message in the operator's Screens alert, if one is open.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("message", "string", "Current alert.", required: false)]),
                                  readOnly: true) { [self] _ in issue.map { ["message": $0] } ?? [:] }
@@ -76,17 +77,20 @@ final class ServiceFiles: ObservableObject {
             return ["ok": true]
         }
         let operationID = CommandField("operation_id", "string", "ID for this file selection or review.")
+        let exchange = ServiceExchange(directory: exchangeDirectory ?? StudioStore.defaultStorageURL.deletingLastPathComponent().appendingPathComponent("Service Exchange", isDirectory: true))
+        registerExchange(in: store, exchange: exchange, operationID: operationID)
         let stateSchema = CommandField.structure([
             CommandField("status", "string", "idle, choosing, loading, review, completed, cancelled or failed."),
             CommandField("operation_id", "string", "Current or most recent operation.", required: false),
             CommandField("kind", "string", "service, media, export, image or lyrics.", required: false),
             CommandField("detail", "string", "Outcome or error.", required: false),
+            CommandField("file_name", "string", "Filename in the Screens service exchange, when used.", required: false),
             CommandField("service_id", "string", "Service awaiting import.", required: false),
             CommandField("title", "string", "Title of the service awaiting import.", required: false),
             CommandField("replaces_saved_copy", "boolean", "Whether accepting will replace a service in the library.", required: false),
-            CommandField("slide_id", "string", "Slide targeted by an image import.", required: false),
-            CommandField("usage", "string", "How the image is being used.", required: false),
-            CommandField("object_id", "string", "Inserted image object.", required: false),
+            CommandField("slide_id", "string", "Slide targeted by a photo or video import.", required: false),
+            CommandField("usage", "string", "Destination chosen for the imported file.", required: false, choices: ["object", "media", "video_object"]),
+            CommandField("object_id", "string", "Inserted image or video object.", required: false),
             CommandField("media_ids", "array", "Library IDs of the selected media in file order.", required: false, items: ["type": "string"])
         ])
         let choices: [(String, Kind, String)] = [
@@ -110,8 +114,8 @@ final class ServiceFiles: ObservableObject {
                 return ["operation_id": request.id]
             }
         }
-        store.registerNativeTool(name: "choose_slide_image", description: "Ask the operator to choose a local JPEG or PNG for a slide. Place it as an editable object or assign it as the slide media in one undoable edit. Poll get_file_operation for IDs.",
-                                 inputs: CommandField.structure([PresentationCommands.slideID, CommandField("usage", "string", "Use the image as an object or as assigned slide media.", choices: ["object", "media"])]),
+        store.registerNativeTool(name: "choose_slide_image", description: "Ask the operator to choose a local JPEG or PNG for a slide, or an MP4 or QuickTime video with usage video_object. Place it as an editable image or video object, or assign a photo as the slide media, in one undoable edit. Poll get_file_operation for IDs.",
+                                 inputs: CommandField.structure([PresentationCommands.slideID, CommandField("usage", "string", "Place a photo as an image object, assign a photo as slide media, or place a video as a video object.", choices: ["object", "media", "video_object"])]),
                                  outputSchema: CommandField.structure([operationID])) { [self, weak store] args in
             guard let store, let slideID = args["slide_id"] as? String,
                   store.service.items.contains(where: { $0.slides.contains(where: { $0.id == slideID }) }) else { throw StudioError("Choose an existing slide.") }
@@ -142,6 +146,7 @@ final class ServiceFiles: ObservableObject {
             if let usage = operation.imageUsage { state["usage"] = usage }
             if let objectID = operation.objectID { state["object_id"] = objectID }
             if let detail = operation.detail { state["detail"] = detail }
+            if let name = operation.fileName { state["file_name"] = name }
             if let pending {
                 state["service_id"] = pending.id
                 state["title"] = pending.title
@@ -168,6 +173,47 @@ final class ServiceFiles: ObservableObject {
             self.pending = nil
             operation?.phase = accept ? .completed : .cancelled
             return ["ok": true]
+        }
+    }
+
+    private func registerExchange(in store: StudioStore, exchange: ServiceExchange, operationID: CommandField) {
+        let fileName = CommandField("file_name", "string", "A single filename ending in .screens inside the Screens service exchange folder.")
+        store.registerNativeAsyncTool(name: "list_service_exchange_files", description: "List exported service files available to open directly in Screens. Returns the app-managed folder's local path and filenames.",
+                                      inputs: CommandField.structure([]), outputSchema: CommandField.structure([
+                                        CommandField("directory", "string", "Local path to the service exchange folder."),
+                                        CommandField("files", "array", "Filenames available for review.", items: ["type": "string"])
+                                      ]), readOnly: true) { _ in
+            let names = try await Task.detached { try exchange.list() }.value
+            return ["directory": exchange.directory.path, "files": names]
+        }
+        store.registerNativeAsyncTool(name: "save_service_to_exchange", description: "Save the current service and all its media as an actual .screens file in the Screens service exchange folder. Returns its local path. Use export_service_file for an operator-chosen destination.",
+                                      inputs: CommandField.structure([fileName, CommandField("replace_existing", "boolean", "Allow replacing an existing service file with this name. Defaults to false.", required: false)]),
+                                      outputSchema: CommandField.structure([operationID, CommandField("path", "string", "Local path of the saved file.")])) { [self, weak store] args in
+            guard let store, let name = args["file_name"] as? String else { throw StudioError("Specify the service filename.") }
+            guard !busy else { throw StudioError("Finish the current file operation first.") }
+            try exchange.checkName(name)
+            let file = try ServiceFile(exporting: store)
+            let replace = args["replace_existing"] as? Bool == true
+            let request = Operation(kind: .export, serviceID: store.service.id, phase: .loading, fileName: name)
+            operation = request
+            do {
+                try await Task.detached(priority: .userInitiated) { try exchange.save(file.data, as: name, replace: replace) }.value
+                operation?.phase = .completed
+                return ["operation_id": request.id, "path": exchange.directory.appendingPathComponent(name).path]
+            } catch { fail(error); throw error }
+        }
+        store.registerNativeAsyncTool(name: "review_service_from_exchange", description: "Open a .screens file in the Screens service exchange folder for the same review as Open Service. Use resolve_service_file to accept or dismiss. Large services stay on disk during transfer.",
+                                      inputs: CommandField.structure([fileName]), outputSchema: CommandField.structure([operationID])) { [self, weak store] args in
+            guard let store, let name = args["file_name"] as? String else { throw StudioError("Specify the service filename.") }
+            guard !busy else { throw StudioError("Finish the current file operation first.") }
+            try exchange.checkName(name)
+            let request = Operation(kind: .service, serviceID: store.service.id, phase: .loading, fileName: name)
+            operation = request
+            do {
+                pending = try await Task.detached(priority: .userInitiated) { try exchange.read(name) }.value
+                operation?.phase = .review
+                return ["operation_id": request.id]
+            } catch { fail(error); throw error }
         }
     }
 
@@ -225,8 +271,11 @@ final class ServiceFiles: ObservableObject {
                 guard store.service.id == request.serviceID else { throw StudioError("The service changed while these files were being imported.") }
                 var fields: JSONRecord = ["target": "library", "assets": records]
                 if request.kind == .image, let slideID = request.slideID {
-                    guard records.count == 1, (records[0]["mime_type"] as? String)?.hasPrefix("image/") == true else { throw StudioError("Choose one JPEG or PNG image.") }
-                    fields["target"] = request.imageUsage == "object" ? "image_object" : "background"
+                    let video = request.imageUsage == "video_object"
+                    guard records.count == 1, (records[0]["mime_type"] as? String)?.hasPrefix(video ? "video/" : "image/") == true else {
+                        throw StudioError(video ? "Choose one MP4 or QuickTime video." : "Choose one JPEG or PNG image.")
+                    }
+                    fields["target"] = video ? "video_object" : request.imageUsage == "object" ? "image_object" : "background"
                     fields["slide_id"] = slideID
                 }
                 let result = try store.perform("place_media", fields)

@@ -4,17 +4,30 @@ import SwiftUI
 /// Each control sends the same option names the edit commands accept, so manual and chatbot edits match.
 struct ObjectStyleControls: View {
     let object: SlideObject
-    var sections: Set<StyleOption.Section> = [.shape, .text, .build]
-    var showsHeadings = true
+    let sections: Set<StyleOption.Section>
+    let showsHeadings: Bool
+    /// The other objects on the slide or layout, for visibility conditions about their text.
+    let siblings: [SlideObject]
     let apply: (JSONRecord) -> Void
 
-    private var style: ObjectStyle { object.styling }
+    private let style: ObjectStyle
+
+    init(object: SlideObject, sections: Set<StyleOption.Section> = [.shape, .text, .media, .build],
+         showsHeadings: Bool = true, siblings: [SlideObject] = [], apply: @escaping (JSONRecord) -> Void) {
+        self.object = object
+        self.sections = sections
+        self.showsHeadings = showsHeadings
+        self.siblings = siblings
+        self.apply = apply
+        style = object.inspectorStyle
+    }
     private var isText: Bool { object.elementKind == .text }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if sections.contains(.shape) { shape }
             if sections.contains(.text) && isText { text }
+            if sections.contains(.media) && object.elementKind.showsSource { media }
             if sections.contains(.build) { build }
         }
         .font(Desk.font(size: 11.5, weight: .medium))
@@ -31,20 +44,50 @@ struct ObjectStyleControls: View {
                     .disabled(object.isLocked)
             }
         }
-        let fill = style.choice("fill_style", style.text("fill_color") != nil || object.elementKind.isShape ? ObjectFillKind.solid : .none)
+        let fill = style.choice("fill_style", ObjectFillKind.none)
         if object.elementKind != .line {
             StyleRow("Fill") {
-                choice(ObjectFillKind.allCases, fill, label: "Fill", name: { $0.rawValue.capitalized }) { apply(["fill_style": $0.rawValue]) }
-                if fill != .none {
+                choice(ObjectFillKind.allCases.filter { !$0.showsSource || !object.elementKind.showsSource }, fill, label: "Fill", name: Self.fillTitle) {
+                    apply(["fill_style": $0.rawValue])
+                }
+                if fill != .none && !fill.showsSource {
                     color("Fill color", style.text("fill_color") ?? (object.elementKind.isShape ? object.color : "#000000"), "fill_color")
                     if fill != .solid { color("Second color", style.text("fill_color_2") ?? "#000000", "fill_color_2") }
-                    if fill == .linear { number("°", "fill_angle", 0, "Gradient angle") }
-                    percent("fill_opacity", "Fill opacity")
+                    if fill == .linear { number("°", "fill_angle", "Gradient angle") }
                 }
+                if fill != .none { percent("fill_opacity", "Fill opacity") }
+            }
+            // Like ProPresenter's fill types: the source's own settings sit under the fill.
+            switch fill {
+            case .media:
+                StyleRow("Media") {
+                    let library = ScreensSession.store.service.media
+                    Picker("Fill media", selection: Binding(get: { style.text("fill_media_id") ?? "" }, set: { apply(["fill_media_id": $0]) })) {
+                        Text("Choose…").tag("")
+                        ForEach(library) { asset in MenuPictureLabel(asset.name, picture: MenuPicture.media(asset)).tag(asset.id) }
+                    }.labelsHidden().fixedSize().accessibilityLabel("Fill media")
+                }
+                fitRow
+                let movie = ScreensSession.store.service.media.first { $0.id == style.text("fill_media_id") }?.isMovie == true
+                if movie { videoRows }
+            case .videoInput:
+                VideoInputControls(style: style, apply: apply)
+                fitRow
+            case .web:
+                WebPageControls(style: style, apply: apply)
+            case .screenPreview:
+                StyleRow("Display") {
+                    Picker("Display shown", selection: Binding(get: { style.text("fill_output_id") ?? "" }, set: { apply(["fill_output_id": $0]) })) {
+                        Text("Choose…").tag("")
+                        ForEach(ScreensSession.store.outputs) { Text($0.name).tag($0.id) }
+                    }.labelsHidden().fixedSize().accessibilityLabel("Display shown in the fill")
+                }
+            default:
+                EmptyView()
             }
         }
         StyleRow(object.elementKind == .line ? "Line" : "Outline") {
-            number("W", "stroke_width", object.elementKind == .line ? 6 : 0, "Outline width")
+            number("W", "stroke_width", "Outline width")
             color("Outline color", style.text("stroke_color") ?? (object.elementKind == .line ? object.color : "#FFFFFF"), "stroke_color")
             choice(OutlineStyle.allCases, style.choice("stroke_style", OutlineStyle.solid), label: "Outline pattern", name: { $0.rawValue.capitalized }) {
                 apply(["stroke_style": $0.rawValue])
@@ -54,18 +97,28 @@ struct ObjectStyleControls: View {
             toggle("Shadow", "shadow_enabled")
             if style.flag("shadow_enabled") {
                 color("Shadow color", style.text("shadow_color") ?? "#000000", "shadow_color")
-                percent("shadow_opacity", "Shadow opacity", fallback: 0.5)
-                number("°", "shadow_angle", 90, "Shadow angle")
-                number("D", "shadow_distance", 8, "Shadow distance")
-                number("B", "shadow_blur", 12, "Shadow blur")
+                percent("shadow_opacity", "Shadow opacity")
+                number("°", "shadow_angle", "Shadow angle")
+                number("D", "shadow_distance", "Shadow distance")
+                number("B", "shadow_blur", "Shadow blur")
             }
         }
         StyleRow("Edges") {
-            if [.rectangle, .text, .image].contains(object.elementKind) { number("R", "corner_radius", 0, "Corner radius") }
-            number("F", "feather", 0, "Feathering")
+            if [.rectangle, .text, .image, .video, .videoInput, .web].contains(object.elementKind) { number("R", "corner_radius", "Corner radius") }
+            number("F", "feather", "Feathering")
             if [.polygon, .star].contains(object.elementKind) {
-                number(object.elementKind == .star ? "Pts" : "Sides", "polygon_sides", 5, object.elementKind == .star ? "Star points" : "Polygon sides")
-                if object.elementKind == .star { percent("star_inner_radius", "Star inner radius", fallback: 0.45) }
+                number(object.elementKind == .star ? "Pts" : "Sides", "polygon_sides", object.elementKind == .star ? "Star points" : "Polygon sides")
+                if object.elementKind == .star { percent("star_inner_radius", "Star inner radius") }
+            }
+        }
+        VisibilityControls(object: object, siblings: siblings, apply: apply)
+        if object.elementKind == .path {
+            StyleRow("Path") {
+                toggle("Open path", "path_open")
+                Button("Edit Points") {
+                    do { try ScreensSession.store.perform("set_path_point_editing", ["object_id": object.id]) }
+                    catch { ServiceFiles.shared.issue = error.localizedDescription }
+                }.buttonStyle(DeskControl()).help("Show the points to drag them. Right-click a point for more.")
             }
         }
         StyleRow("Arrange") {
@@ -113,16 +166,16 @@ struct ObjectStyleControls: View {
             }
         }
         StyleRow("Spacing") {
-            number("Chr", "character_spacing", 0, "Character spacing")
-            number("×", "line_height", 1, "Line height")
-            number("Ln", "line_spacing", 0, "Line spacing")
-            number("¶", "paragraph_spacing", 0, "Paragraph spacing")
+            number("Chr", "character_spacing", "Character spacing")
+            number("×", "line_height", "Line height")
+            number("Ln", "line_spacing", "Line spacing")
+            number("¶", "paragraph_spacing", "Paragraph spacing")
         }
         StyleRow("Margins") {
-            number("L", "margin_left", 0, "Left margin")
-            number("T", "margin_top", 0, "Top margin")
-            number("R", "margin_right", 0, "Right margin")
-            number("B", "margin_bottom", 0, "Bottom margin")
+            number("L", "margin_left", "Left margin")
+            number("T", "margin_top", "Top margin")
+            number("R", "margin_right", "Right margin")
+            number("B", "margin_bottom", "Bottom margin")
         }
         StyleRow("Highlight") {
             optionalColor("Text background", "text_background_color", "#000000")
@@ -130,7 +183,7 @@ struct ObjectStyleControls: View {
             toggle("Lines only", "lines_only")
         }
         StyleRow("Outline") {
-            number("W", "text_stroke_width", 0, "Character outline width")
+            number("W", "text_stroke_width", "Character outline width")
             color("Character outline color", style.text("text_stroke_color") ?? "#000000", "text_stroke_color")
         }
         StyleRow("Shadow") {
@@ -144,10 +197,10 @@ struct ObjectStyleControls: View {
             }.labelsHidden().fixedSize()
             if state == .flag(true) {
                 color("Text shadow color", style.text("text_shadow_color") ?? "#000000", "text_shadow_color")
-                percent("text_shadow_opacity", "Text shadow opacity", fallback: 0.65)
-                number("°", "text_shadow_angle", 90, "Text shadow angle")
-                number("D", "text_shadow_distance", 2, "Text shadow distance")
-                number("B", "text_shadow_blur", 3, "Text shadow blur")
+                percent("text_shadow_opacity", "Text shadow opacity")
+                number("°", "text_shadow_angle", "Text shadow angle")
+                number("D", "text_shadow_distance", "Text shadow distance")
+                number("B", "text_shadow_blur", "Text shadow blur")
             }
         }
         StyleRow("List") {
@@ -159,7 +212,7 @@ struct ObjectStyleControls: View {
             choice(TextScrollDirection.allCases, style.choice("scroll_direction", TextScrollDirection.none), label: "Scroll direction", name: { $0.rawValue.capitalized }) {
                 apply(["scroll_direction": $0.rawValue])
             }
-            if style.choice("scroll_direction", TextScrollDirection.none) != .none { number("px/s", "scroll_speed", 120, "Scroll speed") }
+            if style.choice("scroll_direction", TextScrollDirection.none) != .none { number("px/s", "scroll_speed", "Scroll speed") }
         }
         StyleRow("Linked") {
             choice(LinkedText.allCases, style.choice("linked_text", LinkedText.none), label: "Linked text", name: Self.linkTitle) {
@@ -168,16 +221,65 @@ struct ObjectStyleControls: View {
         }
     }
 
+    // MARK: Media
+
+    /// Like ProPresenter's media fill options: how the picture fits, and for a video its playback.
+    @ViewBuilder private var media: some View {
+        heading(object.elementKind == .videoInput ? "Live video" : object.elementKind == .web ? "Web page" : "Media")
+        if object.elementKind == .videoInput { VideoInputControls(style: style, apply: apply) }
+        if object.elementKind == .web { WebPageControls(style: style, apply: apply) } else { fitRow }
+        if object.elementKind == .video { videoRows }
+    }
+
+    private var fitRow: some View {
+        StyleRow("Fit") {
+            choice(MediaScaling.allCases, style.choice("media_scaling", MediaScaling.fill), label: "Media scaling", name: { $0.rawValue.capitalized }) {
+                apply(["media_scaling": $0.rawValue])
+            }
+        }
+    }
+
+    @ViewBuilder private var videoRows: some View {
+        StyleRow("Playback") {
+            choice(VideoEnding.allCases, style.choice("video_ending", VideoEnding.loop), label: "At the end",
+                   name: { $0 == .loop ? "Loop" : "Stop on last frame" }) { apply(["video_ending": $0.rawValue]) }
+            number("×", "video_rate", "Playback speed")
+        }
+        StyleRow("Trim") {
+            number("In", "video_start", "Start point in seconds")
+            NumberBox(caption: "Out", value: style.number("video_end") ?? 0, title: "End point in seconds. 0 plays to the end.") { value in
+                apply(value > 0 ? ["video_end": value] : ["reset_style": ["video_end"]])
+            }
+        }
+        StyleRow("Sound") {
+            toggle("Play sound", "video_sound")
+            if style.flag("video_sound") { percent("video_volume", "Volume") }
+        }
+    }
+
+    private static func fillTitle(_ kind: ObjectFillKind) -> String {
+        switch kind {
+        case .videoInput: "Live video"
+        case .web: "Web page"
+        case .currentSlide: "Current slide"
+        case .nextSlide: "Next slide"
+        case .screenPreview: "Screen preview"
+        case .chordChart: "Chord chart"
+        case .broadcastStatus: "Broadcast status"
+        default: kind.rawValue.capitalized
+        }
+    }
+
     // MARK: Build
 
     @ViewBuilder private var build: some View {
         heading("Build")
-        StyleRow("Delay") { number("s", "build_delay", 0, "Entrance delay") }
+        StyleRow("Delay") { number("s", "build_delay", "Entrance delay") }
         StyleRow("Exit") {
             choice(TextAnimation.allCases, style.choice("exit_animation", TextAnimation.none), label: "Exit effect", name: { $0.rawValue.capitalized }) {
                 apply(["exit_animation": $0.rawValue])
             }
-            number("s", "exit_duration", 0.5, "Exit duration")
+            number("s", "exit_duration", "Exit duration")
             NumberBox(caption: "After", value: style.number("exit_after") ?? 0, title: "Seconds before the exit") { value in
                 apply(value > 0 ? ["exit_after": value] : ["reset_style": ["exit_after"]])
             }
@@ -192,12 +294,12 @@ struct ObjectStyleControls: View {
         }
     }
 
-    private func number(_ caption: String, _ name: String, _ fallback: Double, _ title: String) -> some View {
-        NumberBox(caption: caption, value: style.number(name) ?? fallback, title: title) { apply([name: $0]) }
+    private func number(_ caption: String, _ name: String, _ title: String) -> some View {
+        NumberBox(caption: caption, value: style.number(name) ?? 0, title: title) { apply([name: $0]) }
     }
 
-    private func percent(_ name: String, _ title: String, fallback: Double = 1) -> some View {
-        NumberBox(caption: "%", value: (style.number(name) ?? fallback) * 100, title: title) { apply([name: min(1, max(0, $0 / 100))]) }
+    private func percent(_ name: String, _ title: String) -> some View {
+        NumberBox(caption: "%", value: (style.number(name) ?? 1) * 100, title: title) { apply([name: min(1, max(0, $0 / 100))]) }
     }
 
     private func color(_ title: String, _ hex: String, _ name: String) -> some View {
@@ -347,36 +449,6 @@ struct ObjectStyleClipboard: View {
     }
 }
 
-/// The shapes offered by both editors' Shape menus. A rounded rectangle is a rectangle with a corner radius.
-enum ShapeChoice: CaseIterable, Identifiable {
-    case roundedRectangle, rectangle, ellipse, triangle, rightTriangle, rhombus, polygon, star, doubleArrow, arrow, line
-
-    var id: Self { self }
-    var kind: SlideElementKind {
-        switch self {
-        case .roundedRectangle, .rectangle: .rectangle
-        case .ellipse: .ellipse
-        case .triangle: .triangle
-        case .rightTriangle: .rightTriangle
-        case .rhombus: .rhombus
-        case .polygon: .polygon
-        case .star: .star
-        case .doubleArrow: .doubleArrow
-        case .arrow: .arrow
-        case .line: .line
-        }
-    }
-    var title: String { self == .roundedRectangle ? "Rounded rectangle" : kind.displayName }
-    var symbol: String { self == .roundedRectangle ? "app" : kind.editorSymbol }
-    /// The command fields that insert this shape.
-    var fields: JSONRecord {
-        var fields: JSONRecord = ["kind": kind.rawValue]
-        if self == .roundedRectangle { fields["corner_radius"] = 40 }
-        if self == .line { fields["height"] = 0.02 }
-        return fields
-    }
-}
-
 extension SlideElementKind {
     var editorSymbol: String {
         switch self {
@@ -384,6 +456,10 @@ extension SlideElementKind {
         case .rectangle: "rectangle"
         case .ellipse: "circle"
         case .image: "photo"
+        case .video: "film"
+        case .videoInput: "video"
+        case .web: "globe"
+        case .path: "pencil.and.outline"
         case .triangle: "triangle"
         case .rightTriangle: "righttriangle"
         case .rhombus: "rhombus"
@@ -392,6 +468,23 @@ extension SlideElementKind {
         case .arrow: "arrow.right"
         case .doubleArrow: "arrow.left.and.right"
         case .line: "line.diagonal"
+        }
+    }
+}
+
+extension ObjectArrangement {
+    var symbol: String {
+        switch self {
+        case .alignX: "align.horizontal.center"
+        case .alignY: "align.vertical.center"
+        case .distributeX: "distribute.horizontal.center"
+        case .distributeY: "distribute.vertical.center"
+        case .centerX: "arrow.left.and.right.square"
+        case .centerY: "arrow.up.and.down.square"
+        case .alignLeft: "align.horizontal.left"
+        case .alignRight: "align.horizontal.right"
+        case .alignTop: "align.vertical.top"
+        case .alignBottom: "align.vertical.bottom"
         }
     }
 }
@@ -415,6 +508,192 @@ extension SlideAlignment {
         case .top: "align.vertical.top"
         case .middle: "align.vertical.center"
         case .bottom: "align.vertical.bottom"
+        }
+    }
+}
+
+/// Which camera a live video object shows, whether it is mirrored, and the camera permission it needs.
+struct VideoInputControls: View {
+    let style: ObjectStyle
+    let apply: (JSONRecord) -> Void
+    @ObservedObject private var inputs = VideoInputs.shared
+
+    var body: some View {
+        let current = style.text("video_input_id") ?? ""
+        StyleRow("Input") {
+            Picker("Input", selection: Binding(get: { current }, set: { apply(["video_input_id": $0]) })) {
+                Text("Default camera").tag("")
+                ForEach(inputs.devices) { device in Text(device.name).tag(device.id) }
+                if !current.isEmpty && !inputs.devices.contains(where: { $0.id == current }) {
+                    Text("Disconnected input").tag(current)
+                }
+            }.labelsHidden().fixedSize().accessibilityLabel("Live video input")
+            .onAppear { inputs.refresh() }
+            let mirrored = style.flag("video_input_mirror")
+            Button { apply(["video_input_mirror": !mirrored]) } label: { Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
+                .buttonStyle(DeskIconButton(size: 26, active: mirrored)).deskIcon("Mirror the live video")
+        }
+        if inputs.access != "authorized" {
+            StyleRow("Access") {
+                if inputs.access == "not_determined" {
+                    Button("Allow Camera Access") {
+                        Task { try? await ScreensSession.store.performAsync("request_video_input_access") }
+                    }.buttonStyle(DeskControl())
+                } else {
+                    Text("Camera access is off. Turn it on in System Settings › Privacy & Security › Camera.")
+                        .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// A web object's address, zoom and automatic reload, with a button that reloads it now.
+struct WebPageControls: View {
+    let style: ObjectStyle
+    let apply: (JSONRecord) -> Void
+    var body: some View {
+        let address = style.text("web_url") ?? ""
+        StyleRow("Address") {
+            EditorWritingField(name: "Web address", value: address, emptyHint: "https://") { apply(["web_url": $0]) }
+                .frame(minWidth: 180, maxWidth: 260)
+            Button {
+                do { try ScreensSession.store.perform("reload_web_page", ["url": address]) }
+                catch { ServiceFiles.shared.issue = error.localizedDescription }
+            } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(DeskIconButton(size: 26)).deskIcon("Reload the page").disabled(address.isEmpty)
+        }
+        StyleRow("Zoom") {
+            NumberBox(caption: "%", value: (style.number("web_zoom") ?? 1) * 100, title: "Page zoom") { apply(["web_zoom": min(4, max(0.25, $0 / 100))]) }
+        }
+        StyleRow("Reload") {
+            NumberBox(caption: "s", value: style.number("web_refresh") ?? 0, title: "Reload every this many seconds. 0 never reloads.") { value in
+                apply(value > 0 ? ["web_refresh": value] : ["reset_style": ["web_refresh"]])
+            }
+        }
+    }
+}
+
+/// Show an object only when conditions are met, like ProPresenter's Visibility section. Every change sends the whole
+/// rule with the visibility option of the edit commands; turning it off sends an empty list of conditions.
+struct VisibilityControls: View {
+    let object: SlideObject
+    /// The other objects on the slide or layout, for conditions about their text.
+    let siblings: [SlideObject]
+    let apply: (JSONRecord) -> Void
+    @ObservedObject private var inputs = VideoInputs.shared
+
+    private var rule: ObjectVisibility? { object.visibility }
+    private var hasOtherObject: Bool { siblings.contains { $0.id != object.id } }
+
+    var body: some View {
+        StyleRow("Visibility") {
+            Toggle("Only when", isOn: Binding(get: { rule != nil }, set: { on in
+                send(on ? ObjectVisibility(conditions: [defaultCondition(.broadcast)]) : nil)
+            }))
+            #if os(macOS)
+            .toggleStyle(.checkbox)
+            #endif
+            .fixedSize()
+            if let rule {
+                Picker("Match", selection: Binding(get: { rule.match }, set: { match in
+                    var next = rule; next.match = match; send(next)
+                })) {
+                    Text("All are met").tag(ObjectVisibility.Match.all)
+                    Text("Any is met").tag(ObjectVisibility.Match.any)
+                }.labelsHidden().fixedSize().accessibilityLabel("Visibility match")
+            }
+        }
+        if let rule {
+            ForEach(rule.conditions.indices, id: \.self) { index in
+                StyleRow("") { conditionRow(rule, index) }
+            }
+            StyleRow("") {
+                Button("Add Condition") {
+                    var next = rule
+                    next.conditions.append(defaultCondition(hasOtherObject ? .objectText : .broadcast))
+                    send(next)
+                }
+                .buttonStyle(DeskControl()).disabled(rule.conditions.count >= ObjectVisibility.maximumConditions)
+            }
+        }
+    }
+
+    @ViewBuilder private func conditionRow(_ rule: ObjectVisibility, _ index: Int) -> some View {
+        let condition = rule.conditions[index]
+        Picker("Condition", selection: Binding(get: { condition.kind }, set: { kind in
+            var next = rule; next.conditions[index] = defaultCondition(kind); send(next)
+        })) {
+            ForEach(VisibilityCondition.Kind.allCases, id: \.self) { kind in
+                Text(Self.title(kind)).tag(kind).disabled(kind == .objectText && !hasOtherObject)
+            }
+        }.labelsHidden().fixedSize().accessibilityLabel("Condition type")
+        switch condition.kind {
+        case .objectText:
+            Picker("Object", selection: Binding(get: { condition.objectID ?? "" }, set: { id in
+                var next = rule; next.conditions[index].objectID = id; send(next)
+            })) {
+                ForEach(siblings.filter { $0.id != object.id }) { other in Text(other.editorName(media: [])).tag(other.id) }
+            }.labelsHidden().fixedSize().accessibilityLabel("Object to check")
+        case .videoInput:
+            Picker("Input", selection: Binding(get: { condition.inputID ?? "" }, set: { id in
+                var next = rule; next.conditions[index].inputID = id.isEmpty ? nil : id; send(next)
+            })) {
+                Text("Any camera").tag("")
+                ForEach(inputs.devices) { Text($0.name).tag($0.id) }
+            }.labelsHidden().fixedSize().accessibilityLabel("Camera to check").onAppear { inputs.refresh() }
+        case .display:
+            Picker("Display", selection: Binding(get: { condition.outputIDs?.first ?? "" }, set: { id in
+                var next = rule; next.conditions[index].outputIDs = [id]; send(next)
+            })) {
+                ForEach(ScreensSession.store.outputs) { Text($0.name).tag($0.id) }
+            }.labelsHidden().fixedSize().accessibilityLabel("Display to check")
+        default:
+            EmptyView()
+        }
+        Picker("State", selection: Binding(get: { condition.state }, set: { state in
+            var next = rule; next.conditions[index].state = state; send(next)
+        })) {
+            ForEach(condition.kind.states, id: \.self) { Text(Self.stateTitle($0)).tag($0) }
+        }.labelsHidden().fixedSize().accessibilityLabel("Condition state")
+        Button {
+            var next = rule
+            next.conditions.remove(at: index)
+            send(next.conditions.isEmpty ? nil : next)
+        } label: { Image(systemName: "minus.circle") }
+            .buttonStyle(DeskIconButton(size: 22)).deskIcon("Remove condition")
+    }
+
+    private func defaultCondition(_ kind: VisibilityCondition.Kind) -> VisibilityCondition {
+        var condition = VisibilityCondition(kind: kind, state: kind.states[0])
+        switch kind {
+        case .objectText: condition.objectID = siblings.first { $0.id != object.id && $0.elementKind == .text }?.id ?? siblings.first { $0.id != object.id }?.id
+        case .display: condition.outputIDs = ScreensSession.store.outputs.first.map { [$0.id] }
+        default: break
+        }
+        return condition
+    }
+
+    private func send(_ rule: ObjectVisibility?) {
+        apply(["visibility": rule?.record ?? ["conditions": [JSONRecord]()]])
+    }
+
+    static func title(_ kind: VisibilityCondition.Kind) -> String {
+        switch kind {
+        case .objectText: "Slide object"
+        case .broadcast: "Broadcast"
+        case .media: "Media"
+        case .videoInput: "Live video input"
+        case .display: "Display"
+        }
+    }
+
+    static func stateTitle(_ state: String) -> String {
+        switch state {
+        case "has_text": "has text"
+        case "no_text": "has no text"
+        case "is_not": "is not"
+        default: state.replacingOccurrences(of: "_", with: " ")
         }
     }
 }

@@ -75,6 +75,12 @@ struct AnnouncementChecks {
         precondition(store.outputs[0].live?.slide.id == first && store.outputs[0].live?.itemKind == .song)
         try run("show_slide", ["output_id": "main", "slide_id": "welcome-1"])
         precondition(store.outputs[0].live?.slide.id == "welcome-1")
+        for output in store.outputs {
+            try run("set_output_look", ["output_id": output.id, "follows_service": false])
+        }
+        let independent = try run("get_live_draft")
+        precondition(independent["ready"] as? Bool == true && independent["can_send_to_following"] as? Bool == false)
+        precondition(independent["following_output_ids"] as? [String] == [])
         print("Announcement designation, legacy routing, direct and following displays, composer and persistence passed.")
     }
 }

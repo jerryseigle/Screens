@@ -23,15 +23,17 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var observation: AnyCancellable?
     private weak var store: StudioStore?
 
+    static var importFields: [CommandField] {
+        [CommandField("name", "string", "Clip name."), CommandField("data", "string", "Base64-encoded audio, up to 32 MiB before encoding.")]
+    }
+
     func register(in store: StudioStore) {
         self.store = store
         store.registerNativeAsyncTool(
             name: "import_audio_clip",
             description:
                 "Load a local audio clip for this session. Accepts MP3, AAC, WAV or other system-supported audio, up to 32 MiB.",
-            inputs: CommandField.structure([
-                CommandField("name", "string", "Clip name."), CommandField("data", "string", "Base64-encoded audio.")
-            ]), outputSchema: CommandField.structure([
+            inputs: CommandField.structure(Self.importFields), outputSchema: CommandField.structure([
                 CommandField("audio_id", "string", "ID of the imported clip.")
             ])
         ) { [self] args in

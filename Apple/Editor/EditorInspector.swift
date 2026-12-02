@@ -73,26 +73,26 @@ struct EditorInspector: View {
                         if arranging {
                             Menu("Align or distribute") {
                                 ForEach(ObjectArrangement.allCases, id: \.self) { mode in
-                                    Button(mode.name) {
+                                    Button {
                                         run("arrange_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs), "mode": mode.rawValue])
-                                    }.disabled(arrangeIDs.count < mode.minimumObjects)
+                                    } label: { MenuPictureLabel(mode.name, systemImage: mode.symbol) }.disabled(arrangeIDs.count < mode.minimumObjects)
                                 }
                             }.fixedSize()
                             Menu {
-                                Button("Duplicate selection") {
+                                Button {
                                     do {
                                         let reply = try store.perform("duplicate_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
                                         let ids = reply["object_ids"] as? [String] ?? []
                                         arrangeIDs = Set(ids)
                                         selection = ids.last
                                     } catch { ServiceFiles.shared.issue = error.localizedDescription }
-                                }.disabled(arrangeIDs.isEmpty)
-                                Button("Group selection") {
+                                } label: { MenuPictureLabel("Duplicate selection", systemImage: "plus.square.on.square") }.disabled(arrangeIDs.isEmpty)
+                                Button {
                                     run("group_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
-                                }.disabled(arrangeIDs.count < 2)
-                                Button("Ungroup selection") {
+                                } label: { MenuPictureLabel("Group selection", systemImage: "square.on.square.squareshape.controlhandles") }.disabled(arrangeIDs.count < 2)
+                                Button {
                                     run("ungroup_slide_objects", ["slide_id": slide.id, "object_ids": Array(arrangeIDs)])
-                                }.disabled(!slide.objects.contains(where: { arrangeIDs.contains($0.id) && $0.groupID != nil }))
+                                } label: { MenuPictureLabel("Ungroup selection", systemImage: "square.on.square.dashed") }.disabled(!slide.objects.contains(where: { arrangeIDs.contains($0.id) && $0.groupID != nil }))
                             } label: { Image(systemName: "square.on.square.dashed") }
                             .fixedSize().deskIcon("Selection actions")
                         }
@@ -125,13 +125,15 @@ struct EditorInspector: View {
                         Button { selection = object.id; page = .format } label: { Image(systemName: "slider.horizontal.3") }
                             .buttonStyle(EditorIconButton()).deskIcon("Format object")
                         Menu {
-                            Button("Bring forward") { run("reorder_slide_object", ["object_id": object.id, "to_index": index + 1]) }
-                                .disabled(index == objects.count - 1)
-                            Button("Send backward") { run("reorder_slide_object", ["object_id": object.id, "to_index": index - 1]) }
-                                .disabled(index == 0)
+                            Button { run("reorder_slide_object", ["object_id": object.id, "to_index": index + 1]) } label: {
+                                MenuPictureLabel("Bring forward", systemImage: "square.2.layers.3d.top.filled")
+                            }.disabled(index == objects.count - 1)
+                            Button { run("reorder_slide_object", ["object_id": object.id, "to_index": index - 1]) } label: {
+                                MenuPictureLabel("Send backward", systemImage: "square.2.layers.3d.bottom.filled")
+                            }.disabled(index == 0)
                             Divider()
-                            Button("Duplicate object") { selectNew("duplicate_slide_object", ["object_id": object.id]) }
-                            Button("Delete object", role: .destructive) { run("delete_slide_object", ["object_id": object.id]) }
+                            Button { selectNew("duplicate_slide_object", ["object_id": object.id]) } label: { MenuPictureLabel("Duplicate object", systemImage: "plus.square.on.square") }
+                            Button(role: .destructive) { run("delete_slide_object", ["object_id": object.id]) } label: { MenuPictureLabel("Delete object", systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis").frame(minWidth: 24, minHeight: 24) }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.secondary).deskIcon("Object actions")
                     }
@@ -221,7 +223,7 @@ extension SlideObject {
     func editorName(media: [MediaAsset]) -> String {
         switch elementKind {
         case .text: return text.split(separator: "\n").first.map(String.init) ?? "Text"
-        case .image: return media.first { $0.id == mediaID }?.name ?? "Image"
+        case .image, .video: return media.first { $0.id == mediaID }?.name ?? elementKind.displayName
         default: return elementKind.displayName
         }
     }
@@ -318,9 +320,10 @@ struct EditorObjectFormat: View {
             if object.elementKind == .text && !editingTheme && browsingFonts {
                 fontBrowser
             }
-            if object.elementKind == .image {
-                Picker("Image", selection: Binding(get: { object.mediaID ?? "" }, set: { apply(["media_id": $0]) })) {
-                    ForEach(media) { asset in Text(asset.name).tag(asset.id) }
+            if object.elementKind.showsMedia {
+                let video = object.elementKind == .video
+                Picker(video ? "Video" : "Image", selection: Binding(get: { object.mediaID ?? "" }, set: { apply(["media_id": $0]) })) {
+                    ForEach(media.filter { $0.isMovie == video }) { asset in Text(asset.name).tag(asset.id) }
                 }.fixedSize()
             }
             geometry
@@ -330,7 +333,7 @@ struct EditorObjectFormat: View {
             }
             if !editingTheme {
                 DeskRule().padding(.vertical, 2)
-                ObjectStyleControls(object: object, apply: apply)
+                ObjectStyleControls(object: object, siblings: store.selectedSlide?.objects ?? [], apply: apply)
                 ObjectStyleClipboard(store: store, target: ["object_id": object.id], run: run)
             }
         }
@@ -378,7 +381,7 @@ struct EditorObjectFormat: View {
                 Button { setFontBrowser(["font_browser_open": !browsingFonts]) } label: { fontLabel }
                     .buttonStyle(DeskControl()).deskIcon("Choose typeface")
             }
-            Picker("Weight", selection: Binding(get: { object.weight ?? (object.typeface == .serif ? .medium : .semibold) }, set: { apply(["weight": $0.rawValue]) })) {
+            Picker("Weight", selection: Binding(get: { object.effectiveWeight }, set: { apply(["weight": $0.rawValue]) })) {
                 ForEach(SlideFontWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }.labelsHidden().fixedSize()
             number("pt", object.fontSize, "Font size") { apply(["font_size": $0]) }
@@ -422,7 +425,7 @@ struct EditorObjectFormat: View {
 
     private var paint: some View {
         HStack(spacing: 9) {
-            if object.elementKind != .image {
+            if !object.elementKind.showsSource {
                 EditorColorWell(title: "Color", hex: object.color) { apply(["color": $0]) }
             }
             number("%", (object.opacity ?? 1) * 100, "Opacity") { apply(["opacity": $0 / 100]) }

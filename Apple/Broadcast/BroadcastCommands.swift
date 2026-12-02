@@ -3,6 +3,7 @@ import Foundation
 extension BroadcastCoordinator {
     func registerBroadcastCommands(in store: StudioStore) {
         let noInput = CommandField.structure([])
+        let microphoneAccess = CommandField("microphone_access", "string", "System permission to use a microphone or mixer input for broadcast audio.", choices: BroadcastMicrophone.Access.allCases.map(\.rawValue))
         let presetFields = [
             CommandField("output_id", "string", "Configured display ID. An empty saved ID follows the operator's selection at start."),
             CommandField("resolution", "string", "Video dimensions.", choices: FeedSize.allCases.map(\.rawValue)),
@@ -96,6 +97,7 @@ extension BroadcastCoordinator {
                 CommandField("state", "string", "Encoder and network health.", choices: BroadcastState.allCases.map(\.rawValue)),
                 CommandField("configuring", "boolean", "Capture is changing state and the Record and Stream buttons are temporarily disabled."),
                 CommandField("settings_editable", "boolean", "The source, encoding and destination controls are enabled."),
+                microphoneAccess,
                 CommandField("studio_issue", "string", "The message currently shown in Broadcast Studio, including a rejected edit, or empty."),
                 CommandField("recording", "boolean", "Whether local recording is running."),
                 CommandField("streaming", "boolean", "Whether transmission is connecting, active or retrying."),
@@ -109,6 +111,15 @@ extension BroadcastCoordinator {
                 CommandField("issue", "string", "Most recent capture or network problem, or empty.")
             ]), readOnly: true
         ) { [self] _ in statusRecord }
+        store.registerNativeAsyncTool(
+            name: "request_broadcast_microphone_access",
+            description: "Ask the operator for system microphone permission before recording or streaming. This only requests permission. The operator makes the choice, and no capture starts.",
+            inputs: noInput, outputSchema: CommandField.structure([microphoneAccess])
+        ) { [self] _ in
+            let access = await BroadcastMicrophone.requestAccess()
+            objectWillChange.send()
+            return ["microphone_access": access.rawValue]
+        }
         store.registerNativeTool(name: "set_recording_share_picker", description: "Open the system share picker for the last completed recording or dismiss it. The operator chooses its recipient in the system sheet.",
                                  inputs: CommandField.structure([CommandField("open", "boolean", "Open or dismiss the system share picker.")]), outputSchema: PresentationCommands.ack) { [self] args in
             try report {

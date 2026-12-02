@@ -1,0 +1,171 @@
+import SwiftUI
+
+/// What a display is showing, for live information fills. Set by the views that draw a display.
+struct LiveInformation {
+    let outputID: String
+    /// Inside a live information fill, nested fills draw a placeholder so a slide never draws itself forever.
+    var nested = false
+
+    @MainActor static func visibilityFacts(for output: StudioOutput, broadcast: BroadcastCoordinator, inputs: VideoInputs) -> VisibilityFacts {
+        VisibilityFacts(outputID: output.id, broadcasting: broadcast.activeForObjectFills,
+                        mediaPlaying: output.visibleMedia != nil, inputConnected: inputs.isConnected)
+    }
+}
+
+extension BroadcastCoordinator {
+    var activeForObjectFills: Bool { recording || [.onAir, .warning, .retrying].contains(state) }
+}
+
+/// The same resolved source is drawn on the display and described to automation.
+private enum LiveFillSource {
+    case current(LiveCue?), next(StudioSlide?), preview(StudioOutput?), chords(String), broadcast(Bool)
+
+    @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore) {
+        let current = output?.visibleForeground ?? output?.live
+        switch kind {
+        case .currentSlide: self = .current(current)
+        case .nextSlide:
+            let id = CueHighlights(store: store, playback: PlaybackButtonSettings.shared).next
+            self = .next(store.service.items.lazy.compactMap { $0.slides.first { $0.id == id } }.first)
+        case .screenPreview:
+            self = .preview(store.outputs.first { $0.id == previewID && $0.id != output?.id })
+        case .chordChart: self = .chords(current?.slide.chords ?? "")
+        case .broadcastStatus: self = .broadcast(BroadcastCoordinator.shared.activeForObjectFills)
+        default: return nil
+        }
+    }
+
+    func record(for kind: ObjectFillKind) -> JSONRecord {
+        var record: JSONRecord = ["kind": kind.rawValue]
+        switch self {
+        case .current(let cue): record["slide_id"] = cue?.slide.id
+        case .next(let slide): record["slide_id"] = slide?.id
+        case .preview(let output): record["output_id"] = output?.id
+        case .chords(let chords): record["text"] = chords
+        case .broadcast(let active): record["active"] = active
+        }
+        return record
+    }
+}
+
+private struct LiveInformationKey: EnvironmentKey { static let defaultValue: LiveInformation? = nil }
+extension EnvironmentValues {
+    var liveInformation: LiveInformation? {
+        get { self[LiveInformationKey.self] }
+        set { self[LiveInformationKey.self] = newValue }
+    }
+}
+
+/// A shape filled with live information: the slide a display is showing, the next slide, another display,
+/// the current slide's chords, or a color that turns red while the broadcast runs. The editor shows a labeled placeholder.
+struct LiveInformationFill: View {
+    let kind: ObjectFillKind
+    let outputID: String?
+    @Environment(\.liveInformation) private var live
+    @ObservedObject private var store = ScreensSession.store
+    @ObservedObject private var broadcast = BroadcastCoordinator.shared
+
+    var body: some View {
+        if kind == .broadcastStatus {
+            (broadcast.activeForObjectFills ? Desk.live : Color(white: 0.25))
+        } else if let live, !live.nested {
+            content(for: live)
+                .environment(\.liveInformation, LiveInformation(outputID: live.outputID, nested: true))
+        } else {
+            ObjectPlaceholder(symbol: symbol, title: title)
+        }
+    }
+
+    @ViewBuilder private func content(for live: LiveInformation) -> some View {
+        let output = store.outputs.first { $0.id == live.outputID }
+        switch LiveFillSource(kind: kind, previewID: outputID, output: output, store: store) {
+        case .current(let cue):
+            if let cue {
+                SlideCanvas(slide: cue.slide, media: cue.backgroundMedia)
+                    .environment(\.slideObjectMedia, cue.objectMedia ?? [])
+                    .environment(\.mediaPlaybackID, cue.takeID)
+            } else { Color.black }
+        case .next(let slide):
+            if let slide {
+                SlideCanvas(slide: slide, media: store.media(for: slide))
+                    .environment(\.slideObjectMedia, store.service.media)
+            } else { Color.black }
+        case .preview(let target):
+            if let other = target {
+                LiveProgramView(output: other, animate: false)
+            } else { ObjectPlaceholder(symbol: symbol, title: "Choose another display") }
+        case .chords(let chords):
+            Text(chords.isEmpty ? " " : chords)
+                .font(.system(size: 200, weight: .semibold, design: .monospaced)).minimumScaleFactor(0.05)
+                .foregroundStyle(.white).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(6)
+        default:
+            Color.clear
+        }
+    }
+
+    private var symbol: String {
+        switch kind {
+        case .currentSlide: "rectangle.inset.filled"
+        case .nextSlide: "forward.frame"
+        case .screenPreview: "display"
+        case .chordChart: "music.note.list"
+        default: "dot.radiowaves.left.and.right"
+        }
+    }
+
+    private var title: String {
+        switch kind {
+        case .currentSlide: "Current slide"
+        case .nextSlide: "Next slide"
+        case .screenPreview: "Screen preview: " + (store.outputs.first { $0.id == outputID }?.name ?? "choose a display")
+        case .chordChart: "Chord chart"
+        default: "Broadcast status"
+        }
+    }
+}
+
+extension LiveInformation {
+    @MainActor static func register(in store: StudioStore) {
+        let fill = CommandField.structure([
+            CommandField("kind", "string", "Live information source.", choices: ObjectFillKind.allCases.filter(\.isLiveInformation).map(\.rawValue)),
+            CommandField("slide_id", "string", "Current or next source slide, if available.", required: false),
+            CommandField("output_id", "string", "Resolved display for a screen preview, if available.", required: false),
+            CommandField("text", "string", "Current chord chart.", required: false),
+            CommandField("active", "boolean", "Whether a recording or stream is active.", required: false)
+        ])
+        let object = CommandField.structure([
+            PresentationCommands.objectID, PresentationCommands.slideID,
+            CommandField("layer", "string", "Effective output layer.", choices: ["slide", "announcement"]),
+            CommandField("passes_visibility", "boolean", "The object's Hidden switch and visibility conditions allow it to draw. Opacity, animation and objects drawn above it can still affect its appearance."),
+            CommandField("object", schema: PresentationCommands.textSchema),
+            CommandField("live_fill", schema: fill, required: false)
+        ])
+        let result = CommandField.structure([PresentationCommands.outputID, CommandField("objects", "array", "Effective slide and announcement objects in drawing order.", items: object)])
+        store.registerNativeTool(name: "get_output_objects",
+                                 description: "Inspect objects on a display's current slide and announcement after its Look and theme are applied. Read which objects pass their visibility rules and what their live information fills resolve to. Use get_output_state for other layers. Reading this does not start playback, a camera or a web page.",
+                                 inputs: CommandField.structure([PresentationCommands.outputID]), outputSchema: result, readOnly: true) { [weak store] args in
+            guard let store, let output = store.outputs.first(where: { $0.id == args["output_id"] as? String }) else {
+                throw StudioError("Choose an output from list_outputs.")
+            }
+            let facts = visibilityFacts(for: output, broadcast: .shared, inputs: .shared)
+            var records: [JSONRecord] = []
+            for (layer, cue) in [("slide", output.visibleForeground), ("announcement", output.channels?.announcement)] {
+                guard let slide = cue?.slide else { continue }
+                for object in slide.objects.sorted(by: { $0.z < $1.z }) {
+                    var entry: JSONRecord = ["object_id": object.id, "slide_id": slide.id, "layer": layer,
+                                             "object": try StudioJSON.dictionary(object),
+                                             "passes_visibility": object.passesVisibility(on: slide, facts: facts)]
+                    let kind = object.styling.choice("fill_style", ObjectFillKind.none)
+                    if object.elementKind != .web, object.elementKind != .line, !object.isOpenPath,
+                       !(object.elementKind == .text && object.styling.flag("lines_only")),
+                       let source = LiveFillSource(kind: kind, previewID: object.styling.text("fill_output_id"), output: output, store: store) {
+                        entry["live_fill"] = source.record(for: kind)
+                    }
+                    records.append(entry)
+                }
+            }
+            return ["output_id": output.id, "objects": records]
+        }
+    }
+}

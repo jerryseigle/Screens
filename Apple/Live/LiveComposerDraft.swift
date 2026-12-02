@@ -2,12 +2,14 @@ import Foundation
 
 /// Content the operator is preparing. Preparing a draft never changes a live output.
 struct LiveComposerDraft {
+    let id = UUID()
     let channel: LiveChannel
     var text = ""
     var slideID = ""
     var mediaID = ""
     var photoID = ""
     var audioID = ""
+    var audioImportIssue: String?
     var volume = 1.0
     var showAllSlides = false
 

@@ -63,7 +63,7 @@ def main():
         available = set(after)
         for catalog in paths.additional_catalog:
             available.update(read_catalog(catalog))
-        literal = re.compile(r'\b(?:perform|performAsync|run|execute)\s*\(\s*"([a-z][a-z0-9_]+)"')
+        literal = re.compile(r'(?:\b(?:perform|performAsync|run|execute)|\.command)\s*\(\s*"([a-z][a-z0-9_]+)"')
         used = set()
         for source in sorted(paths.native_sources.rglob("*.swift")):
             contents = source.read_text()

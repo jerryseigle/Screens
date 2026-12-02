@@ -34,15 +34,26 @@ enum SlideTypeface: String, Codable, CaseIterable {
 }
 
 enum SlideElementKind: String, Codable, CaseIterable {
-    case text, rectangle, ellipse, image
+    case text, rectangle, ellipse, image, video
     case triangle, rightTriangle = "right_triangle", rhombus, polygon, star, arrow, doubleArrow = "double_arrow", line
+    /// A camera or capture card, like ProPresenter's Video Input.
+    case videoInput = "video_input"
+    /// A web page, like ProPresenter's Web fill.
+    case web
+    /// A shape drawn point by point with the pen tool.
+    case path
 
-    /// Kinds drawn as a filled outline. Text and images draw their contents instead.
-    var isShape: Bool { self != .text && self != .image }
+    /// Kinds drawn as a filled outline. Text, images and videos draw their contents instead.
+    var isShape: Bool { ![.text, .image, .video, .videoInput, .web].contains(self) }
+    /// Kinds whose box shows content from outside the slide: a photo, video, camera or web page.
+    var showsSource: Bool { [.image, .video, .videoInput, .web].contains(self) }
+    /// Photos and videos show a media library asset in their box.
+    var showsMedia: Bool { self == .image || self == .video }
     var displayName: String {
         switch self {
         case .rightTriangle: "Right triangle"
         case .doubleArrow: "Double arrow"
+        case .videoInput: "Live video"
         default: rawValue.capitalized
         }
     }
@@ -83,8 +94,16 @@ struct SlideObject: Identifiable, Codable, Equatable {
     var groupID: String?
     var themeDecoration: Bool?
     var style: ObjectStyle?
+    /// The points of a shape drawn with the pen tool.
+    var pathPoints: [PathPoint]?
+    /// Show the object only when these conditions are met.
+    var visibility: ObjectVisibility?
 
     var elementKind: SlideElementKind { kind ?? .text }
+    /// Library media the object shows: its own photo or video, and a media fill.
+    var referencedMediaIDs: [String] {
+        [mediaID, style?.text("fill_media_id")].compactMap { $0 }.filter { !$0.isEmpty }
+    }
     var boxWidth: Double { width ?? (elementKind == .text ? 0.93 : 0.30) }
     var boxHeight: Double { height ?? 0.28 }
 
@@ -95,6 +114,8 @@ struct SlideObject: Identifiable, Codable, Equatable {
         case fontFamily = "font_family"
         case groupID = "group_id"
         case fontSize = "font_size"
+        case pathPoints = "path_points"
+        case visibility
     }
 }
 
@@ -132,6 +153,8 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     var transitionOverrides: CueTransitionOverrides?
     var announcementMode: AnnouncementMode?
     var loopsSlides = false
+    /// Guide lines placed in the slide editor, shown on every slide of this presentation.
+    var guides: [PlacedGuide]?
 
     var playsAsAnnouncement: Bool { announcementMode == .include }
 
@@ -159,6 +182,7 @@ extension ServiceItem {
         loopsSlides = try fields.decodeIfPresent(Bool.self, forKey: .loopsSlides) ?? false
         transitionOverrides = try fields.decodeIfPresent(CueTransitionOverrides.self, forKey: .transitionOverrides)
         announcementMode = try fields.decodeIfPresent(AnnouncementMode.self, forKey: .announcementMode)
+        guides = try fields.decodeIfPresent([PlacedGuide].self, forKey: .guides)
         var previousTheme: SlideTheme?
         for index in slides.indices {
             let theme = slides[index].theme
@@ -361,6 +385,7 @@ extension ServicePlan {
             try claim(item.id)
             try StudioValidation.name(item.title, "Presentation title")
             try StudioValidation.name(item.section, "Service section")
+            try PlacedGuide.validate(item.guides ?? [])
             try item.transitionOverrides?.validate()
             for slide in item.slides {
                 try claim(slide.id)
@@ -374,8 +399,17 @@ extension ServicePlan {
                 for object in slide.objects {
                     try claim(object.id)
                     try StudioValidation.object(object)
-                    if object.elementKind == .image && !mediaIDs.contains(object.mediaID ?? "") {
-                        throw StudioError("The slide contains an image that is missing from the service media.")
+                    if let fill = object.style?.text("fill_media_id"), !fill.isEmpty, !media.contains(where: { $0.id == fill }) {
+                        throw StudioError("The slide contains a media fill that is missing from the service media.")
+                    }
+                    if object.elementKind.showsMedia {
+                        guard let asset = media.first(where: { $0.id == object.mediaID }) else {
+                            throw StudioError("The slide contains an image or video that is missing from the service media.")
+                        }
+                        // Older services may hold an image object that shows a video, so only video objects are checked.
+                        if object.elementKind == .video && !asset.isMovie {
+                            throw StudioError("A video object must show a video from the media library.")
+                        }
                     }
                 }
             }
@@ -404,6 +438,12 @@ enum StudioValidation {
         guard (0.01...2).contains(object.boxWidth), (0.01...2).contains(object.boxHeight),
               (-180...180).contains(object.angle ?? 0), (0...1).contains(object.opacity ?? 1) else {
             throw StudioError("Check the object dimensions, rotation and opacity.")
+        }
+        try object.visibility?.validate()
+        if object.elementKind == .path {
+            try PathPoint.validate(object.pathPoints ?? [])
+        } else if object.pathPoints != nil {
+            throw StudioError("Only a path object has points.")
         }
         try object.style?.validate()
     }

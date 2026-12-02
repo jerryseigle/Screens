@@ -3,6 +3,7 @@ import SwiftUI
 /// All slides use a 1920 × 1080 design space, including thumbnails and audience output.
 struct SlideCanvas: View {
     let slide: StudioSlide
+    @Environment(\.visibilityFacts) private var visibilityFacts
     var media: MediaAsset? = nil
     var backgroundOnly = false
     var showTransparency = false
@@ -43,7 +44,7 @@ struct SlideCanvas: View {
                             if let gridLyric {
                                 SlideObjectArtwork(object: gridLyric, size: frame.size, fitsLyricPreview: true)
                             } else {
-                                ForEach(slide.objects.filter { $0.hidden != true }.sorted { $0.z < $1.z }) { object in
+                                ForEach(slide.objects.filter { $0.passesVisibility(on: slide, facts: visibilityFacts) }.sorted { $0.z < $1.z }) { object in
                                     ProjectedObject(object: object, size: frame.size, animate: animate)
                                 }
                             }
@@ -66,19 +67,13 @@ private struct ProjectedObject: View {
     @State private var exited = false
     @Environment(\.captureEntranceTime) private var captureTime
 
-    private var style: ObjectStyle { object.styling }
-    private var delay: Double { style.number("build_delay") ?? 0 }
-    private var exitAnimation: TextAnimation { style.choice("exit_animation", TextAnimation.none) }
-    private var exitDuration: Double { style.number("exit_duration") ?? 0.5 }
-    /// Seconds after the slide appears when the exit begins, if the object leaves on its own.
-    private var exitStart: Double? { style.number("exit_after").map { delay + (object.animation == .none ? 0 : object.duration) + $0 } }
-    private var hasEntrance: Bool { object.animation != .none || delay > 0 }
+    private var hasEntrance: Bool { object.animation != .none || object.entranceDelay > 0 }
 
     var body: some View {
         let entrance: Double = {
             if let time = captureTime {
                 guard hasEntrance else { return 1 }
-                let elapsed = time - delay
+                let elapsed = time - object.entranceDelay
                 guard elapsed >= 0 else { return 0 }
                 guard object.animation != .none, object.duration > 0 else { return 1 }
                 return 1 - pow(1 - min(1, elapsed / object.duration), 2)
@@ -87,33 +82,37 @@ private struct ProjectedObject: View {
         }()
         let exit: Double = {
             if let time = captureTime {
-                guard let start = exitStart, time >= start else { return 0 }
-                guard exitAnimation != .none, exitDuration > 0 else { return 1 }
-                return pow(min(1, (time - start) / exitDuration), 2)
+                guard let start = object.exitStart, time >= start else { return 0 }
+                guard object.exitAnimation != .none, object.exitDuration > 0 else { return 1 }
+                return pow(min(1, (time - start) / object.exitDuration), 2)
             }
             return animate && exited ? 1 : 0
         }()
         SlideObjectArtwork(object: object, size: size)
             .rotationEffect(.degrees(object.angle ?? 0))
-            .scaleEffect((object.animation == .zoom ? 0.78 + 0.22 * entrance : 1) * (exitAnimation == .zoom ? 1 - 0.22 * exit : 1))
+            .scaleEffect((object.animation == .zoom ? 0.78 + 0.22 * entrance : 1) * (object.exitAnimation == .zoom ? 1 - 0.22 * exit : 1))
             .opacity(entrance * (1 - exit) * (object.opacity ?? 1))
-            .offset(x: (object.animation == .slide ? -size.width * 0.09 * (1 - entrance) : 0) + (exitAnimation == .slide ? size.width * 0.09 * exit : 0),
-                    y: (object.animation == .rise ? size.height * 0.055 * (1 - entrance) : 0) - (exitAnimation == .rise ? size.height * 0.055 * exit : 0))
+            .offset(x: (object.animation == .slide ? -size.width * 0.09 * (1 - entrance) : 0) + (object.exitAnimation == .slide ? size.width * 0.09 * exit : 0),
+                    y: (object.animation == .rise ? size.height * 0.055 * (1 - entrance) : 0) - (object.exitAnimation == .rise ? size.height * 0.055 * exit : 0))
             .position(x: size.width * object.x, y: size.height * object.y)
             .task(id: animate) {
                 guard animate, captureTime == nil else { return }
                 if hasEntrance {
                     if object.animation == .none {
-                        try? await Task.sleep(for: .seconds(delay))
+                        try? await Task.sleep(for: .seconds(object.entranceDelay))
+                        guard !Task.isCancelled else { return }
                         visible = true
                     } else {
-                        withAnimation(.easeOut(duration: object.duration).delay(delay)) { visible = true }
+                        withAnimation(.easeOut(duration: object.duration).delay(object.entranceDelay)) { visible = true }
                     }
                 }
-                guard let start = exitStart else { return }
-                try? await Task.sleep(for: .seconds(start))
+                guard let start = object.exitStart else { return }
+                // A delayed cut has already waited for its entrance. Other entrances use
+                // SwiftUI's animation delay and schedule the exit from the start of the slide.
+                let elapsed = object.animation == .none ? object.entranceDelay : 0
+                try? await Task.sleep(for: .seconds(start - elapsed))
                 guard !Task.isCancelled else { return }
-                withAnimation(exitAnimation == .none ? nil : .easeIn(duration: exitDuration)) { exited = true }
+                withAnimation(object.exitAnimation == .none ? nil : .easeIn(duration: object.exitDuration)) { exited = true }
             }
     }
 }
@@ -209,5 +208,14 @@ struct ThemeBackdrop: View {
         case .aurora, .gathering, .ink: values = ["#0B1529", "#344866"]
         }
         return values.map { Color(slideHex: $0) }
+    }
+}
+
+private struct VisibilityFactsKey: EnvironmentKey { static let defaultValue: VisibilityFacts? = nil }
+extension EnvironmentValues {
+    /// Set by the views that draw a display, so slides can check visibility conditions.
+    var visibilityFacts: VisibilityFacts? {
+        get { self[VisibilityFactsKey.self] }
+        set { self[VisibilityFactsKey.self] = newValue }
     }
 }

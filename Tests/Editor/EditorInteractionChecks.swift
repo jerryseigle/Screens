@@ -9,6 +9,7 @@ struct EditorInteractionChecks {
         DeskNavigation.shared.register(in: store)
         let editor = EditorWorkspaceState()
         editor.register(in: store)
+        PenTool().register(in: store)
         let media = MediaBrowserState()
         let suite = "Screens.EditorInteractionChecks." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -43,7 +44,7 @@ struct EditorInteractionChecks {
 
         let catalog = try await request("tools/list")["tools"] as! [JSONRecord]
         let names = Set(catalog.compactMap { $0["name"] as? String })
-        precondition(names.isSuperset(of: ["get_slide_editor", "set_slide_editor", "preview_slide_animations",
+        precondition(names.isSuperset(of: ["get_slide_editor", "set_slide_editor", "preview_slide_animations", "get_object_format",
                                            "get_media_browser", "set_media_browser_search", "reset_thumbnail_size"]))
         let originalOutputs = store.outputs
         let slideID = try await call("add_slide", ["item_id": "amazing-grace", "label": "Parity"])["slide_id"] as! String
@@ -55,6 +56,26 @@ struct EditorInteractionChecks {
                                                        "arguments": ["object_id": "missing", "inspector": "Stage notes"]])
         precondition(invalid["isError"] as? Bool == true && editor.selection(in: store).page == .format)
         let text = try await call("insert_slide_object", ["slide_id": slideID, "kind": "text"])["object_id"] as! String
+        let textFormat = try await call("get_object_format", ["object_id": text])
+        let inspected = textFormat["object"] as! JSONRecord
+        let style = inspected["style"] as! JSONRecord
+        precondition(inspected["weight"] as? String == "semibold" && inspected["opacity"] as? Double == 1)
+        precondition(style["fill_style"] as? String == "none" && style["vertical_alignment"] as? String == "middle")
+        precondition(style["text_shadow_enabled"] == nil && style["shadow_opacity"] as? Double == 0.5)
+        let unset = Set(textFormat["unset_style"] as! [String])
+        precondition(unset.union(style.keys) == ObjectStyleOptions.names && unset.isDisjoint(with: style.keys))
+        let layout = try await call("create_presentation_theme", ["name": "Format audit"])["theme_id"] as! String
+        let line = try await call("add_theme_element", ["theme_id": layout, "kind": "line", "color": "#AB1234"])["element_id"] as! String
+        let themeTarget: JSONRecord = ["theme_id": layout, "element_id": line]
+        let lineRead = try await call("get_object_format", themeTarget)
+        let lineFormat = (lineRead["object"] as! JSONRecord)["style"] as! JSONRecord
+        precondition(lineFormat["stroke_width"] as? Double == 6 && lineFormat["stroke_color"] as? String == "#AB1234")
+        _ = try await call("edit_theme_element", ["theme_id": layout, "element_id": line, "stroke_width": 2.5])
+        let changed = try await call("get_object_format", themeTarget)
+        precondition((changed["style_overrides"] as! [String]).contains("stroke_width"))
+        precondition(((changed["object"] as! JSONRecord)["style"] as! JSONRecord)["stroke_width"] as? Double == 2.5)
+        try await verifyAllStyleOptions(slideTarget: ["object_id": text], themeTarget: themeTarget, call: call)
+        try await verifyEditorActions(slideID: slideID, sourceID: text, themeID: layout, elementID: line, call: call)
         _ = try await call("set_slide_editor", ["slide_id": slideID, "object_id": text, "font_query": "Helvetica"])
         let fonts = try await call("get_slide_editor")
         precondition(fonts["font_query"] as? String == "Helvetica" && fonts["font_browser_open"] as? Bool == true)
@@ -73,6 +94,16 @@ struct EditorInteractionChecks {
         try await Task.sleep(for: .milliseconds(700))
         let finished = try await call("get_slide_editor")
         precondition(finished["previewing"] as? Bool == false && store.outputs == originalOutputs)
+        _ = try await call("edit_slide_object", ["object_id": id, "animation": "none", "build_delay": 0.2,
+                                                "exit_after": 0.3, "exit_animation": "fade", "exit_duration": 0.2])
+        let preview = try await call("preview_slide_animations", ["slide_id": slideID])
+        precondition(abs((preview["preview_duration"] as! Double) - 0.9) < 0.0001)
+        try await Task.sleep(for: .milliseconds(650))
+        let pending = try await call("get_slide_editor")
+        precondition(pending["previewing"] as? Bool == true)
+        try await Task.sleep(for: .milliseconds(350))
+        let ended = try await call("get_slide_editor")
+        precondition(ended["previewing"] as? Bool == false && store.outputs == originalOutputs)
 
         let filtered = try await call("set_media_browser_search", ["query": "aurora"])
         let entries = filtered["entries"] as! [JSONRecord]
@@ -138,5 +169,84 @@ struct EditorInteractionChecks {
         let recoveredTransition = try await call("get_transition_view")
         precondition(recoveredTransition["issue"] == nil)
         print("Passed MCP editor, media search, grid sizing, live and next cues, and Broadcast Studio feedback checks.")
+    }
+
+    @MainActor static func verifyEditorActions(slideID: String, sourceID: String, themeID: String, elementID: String,
+                                              call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        _ = try await call("edit_slide_object", ["object_id": sourceID, "text": "Duplicate me", "locked": true])
+        let copy = try await call("duplicate_slide_object", ["object_id": sourceID])["object_id"] as! String
+        let copyFormat = try await call("get_object_format", ["object_id": copy])["object"] as! JSONRecord
+        precondition(copy != sourceID && copyFormat["text"] as? String == "Duplicate me")
+        precondition((copyFormat["style"] as! JSONRecord)["locked"] as? Bool == true)
+        let unlocked = try await call("unlock_all_editor_objects", ["slide_id": slideID])
+        precondition(unlocked["unlocked"] as? Int == 2)
+        for id in [sourceID, copy] {
+            let format = try await call("get_object_format", ["object_id": id])["object"] as! JSONRecord
+            precondition((format["style"] as! JSONRecord)["locked"] as? Bool == false)
+        }
+
+        let guide = try await call("add_canvas_guide", ["theme_id": themeID, "orientation": "vertical", "position": 200])["guide_id"] as! String
+        _ = try await call("move_canvas_guide", ["theme_id": themeID, "guide_id": guide, "position": 405.5])
+        let guides = try await call("list_canvas_guides", ["theme_id": themeID])["guides"] as! [JSONRecord]
+        precondition(guides.first { $0["id"] as? String == guide }?["position"] as? Double == 405.5)
+        for mode in ["preview", "layout"] {
+            _ = try await call("set_theme_editor_mode", ["mode": mode])
+            let read = try await call("list_presentation_themes", [:])
+            precondition(read["editor_mode"] as? String == mode)
+        }
+        let before = try await call("get_presentation_theme", ["theme_id": themeID])["elements"] as! [JSONRecord]
+        _ = try await call("remove_theme_element", ["theme_id": themeID, "element_id": elementID])
+        let after = try await call("get_presentation_theme", ["theme_id": themeID])["elements"] as! [JSONRecord]
+        precondition(after.count == before.count - 1 && !after.contains { $0["id"] as? String == elementID })
+
+        _ = try await call("set_pen_tool", ["active": true])
+        for position in [0.1, 0.2, 0.3] {
+            _ = try await call("add_pen_point", ["x": position, "y": position])
+        }
+        _ = try await call("remove_last_pen_point", [:])
+        let drawing = try await call("get_pen_tool", [:])
+        precondition(drawing["slide_id"] as? String == slideID)
+        precondition((drawing["points"] as! [JSONRecord]).compactMap { $0["x"] as? Double } == [0.1, 0.2])
+        let path = try await call("finish_pen_path", ["closed": false])["object_id"] as! String
+        _ = try await call("set_path_point_editing", ["object_id": path])
+        let editing = try await call("get_pen_tool", [:])
+        precondition(editing["editing_object_id"] as? String == path)
+        _ = try await call("set_path_point_editing", ["object_id": ""])
+        let done = try await call("get_pen_tool", [:])
+        precondition(done["editing_object_id"] == nil)
+    }
+
+    @MainActor static func verifyAllStyleOptions(slideTarget: JSONRecord, themeTarget: JSONRecord,
+                                                call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        let asset = try await call("import_media", ["name": "Format sample", "mime_type": "image/png", "data": pixel])
+        var edits: JSONRecord = [:]
+        for option in ObjectStyleOptions.all {
+            switch option.kind {
+            case .number(let range, let whole):
+                let midpoint = (range.lowerBound + range.upperBound) / 2
+                edits[option.name] = whole ? midpoint.rounded() : midpoint
+            case .flag: edits[option.name] = true
+            case .choice(let choices): edits[option.name] = choices.last!
+            case .color: edits[option.name] = "#123456"
+            case .text:
+                switch option.name {
+                case "web_url": edits[option.name] = "https://example.com"
+                case "fill_media_id": edits[option.name] = asset["media_id"]
+                case "fill_output_id": edits[option.name] = "main"
+                default: edits[option.name] = "sample"
+                }
+            }
+        }
+        for (command, target) in [("edit_slide_object", slideTarget), ("edit_theme_element", themeTarget)] {
+            _ = try await call(command, target.merging(edits) { _, value in value })
+            let result = try await call("get_object_format", target)
+            let style = (result["object"] as! JSONRecord)["style"] as! JSONRecord
+            precondition((result["style_overrides"] as! [String]) == edits.keys.sorted())
+            precondition(NSDictionary(dictionary: style).isEqual(to: edits))
+            _ = try await call(command, target.merging(["reset_style": ["all"]]) { _, value in value })
+            let reset = try await call("get_object_format", target)
+            precondition((reset["style_overrides"] as! [String]).isEmpty)
+        }
     }
 }

@@ -6,6 +6,8 @@ final class OperatorRemoval: ObservableObject {
     enum Kind: String, CaseIterable {
         case presentation, display
         case themeLayout = "theme_layout", themeGallery = "theme_gallery"
+        /// A photo or video in the service's media library.
+        case media
     }
     struct Request {
         let kind: Kind
@@ -15,6 +17,8 @@ final class OperatorRemoval: ObservableObject {
         let form: FormLocation?
         /// Layouts that go with a theme gallery.
         var layoutIDs: Set<String> = []
+        /// Where media being removed is still used.
+        var mediaUses = MediaUses()
         var layoutCount: Int { layoutIDs.count }
     }
 
@@ -23,26 +27,34 @@ final class OperatorRemoval: ObservableObject {
 
     func register(in store: StudioStore) {
         let kind = CommandField("kind", "string", "Thing being removed.", choices: Kind.allCases.map(\.rawValue))
-        let id = CommandField("target_id", "string", "Presentation, display, theme layout or theme gallery ID.")
+        let id = CommandField("target_id", "string", "Presentation, display, theme layout, theme gallery or media library ID.")
         let form = CommandField("form", "string", "Optional form to close after removal.", required: false, choices: FormLocation.allCases.map(\.rawValue))
         let result = CommandField.structure([
             CommandField("open", "boolean", "A removal confirmation is open."),
             CommandField("kind", schema: kind.schema, required: false), CommandField("target_id", schema: id.schema, required: false), form,
             CommandField("title", "string", "Name shown in the confirmation.", required: false),
             CommandField("layout_count", "integer", "Layouts in the theme gallery being deleted.", required: false),
+            CommandField("media_uses", "integer", "Places in the service that still use the media being removed. Confirming takes it out of them.", required: false),
+            CommandField("media_usage", schema: MediaUses.schema, required: false),
+            CommandField("question", "string", "Question shown to the operator.", required: false),
+            CommandField("confirm_label", "string", "Title of the confirmation button.", required: false),
             CommandField("message", "string", "Warning shown in the confirmation.", required: false)
         ])
         func state() -> JSONRecord {
             guard let pending else { return ["open": false] }
             var value: JSONRecord = ["open": true, "kind": pending.kind.rawValue, "target_id": pending.id, "title": pending.title,
-                                     "message": pending.message]
+                                     "message": pending.message, "question": pending.question, "confirm_label": pending.confirmation]
             if let form = pending.form { value["form"] = form.rawValue }
             if pending.kind == .themeGallery { value["layout_count"] = pending.layoutCount }
+            if pending.kind == .media {
+                value["media_uses"] = pending.mediaUses.total
+                value["media_usage"] = pending.mediaUses.record
+            }
             return value
         }
-        store.registerNativeTool(name: "get_operator_removal", description: "Read the open confirmation for removing a presentation, display, theme layout or theme gallery.",
+        store.registerNativeTool(name: "get_operator_removal", description: "Read the open confirmation for removing a presentation, display, theme layout, theme gallery or media library item.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
-        store.registerNativeTool(name: "request_operator_removal", description: "Show a confirmation for deleting a presentation, removing a display, or deleting a theme layout or a theme gallery with its layouts. Nothing is deleted until it is confirmed.",
+        store.registerNativeTool(name: "request_operator_removal", description: "Show a confirmation for deleting a presentation, removing a display, deleting a theme layout or a theme gallery with its layouts, or removing a photo or video from the media library. Nothing is deleted until it is confirmed.",
                                  inputs: CommandField.structure([kind, id, form]), outputSchema: result) { [weak store, self] args in
             guard let store, let kind = Kind(rawValue: args["kind"] as? String ?? ""), let id = args["target_id"] as? String else {
                 throw StudioError("Choose what to remove.")
@@ -50,7 +62,12 @@ final class OperatorRemoval: ObservableObject {
             guard pending == nil else { throw StudioError("Finish the current removal confirmation first.") }
             let title: String
             var layoutIDs: Set<String> = []
+            var mediaUses = MediaUses()
             switch kind {
+            case .media:
+                guard let asset = store.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose a photo or video in the media library.") }
+                title = asset.name
+                mediaUses = store.service.uses(ofMedia: id)
             case .presentation:
                 guard let item = store.service.items.first(where: { $0.id == id }) else { throw StudioError("Choose an existing presentation.") }
                 title = item.title
@@ -73,7 +90,7 @@ final class OperatorRemoval: ObservableObject {
             if let form, OperatorFormDrafts.shared.drafts[form]?.target["item_id"] as? String != id {
                 throw StudioError("The form does not edit this presentation.")
             }
-            pending = Request(kind: kind, id: id, title: title, serviceID: store.service.id, form: form, layoutIDs: layoutIDs)
+            pending = Request(kind: kind, id: id, title: title, serviceID: store.service.id, form: form, layoutIDs: layoutIDs, mediaUses: mediaUses)
             return state()
         }
         store.registerNativeTool(name: "resolve_operator_removal", description: "Confirm or cancel the visible removal. Supply its target ID to protect against changes by another operator.",
@@ -92,6 +109,13 @@ final class OperatorRemoval: ObservableObject {
                     }
                 case .display:
                     try store.perform("remove_output", ["output_id": pending.id])
+                case .media:
+                    self.pending = nil
+                    guard store.service.id == pending.serviceID,
+                          Set(store.service.uses(ofMedia: pending.id).locations) == Set(pending.mediaUses.locations) else {
+                        throw StudioError("The service or the slides using this media changed. Review its uses and request removal again.")
+                    }
+                    try store.perform("remove_media", ["media_id": pending.id, "clear_uses": true])
                 case .themeLayout, .themeGallery:
                     // The dialog has already left the screen, so a refused deletion must not bring it back.
                     self.pending = nil
@@ -121,6 +145,7 @@ extension OperatorRemoval.Request {
         case .presentation: "Remove this item and its slides?"
         case .themeLayout: "Delete “\(title)”?"
         case .themeGallery: layoutCount == 0 ? "Delete “\(title)”?" : "Delete “\(title)” and its \(layoutsPhrase)?"
+        case .media: "Remove “\(title)” from the media library?"
         }
     }
 
@@ -132,6 +157,9 @@ extension OperatorRemoval.Request {
         case .themeGallery:
             layoutCount == 0 ? "This gallery is empty."
                 : "This gallery has \(layoutsPhrase). Deleting it deletes " + (layoutCount == 1 ? "that layout" : "all of them") + " too. Are you sure?"
+        case .media:
+            mediaUses.total == 0 ? "No slides use it. You can import it again later."
+                : "It is still used by " + mediaUses.summary + ". Removing it takes it out of them as well."
         }
     }
 
@@ -140,6 +168,7 @@ extension OperatorRemoval.Request {
         case .display, .presentation: "Remove " + title
         case .themeLayout: "Delete Layout"
         case .themeGallery: layoutCount == 0 ? "Delete Gallery" : "Delete Gallery and " + layoutsPhrase.capitalized
+        case .media: "Remove from Library"
         }
     }
 }

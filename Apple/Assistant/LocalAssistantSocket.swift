@@ -144,8 +144,9 @@ final class LocalAssistantSocket {
     private nonisolated static func serve(_ fd: Int32, reply: (Data) -> (bytes: Data?, close: Bool)) {
         var chunk = [UInt8](repeating: 0, count: 8192)
         var line = Data()
-        // Allows a full-size 12 MiB photo after Base64 and JSON encoding.
-        let maxRequestBytes = 32 * 1024 * 1024
+        // A full-size video must fit even when its Base64 slashes are escaped by the client's JSON encoder.
+        let encodedMovieBytes = (MediaAsset.maximumMovieBytes + 2) / 3 * 4
+        let maxRequestBytes = 2 * encodedMovieBytes + 1024 * 1024
         while true {
             let received = recv(fd, &chunk, chunk.count, 0)
             if received < 0 && errno == EINTR { continue }
@@ -154,7 +155,7 @@ final class LocalAssistantSocket {
             while !bytes.isEmpty {
                 let end = bytes.firstIndex(of: 10) ?? bytes.endIndex
                 guard line.count + end - bytes.startIndex <= maxRequestBytes else {
-                    let rejection = #"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"This request exceeds 32 MiB. Reconnect and import individual media files or open the service document in Screens."}}"#
+                    let rejection = #"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"This request is too large. Reconnect and import one media file at a time, or open the service document in Screens."}}"#
                     _ = writeLine(Data(rejection.utf8), to: fd)
                     return
                 }
@@ -163,7 +164,7 @@ final class LocalAssistantSocket {
                 let result = reply(line)
                 if let response = result.bytes, !writeLine(response, to: fd) { return }
                 if result.close { return }
-                line.removeAll(keepingCapacity: true)
+                line.removeAll(keepingCapacity: line.count <= chunk.count)
                 bytes = bytes[(end + 1)...]
             }
         }

@@ -20,9 +20,10 @@ struct SidebarDropChecks {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let session = folder.appendingPathComponent("session.json")
+        let exchange = folder.appendingPathComponent("exchange", isDirectory: true)
         let store = StudioStore(storageURL: session)
         DeskNavigation.shared.register(in: store)
-        ServiceFiles.shared.registerCommands(in: store)
+        ServiceFiles.shared.registerCommands(in: store, exchangeDirectory: exchange)
         LyricImportDraft.shared.register(in: store)
         EditorWorkspaceState.shared.register(in: store)
         ScriptureLibrary.registerCommands(in: store, databaseURL: URL(fileURLWithPath: "Apple/Integrations/Scripture/WorldEnglishBible.sqlite"))
@@ -56,6 +57,44 @@ struct SidebarDropChecks {
         try store.perform("cancel_file_operation", exporting)
         let saveStatus = try store.perform("get_file_operation", exporting)
         precondition(saveStatus["status"] as? String == "cancelled")
+        let exportArgs = ["file_name": "Sunday.screens"]
+        let saved = try await store.performAsync("save_service_to_exchange", exportArgs)
+        let exportedFile = exchange.appendingPathComponent("Sunday.screens")
+        let savedData = try Data(contentsOf: exportedFile)
+        precondition(saved["path"] as? String == exportedFile.path && savedData == bytes)
+        let savedState = try store.perform("get_file_operation", ["operation_id": saved["operation_id"]!])
+        precondition(savedState["status"] as? String == "completed" && savedState["file_name"] as? String == "Sunday.screens")
+        do {
+            try await store.performAsync("save_service_to_exchange", exportArgs)
+            preconditionFailure("A named export must require consent to replace an existing file.")
+        } catch is StudioError {}
+        try await store.performAsync("save_service_to_exchange", ["file_name": "Sunday.screens", "replace_existing": true])
+        try FileManager.default.createSymbolicLink(at: exchange.appendingPathComponent("outside.screens"), withDestinationURL: planURL)
+        try FileManager.default.linkItem(at: planURL, to: exchange.appendingPathComponent("hardlink.screens"))
+        let listing = try await store.performAsync("list_service_exchange_files")
+        precondition(listing["files"] as? [String] == ["Sunday.screens"])
+        for name in ["../guest.screens", "outside.screens", "hardlink.screens"] {
+            do {
+                try await store.performAsync("review_service_from_exchange", ["file_name": name])
+                preconditionFailure("An exchange review must stay inside its app-owned folder.")
+            } catch is StudioError {}
+            do {
+                try await store.performAsync("save_service_to_exchange", ["file_name": name, "replace_existing": true])
+                preconditionFailure("A direct export must never overwrite another destination.")
+            } catch is StudioError {}
+        }
+        let reopening = try await store.performAsync("review_service_from_exchange", exportArgs)
+        let reopened = try store.perform("get_file_operation", reopening)
+        precondition(reopened["status"] as? String == "review" && ServiceFiles.shared.pending == store.service)
+        try store.perform("resolve_service_file", ["operation_id": reopening["operation_id"]!, "accept": true])
+        precondition(store.service == incoming && store.outputs == onAir)
+
+        try store.perform("set_service_sidebar", ["tab": "library", "scope": "presentations"])
+        let browserState = try store.perform("get_service_browser")
+        let rows = browserState["rows"] as! [JSONRecord]
+        precondition(rows.contains { $0["kind"] as? String == "song" && $0["source_service_id"] as? String == incoming.id })
+        precondition([browserState["next_service_id"], browserState["previous_service_id"]].contains { $0 as? String == original.id })
+        try store.perform("set_service_sidebar", ["tab": "service"])
 
         incoming.title = "Changed by the guest"
         let replacement = try await SidebarFiles.resolve(provider(.screensService, try JSONEncoder().encode(incoming)))
@@ -88,9 +127,12 @@ struct SidebarDropChecks {
         try store.perform("set_scripture_browser", ["mode": "words", "query": "shepherd", "section": "Message", "action": "search"])
         let bible = try store.perform("get_scripture_browser")
         precondition((bible["matches"] as? [JSONRecord])?.count == 25 && bible["has_more"] as? Bool == true)
+        precondition(bible["page_size"] as? Int == 25 && bible["next_offset"] as? Int == 25 && bible["previous_offset"] == nil)
         precondition(bible["can_add"] as? Bool == false && bible["can_search"] as? Bool == true)
         precondition((bible["sections"] as? [String])?.contains("Word") == true)
         try store.perform("set_scripture_browser", ["action": "search", "offset": 25])
+        let secondPage = try store.perform("get_scripture_browser")
+        precondition(secondPage["previous_offset"] as? Int == 0)
         try store.perform("set_scripture_browser", ["action": "preview", "reference": "John 3:16"])
         let passage = try store.perform("get_scripture_browser")
         precondition(passage["reference"] as? String == "John 3:16" && ScriptureBrowser.shared.state.preview.count == 1)
@@ -155,7 +197,7 @@ struct SidebarDropChecks {
         if CommandLine.arguments.count > 1 {
             let big = StudioStore(storageURL: nil)
             let files = ServiceFiles()
-            files.registerCommands(in: big)
+            files.registerCommands(in: big, exchangeDirectory: exchange)
             let movie = URL(fileURLWithPath: CommandLine.arguments[1])
             let choice = try big.perform("choose_media_files")
             await files.picked(.success([movie]), store: big)
@@ -170,7 +212,12 @@ struct SidebarDropChecks {
             let review = try big.perform("get_file_operation", reopen)
             precondition(review["status"] as? String == "review")
             try big.perform("resolve_service_file", ["operation_id": reopen["operation_id"]!, "accept": true])
+            let direct = ["file_name": "Large service.screens"]
+            try await big.performAsync("save_service_to_exchange", direct)
+            let directReview = try await big.performAsync("review_service_from_exchange", direct)
+            precondition(files.pending == big.service)
+            try big.perform("resolve_service_file", ["operation_id": directReview["operation_id"]!, "accept": false])
         }
-        print("Verified external service and UTF-16 lyric drops, replacement review, saved plans, live isolation, internal presentation drops, media placement and mixed-file rejection.")
+        print("Verified native and direct service file round trips, safe file destinations, sidebar state, Scripture paging, lyric credits, media placement, slide drops and live isolation.")
     }
 }

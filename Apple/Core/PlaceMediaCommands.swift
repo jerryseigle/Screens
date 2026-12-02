@@ -10,20 +10,20 @@ extension PresentationCommands {
     ]
 
     static let placementCommands: [CommandDefinition] = [
-        CommandDefinition("place_media", "Assign media to a draft slide, insert or append new media slides, insert an image object, or import into the library. A batch is one undoable edit.", [
-            CommandField("target", "string", "Destination.", choices: ["background", "image_object", "append", "library"]),
+        CommandDefinition("place_media", "Assign media to a draft slide, insert or append new media slides, insert an image or video object, or import into the library. A batch is one undoable edit.", [
+            CommandField("target", "string", "Destination.", choices: ["background", "image_object", "video_object", "append", "library"]),
             CommandField("item_id", "string", "Presentation for new slides.", required: false),
             CommandField("before_slide_id", "string", "With target append, insert before this slide in the presentation. Omit to add at the end.", required: false),
             CommandField("slide_id", "string", "Slide to update.", required: false),
             CommandField("assets", "array", "Ordered media references or files. Supply one for a background or image object.", items: CommandField.structure(placementFields))
         ], result: CommandField.structure([
             CommandField("slide_ids", "array", "Affected slide IDs.", items: ["type":"string"]),
-            CommandField("object_id", "string", "New editable image object when target is image_object.", required: false),
+            CommandField("object_id", "string", "New editable object when target is image_object or video_object.", required: false),
             CommandField("media_ids", "array", "Library media IDs in input order. Built-in themes have no media ID.", required: false, items: ["type":"string"])
         ]), draftEdit: true) { state, args in
             let target = args.string("target")
             guard let records = args.raw["assets"] as? [JSONRecord], !records.isEmpty, records.count <= 100,
-                  !["background", "image_object"].contains(target) || records.count == 1 else { throw StudioError("Choose one asset for an existing slide, or create new slides for several assets.") }
+                  !["background", "image_object", "video_object"].contains(target) || records.count == 1 else { throw StudioError("Choose one asset for an existing slide, or create new slides for several assets.") }
             var ids: [String] = []
             var mediaIDs: [String] = []
             var result: JSONRecord = [:]
@@ -40,11 +40,12 @@ extension PresentationCommands {
             for record in records {
                 let placement = try state.session.service.resolvePlacement(record)
                 if let mediaID = placement.mediaID { mediaIDs.append(mediaID) }
-                if target == "image_object" {
-                    guard let id = placement.mediaID, state.session.service.media.contains(where: { $0.id == id && $0.mimeType.hasPrefix("image/") }),
-                          let insert = PresentationCommands.named["insert_slide_object"] else { throw StudioError("Choose an image to place on the slide.") }
+                if target == "image_object" || target == "video_object" {
+                    let video = target == "video_object"
+                    guard let id = placement.mediaID, state.session.service.media.contains(where: { $0.id == id && $0.isMovie == video }),
+                          let insert = PresentationCommands.named["insert_slide_object"] else { throw StudioError(video ? "Choose a video to place on the slide." : "Choose an image to place on the slide.") }
                     let slideID = args.string("slide_id")
-                    result = try insert.handle(&state, insert.validate(["slide_id": slideID, "kind": "image", "media_id": id]))
+                    result = try insert.handle(&state, insert.validate(["slide_id": slideID, "kind": video ? "video" : "image", "media_id": id]))
                     ids.append(slideID)
                 } else if let parent {
                     let slide = StudioSlide(label: placement.name, theme: placement.theme ?? .ink, objects: [], backgroundMediaID: placement.mediaID)

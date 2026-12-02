@@ -14,6 +14,7 @@ import AppKit
         let defaults = UserDefaults(suiteName: "screens-broadcast-check-" + UUID().uuidString)!
         let coordinator = BroadcastCoordinator(defaults: defaults, recordingDirectory: directory)
         coordinator.register(in: store)
+        DeskNavigation.shared.register(in: store)
         let catalog = Dictionary(uniqueKeysWithValues: store.tools.map { ($0["name"] as! String, $0) })
         func checked(_ name: String, _ arguments: JSONRecord = [:]) async throws -> JSONRecord {
             let schema = catalog[name]!["outputSchema"] as! JSONRecord
@@ -30,12 +31,31 @@ import AppKit
             fatalError("An unsupported frame rate passed command validation.")
         } catch is StudioError {}
         _ = try await checked("get_broadcast_settings")
-        _ = try await checked("get_broadcast_status")
+        let idle = try await checked("get_broadcast_status")
+        precondition(idle["microphone_access"] as? String == BroadcastMicrophone.access.rawValue)
+        precondition(catalog["request_broadcast_microphone_access"] != nil)
+        if BroadcastMicrophone.access != .notDetermined {
+            let permission = try await checked("request_broadcast_microphone_access")
+            precondition(permission["microphone_access"] as? String == idle["microphone_access"] as? String)
+        }
         let toneURL = directory.appendingPathComponent("silent-test-driver.wav")
         let audioBytes = try Data(contentsOf: toneURL).base64EncodedString()
         let imported = try await checked("import_audio_clip", ["name": "Offline tone", "data": audioBytes])
         let audioClips = try await checked("list_audio_clips")["clips"] as? [[String: String]]
         precondition(audioClips?.contains { $0["id"] == imported["audio_id"] as? String } == true)
+        _ = try await checked("open_live_controls", ["channel": "audio", "output_id": "main"])
+        do {
+            _ = try await checked("import_live_audio_clip", ["name": "Unreadable clip", "data": "invalid!"])
+            fatalError("Invalid audio was accepted.")
+        } catch is StudioError {}
+        let failed = try await checked("get_live_draft")
+        precondition((failed["audio_import_issue"] as? String)?.isEmpty == false)
+        let audioDraft = try await checked("import_live_audio_clip", ["name": "Offline tone", "data": audioBytes])
+        precondition(audioDraft["audio_id"] as? String == imported["audio_id"] as? String)
+        precondition(audioDraft["audio_import_issue"] as? String == "" && audioDraft["can_send_to_following"] as? Bool == true)
+        precondition(Set(audioDraft["following_output_ids"] as! [String]) == Set(store.outputs.filter { $0.displayLook.followsService }.map(\.id)))
+        precondition((audioDraft["available_items"] as! [[String: String]]).contains { $0["id"] == imported["audio_id"] as? String })
+        precondition(store.outputs.allSatisfy { !$0.isActive(.audio) })
         let slides = store.service.items.flatMap(\.slides)
         let source = slides.first(where: { !$0.text.isEmpty && $0.theme != .aurora })!
         try verifyClearControls(store, slideID: source.id, audioID: imported["audio_id"] as! String)

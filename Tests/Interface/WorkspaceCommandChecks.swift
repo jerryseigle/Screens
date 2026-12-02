@@ -18,6 +18,8 @@ struct WorkspaceCommandChecks {
         let broadcast = BroadcastCoordinator(defaults: defaults)
         broadcast.register(in: store)
         EditorCanvasOptions.shared.register(in: store)
+        PenTool.shared.register(in: store)
+        ThemeSelection.shared.register(in: store)
         let catalog = Dictionary(uniqueKeysWithValues: store.tools.map { ($0["name"] as! String, $0) })
         @discardableResult
         func checked(_ name: String, _ args: JSONRecord = [:]) throws -> JSONRecord {
@@ -76,9 +78,54 @@ struct WorkspaceCommandChecks {
         expectError("drag_editor_object", ["slide_id": draggedSlide.id, "theme_id": dragLayout.id, "object_id": draggedObject.id, "dx": 0, "dy": 0])
         expectError("set_editor_canvas", ["grid_size": 2])
         let guideSettings = try checked("set_editor_canvas", ["show_guides": true, "center_guides": false, "edge_guides": true, "snap": false])
+        let guideOptions = EditorCanvasOptions.shared.guideOptions()
         precondition(guideSettings["center_guides"] as? Bool == false && guideSettings["edge_guides"] as? Bool == true
-                     && EditorCanvasOptions.shared.guideOptions() == CanvasGuideOptions(centers: false, edges: true))
+                     && !guideOptions.centers && guideOptions.edges && guideOptions.spacing == EditorCanvasOptions.shared.spacingGuides)
         try checked("set_editor_canvas", ["center_guides": true])
+
+        // Placed guides, the pen tool and the stacking order go through the shared commands.
+        let guideItem = store.selectedItem!.id
+        let placedGuide = try checked("add_canvas_guide", ["item_id": guideItem, "orientation": "vertical", "position": 400])["guide_id"] as! String
+        let listedGuides = try checked("list_canvas_guides", ["item_id": guideItem])["guides"] as? [JSONRecord]
+        precondition(listedGuides?.count == 1)
+        expectError("add_canvas_guide", ["item_id": guideItem, "orientation": "horizontal", "position": 1200])
+        try checked("remove_canvas_guide", ["item_id": guideItem, "guide_id": placedGuide])
+        try checked("set_pen_tool", ["active": true])
+        try checked("add_pen_point", ["x": 0.1, "y": 0.1])
+        try checked("add_pen_point", ["x": 0.3, "y": 0.1, "out_x": 0.35, "out_y": 0.2])
+        try checked("add_pen_point", ["x": 0.2, "y": 0.3])
+        let drawnPath = try checked("finish_pen_path", ["closed": true])["object_id"] as! String
+        precondition(store.selectedSlide!.objects.first { $0.id == drawnPath }?.pathPoints?.count == 3)
+        try checked("arrange_editor_object", ["slide_id": draggedSlide.id, "object_id": drawnPath, "order": "back"])
+        precondition(store.selectedSlide!.objects.min { $0.z < $1.z }?.id == drawnPath)
+        try checked("delete_slide_object", ["object_id": drawnPath])
+
+        // Media still in use is kept unless its uses are cleared too.
+        let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        let pixelID = try checked("import_media", ["name": "Pixel", "mime_type": "image/png", "data": pixel])["media_id"] as! String
+        let pictured = try checked("insert_slide_object", ["slide_id": draggedSlide.id, "kind": "image", "media_id": pixelID])["object_id"] as! String
+        let pixelUses = try checked("get_media_uses", ["media_id": pixelID])
+        precondition(pixelUses["objects"] as? Int == 1)
+        expectError("remove_media", ["media_id": pixelID])
+        try checked("remove_media", ["media_id": pixelID, "clear_uses": true])
+        precondition(!store.service.media.contains { $0.id == pixelID } && !store.selectedSlide!.objects.contains { $0.id == pictured })
+
+        // The theme inspector, group selection, and arrangement all refer to the active layout.
+        let arranged = store.presentationThemes.first { $0.elements.count >= 2 }!
+        let pair = Array(arranged.elements.prefix(2).map(\.id))
+        let chosen = try checked("set_theme_editor_selection", ["theme_id": arranged.id, "element_ids": pair, "primary_element_id": pair[1]])
+        precondition((chosen["element_ids"] as? [String])?.count == 2 && store.selectedThemeElement?.id == pair[1])
+        try checked("arrange_theme_elements", ["theme_id": arranged.id, "element_ids": pair, "mode": "align_left"])
+        let lefts = store.selectedPresentationTheme!.elements.prefix(2).map { $0.x - $0.boxWidth / 2 }
+        precondition(abs(lefts[0] - lefts[1]) < 1e-9)
+        try checked("undo")
+        precondition(store.selectedPresentationTheme == arranged)
+        let cleared = try checked("set_theme_editor_selection", ["theme_id": arranged.id, "element_ids": [String]()])
+        precondition(cleared["primary_element_id"] == nil && store.selectedThemeElement == nil)
+        let otherLayoutID = store.presentationThemes.first { $0.id != arranged.id }!.id
+        try checked("select_presentation_theme", ["theme_id": otherLayoutID])
+        let otherSelection = try checked("get_theme_editor_selection")
+        precondition(otherSelection["theme_id"] as? String == otherLayoutID && otherSelection["element_ids"] as? [String] == [])
 
         // A handle resize keeps the opposite side, on slides and layouts, and reports the guides it reached.
         let box = try checked("insert_slide_object", ["slide_id": draggedSlide.id, "kind": "rectangle", "x": 0.3, "y": 0.4, "width": 0.2, "height": 0.2])["object_id"] as! String
@@ -130,7 +177,17 @@ struct WorkspaceCommandChecks {
         precondition(galleries["theme_browser_gallery_id"] == nil)
         let editor = try checked("open_workspace_view", ["view": "themes"])
         precondition(editor["theme_browser_open"] as? Bool == false && store.editedThemeGalleryID == PresentationThemeGallery.defaultID)
-        precondition(editor["visible_panels"] as? [String] == ["slides", "displays"] && editor["theme_browser_status"] == nil)
+        // The Display panel steps aside in the editors unless the operator keeps it.
+        let keepsDisplays = DeskNavigation.shared.editorDisplaysVisible
+        precondition(editor["visible_panels"] as? [String] == (keepsDisplays ? ["slides", "displays"] : ["slides"]) && editor["theme_browser_status"] == nil)
+        let withDisplays = try checked("set_editor_display_panel", ["visible": true])
+        precondition(withDisplays["visible_panels"] as? [String] == ["slides", "displays"] && withDisplays["editor_display_panel_visible"] as? Bool == true)
+        try checked("set_editor_display_panel", ["visible": keepsDisplays])
+        currentLayout = .compact
+        let phoneDisplays = try checked("set_editor_display_panel", ["visible": true])
+        precondition(phoneDisplays["visible_panels"] as? [String] == ["displays"] && phoneDisplays["top_bar_visible"] as? Bool == false)
+        let phoneEditor = try checked("set_editor_display_panel", ["visible": false])
+        precondition(phoneEditor["visible_panels"] as? [String] == ["slides"] && phoneEditor["top_bar_visible"] as? Bool == true)
         currentLayout = nil
         try checked("show_theme_browser", ["visible": false, "scope": "slide"])
         let initialTarget = store.selectedOutput?.id
@@ -268,7 +325,58 @@ struct WorkspaceCommandChecks {
         try checked("press_playback_button")
         precondition(store.selectedOutput?.live?.slide.id == "vision-2" && store.servicePlaybackSlideID == "vision-1")
         expectDestination(try checked("set_playback_scope", ["scope": "service"]), "service", "No Following Displays", [])
+        try checkCanvasPointEditing()
         print("Operator form, removal, panel, live draft, transition, broadcast, picker and playback destination checks passed.")
+    }
+
+    @MainActor private static func checkCanvasPointEditing() throws {
+        let store = StudioStore(storageURL: nil)
+        DeskNavigation.shared.register(in: store, currentLayout: { .wide })
+        EditorWorkspaceState.shared.register(in: store)
+        EditorCanvasOptions.shared.register(in: store)
+        PenTool.shared.register(in: store)
+        ThemeSelection.shared.register(in: store)
+        let slideID = store.selectedSlide!.id
+        let added = try store.perform("insert_slide_object", ["slide_id": slideID, "kind": "path",
+            "path_points": [["x": 0.2, "y": 0.2], ["x": 0.5, "y": 0.6], ["x": 0.8, "y": 0.1]]])
+        let pathID = added["object_id"] as! String
+        let target: JSONRecord = ["slide_id": slideID, "object_id": pathID, "index": 1]
+        func edit(_ action: String, _ args: JSONRecord = [:]) throws -> JSONRecord {
+            var values = target.merging(args) { _, new in new }
+            values["action"] = action
+            let result = try store.perform("edit_path_point", values)
+            let tool = store.tools.first { $0["name"] as? String == "edit_path_point" }!
+            try CommandValidation.validate(result, schema: tool["outputSchema"] as! JSONRecord, key: "edit_path_point")
+            return result
+        }
+        func object() -> SlideObject { store.selectedSlide!.objects.first { $0.id == pathID }! }
+        let original = object()
+        let preview = try edit("make_curve", ["preview_only": true])
+        precondition(object() == original)
+        let saved = try edit("make_curve")
+        precondition(NSDictionary(dictionary: saved).isEqual(to: preview) && object().pathPoints![1].isCurve)
+        _ = try edit("move_outgoing", ["dx": 0.05, "dy": 0.02])
+        let point = object().pathPoints![1]
+        precondition(abs(point.x * 2 - point.outX! - point.inX!) < 1e-8 && abs(point.y * 2 - point.outY! - point.inY!) < 1e-8)
+        _ = try edit("insert_after")
+        precondition(object().pathPoints!.count == 4)
+        try store.perform("undo")
+        precondition(object().pathPoints!.count == 3)
+        _ = try edit("make_corner")
+        precondition((try? edit("move_incoming", ["dx": 0, "dy": 0.01])) == nil)
+        let bounds: JSONRecord = ["slide_id": slideID, "x": 0, "y": 0, "width": 1920, "height": 1080]
+        let hit = try store.perform("select_editor_region", bounds)
+        let selected = try store.perform("get_slide_editor")
+        precondition((hit["object_ids"] as! [String]).contains(pathID) && (selected["object_ids"] as! [String]).contains(pathID))
+        try store.perform("edit_slide_object", ["object_id": pathID, "locked": true, "hidden": true])
+        precondition((try? edit("delete")) == nil)
+        let hidden = try store.perform("select_editor_region", bounds)
+        precondition(!(hidden["object_ids"] as! [String]).contains(pathID))
+        let before = try store.perform("get_editor_canvas")
+        let grid = before["show_grid"] as! Bool
+        let invalid = try? store.perform("set_editor_canvas", ["show_grid": !grid, "zoom": 50, "zoom_step": "in"])
+        let after = try store.perform("get_editor_canvas")
+        precondition(invalid == nil && after["show_grid"] as? Bool == grid)
     }
 
     /// A captured theme reuses its source object's ID, but replaces the words with a short slot label.

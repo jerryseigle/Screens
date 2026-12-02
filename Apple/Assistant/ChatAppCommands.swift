@@ -34,13 +34,24 @@ final class ChatAppSettings: ObservableObject {
         let name = CommandField("name", "string", "Chosen chat app, or empty until one is selected.")
         #if os(macOS)
         let bundleID = CommandField("bundle_id", "string", "Bundle identifier of the installed chat app.", required: false)
+        let appPath = CommandField("app_path", "string", "Absolute path to an installed Mac application. Identifies the exact copy if several have the same bundle ID.", required: false)
         let arrangement = CommandField("arrange", "boolean", "Place the operator and chat windows side by side when macOS permits it.")
-        let result = CommandField.structure([name, bundleID, arrangement,
+        let result = CommandField.structure([name, bundleID, appPath, arrangement,
                                              CommandField("local_control", "boolean", "Whether the operator enabled local assistant access.")])
-        store.registerNativeTool(name: "set_chat_app", description: "Choose a registered Mac app by bundle identifier, or change how the chosen app opens.",
-                                 inputs: CommandField.structure([bundleID, CommandField("arrange", schema: arrangement.schema, required: false)]),
+        store.registerNativeTool(name: "list_chat_apps", description: "Find installed Mac applications that Ask AI can launch. Searches the Applications folders and includes the current choice. For an app elsewhere, pass its absolute app_path to set_chat_app.",
+                                 inputs: CommandField.structure([CommandField("query", "string", "Optional part of the app name or bundle ID.", required: false)]),
+                                 outputSchema: CommandField.structure([CommandField("apps", "array", "Matching installed applications.",
+                                    items: CommandField.structure([name, bundleID, CommandField("app_path", schema: appPath.schema)]))]),
+                                 readOnly: true) { [self] args in
+            ["apps": installedApps(matching: args["query"] as? String ?? "")]
+        }
+        store.registerNativeTool(name: "set_chat_app", description: "Choose the app launched by Ask AI using either its bundle identifier or its exact app_path, or change how the chosen app opens. list_chat_apps returns choices.",
+                                 inputs: CommandField.structure([bundleID, appPath, CommandField("arrange", schema: arrangement.schema, required: false)]),
                                  outputSchema: result) { [self] args in
-            if let id = args["bundle_id"] as? String {
+            if let path = args["app_path"] as? String {
+                guard args["bundle_id"] == nil, path.hasPrefix("/") else { throw StudioError("Supply either an absolute app_path or a bundle_id.") }
+                try choose(URL(fileURLWithPath: path, isDirectory: true))
+            } else if let id = args["bundle_id"] as? String {
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
                     throw StudioError("No installed application has that bundle identifier.")
                 }
@@ -131,7 +142,10 @@ final class ChatAppSettings: ObservableObject {
     private func state() -> JSONRecord {
         #if os(macOS)
         var result: JSONRecord = ["name": name, "arrange": arrange, "local_control": AssistantBridge.shared.isEnabled]
-        if !app.isEmpty { result["bundle_id"] = Bundle(url: URL(fileURLWithPath: app))?.bundleIdentifier }
+        if !app.isEmpty {
+            result["app_path"] = app
+            result["bundle_id"] = Bundle(url: URL(fileURLWithPath: app))?.bundleIdentifier
+        }
         return result
         #else
         return ["name": name]
@@ -139,6 +153,27 @@ final class ChatAppSettings: ObservableObject {
     }
 
     #if os(macOS)
+    private func installedApps(matching query: String) -> [JSONRecord] {
+        let manager = FileManager.default
+        var urls = Set<URL>()
+        if !app.isEmpty { urls.insert(URL(fileURLWithPath: app).standardizedFileURL) }
+        for root in manager.urls(for: .applicationDirectory, in: .allDomainsMask) {
+            guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: nil,
+                                                   options: [.skipsPackageDescendants, .skipsHiddenFiles]) else { continue }
+            for case let url as URL in entries where url.pathExtension.lowercased() == "app" {
+                urls.insert(url.standardizedFileURL)
+            }
+        }
+        return urls.sorted { $0.path < $1.path }.compactMap { url in
+            guard let bundle = Bundle(url: url), bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL" else { return nil }
+            let name = url.deletingPathExtension().lastPathComponent
+            guard query.isEmpty || name.localizedCaseInsensitiveContains(query) || bundle.bundleIdentifier?.localizedCaseInsensitiveContains(query) == true else { return nil }
+            var row: JSONRecord = ["name": name, "app_path": url.path]
+            row["bundle_id"] = bundle.bundleIdentifier
+            return row
+        }
+    }
+
     private func choose(_ url: URL) throws {
         guard let bundle = Bundle(url: url), bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL" else {
             throw StudioError("Choose an installed application.")

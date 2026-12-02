@@ -5,15 +5,31 @@ import SwiftUI
 struct ThemeEditorWorkspace: View {
     @ObservedObject var store: StudioStore
     let done: () -> Void
+    /// The operator window shows the bar in the live strip's place and the content in the center.
+    var part = EditorPart.whole
     @ObservedObject private var canvas = EditorCanvasOptions.shared
+    @ObservedObject private var themeSelection = ThemeSelection.shared
 
     private var gallery: PresentationThemeGallery? {
         store.presentationThemeGalleries.first { $0.id == store.editedThemeGalleryID }
     }
 
     var body: some View {
+        if part == .bar { bar } else { content }
+    }
+
+    /// The layout being edited, its add tools, the live pill, and Undo, Redo and Done.
+    private var bar: some View {
+        EditorBar(store: store, title: "Theme Editor",
+                  subtitle: [gallery?.name, store.selectedPresentationTheme?.name].compactMap { $0 }.joined(separator: " · "),
+                  run: run, doneIdentifier: "finish-theme-editor", done: done) {
+            if let theme = store.selectedPresentationTheme { addTools(theme) }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
-            header
+            if part == .whole { bar.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10) }
             if let gallery {
                 GeometryReader { area in
                     let layouts = store.presentationThemes(in: gallery.id)
@@ -46,21 +62,6 @@ struct ThemeEditorWorkspace: View {
         .accessibilityIdentifier("theme-editor")
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            DeskSymbolTile(symbol: "swatchpalette", size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Theme Editor").font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2).lineLimit(1)
-                Text([gallery?.name, store.selectedPresentationTheme?.name].compactMap { $0 }.joined(separator: " · "))
-                    .font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 3)
-            Button(action: done) { Text("Done") }
-                .buttonStyle(DeskControl(primary: true))
-                .accessibilityIdentifier("finish-theme-editor")
-        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
-    }
-
     // MARK: Layouts and objects
 
     private func rail(_ gallery: PresentationThemeGallery, layouts: [PresentationTheme], theme: PresentationTheme?) -> some View {
@@ -68,8 +69,8 @@ struct ThemeEditorWorkspace: View {
             HStack(spacing: 2) {
                 Menu {
                     ForEach(store.presentationThemeGalleries) { choice in
-                        Button { run("open_theme_gallery", ["gallery_id": choice.id]) } label: {
-                            if choice.id == gallery.id { Label(choice.name, systemImage: "checkmark") } else { Text(choice.name) }
+                        MenuCheckChoice(title: choice.name, checked: choice.id == gallery.id) {
+                            run("open_theme_gallery", ["gallery_id": choice.id])
                         }
                     }
                     Divider()
@@ -197,7 +198,6 @@ struct ThemeEditorWorkspace: View {
     private func canvasColumn(_ gallery: PresentationThemeGallery, theme: PresentationTheme?) -> some View {
         if let theme {
             VStack(spacing: 8) {
-                addBar(theme)
                 Group {
                     if store.themeEditorPreview {
                         GeometryReader { space in
@@ -225,9 +225,9 @@ struct ThemeEditorWorkspace: View {
         }
     }
 
-    /// The tools that add an object float above the canvas they act on.
-    private func addBar(_ theme: PresentationTheme) -> some View {
-        HStack(spacing: 4) {
+    /// The tools that add an object to the layout. They sit in the editor bar.
+    private func addTools(_ theme: PresentationTheme) -> some View {
+        HStack(spacing: 2) {
             Button { run("add_theme_element", ["theme_id": theme.id, "kind": "text"]) } label: {
                 Label("Text", systemImage: "textformat").padding(.horizontal, 9).frame(height: 28)
             }
@@ -235,30 +235,48 @@ struct ThemeEditorWorkspace: View {
             Menu {
                 ForEach(ShapeChoice.allCases) { shape in
                     Button { run("add_theme_element", shape.fields.merging(["theme_id": theme.id]) { _, id in id }) } label: {
-                        Label(shape.title, systemImage: shape.symbol)
+                        MenuPictureLabel(shape.title, picture: MenuPicture.shape(shape))
                     }
                 }
             } label: { Label("Shape", systemImage: "square.on.circle") }
             Menu {
                 ForEach(availableImages(theme)) { image in
-                    Button(image.name) { run("add_theme_element", ["theme_id": theme.id, "kind": "image", "media_id": image.id]) }
+                    Button { run("add_theme_element", ["theme_id": theme.id, "kind": "image", "media_id": image.id]) } label: {
+                        MenuPictureLabel(image.name, picture: MenuPicture.media(image))
+                    }
                 }
             } label: { Label("Image", systemImage: "photo") }
                 .disabled(availableImages(theme).isEmpty)
                 .help(availableImages(theme).isEmpty ? "Add a photo to the Media bin to place it in a layout" : "Add an image")
+            Menu {
+                ForEach(availableVideos(theme)) { video in
+                    Button { run("add_theme_element", ["theme_id": theme.id, "kind": "video", "media_id": video.id]) } label: {
+                        MenuPictureLabel(video.name, picture: MenuPicture.media(video))
+                    }
+                }
+            } label: { Label("Video", systemImage: "film") }
+                .disabled(availableVideos(theme).isEmpty)
+                .help(availableVideos(theme).isEmpty ? "Add a video to the Media bin to place it in a layout" : "Add a video")
+            LiveVideoMenu { input in run("add_theme_element", ["theme_id": theme.id, "kind": "video_input", "video_input_id": input]) }
+            PenToolButton(run: run)
+            Button { run("add_theme_element", ["theme_id": theme.id, "kind": "web"]) } label: {
+                Label("Web", systemImage: "globe").padding(.horizontal, 9).frame(height: 28)
+            }.accessibilityLabel("Add web page")
         }
         .buttonStyle(DeskRowButton(radius: 14)).menuStyle(.borderlessButton).fixedSize()
         .tint(Desk.primary)
         .font(Desk.font(size: 12, weight: .semibold))
-        .padding(.horizontal, 8).frame(minHeight: 38)
-        .deskGlass(in: Capsule())
+        .padding(.horizontal, 6)
         .disabled(store.themeEditorPreview)
     }
 
     private func artboard(_ theme: PresentationTheme) -> some View {
         StudioArtboard(slide: theme.editorSlide, media: nil, target: ["theme_id": theme.id], selection: Binding(get: { store.selectedThemeElement?.id }, set: {
             if let id = $0 { select(theme.id, element: id) }
-        }), animationPreview: nil, edit: {}, run: run)
+        }), animationPreview: nil, edit: {}, run: run,
+                       multiSelection: Binding(get: { themeSelection.elements(in: theme) }, set: {
+            run("set_theme_editor_selection", ["theme_id": theme.id, "element_ids": $0.sorted()])
+        }))
     }
 
     /// The selected object's place on a 1920 × 1080 canvas, and the switch between layout and preview.
@@ -360,9 +378,10 @@ struct ThemeEditorWorkspace: View {
     @ViewBuilder private func objectSections(_ theme: PresentationTheme, _ element: SlideObject) -> some View {
         let change: (JSONRecord) -> Void = { edit(theme, element, $0) }
         section("Shape") {
-            if element.elementKind == .image {
-                Picker("Image", selection: Binding(get: { element.mediaID ?? "" }, set: { change(["media_id": $0]) })) {
-                    ForEach(availableImages(theme)) { asset in Text(asset.name).tag(asset.id) }
+            if element.elementKind.showsMedia {
+                let video = element.elementKind == .video
+                Picker(video ? "Video" : "Image", selection: Binding(get: { element.mediaID ?? "" }, set: { change(["media_id": $0]) })) {
+                    ForEach(video ? availableVideos(theme) : availableImages(theme)) { asset in Text(asset.name).tag(asset.id) }
                 }.labelsHidden()
             }
             row("Position") {
@@ -387,7 +406,12 @@ struct ThemeEditorWorkspace: View {
                 Toggle("Visible", isOn: Binding(get: { element.hidden != true }, set: { change(["hidden": !$0]) }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
-            ObjectStyleControls(object: element, sections: [.shape], showsHeadings: false, apply: change)
+            ObjectStyleControls(object: element, sections: [.shape], showsHeadings: false, siblings: theme.elements, apply: change)
+        }
+        if element.elementKind.showsSource {
+            section(element.elementKind == .videoInput ? "Live video" : element.elementKind == .web ? "Web page" : "Media") {
+                ObjectStyleControls(object: element, sections: [.media], showsHeadings: false, apply: change)
+            }
         }
         if element.elementKind == .text {
             DeskRule()
@@ -408,7 +432,7 @@ struct ThemeEditorWorkspace: View {
                     }.deskIcon("Choose typeface")
                 }
                 row("Weight") {
-                    Picker("Weight", selection: Binding(get: { element.weight ?? (element.typeface == .serif ? .medium : .semibold) },
+                    Picker("Weight", selection: Binding(get: { element.effectiveWeight },
                                                         set: { change(["weight": $0.rawValue]) })) {
                         ForEach(SlideFontWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }.labelsHidden()
@@ -453,13 +477,17 @@ struct ThemeEditorWorkspace: View {
                 Button("None") { run("update_presentation_theme", ["theme_id": theme.id, "media_action": ""]) }
                 Section("Built-in designs") {
                     ForEach(SlideTheme.allCases, id: \.self) { design in
-                        Button(design.rawValue.capitalized) { run("update_presentation_theme", ["theme_id": theme.id, "media_action": "theme:" + design.rawValue]) }
+                        Button { run("update_presentation_theme", ["theme_id": theme.id, "media_action": "theme:" + design.rawValue]) } label: {
+                            MenuPictureLabel(design.rawValue.capitalized, picture: MenuPicture.design(design))
+                        }
                     }
                 }
                 if !store.service.media.isEmpty {
                     Section("Media library") {
                         ForEach(store.service.media) { asset in
-                            Button(asset.name) { run("update_presentation_theme", ["theme_id": theme.id, "media_action": asset.id]) }
+                            Button { run("update_presentation_theme", ["theme_id": theme.id, "media_action": asset.id]) } label: {
+                                MenuPictureLabel(asset.name, picture: MenuPicture.media(asset))
+                            }
                         }
                     }
                 }
@@ -475,6 +503,10 @@ struct ThemeEditorWorkspace: View {
             Divider()
             Toggle("Line Up Centers", isOn: canvasSetting("center_guides", canvas.centerGuides)).disabled(!canvas.showsGuides)
             Toggle("Line Up Edges", isOn: canvasSetting("edge_guides", canvas.edgeGuides)).disabled(!canvas.showsGuides)
+            Toggle("Show Equal Spacing", isOn: canvasSetting("spacing_guides", canvas.spacingGuides)).disabled(!canvas.showsGuides)
+            Toggle("Show Matching Sizes", isOn: canvasSetting("size_guides", canvas.sizeGuides)).disabled(!canvas.showsGuides)
+            Divider()
+            Toggle("Show Theme Guides", isOn: canvasSetting("show_theme_guides", canvas.showsThemeGuides))
         } label: {
             Image(systemName: "plus.viewfinder")
         }
@@ -554,6 +586,11 @@ struct ThemeEditorWorkspace: View {
     private func availableImages(_ theme: PresentationTheme) -> [MediaAsset] {
         var seen = Set<String>()
         return (theme.media + store.service.media).filter { !$0.isMovie && seen.insert($0.id).inserted }
+    }
+
+    private func availableVideos(_ theme: PresentationTheme) -> [MediaAsset] {
+        var seen = Set<String>()
+        return (theme.media + store.service.media).filter { $0.isMovie && seen.insert($0.id).inserted }
     }
 
     private func createLayout(in gallery: PresentationThemeGallery, from slide: StudioSlide? = nil) {

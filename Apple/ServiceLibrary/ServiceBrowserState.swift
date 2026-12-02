@@ -13,6 +13,12 @@ final class ServiceBrowserState: ObservableObject {
         return query.isEmpty || text.localizedCaseInsensitiveContains(query)
     }
 
+    func neighbors(of id: String, in plans: [ScheduledService]) -> (previous: String?, next: String?) {
+        let current = plans.firstIndex { $0.id == id } ?? 0
+        return (current > 0 ? plans[current - 1].id : nil,
+                plans.indices.contains(current + 1) ? plans[current + 1].id : nil)
+    }
+
     func register(in store: StudioStore) {
         let row = CommandField.structure([
             CommandField("id", "string", "Service ID, saved library ID or service item ID."),
@@ -20,6 +26,7 @@ final class ServiceBrowserState: ObservableObject {
             CommandField("type", "string", "Type of row.", choices: ["service", "saved_presentation", "service_item"]),
             CommandField("source", "string", "Planning provider or service name."),
             CommandField("source_service_id", "string", "Source service for a presentation.", required: false),
+            CommandField("kind", "string", "Presentation type shown by the row's icon.", required: false, choices: ItemKind.allCases.map(\.rawValue)),
             CommandField("date", "string", "Scheduled day, when supplied.", required: false),
             CommandField("slide_count", "integer", "Number of slides in this presentation.", required: false)
         ])
@@ -27,13 +34,17 @@ final class ServiceBrowserState: ObservableObject {
             CommandField("rows", "array", "Rows in the selected library scope after filtering.", items: row),
             CommandField("active_service_id", "string", "Current service."),
             CommandField("opening", "boolean", "Navigating to another service."),
+            CommandField("previous_service_id", "string", "Destination of the previous-service arrow when available.", required: false),
+            CommandField("next_service_id", "string", "Destination of the next-service arrow when available.", required: false),
+            CommandField("can_refresh", "boolean", "The connected calendar can be refreshed."),
             CommandField("refreshing", "boolean", "Refreshing the provider schedule."),
             CommandField("issue", "string", "Latest sidebar navigation or schedule error, when present.", required: false)
         ])
         func state(in store: StudioStore) -> JSONRecord {
             var rows: [JSONRecord] = []
+            let plans = PlanningCenterConnection.shared.serviceChoices(store.scheduledServices)
             if DeskNavigation.shared.libraryScope == "services" {
-                rows = PlanningCenterConnection.shared.serviceChoices(store.scheduledServices).filter { matches($0.title) }.map { plan in
+                rows = plans.filter { matches($0.title) }.map { plan in
                     var row: JSONRecord = ["id": plan.id, "title": plan.title, "type": "service", "source": plan.source]
                     if let day = plan.day { row["date"] = day }
                     return row
@@ -41,16 +52,22 @@ final class ServiceBrowserState: ObservableObject {
             } else {
                 rows = store.savedPresentations.filter { matches($0.item.title) }.map { entry in
                     ["id": entry.id, "type": "saved_presentation", "title": entry.item.title, "source": "Saved items",
-                     "source_service_id": entry.sourceServiceID, "slide_count": entry.item.slides.count]
+                     "source_service_id": entry.sourceServiceID, "kind": entry.item.kind.rawValue, "slide_count": entry.item.slides.count]
                 }
                 for plan in store.scheduledServices {
                     rows += plan.items.filter { matches($0.title) }.map { item in
                         ["id": item.id, "type": "service_item", "title": item.title, "source": plan.title,
-                         "source_service_id": plan.id, "slide_count": item.slides.count]
+                         "source_service_id": plan.id, "kind": item.kind.rawValue, "slide_count": item.slides.count]
                     }
                 }
             }
-            var result: JSONRecord = ["rows": rows, "active_service_id": store.service.id, "opening": opening, "refreshing": refreshing]
+            var result: JSONRecord = ["rows": rows, "active_service_id": store.service.id, "opening": opening, "refreshing": refreshing,
+                                      "can_refresh": PlanningCenterConnection.shared.connected && !refreshing]
+            if !opening {
+                let adjacent = neighbors(of: store.service.id, in: plans)
+                result["previous_service_id"] = adjacent.previous
+                result["next_service_id"] = adjacent.next
+            }
             if let calendarIssue { result["issue"] = calendarIssue }
             return result
         }
@@ -68,10 +85,9 @@ final class ServiceBrowserState: ObservableObject {
             let id: String
             if let direction = args["direction"] as? String {
                 guard args["service_id"] == nil else { throw StudioError("Choose a direction or a service ID.") }
-                let current = plans.firstIndex { $0.id == store.service.id } ?? 0
-                let next = current + (direction == "next" ? 1 : -1)
-                guard plans.indices.contains(next) else { throw StudioError("There is no service in that direction.") }
-                id = plans[next].id
+                let adjacent = neighbors(of: store.service.id, in: plans)
+                guard let destination = (direction == "next" ? adjacent.next : adjacent.previous) else { throw StudioError("There is no service in that direction.") }
+                id = destination
             } else if let selected = args["service_id"] as? String, plans.contains(where: { $0.id == selected }) { id = selected }
             else { throw StudioError("Choose an existing service or a direction.") }
             opening = true

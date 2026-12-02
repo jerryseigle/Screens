@@ -20,6 +20,14 @@ enum WorkspaceLayout: String, CaseIterable {
     }
 }
 
+private struct WorkspaceLayoutKey: EnvironmentKey { static let defaultValue = WorkspaceLayout.wide }
+extension EnvironmentValues {
+    var deskLayout: WorkspaceLayout {
+        get { self[WorkspaceLayoutKey.self] }
+        set { self[WorkspaceLayoutKey.self] = newValue }
+    }
+}
+
 @MainActor
 final class DeskNavigation: ObservableObject {
     static let shared = DeskNavigation()
@@ -43,6 +51,21 @@ final class DeskNavigation: ObservableObject {
     @Published private(set) var themeBrowserGalleryID: String?
     @Published private(set) var themeBrowserScope = ThemeApplyScope.slide
     @Published private var lastAppliedTheme: (name: String, slideID: String?, itemID: String?)?
+    /// Whether the Display panel stays beside the slide editor and theme editor. Hidden by default, like
+    /// ProPresenter's editor, so the canvas has the room. The live strip still shows what each display is showing.
+    @Published private(set) var editorDisplaysVisible = ScreensPreferences.current.bool(forKey: "studio.workspace.editor_displays_visible")
+
+    /// While the operator edits slides or themes, the editor bar takes the live strip's place.
+    var showsEditorBar: Bool {
+        [.edit, .themes].contains(destination) && form == nil && composer == nil
+    }
+
+    func showsTopBar(in layout: WorkspaceLayout) -> Bool { layout != .compact || page == .slides }
+
+    /// The Display panel steps aside while the operator edits slides or themes.
+    var hidesDisplaysForEditing: Bool {
+        !editorDisplaysVisible && [.edit, .themes].contains(destination) && form == nil && composer == nil
+    }
 
     func showsService(in layout: WorkspaceLayout) -> Bool {
         switch layout {
@@ -54,8 +77,8 @@ final class DeskNavigation: ObservableObject {
 
     func showsDisplays(in layout: WorkspaceLayout) -> Bool {
         switch layout {
-        case .wide: true
-        case .medium: !serviceOnly
+        case .wide: !hidesDisplaysForEditing
+        case .medium: !serviceOnly && !hidesDisplaysForEditing
         case .compact: page == .displays
         }
     }
@@ -132,7 +155,10 @@ final class DeskNavigation: ObservableObject {
             CommandField("theme_browser_status", "string", "The text shown in the open Themes footer.", required: false),
             CommandField("theme_browser_target_id", "string", "The selected slide or presentation the open Themes browser will format, if available.", required: false),
             CommandField("channel", "string", "Live channel being prepared.", required: false, choices: channelNames),
-            CommandField("form", "string", "Active editing form.", required: false)
+            CommandField("form", "string", "Active editing form.", required: false),
+            CommandField("top_bar", "string", "The bar under the toolbar: live shows the display, its layers and Clear All; editor shows the slide or theme editor's tools with a live pill and Clear All for the selected display.", choices: ["live", "editor"]),
+            CommandField("top_bar_visible", "boolean", "Whether the operator can see this bar on the current page. Omitted before a window appears.", required: false),
+            CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel is visible while editing. On compact devices this reflects the current page; on larger windows it reports the saved editor preference. Check visible_panels for the current window.")
         ])
         let state = { [self, weak store] () -> JSONRecord in
             let outputs = Set(store?.outputs.map(\.id) ?? [])
@@ -141,6 +167,8 @@ final class DeskNavigation: ObservableObject {
                                       "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
                                       "sidebar_tab": library ? "library" : "service",
                                       "library_scope": libraryScope, "library_query": libraryQuery]
+            result["editor_display_panel_visible"] = currentLayout() == .compact ? page == .displays : editorDisplaysVisible
+            result["top_bar"] = showsEditorBar ? "editor" : "live"
             result["theme_browser_open"] = themeBrowserOpen
             result["theme_browser_scope"] = themeBrowserScope.rawValue
             if themeBrowserOpen, let store {
@@ -149,6 +177,7 @@ final class DeskNavigation: ObservableObject {
                 result["theme_browser_target_id"] = target?.fields[themeBrowserScope == .slide ? "slide_id" : "item_id"]
             }
             if let layout = currentLayout() {
+                result["top_bar_visible"] = showsTopBar(in: layout)
                 var visible: [String] = []
                 if showsService(in: layout) { visible.append("service") }
                 if layout != .compact || page == .slides {
@@ -233,6 +262,19 @@ final class DeskNavigation: ObservableObject {
                 try store.perform("open_theme_gallery")
             }
             open(view, lookOutputID: output)
+            return state()
+        }
+        store.registerNativeTool(name: "set_editor_display_panel", description: "Show or hide the Display panel while editing slides or themes. On a phone-sized window this switches between the editor and the Display page. Wider windows remember whether to keep the panel beside the editor.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Keep the Display panel beside the editors.")]),
+                                 outputSchema: viewState) { [self] args in
+            guard let visible = args["visible"] as? Bool else { throw StudioError("Choose whether the Display panel shows while editing.") }
+            if currentLayout() == .compact {
+                if showsEditorBar { page = visible ? .displays : .slides }
+            } else {
+                editorDisplaysVisible = visible
+                ScreensPreferences.current.set(visible, forKey: "studio.workspace.editor_displays_visible")
+                if currentLayout() == .medium && showsEditorBar && visible { serviceOnly = false }
+            }
             return state()
         }
         store.registerNativeTool(name: "set_workspace_panel", description: "Choose the phone page or the service/display sidebar in a medium-width window. Wide windows show all three panels together.",
@@ -331,6 +373,11 @@ final class DeskNavigation: ObservableObject {
             return state()
         }
     }
+    func setAudioImportIssue(_ issue: String?, for id: UUID) {
+        guard liveDraft?.id == id, composer == .audio else { return }
+        liveDraft?.audioImportIssue = issue
+    }
+
     private func registerLiveDraft(in store: StudioStore) {
         let fields = [
             CommandField("text", "string", "Audience message, stage direction, or overlay text.", required: false),
@@ -345,23 +392,56 @@ final class DeskNavigation: ObservableObject {
             CommandField("channel", "string", "The open live composer.", choices: LiveChannel.allCases.map(\.rawValue)),
             CommandField("audio_picker_open", "boolean", "Whether the system audio file chooser is presented."),
             CommandField("ready", "boolean", "The draft is ready to send."),
+            CommandField("following_output_ids", "array", "Displays targeted by Send to following displays.", items: ["type": "string"]),
+            CommandField("can_send_to_following", "boolean", "Whether the operator can send this draft to the following displays."),
             CommandField("available_slide_ids", "array", "Slides available in this composer in service order.", required: false, items: ["type": "string"]),
+            CommandField("available_items", "array", "Choices in the open media, image overlay or audio picker.", required: false, items: CommandField.structure([
+                CommandField("id", "string", "Item ID accepted by this composer."), CommandField("name", "string", "Item name shown to the operator.")
+            ])),
+            CommandField("audio_import_issue", "string", "Most recent import error in this audio composer, or empty.", required: false),
             CommandField("output_id", "string", "Display targeted by Send.", required: false)
         ])
         func snapshot(_ draft: LiveComposerDraft, store: StudioStore) -> JSONRecord {
-            var result: JSONRecord = ["channel": draft.channel.rawValue, "audio_picker_open": audioPickerOpen, "ready": draft.sendAction(in: store) != nil]
+            let following = store.serviceFollowerIDs
+            let ready = draft.sendAction(in: store) != nil
+            var result: JSONRecord = ["channel": draft.channel.rawValue, "audio_picker_open": audioPickerOpen, "ready": ready,
+                                      "following_output_ids": following, "can_send_to_following": ready && !following.isEmpty]
             if let id = store.selectedOutput?.id { result["output_id"] = id }
             switch draft.channel {
             case .message, .stage: result["text"] = draft.text
-            case .overlay: result["text"] = draft.text; result["image_id"] = draft.photoID
+            case .overlay:
+                result["text"] = draft.text
+                result["image_id"] = draft.photoID
+                result["available_items"] = store.service.media.filter { $0.mimeType.hasPrefix("image/") }.map { ["id": $0.id, "name": $0.name] }
             case .slide, .announcement:
                 result["slide_id"] = draft.slideID
                 result["available_slide_ids"] = draft.presentations(in: store.service).flatMap { $0.slides.map(\.id) }
                 if draft.channel == .announcement { result["show_all_slides"] = draft.showAllSlides }
-            case .media: result["media_id"] = draft.mediaID
-            case .audio: result["audio_id"] = draft.audioID; result["volume"] = draft.volume
+            case .media:
+                result["media_id"] = draft.mediaID
+                result["available_items"] = MediaLibraryItem.items(in: store.service).map { ["id": $0.id, "name": $0.name] }
+            case .audio:
+                result["audio_id"] = draft.audioID
+                result["volume"] = draft.volume
+                result["audio_import_issue"] = draft.audioImportIssue ?? ""
+                result["available_items"] = OutputAudio.shared.clips.map { ["id": $0.id, "name": $0.name] }
             }
             return result
+        }
+        store.registerNativeAsyncTool(name: "import_live_audio_clip", description: "Import an audio file and select it in the open Audio composer, as choosing or dropping a file there does. It is ready to send separately.",
+                                      inputs: CommandField.structure(OutputAudio.importFields), outputSchema: result) { [self, weak store] args in
+            guard let store, let id = liveDraft?.id, composer == .audio else { throw StudioError("Open the Audio composer first.") }
+            do {
+                let clip = try await store.performAsync("import_audio_clip", args)
+                guard var draft = liveDraft, draft.id == id else { throw StudioError("The clip was imported, but the Audio composer changed before it could be selected.") }
+                try draft.update(["audio_id": clip["audio_id"] as? String ?? ""], store: store)
+                draft.audioImportIssue = nil
+                liveDraft = draft
+                return snapshot(draft, store: store)
+            } catch {
+                setAudioImportIssue(error.localizedDescription, for: id)
+                throw error
+            }
         }
         store.registerNativeTool(name: "set_live_audio_picker", description: "Open or dismiss the native audio file chooser for the live Audio composer. To import a known file directly, use import_audio_clip.",
                                  inputs: CommandField.structure([CommandField("open", "boolean", "Open the chooser.")]), outputSchema: result) { [self, weak store] args in

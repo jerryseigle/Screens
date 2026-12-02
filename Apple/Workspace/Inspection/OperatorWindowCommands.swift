@@ -5,6 +5,8 @@ enum OperatorWindowCommands {
     static func register(in store: StudioStore) {
         #if os(macOS)
         let mode = CommandField("mode", "string", "Operator window mode.", required: false, choices: Mode.allCases.map(\.rawValue))
+        let zoomed = CommandField("zoomed", "boolean", "Use the native macOS Window > Zoom size, or restore the previous size. Applies in windowed mode.", required: false)
+        let toolbar = CommandField("toolbar_visible", "boolean", "Show or hide the native operator title toolbar, when one is installed.", required: false)
         let coordinates = [
             CommandField("x", "number", "Left edge in global Mac desktop points. Negative coordinates are valid.", required: false),
             CommandField("y", "number", "Bottom edge in global Mac desktop points. The main display's lower-left corner is the origin.", required: false),
@@ -25,12 +27,15 @@ enum OperatorWindowCommands {
             CommandField("about_description", "string", "The description in About ChurchBuilt Screens. get_about_window reads each line separately.", required: false),
             CommandField("about_credits", "string", "The full credits and attribution notice in About ChurchBuilt Screens.", required: false),
             CommandField("mode", schema: mode.schema),
+            CommandField("zoomed", schema: zoomed.schema),
+            CommandField("can_zoom", "boolean", "The operator window currently supports native Zoom."),
+            toolbar,
             CommandField("frame", schema: rect),
             CommandField("screen_id", "string", "The monitor containing this window.", required: false),
             CommandField("screens", "array", "All connected monitors and their available work areas.", items: monitorSchema),
             CommandField("changing", "boolean", "A command is moving or changing the window mode.")
         ])
-        store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's title, position, size, mode and connected monitor work areas, including when minimized.",
+        store.registerNativeTool(name: "get_operator_window", description: "Read the Mac operator window's title, position, size, mode, native Zoom and toolbar visibility, and connected monitor work areas, including when minimized.",
                                  inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
             try snapshot(operatorWindow())
         }
@@ -43,18 +48,25 @@ enum OperatorWindowCommands {
             guard try NSWorkspace.shared.open(AboutSection.license.url()) else { throw StudioError("The Mac could not open the license agreement.") }
             return ["opened": true]
         }
-        store.registerNativeAsyncTool(name: "set_operator_window", description: "Move or resize the Mac operator window, minimize it, restore it to windowed mode, or enter full screen. A screen ID alone moves the window to that monitor. Frame changes apply in windowed mode. Results report the actual frame accepted by macOS.",
-                                      inputs: CommandField.structure([mode, CommandField("screen_id", "string", "Target monitor ID from get_operator_window.", required: false)] + coordinates),
+        store.registerNativeAsyncTool(name: "set_operator_window", description: "Move, resize, zoom, minimize or enter full screen on the Mac operator window. Show or hide its native toolbar. Use zoomed or a frame in windowed mode. Results report the actual window state accepted by macOS.",
+                                      inputs: CommandField.structure([mode, zoomed, toolbar, CommandField("screen_id", "string", "Target monitor ID from get_operator_window.", required: false)] + coordinates),
                                       outputSchema: info) { args in
-            guard !args.isEmpty else { throw StudioError("Supply a window mode, monitor or frame coordinate.") }
+            guard !args.isEmpty else { throw StudioError("Supply a window setting to change.") }
             guard !changing else { throw StudioError("The operator window is changing. Read its state and try again.") }
             let window = try operatorWindow()
             guard !OperatorInterface.modalActive(window) else { throw StudioError("Finish the open dialog before changing the operator window.") }
             let requested = (args["mode"] as? String).flatMap(Mode.init(rawValue:))
-            let geometry = args.keys.contains { $0 != "mode" }
+            let geometry = ["screen_id", "x", "y", "width", "height"].contains { args[$0] != nil }
+            let wantsZoom = args["zoomed"] as? Bool
+            let showToolbar = args["toolbar_visible"] as? Bool
             guard !geometry || (requested ?? Mode(window)) == .windowed else {
                 throw StudioError("Specify windowed mode to change the operator window frame.")
             }
+            if wantsZoom != nil {
+                guard !geometry else { throw StudioError("Choose native Zoom or a specific window frame.") }
+                guard (requested ?? Mode(window)) == .windowed && supportsZoom(window) else { throw StudioError("Native Zoom needs a resizable, windowed operator window.") }
+            }
+            guard showToolbar == nil || window.toolbar != nil else { throw StudioError("This window has no native toolbar.") }
             let target = try targetScreen(args["screen_id"] as? String, window: window)
             let values = CommandValues(raw: args)
             // AppKit uses floating-point points, but every reachable point is near a connected display.
@@ -75,6 +87,8 @@ enum OperatorWindowCommands {
             changing = true
             defer { changing = false }
             if let requested { try await changeMode(requested, for: window) }
+            if let showToolbar, window.toolbar?.isVisible != showToolbar { window.toggleToolbarShown(nil) }
+            if let wantsZoom, window.isZoomed != wantsZoom { window.zoom(nil) }
             if geometry {
                 let current = window.frame
                 let currentArea = try targetScreen(nil, window: window).visibleFrame
@@ -107,6 +121,10 @@ enum OperatorWindowCommands {
     }
     private static var changing = false
 
+    private static func supportsZoom(_ window: NSWindow) -> Bool {
+        window.styleMask.contains(.resizable) && window.standardWindowButton(.zoomButton) != nil
+    }
+
     private static func operatorWindow() throws -> NSWindow {
         guard let window = OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first(where: \.isMiniaturized) else {
             throw StudioError("Open the Screens operator window first.")
@@ -137,7 +155,9 @@ enum OperatorWindowCommands {
             return ["id": id, "name": monitor.localizedName, "frame": rect(monitor.frame), "work_area": rect(monitor.visibleFrame)]
         }
         var result: JSONRecord = ["window_id": "operator", "title": window.title, "mode": Mode(window).rawValue,
+                                  "zoomed": window.isZoomed, "can_zoom": Mode(window) == .windowed && supportsZoom(window) && !OperatorInterface.modalActive(window) && !changing,
                                   "frame": rect(window.frame), "screens": screens, "changing": changing]
+        result["toolbar_visible"] = window.toolbar?.isVisible
         result["app_name"] = AboutScreens.name
         result["about_description"] = AboutScreens.summary + " " + AboutScreens.detail
         result["about_credits"] = AboutScreens.credits

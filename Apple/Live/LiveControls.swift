@@ -134,7 +134,6 @@ struct LiveComposer: View {
     let run: DeskRun
     @ObservedObject private var audio = OutputAudio.shared
     @ObservedObject private var navigation = DeskNavigation.shared
-    @State private var problem: String?
 
     private var draft: LiveComposerDraft { navigation.liveDraft ?? LiveComposerDraft(channel: channel, store: store) }
     private var choices: [ServiceItem] { draft.presentations(in: store.service) }
@@ -224,7 +223,7 @@ struct LiveComposer: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).deskCard(padding: 8)
                     }
                 }
-                if let problem { Text(problem).font(.caption).foregroundStyle(Desk.live) }
+                if let issue = draft.audioImportIssue { Text(issue).font(.caption).foregroundStyle(Desk.live) }
             }.padding(.horizontal, 22).padding(.vertical, 12).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -232,7 +231,7 @@ struct LiveComposer: View {
                 Spacer()
                 Menu {
                     Button("Send to following displays") { run("send_live_draft_to_service", [:]) }
-                        .disabled(!store.outputs.contains { $0.displayLook.followsService })
+                        .disabled(store.serviceFollowerIDs.isEmpty)
                 } label: {
                     Image(systemName: "rectangle.on.rectangle")
                 }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
@@ -248,7 +247,13 @@ struct LiveComposer: View {
             .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
         }
         .fileImporter(isPresented: Binding(get: { channel == .audio && navigation.audioPickerOpen }, set: { if navigation.composer == .audio { run("set_live_audio_picker", ["open": $0]) } }), allowedContentTypes: [.audio]) { result in
-            do { importAudio([try result.get()]) } catch { problem = error.localizedDescription }
+            do {
+                importAudio([try result.get()])
+            } catch {
+                if (error as NSError).code != NSUserCancelledError {
+                    navigation.setAudioImportIssue(error.localizedDescription, for: draft.id)
+                }
+            }
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard channel == .audio, !urls.isEmpty else { return false }
@@ -257,6 +262,7 @@ struct LiveComposer: View {
         }
     }
     private func importAudio(_ urls: [URL]) {
+        let id = draft.id
         Task { @MainActor in
             do {
                 for url in urls {
@@ -268,13 +274,10 @@ struct LiveComposer: View {
                         guard size <= 32 * 1024 * 1024 else { throw StudioError("Choose audio up to 32 MiB.") }
                         return try Data(contentsOf: url).base64EncodedString()
                     }.value
-                    let clip = try await store.performAsync("import_audio_clip", ["name": url.lastPathComponent, "data": data])
-                    if navigation.composer == .audio, let id = clip["audio_id"] as? String {
-                        try store.perform("set_live_draft", ["audio_id": id])
-                    }
+                    guard navigation.liveDraft?.id == id else { return }
+                    _ = try await store.performAsync("import_live_audio_clip", ["name": url.lastPathComponent, "data": data])
                 }
-                problem = nil
-            } catch { problem = error.localizedDescription }
+            } catch { navigation.setAudioImportIssue(error.localizedDescription, for: id) }
         }
     }
 }

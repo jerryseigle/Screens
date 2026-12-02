@@ -1,5 +1,6 @@
-"""Verify local Apple capture and, when FFmpeg is installed, an interrupted RTMP feed."""
+"""Verify preview controls, web reload, Apple capture and optional loopback RTMP streaming."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+from threading import Thread
 import time
 
 
@@ -14,23 +16,56 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "broadcast-tests"
 
 
-def build_driver(work):
+def build_app():
     subprocess.run([
         "xcodebuild", "-project", "Screens.xcodeproj", "-scheme", "Screens",
         "-configuration", "Debug", "-destination", f"platform=macOS,arch={os.uname().machine}",
         "-derivedDataPath", BUILD, "-clonedSourcePackagesDirPath", ROOT / "build" / "packages",
         "-quiet", "build",
     ], cwd=ROOT, check=True)
+
+def build_driver(work, name):
     products = BUILD / "Build/Products/Debug"
     binaries = products / "Screens.app/Contents/MacOS"
-    driver = work / "verify"
+    driver = work / name
     architecture = os.uname().machine
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-target", f"{architecture}-apple-macos14",
         "-I", products, "-Xlinker", "-rpath", "-Xlinker", binaries,
-        ROOT / "Tests/Live/BroadcastChecks.swift", binaries / "Screens.debug.dylib", "-o", driver,
+        ROOT / "Tests/Live" / f"{name}.swift", binaries / "Screens.debug.dylib", "-o", driver,
     ], check=True)
     return driver
+
+
+def verify_output_controls(driver):
+    class Page(BaseHTTPRequestHandler):
+        requests = 0
+
+        def do_GET(self):
+            if self.path != "/":
+                self.send_error(404)
+                return
+            Page.requests += 1
+            html = f"<!doctype html><html><head><title>Local page {Page.requests}</title></head><body>Fixture</body></html>".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Page) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            address = f"http://127.0.0.1:{server.server_port}/"
+            subprocess.run([driver, "--screens-ui-test", f"--web-url={address}"], check=True, timeout=40)
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def receive(server, folder, name, interrupted):
@@ -88,7 +123,9 @@ def verify_stream(driver, work, preset, width, reconnect=False):
 def main():
     with tempfile.TemporaryDirectory(prefix="screens-capture-check-") as directory:
         work = Path(directory)
-        driver = build_driver(work)
+        build_app()
+        verify_output_controls(build_driver(work, "OutputControlChecks"))
+        driver = build_driver(work, "BroadcastChecks")
         if shutil.which("ffmpeg") and shutil.which("ffprobe"):
             verify_stream(driver, work, "720p", 1280, reconnect=True)
             verify_stream(driver, work, "1080p", 1920)

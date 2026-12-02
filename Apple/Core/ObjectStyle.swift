@@ -52,7 +52,17 @@ struct ObjectStyle: Codable, Equatable {
     }
 }
 
-enum ObjectFillKind: String, CaseIterable { case none, solid, linear, radial }
+/// How a shape or text box is filled. Media, live video and web fills show that source clipped to the shape,
+/// like ProPresenter's fill types.
+enum ObjectFillKind: String, CaseIterable {
+    case none, solid, linear, radial, media, videoInput = "video_input", web
+    /// Live information, like ProPresenter's Current Slide Image, Next Slide Image, Screen Preview, Chord Chart
+    /// and Capture Status Color fills. Displays fill them in; the editor shows what they will be.
+    case currentSlide = "current_slide", nextSlide = "next_slide", screenPreview = "screen_preview"
+    case chordChart = "chord_chart", broadcastStatus = "broadcast_status"
+    var showsSource: Bool { ![.none, .solid, .linear, .radial].contains(self) }
+    var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus].contains(self) }
+}
 enum OutlineStyle: String, CaseIterable { case solid, dashed, dotted }
 enum TextCapitalization: String, CaseIterable { case none, allCaps = "all_caps", titleCase = "title_case", startCase = "start_case", lowercase }
 enum TextScaling: String, CaseIterable { case none, container, textUp = "text_up", textDown = "text_down", textUpDown = "text_up_down" }
@@ -61,6 +71,10 @@ enum LineTransform: String, CaseIterable {
     case oneWordPerLine = "one_word_per_line", oneCharacterPerLine = "one_character_per_line"
 }
 enum TextVerticalAlignment: String, CaseIterable { case top, middle, bottom }
+/// How a photo or video fills its box: cropped to fill it, shown whole inside it, or stretched to its shape.
+enum MediaScaling: String, CaseIterable { case fill, fit, stretch }
+/// What a video does when it reaches its end point.
+enum VideoEnding: String, CaseIterable { case loop, stop }
 enum TextBaseline: String, CaseIterable { case normal, superscript, `subscript` }
 enum TextListStyle: String, CaseIterable { case none, bullet, number, letter, dash }
 enum TextScrollDirection: String, CaseIterable { case none, left, right, up, down }
@@ -79,12 +93,13 @@ struct StyleOption {
         case choice([String])
         case text(maxLength: Int)
     }
-    enum Section: String { case shape, text, build }
+    enum Section: String { case shape, text, media, build }
 
     let name: String
     let kind: Kind
     let section: Section
     let summary: String
+    var defaultValue: StyleValue? = nil
 
     var field: CommandField {
         switch kind {
@@ -150,76 +165,107 @@ enum ObjectStyleOptions {
     static let all: [StyleOption] = [
         // Shape
         StyleOption(name: "fill_style", kind: .choice(choices(ObjectFillKind.self)), section: .shape,
-                    summary: "Fill: none, a solid color, or a linear or radial gradient. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
+                    summary: "Fill: none, a solid color, a linear or radial gradient, or a source clipped to the shape: media (a photo or video set by fill_media_id), video_input (a camera set by video_input_id) or web (a page set by web_url). Live information fills: current_slide shows what the display is showing, next_slide the next slide in the service, screen_preview another display (fill_output_id), chord_chart the current slide's chords, and broadcast_status is red while streaming or recording and gray otherwise. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
+        StyleOption(name: "fill_output_id", kind: .text(maxLength: 200), section: .shape,
+                    summary: "Display from list_outputs whose picture fills the shape when fill_style is screen_preview."),
+        StyleOption(name: "fill_media_id", kind: .text(maxLength: 200), section: .shape,
+                    summary: "Photo or video from list_media that fills the shape when fill_style is media. media_scaling and the video_ options control it, as for a video object."),
         StyleOption(name: "fill_color", kind: .color, section: .shape, summary: "Fill color, and the first color of a gradient. Defaults to the object's color."),
-        StyleOption(name: "fill_color_2", kind: .color, section: .shape, summary: "Second gradient color."),
-        StyleOption(name: "fill_angle", kind: angle, section: .shape, summary: "Linear gradient direction in degrees. 0 runs left to right and 90 top to bottom."),
-        StyleOption(name: "fill_opacity", kind: fraction, section: .shape, summary: "Fill opacity from 0 to 1. Defaults to 1."),
+        StyleOption(name: "fill_color_2", kind: .color, section: .shape, summary: "Second gradient color.", defaultValue: .text("#000000")),
+        StyleOption(name: "fill_angle", kind: angle, section: .shape, summary: "Linear gradient direction in degrees. 0 runs left to right and 90 top to bottom.", defaultValue: .number(0)),
+        StyleOption(name: "fill_opacity", kind: fraction, section: .shape, summary: "Fill opacity from 0 to 1. Defaults to 1.", defaultValue: .number(1)),
         StyleOption(name: "stroke_width", kind: pixels(100), section: .shape, summary: "Outline width in pixels on the 1920 × 1080 canvas. 0 removes the outline."),
         StyleOption(name: "stroke_color", kind: .color, section: .shape, summary: "Outline color. Defaults to white."),
-        StyleOption(name: "stroke_style", kind: .choice(choices(OutlineStyle.self)), section: .shape, summary: "Outline pattern."),
-        StyleOption(name: "shadow_enabled", kind: .flag, section: .shape, summary: "Draw a shadow behind the object's shape or box."),
-        StyleOption(name: "shadow_color", kind: .color, section: .shape, summary: "Shadow color. Defaults to black."),
-        StyleOption(name: "shadow_opacity", kind: fraction, section: .shape, summary: "Shadow opacity from 0 to 1. Defaults to 0.5."),
-        StyleOption(name: "shadow_angle", kind: angle, section: .shape, summary: "Direction the shadow falls in degrees. 0 is right and 90 is down. Defaults to 90."),
-        StyleOption(name: "shadow_distance", kind: pixels(200), section: .shape, summary: "Shadow offset in pixels. Defaults to 8."),
-        StyleOption(name: "shadow_blur", kind: pixels(200), section: .shape, summary: "Shadow softness in pixels. Defaults to 12."),
-        StyleOption(name: "feather", kind: pixels(300), section: .shape, summary: "Softens the object's edges by this many pixels."),
-        StyleOption(name: "corner_radius", kind: pixels(540), section: .shape, summary: "Rounds the corners of a rectangle, text box or image, in pixels."),
-        StyleOption(name: "flip_horizontal", kind: .flag, section: .shape, summary: "Mirror the object left to right."),
-        StyleOption(name: "flip_vertical", kind: .flag, section: .shape, summary: "Mirror the object top to bottom."),
-        StyleOption(name: "polygon_sides", kind: .number(3...12, whole: true), section: .shape, summary: "Sides of a polygon or points of a star. Defaults to 5."),
-        StyleOption(name: "star_inner_radius", kind: .number(0.1...0.9, whole: false), section: .shape, summary: "A star's inner points as a fraction of its outer radius. Defaults to 0.45."),
-        StyleOption(name: "locked", kind: .flag, section: .shape, summary: "Prevent moving, resizing and rotating until unlocked."),
-        StyleOption(name: "keep_proportions", kind: .flag, section: .shape, summary: "Changing the width or height alone keeps the width-to-height ratio."),
+        StyleOption(name: "stroke_style", kind: .choice(choices(OutlineStyle.self)), section: .shape, summary: "Outline pattern.", defaultValue: .text("solid")),
+        StyleOption(name: "shadow_enabled", kind: .flag, section: .shape, summary: "Draw a shadow behind the object's shape or box.", defaultValue: .flag(false)),
+        StyleOption(name: "shadow_color", kind: .color, section: .shape, summary: "Shadow color. Defaults to black.", defaultValue: .text("#000000")),
+        StyleOption(name: "shadow_opacity", kind: fraction, section: .shape, summary: "Shadow opacity from 0 to 1. Defaults to 0.5.", defaultValue: .number(0.5)),
+        StyleOption(name: "shadow_angle", kind: angle, section: .shape, summary: "Direction the shadow falls in degrees. 0 is right and 90 is down. Defaults to 90.", defaultValue: .number(90)),
+        StyleOption(name: "shadow_distance", kind: pixels(200), section: .shape, summary: "Shadow offset in pixels. Defaults to 8.", defaultValue: .number(8)),
+        StyleOption(name: "shadow_blur", kind: pixels(200), section: .shape, summary: "Shadow softness in pixels. Defaults to 12.", defaultValue: .number(12)),
+        StyleOption(name: "feather", kind: pixels(300), section: .shape, summary: "Softens the object's edges by this many pixels.", defaultValue: .number(0)),
+        StyleOption(name: "corner_radius", kind: pixels(540), section: .shape, summary: "Rounds the corners of a rectangle, text box or image, in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "flip_horizontal", kind: .flag, section: .shape, summary: "Mirror the object left to right.", defaultValue: .flag(false)),
+        StyleOption(name: "flip_vertical", kind: .flag, section: .shape, summary: "Mirror the object top to bottom.", defaultValue: .flag(false)),
+        StyleOption(name: "polygon_sides", kind: .number(3...12, whole: true), section: .shape, summary: "Sides of a polygon or points of a star. Defaults to 5.", defaultValue: .number(5)),
+        StyleOption(name: "star_inner_radius", kind: .number(0.1...0.9, whole: false), section: .shape, summary: "A star's inner points as a fraction of its outer radius. Defaults to 0.45.", defaultValue: .number(0.45)),
+        StyleOption(name: "path_open", kind: .flag, section: .shape, summary: "Leave a pen-drawn path open, so it is only an outline from its first point to its last, instead of a closed, filled shape.", defaultValue: .flag(false)),
+        StyleOption(name: "locked", kind: .flag, section: .shape, summary: "Prevent moving, resizing and rotating until unlocked.", defaultValue: .flag(false)),
+        StyleOption(name: "keep_proportions", kind: .flag, section: .shape, summary: "Changing the width or height alone keeps the width-to-height ratio.", defaultValue: .flag(false)),
         // Text
-        StyleOption(name: "italic", kind: .flag, section: .text, summary: "Italic text."),
-        StyleOption(name: "underline", kind: .flag, section: .text, summary: "Underlined text."),
-        StyleOption(name: "strikethrough", kind: .flag, section: .text, summary: "Struck-through text."),
+        StyleOption(name: "italic", kind: .flag, section: .text, summary: "Italic text.", defaultValue: .flag(false)),
+        StyleOption(name: "underline", kind: .flag, section: .text, summary: "Underlined text.", defaultValue: .flag(false)),
+        StyleOption(name: "strikethrough", kind: .flag, section: .text, summary: "Struck-through text.", defaultValue: .flag(false)),
         StyleOption(name: "capitalization", kind: .choice(choices(TextCapitalization.self)), section: .text,
-                    summary: "Change the displayed case without changing the stored words. Title case capitalizes major words; start case capitalizes every word."),
+                    summary: "Change the displayed case without changing the stored words. Title case capitalizes major words; start case capitalizes every word.", defaultValue: .text("none")),
         StyleOption(name: "scaling", kind: .choice(choices(TextScaling.self)), section: .text,
-                    summary: "Fit text to its box: container resizes the box to the text, text_up enlarges text to fill the box, text_down shrinks text that overflows, text_up_down does both."),
+                    summary: "Fit text to its box: container resizes the box to the text, text_up enlarges text to fill the box, text_down shrinks text that overflows, text_up_down does both.", defaultValue: .text("none")),
         StyleOption(name: "line_transform", kind: .choice(choices(LineTransform.self)), section: .text,
-                    summary: "Rearrange the displayed lines: remove line returns, replace them with line_return_replacement, or show one word or one character per line."),
-        StyleOption(name: "line_return_replacement", kind: .text(maxLength: 12), section: .text, summary: "Text placed between lines when line_transform is replace_line_returns. Defaults to “ / ”."),
-        StyleOption(name: "vertical_alignment", kind: .choice(choices(TextVerticalAlignment.self)), section: .text, summary: "Vertical position of the text in a box with a set height. Defaults to middle."),
-        StyleOption(name: "baseline", kind: .choice(choices(TextBaseline.self)), section: .text, summary: "Raise or lower the text as superscript or subscript."),
-        StyleOption(name: "character_spacing", kind: .number(-20...100, whole: false), section: .text, summary: "Extra space between characters in pixels."),
-        StyleOption(name: "line_height", kind: .number(0.5...3, whole: false), section: .text, summary: "Line height as a multiple of the font size. Defaults to 1."),
-        StyleOption(name: "line_spacing", kind: .number(-100...300, whole: false), section: .text, summary: "Extra space between lines in pixels."),
-        StyleOption(name: "paragraph_spacing", kind: pixels(400), section: .text, summary: "Extra space after each paragraph in pixels."),
-        StyleOption(name: "margin_left", kind: pixels(500), section: .text, summary: "Space between the box's left edge and its text in pixels."),
-        StyleOption(name: "margin_top", kind: pixels(500), section: .text, summary: "Space between the box's top edge and its text in pixels."),
-        StyleOption(name: "margin_right", kind: pixels(500), section: .text, summary: "Space between the box's right edge and its text in pixels."),
-        StyleOption(name: "margin_bottom", kind: pixels(500), section: .text, summary: "Space between the box's bottom edge and its text in pixels."),
+                    summary: "Rearrange the displayed lines: remove line returns, replace them with line_return_replacement, or show one word or one character per line.", defaultValue: .text("none")),
+        StyleOption(name: "line_return_replacement", kind: .text(maxLength: 12), section: .text, summary: "Text placed between lines when line_transform is replace_line_returns. Defaults to “ / ”.", defaultValue: .text(" / ")),
+        StyleOption(name: "vertical_alignment", kind: .choice(choices(TextVerticalAlignment.self)), section: .text, summary: "Vertical position of the text in a box with a set height. Defaults to middle.", defaultValue: .text("middle")),
+        StyleOption(name: "baseline", kind: .choice(choices(TextBaseline.self)), section: .text, summary: "Raise or lower the text as superscript or subscript.", defaultValue: .text("normal")),
+        StyleOption(name: "character_spacing", kind: .number(-20...100, whole: false), section: .text, summary: "Extra space between characters in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "line_height", kind: .number(0.5...3, whole: false), section: .text, summary: "Line height as a multiple of the font size. Defaults to 1.", defaultValue: .number(1)),
+        StyleOption(name: "line_spacing", kind: .number(-100...300, whole: false), section: .text, summary: "Extra space between lines in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "paragraph_spacing", kind: pixels(400), section: .text, summary: "Extra space after each paragraph in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "margin_left", kind: pixels(500), section: .text, summary: "Space between the box's left edge and its text in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "margin_top", kind: pixels(500), section: .text, summary: "Space between the box's top edge and its text in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "margin_right", kind: pixels(500), section: .text, summary: "Space between the box's right edge and its text in pixels.", defaultValue: .number(0)),
+        StyleOption(name: "margin_bottom", kind: pixels(500), section: .text, summary: "Space between the box's bottom edge and its text in pixels.", defaultValue: .number(0)),
         StyleOption(name: "text_background_color", kind: .color, section: .text, summary: "Highlight color behind the characters of each line."),
-        StyleOption(name: "text_background_opacity", kind: fraction, section: .text, summary: "Highlight opacity from 0 to 1. Defaults to 1."),
-        StyleOption(name: "lines_only", kind: .flag, section: .text, summary: "Draw the object's fill only behind each line of text instead of behind the whole box."),
-        StyleOption(name: "text_stroke_width", kind: pixels(40), section: .text, summary: "Outline around each character in pixels. 0 removes it."),
-        StyleOption(name: "text_stroke_color", kind: .color, section: .text, summary: "Character outline color. Defaults to black."),
+        StyleOption(name: "text_background_opacity", kind: fraction, section: .text, summary: "Highlight opacity from 0 to 1. Defaults to 1.", defaultValue: .number(1)),
+        StyleOption(name: "lines_only", kind: .flag, section: .text, summary: "Draw the object's fill only behind each line of text instead of behind the whole box.", defaultValue: .flag(false)),
+        StyleOption(name: "text_stroke_width", kind: pixels(40), section: .text, summary: "Outline around each character in pixels. 0 removes it.", defaultValue: .number(0)),
+        StyleOption(name: "text_stroke_color", kind: .color, section: .text, summary: "Character outline color. Defaults to black.", defaultValue: .text("#000000")),
         StyleOption(name: "text_shadow_enabled", kind: .flag, section: .text,
                     summary: "Draw the text shadow. Text without this setting keeps the standard soft shadow; false removes it."),
-        StyleOption(name: "text_shadow_color", kind: .color, section: .text, summary: "Text shadow color. Defaults to black."),
-        StyleOption(name: "text_shadow_opacity", kind: fraction, section: .text, summary: "Text shadow opacity from 0 to 1. Defaults to 0.65."),
-        StyleOption(name: "text_shadow_angle", kind: angle, section: .text, summary: "Direction the text shadow falls in degrees. 0 is right and 90 is down. Defaults to 90."),
-        StyleOption(name: "text_shadow_distance", kind: pixels(100), section: .text, summary: "Text shadow offset in pixels. Defaults to 2."),
-        StyleOption(name: "text_shadow_blur", kind: pixels(100), section: .text, summary: "Text shadow softness in pixels. Defaults to 3."),
-        StyleOption(name: "list_style", kind: .choice(choices(TextListStyle.self)), section: .text, summary: "Start each line with a bullet, number, letter or dash."),
-        StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker."),
-        StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120."),
+        StyleOption(name: "text_shadow_color", kind: .color, section: .text, summary: "Text shadow color. Defaults to black.", defaultValue: .text("#000000")),
+        StyleOption(name: "text_shadow_opacity", kind: fraction, section: .text, summary: "Text shadow opacity from 0 to 1. Defaults to 0.65.", defaultValue: .number(0.65)),
+        StyleOption(name: "text_shadow_angle", kind: angle, section: .text, summary: "Direction the text shadow falls in degrees. 0 is right and 90 is down. Defaults to 90.", defaultValue: .number(90)),
+        StyleOption(name: "text_shadow_distance", kind: pixels(100), section: .text, summary: "Text shadow offset in pixels. Defaults to 2.", defaultValue: .number(2)),
+        StyleOption(name: "text_shadow_blur", kind: pixels(100), section: .text, summary: "Text shadow softness in pixels. Defaults to 3.", defaultValue: .number(3)),
+        StyleOption(name: "list_style", kind: .choice(choices(TextListStyle.self)), section: .text, summary: "Start each line with a bullet, number, letter or dash.", defaultValue: .text("none")),
+        StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker.", defaultValue: .text("none")),
+        StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120.", defaultValue: .number(120)),
         StyleOption(name: "linked_text", kind: .choice(choices(LinkedText.self)), section: .text,
-                    summary: "Show live information instead of the typed words: the time or date, the slide label, the presentation or service title, or the song's credits."),
+                    summary: "Show live information instead of the typed words: the time or date, the slide label, the presentation or service title, or the song's credits.", defaultValue: .text("none")),
+        // Media
+        StyleOption(name: "media_scaling", kind: .choice(choices(MediaScaling.self)), section: .media,
+                    summary: "How a photo or video fills its box: fill crops it to cover the box, fit shows all of it, stretch distorts it to the box. Defaults to fill.", defaultValue: .text("fill")),
+        StyleOption(name: "video_ending", kind: .choice(choices(VideoEnding.self)), section: .media,
+                    summary: "What a video does at its end point: loop back to its start point, or stop on its last frame. Defaults to loop.", defaultValue: .text("loop")),
+        StyleOption(name: "video_start", kind: .number(0...36_000, whole: false), section: .media,
+                    summary: "Seconds into the video where playback begins, and where it loops back to. Defaults to 0.", defaultValue: .number(0)),
+        StyleOption(name: "video_end", kind: .number(0...36_000, whole: false), section: .media,
+                    summary: "Seconds into the video where playback ends. 0 or unset plays to the end of the file.", defaultValue: .number(0)),
+        StyleOption(name: "video_rate", kind: .number(0.25...4, whole: false), section: .media, summary: "Playback speed. 1 is normal speed. Defaults to 1.", defaultValue: .number(1)),
+        StyleOption(name: "video_input_id", kind: .text(maxLength: 256), section: .media,
+                    summary: "Camera or capture device a live video object shows, from list_video_inputs. Empty follows the system's default camera."),
+        StyleOption(name: "video_input_mirror", kind: .flag, section: .media, summary: "Mirror a live video left to right, as a selfie view does.", defaultValue: .flag(false)),
+        StyleOption(name: "web_url", kind: .text(maxLength: 2048), section: .media,
+                    summary: "Address a web object shows. An http or https address; a bare host such as example.com gets https."),
+        StyleOption(name: "web_zoom", kind: .number(0.25...4, whole: false), section: .media, summary: "Web page zoom. 1 shows the page at its normal size. Defaults to 1.", defaultValue: .number(1)),
+        StyleOption(name: "web_refresh", kind: .number(0...86_400, whole: false), section: .media,
+                    summary: "Reload the web page every this many seconds. 0 or unset never reloads it automatically.", defaultValue: .number(0)),
+        StyleOption(name: "video_sound", kind: .flag, section: .media,
+                    summary: "Play the video's sound through the computer's audio output while the slide is live. Off by default, so the video plays silently.", defaultValue: .flag(false)),
+        StyleOption(name: "video_volume", kind: fraction, section: .media, summary: "Volume of the video's sound from 0 to 1 when video_sound is on. Defaults to 1.", defaultValue: .number(1)),
         // Build
-        StyleOption(name: "build_delay", kind: .number(0...60, whole: false), section: .build, summary: "Seconds to wait after the slide is shown before the entrance starts."),
-        StyleOption(name: "exit_animation", kind: .choice(TextAnimation.allCases.map(\.rawValue)), section: .build, summary: "Effect used when the object leaves after exit_after seconds."),
-        StyleOption(name: "exit_duration", kind: .number(0...30, whole: false), section: .build, summary: "Exit effect duration in seconds. Defaults to 0.5."),
+        StyleOption(name: "build_delay", kind: .number(0...60, whole: false), section: .build, summary: "Seconds to wait after the slide is shown before the entrance starts.", defaultValue: .number(0)),
+        StyleOption(name: "exit_animation", kind: .choice(TextAnimation.allCases.map(\.rawValue)), section: .build, summary: "Effect used when the object leaves after exit_after seconds.", defaultValue: .text("none")),
+        StyleOption(name: "exit_duration", kind: .number(0...30, whole: false), section: .build, summary: "Exit effect duration in seconds. Defaults to 0.5.", defaultValue: .number(0.5)),
         StyleOption(name: "exit_after", kind: .number(0...3600, whole: false), section: .build,
                     summary: "Seconds after the entrance finishes before the object leaves. Unset keeps it until the slide changes.")
     ]
 
     static let byName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
     static let names = Set(all.map(\.name))
+    static let defaults: ObjectStyle = {
+        var style = ObjectStyle()
+        for option in all { style.set(option.name, option.defaultValue) }
+        return style
+    }()
 
     static let resetField = CommandField("reset_style", "array", "Style option names to return to their defaults, or [\"all\"].", required: false, items: ["type": "string"])
 
@@ -258,6 +304,27 @@ enum ObjectStyleOptions {
 extension SlideObject {
     var styling: ObjectStyle { style ?? ObjectStyle() }
     var isLocked: Bool { styling.flag("locked") }
+    var effectiveWeight: SlideFontWeight { weight ?? (typeface == .serif ? .medium : .semibold) }
+    var entranceDelay: Double { styling.number("build_delay") ?? 0 }
+    var exitAnimation: TextAnimation { styling.choice("exit_animation", TextAnimation.none) }
+    var exitDuration: Double { styling.number("exit_duration") ?? 0.5 }
+    var entranceEnd: Double { entranceDelay + (animation == .none ? 0 : duration) }
+    var exitStart: Double? { styling.number("exit_after").map { entranceEnd + $0 } }
+    var buildEnd: Double { exitStart.map { $0 + (exitAnimation == .none ? 0 : exitDuration) } ?? entranceEnd }
+
+    /// Values displayed by both inspectors. Missing values mean standard text shadow,
+    /// no highlight, no scheduled exit, or no explicit source, as appropriate.
+    /// Only the operator's overrides go into a saved slide or layout.
+    var inspectorStyle: ObjectStyle {
+        var resolved = ObjectStyleOptions.defaults
+        let shape = elementKind.isShape
+        resolved.set("fill_style", .text(shape || styling.text("fill_color") != nil ? "solid" : "none"))
+        resolved.set("fill_color", .text(shape ? color : "#000000"))
+        resolved.set("stroke_width", .number(elementKind == .line ? 6 : 0))
+        resolved.set("stroke_color", .text(elementKind == .line ? color : "#FFFFFF"))
+        for (name, value) in styling.values { resolved.set(name, value) }
+        return resolved
+    }
 
     /// What can be copied from one object and pasted onto another: everything except content and position.
     mutating func pasteStyle(from source: SlideObject) {

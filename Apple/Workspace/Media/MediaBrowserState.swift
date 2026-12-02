@@ -23,6 +23,7 @@ final class MediaBrowserState: ObservableObject {
             CommandField("name", "string", "Name shown in the browser."),
             CommandField("media_id", "string", "For imported files, pass this ID to show_media or place_media.", required: false),
             CommandField("can_edit_transition", "boolean", "A media transition override is available for this imported asset."),
+            CommandField("can_remove", "boolean", "Remove from Library is available. Use request_operator_removal with kind media and this media_id."),
             PresentationCommands.theme()
         ])
         let target = CommandField("target_output_ids", "array", "Displays that will receive media when a browser entry is played.", items: ["type": "string"])
@@ -40,6 +41,7 @@ final class MediaBrowserState: ObservableObject {
                                           fields["id"] = entry.id
                                           fields["name"] = entry.name
                                           fields["can_edit_transition"] = fields["media_id"] != nil
+                                          fields["can_remove"] = fields["media_id"] != nil
                                           return fields
                                       }]
             result["attach_slide_id"] = store.selectedSlide?.id

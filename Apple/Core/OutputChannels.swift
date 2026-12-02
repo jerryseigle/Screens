@@ -57,8 +57,12 @@ extension StudioOutput {
             case .text:
                 // A clock or date fills itself in while the slide is on screen.
                 let clock = object.style?.text("linked_text").flatMap(LinkedText.init(rawValue:))?.isClock == true
-                return clock || object.text.contains { !$0.isWhitespace }
-            case .image: return live.objectMedia?.contains { $0.id == object.mediaID } == true
+                if clock || object.text.contains(where: { !$0.isWhitespace }) { return true }
+                let style = object.styling
+                let fill = style.choice("fill_style", style.text("fill_color") == nil ? ObjectFillKind.none : .solid)
+                return (!style.flag("lines_only") && fill != .none && (style.number("fill_opacity") ?? 1) > 0)
+                    || (style.number("stroke_width") ?? 0) > 0
+            case .image, .video: return live.objectMedia?.contains { $0.id == object.mediaID } == true
             default: return true
             }
         }
@@ -166,7 +170,7 @@ extension StudioSession {
     }
 
     func snapshot(item: ServiceItem, slide: StudioSlide, backgroundOnly: Bool) -> LiveCue {
-        let objectIDs = Set(slide.objects.compactMap(\.mediaID))
+        let objectIDs = Set(slide.objects.flatMap(\.referencedMediaIDs))
         let media = service.media.first { $0.id == slide.backgroundMediaID }
         let transitions = CueTransitionOverrides(
             slide: slide.resolvedTransition(for: .slide, in: item, asset: media),

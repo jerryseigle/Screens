@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-struct DraftCheckpoint: Equatable {
+private struct ServiceCheckpoint: Equatable {
     let service: ServicePlan
     let archivedServices: [ServicePlan]?
     let savedPresentations: [LibraryPresentation]?
@@ -17,19 +17,71 @@ struct DraftCheckpoint: Equatable {
     }
 }
 
+private struct ThemeCheckpoint: Equatable {
+    let layouts: [PresentationTheme]?
+    let galleries: [PresentationThemeGallery]?
+    let galleryID: String?
+    let layoutID: String?
+    let elementID: String?
+
+    init(_ session: StudioSession) {
+        layouts = session.presentationThemeLibrary
+        galleries = session.themeGalleryLibrary
+        galleryID = session.selectedThemeGalleryID
+        layoutID = session.selectedThemeID
+        elementID = session.selectedThemeElementID
+    }
+}
+
+/// Only the library that was edited participates in undo. A theme edit must never rewind
+/// which service the operator has since opened or the content sent to an output.
+struct DraftCheckpoint: Equatable {
+    private let service: ServiceCheckpoint?
+    private let themes: ThemeCheckpoint?
+
+    init(_ session: StudioSession, serviceChanged: Bool, themesChanged: Bool) {
+        service = serviceChanged ? ServiceCheckpoint(session) : nil
+        themes = themesChanged ? ThemeCheckpoint(session) : nil
+    }
+
+    func blockedReason(in session: StudioSession) -> String? {
+        guard let themes else { return nil }
+        let restoredIDs = Set((themes.layouts ?? PresentationTheme.starters).map(\.id))
+        if let used = session.availablePresentationThemes.first(where: { !restoredIDs.contains($0.id) && session.usesPresentationTheme($0.id) }) {
+            return "“\(used.name)” is assigned to a display or saved Look. Choose another theme there before removing it."
+        }
+        return nil
+    }
+
+    func restore(in session: inout StudioSession) throws -> DraftCheckpoint {
+        if let reason = blockedReason(in: session) { throw StudioError(reason) }
+        let inverse = DraftCheckpoint(session, serviceChanged: service != nil, themesChanged: themes != nil)
+        if let service {
+            session.service = service.service
+            session.archivedServices = service.archivedServices
+            session.savedPresentations = service.savedPresentations
+            session.selectedItemID = service.selectedItemID
+            session.selectedSlideID = service.selectedSlideID
+            session.repairSelection()
+        }
+        if let themes {
+            session.presentationThemeLibrary = themes.layouts
+            session.themeGalleryLibrary = themes.galleries
+            session.selectedThemeGalleryID = themes.galleryID
+            session.selectedThemeID = themes.layoutID
+            session.selectedThemeElementID = themes.elementID
+        }
+        return inverse
+    }
+}
+
 struct CommandState {
     var session: StudioSession
     var undo: [DraftCheckpoint] = []
     var redo: [DraftCheckpoint] = []
 
-    mutating func restore(_ checkpoint: DraftCheckpoint) {
-        session.service = checkpoint.service
-        session.archivedServices = checkpoint.archivedServices
-        session.savedPresentations = checkpoint.savedPresentations
-        session.selectedItemID = checkpoint.selectedItemID
-        session.selectedSlideID = checkpoint.selectedSlideID
-        session.repairSelection()
-    }
+    var canUndo: Bool { undo.last.map { $0.blockedReason(in: session) == nil } ?? false }
+    var canRedo: Bool { redo.last.map { $0.blockedReason(in: session) == nil } ?? false }
 }
 
 /// Keeps native actions and MCP calls on the same serial executor.
@@ -174,8 +226,8 @@ final class StudioStore: ObservableObject {
         guard let id = slide.backgroundMediaID else { return nil }
         return service.media.first { $0.id == id }
     }
-    var canUndo: Bool { !state.undo.isEmpty }
-    var canRedo: Bool { !state.redo.isEmpty }
+    var canUndo: Bool { state.canUndo }
+    var canRedo: Bool { state.canRedo }
     var tools: [[String: Any]] {
         PresentationCommands.all.map(\.tool) + nativeTools.keys.sorted().compactMap { nativeTools[$0]?.metadata }
     }
@@ -235,9 +287,9 @@ final class StudioStore: ObservableObject {
             || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
         let libraryChanged = next.session.archivedServices != state.session.archivedServices
             || next.session.savedPresentations != state.session.savedPresentations
-        if command.draftEdit, serviceChanged || libraryChanged {
+        if command.draftEdit, serviceChanged || libraryChanged || themesChanged {
             if serviceChanged { try next.session.service.validate(previousMedia: state.session.service.media) }
-            next.undo.append(DraftCheckpoint(state.session))
+            next.undo.append(DraftCheckpoint(state.session, serviceChanged: serviceChanged || libraryChanged, themesChanged: themesChanged))
             if next.undo.count > 64 { next.undo.removeFirst() }
             next.redo.removeAll()
         }

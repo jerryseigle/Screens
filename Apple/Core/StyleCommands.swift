@@ -43,6 +43,30 @@ extension PresentationCommands {
     }
 
     static let styleCommands: [CommandDefinition] = [
+        CommandDefinition("get_object_format", "Read a slide or theme object's editor formatting, including defaults for controls the operator has never changed. Use edit_slide_object or edit_theme_element to change them. Coordinates and sizes are fractions of the canvas. For the measured height of auto-sized text use get_editor_object_geometry.", styleTarget,
+                          result: CommandField.structure([
+                            CommandField("object", schema: textSchema),
+                            CommandField("style_overrides", "array", "Style options explicitly saved on this object.", items: ["type": "string"]),
+                            CommandField("unset_style", "array", "Options with no chosen value. An unset text_shadow_enabled is Standard, text_background_color means no highlight, and exit_after means no exit.", items: ["type": "string"])
+                          ]), readOnly: true) { state, args in
+            let (_, object) = try target(state.session, args)
+            let resolved = object.inspectorStyle
+            var format = try StudioJSON.dictionary(object)
+            format["style"] = try StudioJSON.dictionary(resolved)
+            format["kind"] = object.elementKind.rawValue
+            format["width"] = object.boxWidth
+            if object.elementKind != .text { format["height"] = object.boxHeight }
+            format["angle"] = object.angle ?? 0
+            format["opacity"] = object.opacity ?? 1
+            format["hidden"] = object.hidden ?? false
+            if object.elementKind == .text {
+                format["typeface"] = (object.typeface ?? .sans).rawValue
+                format["weight"] = object.effectiveWeight.rawValue
+                format["alignment"] = (object.alignment ?? .center).rawValue
+            }
+            return ["object": format, "style_overrides": object.styling.values.keys.sorted(),
+                    "unset_style": ObjectStyleOptions.names.subtracting(resolved.values.keys).sorted()]
+        },
         CommandDefinition("copy_object_style", "Copy an object's color, opacity, build, fill, outline, shadow and text formatting so Paste Style can apply it to another slide or layout object.",
                           styleTarget, result: clipboardResult) { state, args in
             state.session.copiedObjectStyle = try target(state.session, args).1

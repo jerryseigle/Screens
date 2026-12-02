@@ -32,14 +32,14 @@ extension PresentationCommands {
             return ["ok": true]
         },
         CommandDefinition("create_theme_gallery", "Create an empty gallery at the end of the library and open it in the theme editor.", [galleryName],
-                          result: galleryIdentity) { state, args in
+                          result: galleryIdentity, draftEdit: true) { state, args in
             let gallery = try PresentationThemeGallery(name: state.session.themeGalleryName(args.string("name")))
             state.session.themeGalleryLibrary = state.session.availableThemeGalleries + [gallery]
             try state.session.openThemeGallery(gallery.id)
             return ["gallery_id": gallery.id, "name": gallery.name]
         },
         CommandDefinition("rename_theme_gallery", "Rename a gallery. Its layouts and display assignments keep their IDs.", [galleryID, galleryName],
-                          result: galleryIdentity) { state, args in
+                          result: galleryIdentity, draftEdit: true) { state, args in
             var galleries = state.session.availableThemeGalleries
             let id = args.string("gallery_id")
             let index = try state.session.themeGalleryIndex(id)
@@ -49,7 +49,7 @@ extension PresentationCommands {
             return ["gallery_id": id, "name": name]
         },
         CommandDefinition("move_theme_gallery", "Move a gallery to a final zero-based index in the library. The largest index is the gallery count minus one.", [galleryID, galleryIndex],
-                          result: ack) { state, args in
+                          result: ack, draftEdit: true) { state, args in
             var galleries = state.session.availableThemeGalleries
             let from = try state.session.themeGalleryIndex(args.string("gallery_id"))
             let to = args.integer("index", default: -1)
@@ -67,7 +67,7 @@ extension PresentationCommands {
             CommandField("ok", "boolean", "Command completed."),
             CommandField("deleted_theme_count", "integer", "Layouts deleted with the gallery."),
             CommandField("moved_theme_count", "integer", "Layouts moved to the default gallery.")
-        ])) { state, args in
+        ]), draftEdit: true) { state, args in
             let id = args.string("gallery_id")
             let index = try state.session.themeGalleryIndex(id)
             guard id != PresentationThemeGallery.defaultID else { throw StudioError("Keep the default gallery for layouts without another gallery.") }
@@ -96,7 +96,7 @@ extension PresentationCommands {
             return ["ok": true, "deleted_theme_count": deleting ? layouts.count : 0, "moved_theme_count": deleting ? 0 : layouts.count]
         },
         CommandDefinition("move_presentation_theme", "Move a layout to the end of another gallery. Its ID, artwork, and display assignments stay the same.", [presentationThemeID, galleryID],
-                          result: ack) { state, args in
+                          result: ack, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             let id = args.string("gallery_id")
             _ = try state.session.themeGalleryIndex(id)

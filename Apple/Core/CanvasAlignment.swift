@@ -31,9 +31,15 @@ struct CanvasGuideOptions: Equatable {
     var edges = false
     /// Grid spacing in canvas pixels when objects snap to the grid.
     var gridSpacing: Double?
+    /// Show and snap to equal gaps between neighboring objects, like ProPresenter's relative spacing guides.
+    var spacing = false
+    /// Show and snap to another object's width or height while resizing, like its relative sizing guides.
+    var sizing = false
+    /// Guide lines the operator placed from the rulers. Edges and centers snap to them.
+    var placed: [PlacedGuide] = []
 
     static let free = CanvasGuideOptions()
-    var usesGuides: Bool { centers || edges }
+    var usesGuides: Bool { centers || edges || spacing || sizing || !placed.isEmpty }
 }
 
 /// An object's upright extent in canvas pixels. A rotated object uses the box that encloses it.
@@ -60,6 +66,8 @@ struct CanvasBox: Equatable {
 /// A line that a moving or resized object has lined up with. The editor draws it, and the drag and resize commands report it.
 struct CanvasGuide: Equatable {
     enum Orientation: String { case vertical, horizontal }
+    /// What the guide shows: objects lining up, a placed guide line, equal gaps, or matching sizes.
+    enum Kind: String { case alignment, placed, spacing, size }
 
     var orientation: Orientation
     /// Canvas pixels from the left edge for a vertical line, or from the top edge for a horizontal one.
@@ -71,13 +79,14 @@ struct CanvasGuide: Equatable {
     var objectIDs: [String]
     /// The line is also the slide's center or one of its edges.
     var onSlide: Bool
+    var kind = Kind.alignment
 
     var record: JSONRecord {
         let length = orientation == .vertical ? CanvasAlignment.height : CanvasAlignment.width
         return ["orientation": orientation.rawValue,
          "position": position / (orientation == .vertical ? CanvasAlignment.width : CanvasAlignment.height),
          "start": start / length, "end": end / length,
-         "object_ids": objectIDs, "slide": onSlide]
+         "object_ids": objectIDs, "slide": onSlide, "kind": kind.rawValue]
     }
 
     static let schema = CommandField.structure([
@@ -87,7 +96,9 @@ struct CanvasGuide: Equatable {
         CommandField("start", "number", "Start of the guide along its length, measured from the top for a vertical guide or the left for a horizontal guide, as a fraction of that canvas dimension."),
         CommandField("end", "number", "End of the guide in the same units as start."),
         CommandField("object_ids", "array", "Other objects whose center or edge is on this line.", items: ["type": "string"]),
-        CommandField("slide", "boolean", "The line is the slide’s center or one of its edges.")
+        CommandField("slide", "boolean", "The line is the slide’s center or one of its edges."),
+        CommandField("kind", "string", "alignment: edges or centers line up. placed: a guide line placed from the rulers. spacing: a gap that equals another gap, drawn across the gap. size: a width or height that matches another object's, drawn beside each.",
+                     choices: ["alignment", "placed", "spacing", "size"])
     ])
 }
 
@@ -146,11 +157,14 @@ struct CanvasTargets {
         var center: Bool
         var box: CanvasBox
         var objectID: String?
+        var placed = false
     }
 
     let options: CanvasGuideOptions
     private var vertical: [Line] = []
     private var horizontal: [Line] = []
+    /// Every other visible object, for spacing and size guides.
+    private var others: [(box: CanvasBox, id: String)] = []
 
     /// Collects the slide's center and edges and every other visible object's center and edges, as the options allow.
     /// Text drawn at its natural height uses the height the editor drew, keyed by object ID, in canvas pixels.
@@ -159,6 +173,11 @@ struct CanvasTargets {
         var boxes: [(CanvasBox, String?)] = [(.slide, nil)]
         for object in slide.objects where !moving.contains(object.id) && object.hidden != true {
             boxes.append((object.canvasBounds(drawnHeight: drawnHeights[object.id]), object.id))
+        }
+        others = boxes.compactMap { box, id in id.map { (box, $0) } }
+        for guide in options.placed {
+            let line = Line(position: guide.position, center: false, box: .slide, objectID: nil, placed: true)
+            if guide.orientation == .vertical { vertical.append(line) } else { horizontal.append(line) }
         }
         for (box, id) in boxes {
             if options.edges {
@@ -175,13 +194,135 @@ struct CanvasTargets {
     /// Offsets in canvas pixels that line a moving box up with the nearest guide on each axis, or nil where none is in reach.
     func snap(moving box: CanvasBox) -> (dx: Double?, dy: Double?) {
         let lines = candidates(box)
-        return (offset(lines.vertical, vertical), offset(lines.horizontal, horizontal))
+        func nearer(_ a: Double?, _ b: Double?) -> Double? {
+            guard let a else { return b }
+            guard let b else { return a }
+            return abs(b) < abs(a) ? b : a
+        }
+        return (nearer(offset(lines.vertical, vertical), spacingOffset(box, horizontal: true)),
+                nearer(offset(lines.horizontal, horizontal), spacingOffset(box, horizontal: false)))
     }
 
     /// The guides a moving box sits on.
     func guides(moving box: CanvasBox) -> [CanvasGuide] {
         let lines = candidates(box)
         return guides(.vertical, lines.vertical, box) + guides(.horizontal, lines.horizontal, box)
+            + spacingGuides(box, horizontal: true) + spacingGuides(box, horizontal: false)
+    }
+
+    /// Another object's width or height within reach of a resized size.
+    func sizeSnap(width: Double?, height: Double?) -> (width: Double?, height: Double?) {
+        guard options.sizing else { return (nil, nil) }
+        func nearest(_ value: Double?, _ measure: (CanvasBox) -> Double) -> Double? {
+            guard let value else { return nil }
+            return others.map { measure($0.box) }.filter { abs($0 - value) <= CanvasAlignment.reach }.min { abs($0 - value) < abs($1 - value) }
+        }
+        return (nearest(width) { $0.maxX - $0.minX }, nearest(height) { $0.maxY - $0.minY })
+    }
+
+    /// Size guides beside the resized box and every object whose width or height it now matches.
+    func sizeGuides(_ box: CanvasBox, width: Bool, height: Bool) -> [CanvasGuide] {
+        guard options.sizing else { return [] }
+        var result: [CanvasGuide] = []
+        let offset = 14.0
+        if width {
+            let size = box.maxX - box.minX
+            let matching = others.filter { abs(($0.box.maxX - $0.box.minX) - size) <= CanvasAlignment.tolerance }
+            if !matching.isEmpty {
+                for (other, id) in [(box, nil as String?)] + matching.map({ ($0.box, Optional($0.id)) }) {
+                    result.append(CanvasGuide(orientation: .horizontal, position: max(0, other.minY - offset), start: other.minX, end: other.maxX,
+                                              objectIDs: id.map { [$0] } ?? matching.map(\.id), onSlide: false, kind: .size))
+                }
+            }
+        }
+        if height {
+            let size = box.maxY - box.minY
+            let matching = others.filter { abs(($0.box.maxY - $0.box.minY) - size) <= CanvasAlignment.tolerance }
+            if !matching.isEmpty {
+                for (other, id) in [(box, nil as String?)] + matching.map({ ($0.box, Optional($0.id)) }) {
+                    result.append(CanvasGuide(orientation: .vertical, position: max(0, other.minX - offset), start: other.minY, end: other.maxY,
+                                              objectIDs: id.map { [$0] } ?? matching.map(\.id), onSlide: false, kind: .size))
+                }
+            }
+        }
+        return result
+    }
+
+    // MARK: Equal spacing
+
+    private func along(_ box: CanvasBox, _ horizontal: Bool) -> (lo: Double, hi: Double) {
+        horizontal ? (box.minX, box.maxX) : (box.minY, box.maxY)
+    }
+
+    /// Objects beside the box on this axis: they overlap it on the other axis.
+    private func row(_ box: CanvasBox, _ horizontal: Bool) -> [(box: CanvasBox, id: String)] {
+        others.filter { other in
+            let a = along(other.box, !horizontal), b = along(box, !horizontal)
+            return a.lo < b.hi && b.lo < a.hi
+        }
+    }
+
+    /// Gaps between neighbors in the row, each with the pair it lies between.
+    private func gaps(_ row: [(box: CanvasBox, id: String)], _ horizontal: Bool) -> [(gap: Double, before: (box: CanvasBox, id: String), after: (box: CanvasBox, id: String))] {
+        let sorted = row.sorted { along($0.box, horizontal).lo < along($1.box, horizontal).lo }
+        var result: [(Double, (box: CanvasBox, id: String), (box: CanvasBox, id: String))] = []
+        for index in sorted.indices.dropLast() {
+            let gap = along(sorted[index + 1].box, horizontal).lo - along(sorted[index].box, horizontal).hi
+            if gap > 1 { result.append((gap, sorted[index], sorted[index + 1])) }
+        }
+        return result
+    }
+
+    private func neighbors(_ box: CanvasBox, _ horizontal: Bool, slack: Double) -> (before: (box: CanvasBox, id: String)?, after: (box: CanvasBox, id: String)?) {
+        let span = along(box, horizontal), nearby = row(box, horizontal)
+        let before = nearby.filter { along($0.box, horizontal).hi <= span.lo + slack && along($0.box, horizontal).lo < span.lo }
+            .max { along($0.box, horizontal).hi < along($1.box, horizontal).hi }
+        let after = nearby.filter { along($0.box, horizontal).lo >= span.hi - slack && along($0.box, horizontal).hi > span.hi }
+            .min { along($0.box, horizontal).lo < along($1.box, horizontal).lo }
+        return (before, after)
+    }
+
+    /// The nearest move in reach that makes a gap beside the box equal another gap in its row, or centers it between its neighbors.
+    private func spacingOffset(_ box: CanvasBox, horizontal: Bool) -> Double? {
+        guard options.spacing else { return nil }
+        let span = along(box, horizontal)
+        let (before, after) = neighbors(box, horizontal, slack: CanvasAlignment.reach)
+        let existing = gaps(row(box, horizontal), horizontal).map(\.gap)
+        var moves: [Double] = []
+        if let before { moves += existing.map { along(before.box, horizontal).hi + $0 - span.lo } }
+        if let after { moves += existing.map { along(after.box, horizontal).lo - $0 - span.hi } }
+        if let before, let after {
+            let free = along(after.box, horizontal).lo - along(before.box, horizontal).hi - (span.hi - span.lo)
+            if free > 2 { moves.append(along(before.box, horizontal).hi + free / 2 - span.lo) }
+        }
+        return moves.filter { abs($0) <= CanvasAlignment.reach }.min { abs($0) < abs($1) }
+    }
+
+    /// Lines across every gap that equals a gap beside the box.
+    private func spacingGuides(_ box: CanvasBox, horizontal: Bool) -> [CanvasGuide] {
+        guard options.spacing else { return [] }
+        let span = along(box, horizontal)
+        let (before, after) = neighbors(box, horizontal, slack: CanvasAlignment.tolerance)
+        let mine = [before.map { (gap: span.lo - along($0.box, horizontal).hi, before: $0, after: (box: box, id: "")) },
+                    after.map { (gap: along($0.box, horizontal).lo - span.hi, before: (box: box, id: ""), after: $0) }].compactMap { $0 }.filter { $0.gap > 1 }
+        let existing = gaps(row(box, horizontal), horizontal)
+        var result: [CanvasGuide] = []
+        func add(_ gap: (gap: Double, before: (box: CanvasBox, id: String), after: (box: CanvasBox, id: String))) {
+            let a = along(gap.before.box, !horizontal), b = along(gap.after.box, !horizontal)
+            let across = (max(a.lo, b.lo) + min(a.hi, b.hi)) / 2
+            let start = along(gap.before.box, horizontal).hi, end = along(gap.after.box, horizontal).lo
+            guard !result.contains(where: { abs($0.start - start) < 0.5 && abs($0.end - end) < 0.5 }) else { return }
+            result.append(CanvasGuide(orientation: horizontal ? .horizontal : .vertical, position: across, start: start, end: end,
+                                      objectIDs: [gap.before.id, gap.after.id].filter { !$0.isEmpty }, onSlide: false, kind: .spacing))
+        }
+        for gap in mine {
+            let equal = existing.filter { abs($0.gap - gap.gap) <= CanvasAlignment.tolerance }
+            let balanced = mine.count == 2 && abs(mine[0].gap - mine[1].gap) <= CanvasAlignment.tolerance
+            guard !equal.isEmpty || balanced else { continue }
+            add(gap)
+            equal.forEach(add)
+        }
+        return result
     }
 
     /// The offset that brings a resized edge onto the nearest edge or slide center in reach.
@@ -196,20 +337,20 @@ struct CanvasTargets {
 
     private func candidates(_ box: CanvasBox) -> (vertical: [(Double, Bool)], horizontal: [(Double, Bool)]) {
         var vertical: [(Double, Bool)] = [], horizontal: [(Double, Bool)] = []
-        if options.edges {
+        if options.edges || !options.placed.isEmpty {
             vertical += [(box.minX, false), (box.maxX, false)]
             horizontal += [(box.minY, false), (box.maxY, false)]
         }
-        if options.centers {
+        if options.centers || !options.placed.isEmpty {
             vertical.append((box.midX, true))
             horizontal.append((box.midY, true))
         }
         return (vertical, horizontal)
     }
 
-    /// Centers line up with centers. Edges line up with edges and with the slide's center.
+    /// Centers line up with centers. Edges line up with edges and with the slide's center. Placed guides take both.
     private func matches(_ center: Bool, _ line: Line) -> Bool {
-        center ? line.center : (!line.center || line.objectID == nil)
+        line.placed || (center ? line.center : (!line.center || line.objectID == nil))
     }
 
     private func offset(_ candidates: [(Double, Bool)], _ lines: [Line]) -> Double? {
@@ -228,18 +369,19 @@ struct CanvasTargets {
         var result: [CanvasGuide] = []
         for line in lines where candidates.contains(where: { abs($0.0 - line.position) <= CanvasAlignment.tolerance && matches($0.1, line) }) {
             // A slide line crosses the whole slide. A line shared with an object runs from one object to the other.
+            let kind: CanvasGuide.Kind = line.placed ? .placed : .alignment
             let span = line.objectID == nil
                 ? (orientation == .vertical ? (0, CanvasAlignment.height) : (0, CanvasAlignment.width))
                 : (orientation == .vertical ? (min(box.minY, line.box.minY), max(box.maxY, line.box.maxY))
                                             : (min(box.minX, line.box.minX), max(box.maxX, line.box.maxX)))
-            if let index = result.firstIndex(where: { abs($0.position - line.position) <= CanvasAlignment.tolerance }) {
+            if let index = result.firstIndex(where: { abs($0.position - line.position) <= CanvasAlignment.tolerance && $0.kind == kind }) {
                 result[index].start = min(result[index].start, span.0)
                 result[index].end = max(result[index].end, span.1)
                 if let id = line.objectID, !result[index].objectIDs.contains(id) { result[index].objectIDs.append(id) }
                 if line.objectID == nil { result[index].onSlide = true }
             } else {
                 result.append(CanvasGuide(orientation: orientation, position: line.position, start: span.0, end: span.1,
-                                          objectIDs: line.objectID.map { [$0] } ?? [], onSlide: line.objectID == nil))
+                                          objectIDs: line.objectID.map { [$0] } ?? [], onSlide: line.objectID == nil && !line.placed, kind: kind))
             }
         }
         return result
@@ -327,6 +469,10 @@ extension SlideObject {
             } else {
                 if let snapX { w = snapX.value }
                 if let snapY { h = snapY.value }
+                // Without an edge in reach, a size can match another object's width or height.
+                let size = snapping.sizeSnap(width: hx != 0 && snapX == nil ? w : nil, height: hy != 0 && snapY == nil ? h : nil)
+                if let width = size.width { w = width }
+                if let height = size.height { h = height }
             }
         }
         if proportional {
@@ -379,7 +525,8 @@ extension SlideObject {
         let box = next.canvasBounds(drawnHeight: finalHeight ?? drawnHeight)
         let movingX = hx == 0 ? nil : (hx > 0 ? box.maxX : box.minX)
         let movingY = hy == 0 ? nil : (hy > 0 ? box.maxY : box.minY)
-        return (next, snapping.guides(resized: box, movingX: movingX, movingY: movingY))
+        return (next, snapping.guides(resized: box, movingX: movingX, movingY: movingY)
+                    + snapping.sizeGuides(box, width: hx != 0, height: hy != 0 && setsHeight))
     }
 }
 

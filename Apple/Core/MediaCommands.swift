@@ -79,15 +79,15 @@ struct MediaAsset: Identifiable, Codable, Equatable {
 }
 
 extension PresentationCommands {
-    static let mediaID = CommandField("media_id", "string", "Stable photo ID from list_media or import_media.")
+    static let mediaID = CommandField("media_id", "string", "Stable photo or video ID from list_media or import_media.")
     static let assetIdentity = [
         CommandField("id", "string", "Photo ID: photo- followed by the lowercase SHA-256 digest of the original file bytes."),
-        CommandField("name", "string", "Photo name."),
-        CommandField("mimeType", "string", "Image file type.", choices: MediaAsset.supportedMIMEs),
+        CommandField("name", "string", "Name in the media library."),
+        CommandField("mimeType", "string", "Photo or video file type.", choices: MediaAsset.supportedMIMEs),
         CommandField("transition", schema: transitionSpecSchema, required: false)
     ]
     static let assetSummary = CommandField.structure(assetIdentity + [CommandField("byte_count", "integer", "Encoded file size.")])
-    static let assetDocument = CommandField.structure(assetIdentity + [CommandField("data", "string", "Base64 encoded image bytes.")])
+    static let assetDocument = CommandField.structure(assetIdentity + [CommandField("data", "string", "Base64 encoded file bytes.")])
 
     static let mediaCommands: [CommandDefinition] = [
         CommandDefinition("list_media", "List images and movies stored in this service. For the operator’s shelf including built-in designs, call get_media_browser.", [
@@ -96,8 +96,8 @@ extension PresentationCommands {
             let query = args.string("query")
             return ["media": state.session.service.media.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map(\.summary)]
         },
-        CommandDefinition("import_media", "Add a JPEG, PNG, MP4 or MOV file to this service without changing any slides. Existing identical image bytes reuse the same asset ID.", [
-            CommandField("name", "string", "Photo name."),
+        CommandDefinition("import_media", "Add a JPEG, PNG, MP4 or MOV file to this service without changing any slides. Existing identical files reuse the same asset ID.", [
+            CommandField("name", "string", "Name in the media library."),
             CommandField("mime_type", "string", "MIME type of the original file.", choices: MediaAsset.supportedMIMEs),
             CommandField("data", "string", "Base64 file bytes. Photos up to 12 MiB and movies up to 64 MiB decoded.")
         ], result: CommandField.structure([mediaID]), draftEdit: true) { state, args in
@@ -128,5 +128,5 @@ extension PresentationCommands {
             state.session.service.items[p.item].slides[p.slide].triggersTheme = false
             return ["ok": true]
         }
-    ] + placementCommands
+    ] + placementCommands + mediaRemovalCommands
 }

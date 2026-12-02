@@ -10,7 +10,8 @@ extension PresentationCommands {
     private static let themeMediaAction = CommandField("media_action", "string", "Media a formatted slide starts when media actions are applied: a media_id from list_media, or theme:<name> for a built-in design. An empty string removes it.", required: false)
     private static let themeRecordSchema = CommandField.structure([
         presentationThemeID, themeName, galleryID, CommandField("elements", "array", "Ordered text slots and artwork.", items: textSchema),
-        CommandField("media", "array", "Image assets used by this theme.", items: assetSummary),
+        CommandField("media", "array", "Photo and video assets used by this theme.", items: assetSummary),
+        CommandField("guides", "array", "Canvas guides on this layout.", items: guideRecord),
         themeBackgroundColor, themeBackgroundOpacity, themeMediaAction
     ])
     private static let themeElementInputs = textFields + elementEditFields
@@ -66,17 +67,18 @@ extension PresentationCommands {
             var result = theme.identityRecord
             result["elements"] = try theme.elements.map(StudioJSON.dictionary)
             result["media"] = theme.media.map(\.summary)
+            result["guides"] = (theme.guides ?? []).map(\.record)
             result["background_color"] = theme.backgroundColor
             result["background_opacity"] = theme.backgroundOpacity
             result["media_action"] = theme.mediaAction
             return result
         },
         CommandDefinition("select_presentation_theme", "Select a layout in its gallery and optionally an object in the theme editor.", [
-            presentationThemeID, CommandField("element_id", schema: themeElementID.schema, required: false)
+            presentationThemeID, CommandField("element_id", "string", "Object to inspect. An empty string clears the inspector. Omitting it uses the layout’s default object.", required: false)
         ], result: ack) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
             let element = args.raw["element_id"] as? String
-            if let element, !theme.elements.contains(where: { $0.id == element }) {
+            if let element, !element.isEmpty, !theme.elements.contains(where: { $0.id == element }) {
                 throw StudioError("Choose an object in this theme.")
             }
             state.session.selectThemeLayout(theme, element: element)
@@ -96,7 +98,7 @@ extension PresentationCommands {
         CommandDefinition("create_presentation_theme", "Create and select a reusable layout in a gallery. If gallery_id is omitted, use the open gallery, then the copied layout's gallery, or the default gallery. Start with a text slot, copy a theme, or capture a slide’s editable text, shapes and images.", [
             themeName, optionalGalleryID, CommandField("source_slide_id", "string", "Use this draft slide as the theme layout.", required: false),
             CommandField("copy_theme_id", "string", "Duplicate this theme's layout and artwork.", required: false)
-        ], result: themeIdentity) { state, args in
+        ], result: themeIdentity, draftEdit: true) { state, args in
             let name = args.string("name")
             let slideID = args.raw["source_slide_id"] as? String
             let themeID = args.raw["copy_theme_id"] as? String
@@ -121,7 +123,7 @@ extension PresentationCommands {
         },
         CommandDefinition("update_presentation_theme", "Rename a layout or change its background color and media action.", [
             presentationThemeID, CommandField("name", schema: themeName.schema, required: false), themeBackgroundColor, themeBackgroundOpacity, themeMediaAction
-        ], result: themeIdentity) { state, args in
+        ], result: themeIdentity, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             theme.name = args.string("name", default: theme.name)
             if let color = args.raw["background_color"] as? String { theme.backgroundColor = color.isEmpty ? nil : color }
@@ -144,7 +146,7 @@ extension PresentationCommands {
             try state.session.storePresentationTheme(theme)
             return theme.identityRecord
         },
-        CommandDefinition("delete_presentation_theme", "Delete a reusable theme. Choose a different theme in any display or saved Look using it first. Slides already formatted with this theme keep their design.", [presentationThemeID], result: ack) { state, args in
+        CommandDefinition("delete_presentation_theme", "Delete a reusable theme. Choose a different theme in any display or saved Look using it first. Slides already formatted with this theme keep their design.", [presentationThemeID], result: ack, draftEdit: true) { state, args in
             let theme = try state.session.presentationTheme(args.string("theme_id"))
             guard !state.session.usesPresentationTheme(theme.id) else {
                 throw StudioError("This theme is assigned to a display or saved Look. Choose another theme there first.")
@@ -157,9 +159,9 @@ extension PresentationCommands {
             }
             return ["ok": true]
         },
-        CommandDefinition("add_theme_element", "Add a text slot, decorative shape or library image to a reusable theme. Source words fill text slots in list order. The text field labels a slot in the editor.", [
+        CommandDefinition("add_theme_element", "Add a text slot, shape, pen path, photo, video, live camera or web page to a reusable theme. Set the object's style, fill and visibility rules here. Source words fill text slots in list order. The text field labels a slot in the editor.", [
             presentationThemeID, CommandField("kind", "string", "Type of theme object.", choices: SlideElementKind.allCases.map(\.rawValue))
-        ] + themeElementInputs, result: themeElementResult) { state, args in
+        ] + themeElementInputs, result: themeElementResult, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             let kind = SlideElementKind(rawValue: args.string("kind")) ?? .text
             var element = SlideObject(text: kind == .text ? "Text " + String(theme.elements.filter { $0.elementKind == .text }.count + 1) : "",
@@ -173,8 +175,58 @@ extension PresentationCommands {
             state.session.selectThemeLayout(theme, element: element.id)
             return ["theme_id": theme.id, "element_id": element.id]
         },
+        CommandDefinition("move_theme_elements", "Move one or more theme objects together in one undoable edit. The group stops when a center reaches the artboard edge. To use editor snapping, call drag_editor_object.", [
+            presentationThemeID,
+            CommandField("element_ids", "array", "Distinct objects on this layout.", items: ["type": "string"]),
+            CommandField("dx", "number", "Horizontal distance as a fraction of canvas width."),
+            CommandField("dy", "number", "Vertical distance as a fraction of canvas height.")
+        ], result: ack, draftEdit: true) { state, args in
+            var theme = try state.session.presentationTheme(args.string("theme_id"))
+            let slide = theme.editorSlide
+            let indices = try slide.movableIndices(args.raw["element_ids"] as? [String] ?? [], includeGroups: false)
+            let distance = slide.constrainedMove(indices, dx: args.number("dx", default: 0), dy: args.number("dy", default: 0))
+            for index in indices {
+                theme.elements[index].x += distance.x
+                theme.elements[index].y += distance.y
+            }
+            try state.session.storePresentationTheme(theme)
+            return ["ok": true]
+        },
+        CommandDefinition("reorder_theme_element", "Move a theme object to an exact stacking position while preserving the order of its text slots.", [
+            presentationThemeID, themeElementID, CommandField("to_index", "integer", "Final stacking position, starting at zero at the back.", min: 0)
+        ], result: ack, draftEdit: true) { state, args in
+            var theme = try state.session.presentationTheme(args.string("theme_id"))
+            var order = theme.elements.indices.sorted { theme.elements[$0].z < theme.elements[$1].z }
+            let destination = args.integer("to_index", default: 0)
+            guard order.indices.contains(destination), let origin = order.firstIndex(where: { theme.elements[$0].id == args.string("element_id") }) else {
+                throw StudioError("Choose an object and a stacking position within this layout.")
+            }
+            if origin != destination {
+                order.insert(order.remove(at: origin), at: destination)
+                for (depth, index) in order.enumerated() { theme.elements[index].z = depth }
+                try state.session.storePresentationTheme(theme)
+            }
+            return ["ok": true]
+        },
+        CommandDefinition("arrange_theme_elements", "Line up several theme objects' left, right, top or bottom edges or their centers, distribute their centers evenly, or center the group on the slide, like Align Objects in the theme editor. One undo step.", [
+            presentationThemeID,
+            CommandField("element_ids", "array", "Unique IDs of objects on this layout.", items: ["type": "string"]),
+            CommandField("mode", "string", "How to arrange them.", choices: ObjectArrangement.allCases.map(\.rawValue))
+        ], result: ack, draftEdit: true) { state, args in
+            var theme = try state.session.presentationTheme(args.string("theme_id"))
+            guard let requested = args.raw["element_ids"] as? [String], Set(requested).count == requested.count,
+                  let mode = ObjectArrangement(rawValue: args.string("mode")) else { throw StudioError("Choose different objects on this layout.") }
+            var canvas = theme.editorSlide
+            let indices = canvas.objects.indices.filter { requested.contains(canvas.objects[$0].id) }
+            guard indices.count == requested.count else { throw StudioError("One of the selected objects is no longer on this layout.") }
+            guard !indices.contains(where: { canvas.objects[$0].isLocked }) else { throw StudioError("A selected object is locked. Unlock it before arranging it.") }
+            try mode.apply(to: indices, in: &canvas)
+            theme.elements = canvas.objects
+            try state.session.storePresentationTheme(theme)
+            return ["ok": true]
+        },
         CommandDefinition("edit_theme_element", "Change a theme object's position, styling, artwork, slot label or animation. Unspecified properties are preserved.", [presentationThemeID, themeElementID] + themeElementInputs,
-                          result: themeElementResult) { state, args in
+                          result: themeElementResult, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             let id = args.string("element_id")
             guard let i = theme.elements.firstIndex(where: { $0.id == id }) else { throw StudioError("Choose an object in this theme.") }
@@ -184,7 +236,7 @@ extension PresentationCommands {
             return ["theme_id": theme.id, "element_id": id]
         },
         CommandDefinition("remove_theme_element", "Remove a text slot or artwork from a reusable theme.", [presentationThemeID, themeElementID],
-                          result: ack) { state, args in
+                          result: ack, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             let id = args.string("element_id")
             guard let i = theme.elements.firstIndex(where: { $0.id == id }) else { throw StudioError("Choose an object in this theme.") }

@@ -131,6 +131,26 @@ struct OperatorInspectionChecks {
         } catch let error as StudioError {
             try require(error.localizedDescription.contains("unavailable"), "The old control identifier was accepted.")
         }
+        _ = try store.perform("open_workspace_view", ["view": "edit"])
+        settle()
+        let editorState = try store.perform("get_workspace_view")
+        try require(editorState["top_bar"] as? String == "editor" && editorState["top_bar_visible"] as? Bool == true,
+                    "The command did not report the visible editor toolbar.")
+        func displayToggleLabel() throws -> String? {
+            let controls = try store.perform("get_operator_interface", ["limit": 500])["controls"] as? [JSONRecord] ?? []
+            return controls.first { $0["identifier"] as? String == "editor-display-panel" }?["label"] as? String
+        }
+        let wasVisible = editorState["editor_display_panel_visible"] as! Bool
+        let initialLabel = try displayToggleLabel()
+        try require(initialLabel == (wasVisible ? "Hide" : "Show") + " the Display panel while editing", "The editor's Displays button disagrees with its initial command state.")
+        _ = try store.perform("set_editor_display_panel", ["visible": !wasVisible])
+        settle()
+        let toggled = try store.perform("get_workspace_view")
+        let toggledLabel = try displayToggleLabel()
+        try require(toggled["editor_display_panel_visible"] as? Bool == !wasVisible &&
+                    toggledLabel == (wasVisible ? "Show" : "Hide") + " the Display panel while editing",
+                    "The native editor button did not reflect the new panel setting.")
+        _ = try store.perform("set_editor_display_panel", ["visible": wasVisible])
         print("Passed native window readouts, editable fields, enabled navigation, pagination, normalized scrolling and \(items.count) real operator controls.")
     }
 

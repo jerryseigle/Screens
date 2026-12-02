@@ -53,9 +53,39 @@ struct PresentationThemeChecks {
         try store.perform("delete_presentation_theme", ["theme_id": id])
         try check(!store.presentationThemes.contains { $0.id == id } && store.service == reopened.service,
                   "Deleting a theme changed a formatted slide.")
+        try checkThemeHistory()
         try checkThemeArtwork(store)
         try checkGalleries(at: directory.appendingPathComponent("legacy-session.json"))
         print("Theme galleries, migration, Look assignments, formatting, undo, export, artwork and persistence passed.")
+    }
+
+    @MainActor static func checkThemeHistory() throws {
+        let store = StudioStore(storageURL: nil)
+        let id = try store.perform("create_presentation_theme", ["name": "History", "copy_theme_id": "theme-lower-third"])["theme_id"] as! String
+        let layout = store.selectedPresentationTheme!
+        let presets = try store.perform("list_editor_shape_presets")["presets"] as! [JSONRecord]
+        let rounded = presets.first { $0["name"] as? String == "Rounded rectangle" }!["fields"] as! JSONRecord
+        try check(rounded["corner_radius"] as? Int == 40 && rounded["kind"] as? String == "rectangle", "The Shape menu’s rounded rectangle recipe is missing.")
+        let ids = layout.elements.map(\.id)
+        try store.perform("set_output_look", ["output_id": "stage", "theme_id": id])
+        let blocked = try store.perform("get_edit_history")
+        try check(blocked["can_undo"] as? Bool == false && blocked["undo_blocked_reason"] != nil, "History offered to remove a theme assigned to a display.")
+        var rejected = false
+        do { try store.perform("undo") } catch { rejected = true }
+        try check(rejected && store.selectedPresentationTheme == layout, "Undo removed an assigned layout.")
+        try store.perform("move_theme_elements", ["theme_id": id, "element_ids": ids, "dx": 0.1, "dy": -0.2])
+        let moved = store.selectedPresentationTheme!
+        try check(moved != layout && moved.elements.allSatisfy { abs($0.x - 0.6) < 1e-9 }, "The multi-object drag missed theme objects.")
+        try store.perform("select_slide", ["slide_id": store.service.items.flatMap(\.slides).last!.id])
+        let selectedSlide = store.selectedSlide
+        try store.perform("undo")
+        try check(store.selectedPresentationTheme == layout && store.selectedSlide == selectedSlide, "Theme undo rewound the service selection or restored only part of the drag.")
+        try store.perform("redo")
+        try check(store.selectedPresentationTheme == moved, "Redo missed part of a multi-object theme drag.")
+        try store.perform("edit_theme_element", ["theme_id": id, "element_id": ids[0], "z": 0])
+        try store.perform("reorder_theme_element", ["theme_id": id, "element_id": ids[0], "to_index": 1])
+        let stacked = store.selectedPresentationTheme!
+        try check(stacked.elements.map(\.id) == ids && stacked.elements.sorted { $0.z < $1.z }.last?.id == ids[0], "Changing visual depth moved a theme slot or skipped a tied neighbor.")
     }
 
     @MainActor static func checkGalleries(at url: URL) throws {

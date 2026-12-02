@@ -138,6 +138,103 @@ struct CanvasAlignmentChecks {
         try check(record["position"] as? Double == 0.5 && record["orientation"] as? String == "vertical" && record["slide"] as? Bool == true,
                   "Guide records should use fractions and mark slide lines.")
 
+        // Equal spacing: a third box in a row snaps so its gap matches the gap between the first two.
+        let first = SlideObject(id: "first", text: "", x: 0.15, y: 0.8, kind: .rectangle, width: 0.1, height: 0.1)
+        let second = SlideObject(id: "second", text: "", x: 0.35, y: 0.8, kind: .rectangle, width: 0.1, height: 0.1)
+        let third = SlideObject(id: "third", text: "", x: 0.55, y: 0.8, kind: .rectangle, width: 0.08, height: 0.1)
+        let row = StudioSlide(label: "Row", theme: .ink, objects: [first, second, third])
+        let spaced = row.placement(moving: [2], primary: third, dx: -0.008, dy: 0, options: CanvasGuideOptions(spacing: true), drawnHeights: [:])
+        try check(near((third.x + spaced.dx) * width - third.boxWidth * width / 2, 960, 1e-3), "The third box should land with a 192 pixel gap.")
+        try check(spaced.guides.filter { $0.kind == .spacing }.count == 2, "Both equal gaps should be reported.")
+        try check(spaced.guides.first { $0.kind == .spacing }?.record["kind"] as? String == "spacing", "Spacing guides should say so in their record.")
+
+        // Matching size: resizing toward another object's width snaps to it and reports size guides.
+        let sizing = CanvasTargets(slide: row, excluding: ["third"], options: CanvasGuideOptions(sizing: true), drawnHeights: [:])
+        let matched = third.resized(CanvasResize(handle: .right, dx: 35, dy: 0), drawnHeight: nil, targets: sizing)
+        try check(near(matched.object.boxWidth * width, 192, 1e-6), "The width should snap to the other boxes' 192 pixels.")
+        try check(matched.guides.contains { $0.kind == .size }, "A matching width should report size guides.")
+
+        // Placed guides pull edges and centers, and report themselves as placed.
+        let line = PlacedGuide(orientation: .vertical, position: 500)
+        let placed = row.placement(moving: [0], primary: first, dx: (500 - 96 - 4 - first.x * width + 96) / width, dy: 0,
+                                   options: CanvasGuideOptions(placed: [line]), drawnHeights: [:])
+        let landedLeft = (first.x + placed.dx) * width - 96
+        try check(near(landedLeft, 500, 1e-6) || near((first.x + placed.dx) * width, 500, 1e-6), "An edge or center should snap to a placed guide.")
+        try check(placed.guides.contains { $0.kind == .placed && !$0.onSlide }, "A placed guide should be reported as placed.")
+        try check((try? PlacedGuide.validate([PlacedGuide(orientation: .horizontal, position: 1500)])) == nil, "A guide below the slide should be refused.")
+
+        // A drawn path's box fits its points and handles, and every point keeps its place on the canvas.
+        var drawn = SlideObject(id: "path", text: "", x: 0.5, y: 0.5, kind: .path, width: 1, height: 1)
+        drawn.pathPoints = [PathPoint(x: 0.1, y: 0.6), PathPoint(x: 0.3, y: 0.6, inX: 0.25, inY: 0.75, outX: 0.35, outY: 0.45), PathPoint(x: 0.2, y: 0.9)]
+        drawn.fitBoxToPath()
+        try check(near(drawn.x, 0.225) && near(drawn.y, 0.675) && near(drawn.boxWidth, 0.25) && near(drawn.boxHeight, 0.45),
+                  "The path's box should fit its points and handles.")
+        let firstPoint = drawn.pathPoints![0]
+        try check(near((drawn.x - drawn.boxWidth / 2 + firstPoint.x * drawn.boxWidth), 0.1) && near((drawn.y - drawn.boxHeight / 2 + firstPoint.y * drawn.boxHeight), 0.6),
+                  "The first point should stay where it was drawn.")
+        try check((try? PathPoint.parse([["x": 0.1, "y": 0.1]])) == nil, "A path needs at least two points.")
+        try check((try? PathPoint.parse([["x": 0.1, "y": 0.1, "in_x": 0.2], ["x": 0.3, "y": 0.3]])) == nil, "A handle needs both coordinates.")
+
+        // Saved files use the same limits as edits, including incomplete handles and reserved guide IDs.
+        var fixtureTheme = PresentationTheme.starters[0]
+        fixtureTheme.guides = [line, line]
+        try check((try? fixtureTheme.validate()) == nil, "A layout cannot contain duplicate guide IDs.")
+        var invalidPoint = drawn
+        invalidPoint.pathPoints![0].outX = 1
+        try check((try? StudioValidation.object(invalidPoint)) == nil, "A saved path with an incomplete handle must fail validation.")
+        var reserved = line
+        reserved.id = "all"
+        try check((try? PlacedGuide.validate([reserved])) == nil, "The remove-all sentinel is not a valid guide ID.")
+
+        var horizontal = SlideObject(text: "", x: 0.5, y: 0.5, kind: .path, width: 1, height: 1)
+        horizontal.pathPoints = [PathPoint(x: 0.2, y: 0.3), PathPoint(x: 0.8, y: 0.3)]
+        horizontal.fitBoxToPath()
+        let fitted = horizontal.pathPoints![0]
+        try check(near(horizontal.y + (fitted.y - 0.5) * horizontal.boxHeight, 0.3),
+                  "A horizontal path stays on the drawn line even when its box has minimum height.")
+
+        // Web addresses: bare hosts get https, other schemes are refused.
+        try check(WebAddress.normalized("example.com") == "https://example.com", "A bare host should get https.")
+        try check(WebAddress.normalized("ftp://example.com") == nil, "Only http and https should be accepted.")
+
+        // Visibility: all or any conditions, about other objects' text, the display and the broadcast.
+        let title = SlideObject(id: "title", text: "Amazing Grace", kind: .text)
+        let empty = SlideObject(id: "empty", text: "  ", kind: .text)
+        let rule = try ObjectVisibility.parse(["match": "all", "conditions": [
+            ["type": "object_text", "state": "has_text", "object_id": "title"],
+            ["type": "display", "state": "is", "output_ids": ["stream"]]
+        ]])!
+        let titled = StudioSlide(label: "Title", theme: .ink, objects: [title, empty])
+        try check(rule.allows(on: titled, facts: VisibilityFacts(outputID: "stream")), "All conditions are met on the stream display.")
+        try check(!rule.allows(on: titled, facts: VisibilityFacts(outputID: "main")), "The display condition should hide it elsewhere.")
+        var anyRule = rule
+        anyRule.match = .any
+        try check(anyRule.allows(on: titled, facts: VisibilityFacts(outputID: "main")), "Any condition met should be enough.")
+        let quiet = try ObjectVisibility.parse(["conditions": [["type": "object_text", "state": "has_text", "object_id": "empty"],
+                                                               ["type": "broadcast", "state": "active"]], "match": "any"])!
+        try check(!quiet.allows(on: titled, facts: VisibilityFacts()), "Blank text and no broadcast should keep it hidden.")
+        try check(quiet.allows(on: titled, facts: VisibilityFacts(broadcasting: true)), "A running broadcast should show it.")
+        try check((try? ObjectVisibility.parse(["conditions": [["type": "broadcast", "state": "playing"]]])) == nil, "A state from another type should be refused.")
+        try check(try ObjectVisibility.parse(["conditions": []]) == nil, "An empty list should remove the rule.")
+
+        // Media uses are counted, and clearing them takes the media out of slides, objects and fills.
+        let photo = MediaAsset(id: "photo-1", name: "Photo", mimeType: "image/png", data: Data([1]))
+        var shown = SlideObject(id: "shown", text: "", kind: .image)
+        shown.mediaID = "photo-1"
+        var filled = SlideObject(id: "filled", text: "", kind: .rectangle)
+        filled.style = ObjectStyle()
+        filled.style?.set("fill_style", .text("media"))
+        filled.style?.set("fill_media_id", .text("photo-1"))
+        var plan = ServicePlan(title: "Uses", items: [ServiceItem(title: "Song", section: "Worship", kind: .song,
+            slides: [StudioSlide(label: "One", theme: .ink, objects: [shown, filled], backgroundMediaID: "photo-1")])], media: [photo])
+        let uses = plan.uses(ofMedia: "photo-1")
+        try check(uses.backgrounds == 1 && uses.objects == 1 && uses.fills == 1 && uses.locations.allSatisfy { $0.slideID == plan.items[0].slides[0].id },
+                  "Every use should be counted and identify its slide.")
+        plan.clearUses(ofMedia: "photo-1")
+        let cleared = plan.items[0].slides[0]
+        try check(cleared.backgroundMediaID == nil && cleared.objects.map(\.id) == ["filled"] && cleared.objects[0].style?.text("fill_media_id") == nil,
+                  "Clearing should end the media cue, remove the image object and clear the fill.")
+
         print("Canvas alignment checks passed.")
     }
 

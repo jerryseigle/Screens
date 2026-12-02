@@ -20,7 +20,8 @@ struct MediaWorkspaceChecks {
         precondition(imported["data"] as? String == expected["data"] as? String)
 
         try store.perform("show_slide", ["output_id":"main", "slide_id":original.id])
-        try DeskMediaFiles.apply([imported], to:.cue(item:item.id, slide:original.id), store:store)
+        // The center of a slide assigns its Media layer. An insertion edge creates a new cue.
+        try DeskMediaFiles.apply([imported], to: .background(original.id), store: store)
         let asset = store.media(for: store.selectedSlide!)!
         precondition(store.outputs[0].live?.slide.backgroundMediaID == nil)
         let ref = try await DeskMediaFiles.resolve(DeskDrag.provider(type: DeskDrag.asset, value: asset.id))
@@ -36,8 +37,17 @@ struct MediaWorkspaceChecks {
         } catch is StudioError { precondition(store.service == snapshot) }
         let movedID = store.selectedSlide!.id
         let moved = try await DeskMediaFiles.resolve(DeskDrag.provider(type:DeskDrag.slide, value:movedID))
-        try DeskMediaFiles.apply([moved], to:.cue(item:item.id, slide:original.id), store:store)
+        try DeskMediaFiles.apply([moved], to: .insert(item: item.id, before: original.id), store: store)
         precondition(store.selectedItem!.slides.first?.id == movedID)
+        try store.perform("undo")
+        precondition(store.service == snapshot)
+        let originalOrder = item.slides.map(\.id)
+        let neighbor = store.selectedItem!.slides[1]
+        try DeskMediaFiles.apply([ref], to: .insert(item: item.id, before: neighbor.id), store: store)
+        let inserted = store.selectedItem!.slides[1]
+        precondition(inserted.id != neighbor.id && inserted.backgroundMediaID == asset.id)
+        precondition(store.selectedItem!.slides[2] == neighbor)
+        precondition(store.selectedItem!.slides.filter { originalOrder.contains($0.id) }.map(\.id) == originalOrder)
         try store.perform("undo")
         precondition(store.service == snapshot)
         let theme = try await DeskMediaFiles.resolve(DeskDrag.provider(type:DeskDrag.asset,value:"theme:forest"))

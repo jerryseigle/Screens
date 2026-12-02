@@ -48,6 +48,10 @@ final class OperatorAppearance {
         case checkerDark = "checker_dark", checkerLight = "checker_light"
         /// Alignment guides drawn in the slide and theme editors.
         case guide
+        /// Guide lines placed from the rulers: slide guides on a presentation, theme guides on a layout.
+        case slideGuide = "slide_guide", themeGuide = "theme_guide"
+        /// Equal-spacing and matching-size indicators while an object moves or resizes.
+        case spacingGuide = "spacing_guide"
 
         var standard: String {
             switch self {
@@ -66,6 +70,9 @@ final class OperatorAppearance {
             case .checkerDark: "#1B1C1F"
             case .checkerLight: "#2B2C30"
             case .guide: "#FFD60A"
+            case .slideGuide: "#FF453A"
+            case .themeGuide: "#30D158"
+            case .spacingGuide: "#FF375F"
             }
         }
     }

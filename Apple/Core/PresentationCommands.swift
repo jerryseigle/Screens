@@ -40,7 +40,7 @@ enum PresentationCommands {
     }
     static let slideSchema = CommandField.structure([
         CommandField("id", "string", "Stable slide ID."), CommandField("label", "string", "Cue label."),
-        theme(true), CommandField("objects", "array", "Editable text, image and shape objects.", items: textSchema),
+        theme(true), CommandField("objects", "array", "Editable slide objects, including media, web pages and paths.", items: textSchema),
         CommandField("backgroundMediaID", "string", "Library media to trigger when this slide is taken.", required: false),
         CommandField("autoAdvanceSeconds", "number", "Seconds to hold this slide when taken. Omit for manual advance.", required: false, min: SlideTiming.minimum, max: SlideTiming.maximum),
         CommandField("triggersTheme", "boolean", "Whether this slide triggers its built-in Media design when no library media is attached.", required: false),
@@ -54,6 +54,7 @@ enum PresentationCommands {
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),
         CommandField("section", "string", "Service section."), kind(true),
         CommandField("slides", "array", "Slides in cue order.", items: slideSchema),
+        CommandField("guides", "array", "Canvas guides shared by the slides in this presentation.", required: false, items: guideRecord),
         CommandField("loopsSlides", "boolean", "A timed last slide returns to the beginning of this presentation.", required: false),
         transitionOverridesField, announcementMode("announcementMode"),
         CommandField("songCredits", schema: CommandField.structure([
@@ -113,11 +114,16 @@ enum PresentationCommands {
             result["media"] = assets
             return ["service": result]
         },
-        CommandDefinition("get_edit_history", "Check whether an operator or assistant can undo or redo a draft edit.", [],
+        CommandDefinition("get_edit_history", "Check whether Undo or Redo is available for service, library and theme edits, including any display assignment preventing an undo or redo.", [],
                           result: CommandField.structure([CommandField("can_undo", "boolean", "A draft edit is available to undo."),
-                                                          CommandField("can_redo", "boolean", "An undone edit is available to redo.")]),
+                                                          CommandField("can_redo", "boolean", "An undone edit is available to redo."),
+                                                          CommandField("undo_blocked_reason", "string", "Why the latest edit cannot currently be undone.", required: false),
+                                                          CommandField("redo_blocked_reason", "string", "Why the latest undone edit cannot currently be reapplied.", required: false)]),
                           readOnly: true) { state, _ in
-            ["can_undo": !state.undo.isEmpty, "can_redo": !state.redo.isEmpty]
+            var result: JSONRecord = ["can_undo": state.canUndo, "can_redo": state.canRedo]
+            result["undo_blocked_reason"] = state.undo.last?.blockedReason(in: state.session)
+            result["redo_blocked_reason"] = state.redo.last?.blockedReason(in: state.session)
+            return result
         },
         CommandDefinition("get_selection", "Read the current operator selection. A selected slide may differ from what is live.", [],
                           result: CommandField.structure([

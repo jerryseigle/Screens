@@ -30,7 +30,10 @@ private final class PhotoDecoder: @unchecked Sendable {
 struct MediaBackdrop: View {
     let asset: MediaAsset
     var matte = true
-    var fitContents = false
+    var scaling = MediaScaling.fill
+    var playback = MoviePlayback.background
+    /// A video object's ID, so it keeps its own clock.
+    var objectKey: String?
     @Environment(\.displayScale) private var scale
     @Environment(\.capturesDeskMedia) private var capture
     @State private var decoded: CGImage?
@@ -43,11 +46,11 @@ struct MediaBackdrop: View {
             ZStack {
                 if matte { Color.black }
                 if asset.isMovie {
-                    MovieBackdrop(asset: asset)
+                    MovieBackdrop(asset: asset, scaling: scaling, playback: playback, objectKey: objectKey)
                 } else if capture, let still = PhotoDecoder.shared.image(for: asset, edge: bucket) {
-                    Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode:fitContents ? .fit : .fill)
+                    MediaPicture(image: Image(decorative: still, scale: 1), scaling: scaling)
                 } else if let decoded, imageID == asset.id {
-                    Image(decorative: decoded, scale: 1).resizable().aspectRatio(contentMode:fitContents ? .fit : .fill)
+                    MediaPicture(image: Image(decorative: decoded, scale: 1), scaling: scaling)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)

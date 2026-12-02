@@ -36,10 +36,10 @@ extension PresentationCommands {
             state.session.service.items[p.item].slides[p.slide] = slide
             return ["ok": true]
         },
-        CommandDefinition("update_slide", "Save one complete slide edit in one undo step. Supply all text objects in their desired order. The existing live snapshot is unaffected.", [
+        CommandDefinition("update_slide", "Save one complete slide edit in one undo step. Supply every slide object in the desired order. The existing live snapshot is unaffected.", [
             slideID, CommandField("label", "string", "Slide cue label."), theme(true),
             CommandField("media_id", "string", "Optional background photo ID. An empty string clears a photo and omission preserves it.", required: false),
-            CommandField("objects", "array", "Complete text objects with stable IDs. Supply a new unique ID for each new object.", items: textSchema)
+            CommandField("objects", "array", "Complete slide objects with stable IDs, as returned by get_service. Supply a new unique ID for each new object.", items: textSchema)
         ], result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
             let objects = try StudioJSON.decode([TextObject].self, from: args.raw["objects"] ?? [])

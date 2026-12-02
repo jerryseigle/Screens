@@ -8,8 +8,31 @@ final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferD
 
     init(deliver: @escaping @Sendable (CMSampleBuffer) -> Void) { self.deliver = deliver }
 
+    enum Access: String, CaseIterable {
+        case authorized, denied, restricted
+        case notDetermined = "not_determined"
+        case unknown
+    }
+
+    static var access: Access {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: .authorized
+        case .denied: .denied
+        case .restricted: .restricted
+        case .notDetermined: .notDetermined
+        @unknown default: .unknown
+        }
+    }
+
+    static func requestAccess() async -> Access {
+        if access == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        }
+        return access
+    }
+
     func start() async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        guard await Self.requestAccess() == .authorized else {
             throw StudioError("Enable microphone access for Screens in system settings, or choose No audio.")
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

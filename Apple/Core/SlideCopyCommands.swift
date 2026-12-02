@@ -24,7 +24,7 @@ struct SlideClip: Codable {
 
 extension StudioSlide {
     var referencedMedia: Set<String> {
-        Set(objects.compactMap(\.mediaID) + [backgroundMediaID].compactMap { $0 })
+        Set(objects.flatMap(\.referencedMediaIDs) + [backgroundMediaID].compactMap { $0 })
     }
 
     func independentCopy() -> StudioSlide {
@@ -40,16 +40,30 @@ extension StudioSlide {
 
 extension Array where Element == SlideObject {
     func copyWithNewIDs() -> [SlideObject] {
+        let newIDs = Dictionary(uniqueKeysWithValues: map { ($0.id, UUID().uuidString) })
         var groups: [String: String] = [:]
         return map { original in
             var copy = original
-            copy.id = UUID().uuidString
+            copy.id = newIDs[original.id]!
+            copy.remapVisibilityReferences(using: newIDs)
             if let group = original.groupID {
                 if groups[group] == nil { groups[group] = UUID().uuidString }
                 copy.groupID = groups[group]
             }
             return copy
         }
+    }
+}
+
+extension SlideObject {
+    mutating func remapVisibilityReferences(using newIDs: [String: String]) {
+        guard var rule = visibility else { return }
+        for index in rule.conditions.indices where rule.conditions[index].kind == .objectText {
+            if let source = rule.conditions[index].objectID, let destination = newIDs[source] {
+                rule.conditions[index].objectID = destination
+            }
+        }
+        visibility = rule
     }
 }
 

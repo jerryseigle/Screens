@@ -4,10 +4,24 @@ import SwiftUI
 struct SlideEditorWorkspace: View {
     @ObservedObject var store: StudioStore
     let done: () -> Void
+    /// The operator window shows the bar in the live strip's place and the content in the center.
+    var part = EditorPart.whole
     @ObservedObject private var editor = EditorWorkspaceState.shared
     @State private var dropPreview = SlideDropPreview()
 
     var body: some View {
+        if part == .bar { bar } else { content }
+    }
+
+    /// Like ProPresenter's editor: the presentation, its add tools, the live pill, and Undo, Redo and Done.
+    private var bar: some View {
+        EditorBar(store: store, title: store.selectedItem?.title ?? "Edit", subtitle: store.selectedSlide?.label, run: run,
+                  doneIdentifier: "finish-slide-editor", done: done) {
+            if let slide = store.selectedSlide { insertTools(slide) }
+        }
+    }
+
+    private var content: some View {
         Group {
             if let item = store.selectedItem {
                 GeometryReader { frame in
@@ -35,16 +49,16 @@ struct SlideEditorWorkspace: View {
     @ViewBuilder
     private func layout(_ item: ServiceItem, compact: Bool, height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            header(item)
+            if part == .whole { bar.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10) }
             if let slide = store.selectedSlide {
                 let state = editor.selection(in: store)
                 let selected = slide.objects.first { $0.id == state.objectID }
                 let selection = Binding<String?>(get: { state.objectID }, set: { setEditor(["object_id": $0 ?? ""], slide: slide) })
                 let inspector = Binding(get: { state.page }, set: { setEditor(["inspector": $0.rawValue], slide: slide) })
                 let margin: CGFloat = compact ? 8 : 12
-                insertBar(slide, compact: compact).padding(.horizontal, margin)
                 StudioArtboard(slide: slide, media: store.media(for: slide), target: ["slide_id": slide.id], selection: selection,
-                               animationPreview: state.previewID, edit: { inspector.wrappedValue = .format }, run: run)
+                               animationPreview: state.previewID, edit: { inspector.wrappedValue = .format }, run: run,
+                               multiSelection: Binding(get: { state.arrangement }, set: { setEditor(["object_ids": $0.sorted()], slide: slide) }))
                     .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
                 filmstrip(item, slide: slide, compact: compact).padding(.horizontal, margin)
@@ -78,49 +92,21 @@ struct SlideEditorWorkspace: View {
         .frame(maxWidth: .infinity).frame(height: height)
     }
 
-    private func header(_ item: ServiceItem) -> some View {
-        HStack(spacing: 10) {
-            DeskSymbolTile(symbol: itemSymbol(item.kind), tint: itemTint(item.kind), size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.title).font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2).lineLimit(1)
-                if let slide = store.selectedSlide { Text(slide.label).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).lineLimit(1) }
-            }
-            Spacer(minLength: 3)
-            Button { run("undo", [:]) } label: { Image(systemName: "arrow.uturn.backward") }
-                .buttonStyle(EditorIconButton()).deskIcon("Undo edit").disabled(!store.canUndo)
-            Button { run("redo", [:]) } label: { Image(systemName: "arrow.uturn.forward") }
-                .buttonStyle(EditorIconButton()).deskIcon("Redo edit").disabled(!store.canRedo)
-            Button(action: done) { Text("Done") }
-                .buttonStyle(DeskControl(primary: true))
-                .accessibilityElement(children: .ignore).accessibilityLabel("Done")
-                .accessibilityAddTraits(.isButton).accessibilityAction { done() }
-                .accessibilityIdentifier("finish-slide-editor")
-                .padding(.leading, 4)
-        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
-    }
-
-    /// The insert tools float above the canvas they act on.
-    private func insertBar(_ slide: StudioSlide, compact: Bool) -> some View {
-        ViewThatFits(in: .horizontal) {
-            insertTools(slide, compact: compact).deskGlass(in: Capsule())
-            ScrollView(.horizontal) { insertTools(slide, compact: compact) }
-                .scrollIndicators(.hidden).clipShape(Capsule()).deskGlass(in: Capsule())
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func insertTools(_ slide: StudioSlide, compact: Bool) -> some View {
-        HStack(spacing: compact ? 2 : 4) {
+    /// The tools that add objects and act on the slide. They sit in the editor bar.
+    private func insertTools(_ slide: StudioSlide) -> some View {
+        HStack(spacing: 2) {
+            // Slide-level actions stay icons so the tools that add objects keep their names.
             Menu {
                 if let item = store.selectedItem { slideActions(slide, item: item, shortcuts: true) }
             } label: { Label("Slide", systemImage: "rectangle.on.rectangle") }
+                .labelStyle(.iconOnly).help("Slide actions")
             Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "text"]) }
                 label: { toolLabel("Text", "textformat") }
                 .accessibilityLabel("Add text box").accessibilityIdentifier("editor-add-text")
             Menu {
                 ForEach(ShapeChoice.allCases) { shape in
                     Button { selectNew("insert_slide_object", shape.fields.merging(["slide_id": slide.id]) { _, id in id }) } label: {
-                        Label(shape.title, systemImage: shape.symbol)
+                        MenuPictureLabel(shape.title, picture: MenuPicture.shape(shape))
                     }
                 }
             } label: { Label("Shape", systemImage: "square.on.circle") }
@@ -130,26 +116,50 @@ struct SlideEditorWorkspace: View {
             } else {
                 Menu {
                     ForEach(photos) { asset in
-                        Button(asset.name) { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "image", "media_id": asset.id]) }
+                        Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "image", "media_id": asset.id]) } label: {
+                            MenuPictureLabel(asset.name, picture: MenuPicture.media(asset))
+                        }
                     }
+                    Divider()
+                    Button { chooseFile(slide, usage: "object") } label: { MenuPictureLabel("Import image…", systemImage: "square.and.arrow.down") }
                 } label: { Label("Image", systemImage: "photo") }
             }
-            DeskRule(vertical: true).frame(height: 16).padding(.horizontal, 4)
-            SlideMediaMenu(store: store, slide: slide, run: run)
-            if let item = store.selectedItem {
-                Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: {
-                    toolLabel("Transitions", "circle.lefthalf.filled")
-                }.accessibilityIdentifier("editor-slide-transitions")
+            let videos = store.service.media.filter(\.isMovie)
+            Menu {
+                ForEach(videos) { asset in
+                    Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "video", "media_id": asset.id]) } label: {
+                        MenuPictureLabel(asset.name, picture: MenuPicture.media(asset))
+                    }
+                }
+                if !videos.isEmpty { Divider() }
+                Button { chooseFile(slide, usage: "video_object") } label: { MenuPictureLabel("Import video…", systemImage: "square.and.arrow.down") }
+            } label: { Label("Video", systemImage: "film") }
+                .accessibilityIdentifier("editor-add-video")
+            LiveVideoMenu { input in
+                selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "video_input", "video_input_id": input])
             }
-            Button {
-                run("preview_slide_animations", ["slide_id": slide.id])
-            } label: { toolLabel("Preview", "play.fill") }
-                .accessibilityLabel("Preview slide animations")
+            PenToolButton(run: run)
+            Button { selectNew("insert_slide_object", ["slide_id": slide.id, "kind": "web"]) } label: { toolLabel("Web", "globe") }
+                .accessibilityLabel("Add web page").accessibilityIdentifier("editor-add-web")
+            DeskRule(vertical: true).frame(height: 16).padding(.horizontal, 4)
+            Group {
+                SlideMediaMenu(store: store, slide: slide, run: run)
+                if let item = store.selectedItem {
+                    Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: {
+                        toolLabel("Transitions", "circle.lefthalf.filled")
+                    }.accessibilityIdentifier("editor-slide-transitions").help("Slide transitions")
+                }
+                Button {
+                    run("preview_slide_animations", ["slide_id": slide.id])
+                } label: { toolLabel("Preview", "play.fill") }
+                    .accessibilityLabel("Preview slide animations").help("Preview the slide's animations")
+            }
+            .labelStyle(.iconOnly)
         }
         .buttonStyle(DeskRowButton(radius: 14)).menuStyle(.borderlessButton).fixedSize()
         .tint(Desk.primary)
         .font(Desk.font(size: 12, weight: .semibold))
-        .padding(.horizontal, 8).frame(minHeight: compact ? 44 : 38)
+        .padding(.horizontal, 6)
     }
 
     private func toolLabel(_ title: String, _ symbol: String) -> some View {
@@ -198,9 +208,11 @@ struct SlideEditorWorkspace: View {
 
     @ViewBuilder
     private func slideActions(_ slide: StudioSlide, item: ServiceItem, shortcuts: Bool) -> some View {
-        let copy = Button("Copy slide") { run("copy_slide_to_clipboard", ["slide_id": slide.id]) }
-        let paste = Button("Paste slide after this") { run("paste_slide_from_clipboard", ["item_id": item.id, "after_slide_id": slide.id]) }
-        let duplicate = Button("Duplicate slide") { run("duplicate_slide", ["slide_id": slide.id]) }
+        let copy = Button { run("copy_slide_to_clipboard", ["slide_id": slide.id]) } label: { MenuPictureLabel("Copy slide", systemImage: "doc.on.doc") }
+        let paste = Button { run("paste_slide_from_clipboard", ["item_id": item.id, "after_slide_id": slide.id]) } label: {
+            MenuPictureLabel("Paste slide after this", systemImage: "doc.on.clipboard")
+        }
+        let duplicate = Button { run("duplicate_slide", ["slide_id": slide.id]) } label: { MenuPictureLabel("Duplicate slide", systemImage: "plus.square.on.square") }
         #if os(macOS)
         copy
         paste
@@ -217,13 +229,19 @@ struct SlideEditorWorkspace: View {
         }
         #endif
         Divider()
-        Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
-        Button("Delete slide", role: .destructive) { run("delete_slide", ["slide_id": slide.id]) }
+        Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: { MenuPictureLabel("Slide transitions…", systemImage: "circle.lefthalf.filled") }
+        Button(role: .destructive) { run("delete_slide", ["slide_id": slide.id]) } label: { MenuPictureLabel("Delete slide", systemImage: "trash") }
     }
 
     private func addSlide(to item: ServiceItem) {
         run("add_slide", ["item_id": item.id, "label": "Slide \(item.slides.count + 1)"])
         if let slide = store.selectedSlide { setEditor(["inspector": EditorInspectorPage.layers.rawValue], slide: slide) }
+    }
+
+    /// Opens the file chooser that imports a photo or video and places it on the slide.
+    private func chooseFile(_ slide: StudioSlide, usage: String) {
+        do { try store.perform("choose_slide_image", ["slide_id": slide.id, "usage": usage]) }
+        catch { ServiceFiles.shared.issue = error.localizedDescription }
     }
 
     private func selectNew(_ command: String, _ fields: JSONRecord) {
@@ -246,6 +264,21 @@ struct SlideEditorWorkspace: View {
     }
 }
 
+/// Brings the Display panel back beside an editor, or hides it again so the canvas has the room.
+struct EditorDisplaysToggle: View {
+    let run: DeskRun
+    @Environment(\.deskLayout) private var layout
+    @ObservedObject private var navigation = DeskNavigation.shared
+
+    var body: some View {
+        let visible = navigation.showsDisplays(in: layout)
+        Button { run("set_editor_display_panel", ["visible": !visible]) } label: { Image(systemName: "sidebar.trailing") }
+            .buttonStyle(DeskIconButton(size: 30, active: visible))
+            .deskIcon(visible ? "Hide the Display panel while editing" : "Show the Display panel while editing")
+            .accessibilityIdentifier("editor-display-panel")
+    }
+}
+
 struct EditorIconButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         DeskIconButton(size: 30).makeBody(configuration: configuration)
@@ -258,27 +291,22 @@ struct SlideMediaMenu: View {
     let run: DeskRun
     var body: some View {
         Menu {
-            Button {
+            MenuCheckChoice(title: "Keep playing media", checked: !slide.hasAssignedMedia) {
                 run("clear_slide_media", ["slide_id": slide.id])
-            } label: {
-                if slide.hasAssignedMedia { Text("Keep playing media") }
-                else { Label("Keep playing media", systemImage: "checkmark") }
             }
             Divider()
             ForEach(SlideTheme.allCases, id: \.self) { theme in
-                Button {
+                MenuCheckChoice(title: theme.rawValue.capitalized, picture: MenuPicture.design(theme),
+                                checked: slide.hasAssignedMedia && slide.theme == theme && slide.backgroundMediaID == nil) {
                     run("edit_slide", ["slide_id": slide.id, "theme": theme.rawValue])
-                } label: {
-                    if slide.hasAssignedMedia && slide.theme == theme && slide.backgroundMediaID == nil { Label(theme.rawValue.capitalized, systemImage: "checkmark") }
-                    else { Text(theme.rawValue.capitalized) }
                 }
             }
             if !store.service.media.isEmpty {
                 Divider()
                 ForEach(store.service.media) { asset in
-                    Button { run("set_slide_media", ["slide_id": slide.id, "media_id": asset.id]) } label: {
-                        if slide.hasAssignedMedia && slide.backgroundMediaID == asset.id { Label(asset.name, systemImage: "checkmark") }
-                        else { Text(asset.name) }
+                    MenuCheckChoice(title: asset.name, picture: MenuPicture.media(asset),
+                                    checked: slide.hasAssignedMedia && slide.backgroundMediaID == asset.id) {
+                        run("set_slide_media", ["slide_id": slide.id, "media_id": asset.id])
                     }
                 }
             }

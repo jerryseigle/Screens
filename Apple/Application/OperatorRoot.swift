@@ -34,6 +34,11 @@ enum ScreensSession {
         TransitionSettings.shared.register(in: store)
         TransitionWorkspace.shared.register(in: store)
         BroadcastCoordinator.shared.register(in: store)
+        VideoInputs.shared.register(in: store)
+        WebPages.shared.register(in: store)
+        LiveInformation.register(in: store)
+        PenTool.shared.register(in: store)
+        ThemeSelection.shared.register(in: store)
         return store
     }
 }

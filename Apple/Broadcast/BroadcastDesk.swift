@@ -80,6 +80,13 @@ struct BroadcastDesk: View {
                                     ForEach(BroadcastAudioSource.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
                                 }.labelsHidden().fixedSize()
                             }
+                            if preset.source == .microphone && BroadcastMicrophone.access == .notDetermined {
+                                rowRule
+                                row("Microphone access") {
+                                    Button("Request access") { action("request_broadcast_microphone_access") }
+                                        .buttonStyle(DeskControl())
+                                }
+                            }
                         }.deskCard(padding: 0)
                     }
                     DeskSection(title: "Streaming destination") {

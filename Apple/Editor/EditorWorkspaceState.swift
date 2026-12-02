@@ -12,6 +12,7 @@ final class EditorWorkspaceState: ObservableObject {
         var arranging = false
         var arrangement: Set<String> = []
         var previewID: UUID?
+        var previewDuration: Double?
         var fontBrowserOpen = false
         var fontQuery = ""
 
@@ -22,6 +23,7 @@ final class EditorWorkspaceState: ObservableObject {
             result["message"] = message
             result["slide_id"] = slideID
             result["object_id"] = objectID
+            result["preview_duration"] = previewDuration
             return result
         }
     }
@@ -43,6 +45,8 @@ final class EditorWorkspaceState: ObservableObject {
             result.arrangement.formIntersection(slide.objects.map(\.id))
         }
         if result.previewID != nil && slide != previewSlide { result.previewID = nil }
+        let lastBuild = slide.objects.lazy.filter { $0.hidden != true }.map(\.buildEnd).max() ?? 0
+        result.previewDuration = max(0.6, lastBuild + 0.2)
         if result.page == .chords && store.selectedItem?.kind != .song { result.page = .layers }
         if result.page != .format || result.objectID != current.objectID {
             result.fontBrowserOpen = false
@@ -63,6 +67,7 @@ final class EditorWorkspaceState: ObservableObject {
         let fontQuery = CommandField("font_query", "string", "Filter installed font family names. Supplying a query opens the font browser.", required: false)
         let inputs = [slide, object, inspector, multiple, arranging, fonts, fontQuery]
         let output = CommandField.structure(inputs + [CommandField("previewing", "boolean", "An animation preview is running in the editor."),
+                                                     CommandField("preview_duration", "number", "Full preview length in seconds for the selected slide, including delayed entrances, holds and exits.", required: false),
                                                      CommandField("message", "string", "The message currently shown in the editor.", required: false)])
         store.registerNativeTool(name: "get_slide_editor", description: "Read the selected draft slide, object, inspector, arrangement selection and animation preview state.",
                                  inputs: CommandField.structure([]), outputSchema: output, readOnly: true) { [weak store] _ in
@@ -120,7 +125,7 @@ final class EditorWorkspaceState: ObservableObject {
             self.message = nil
             return ["ok": true]
         }
-        store.registerNativeTool(name: "preview_slide_animations", description: "Replay the selected draft slide's entrances in the operator's editor without changing an audience output.",
+        store.registerNativeTool(name: "preview_slide_animations", description: "Replay the selected draft slide's entrances, delays and exits in the operator's editor without changing an audience output.",
                                  inputs: CommandField.structure([slide]), outputSchema: output) { [weak store] args in
             guard let store, let selected = store.selectedSlide else { throw StudioError("Select a slide to preview.") }
             try self.validateDraft(args, selected: selected)
@@ -130,9 +135,9 @@ final class EditorWorkspaceState: ObservableObject {
             next.previewID = UUID()
             self.current = next
             self.previewTimer?.cancel()
-            let duration = selected.objects.filter { $0.animation != .none && $0.hidden != true }.map(\.duration).max() ?? 0
+            let duration = next.previewDuration ?? 0.6
             self.previewTimer = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(max(0.6, duration + 0.2)))
+                try? await Task.sleep(for: .seconds(duration))
                 guard !Task.isCancelled else { return }
                 self?.current.previewID = nil
                 self?.previewSlide = nil

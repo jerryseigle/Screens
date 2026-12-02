@@ -8,7 +8,9 @@ extension PresentationCommands {
         CommandField("opacity", "number", "Opacity from transparent to opaque.", required: false, min: 0, max: 1),
         CommandField("alignment", "string", "Text alignment inside the object.", required: false, choices: SlideTextAlignment.allCases.map(\.rawValue)),
         CommandField("weight", "string", "Text weight.", required: false, choices: SlideFontWeight.allCases.map(\.rawValue)),
-        CommandField("media_id", "string", "Service photo ID used by an image object.", required: false),
+        CommandField("media_id", "string", "Service photo or video ID shown by an image or video object.", required: false),
+        PathPoint.field,
+        CommandField("visibility", schema: ObjectVisibility.schema, required: false),
         CommandField("font_family", "string", "Installed font family name from list_font_families. An empty string restores the built-in typeface.", required: false),
         CommandField("hidden", "boolean", "Hide the object on this draft and on future takes.", required: false)
     ] + ObjectStyleOptions.fields
@@ -17,9 +19,21 @@ extension PresentationCommands {
         CommandField("align_to_canvas", "string", "Position the object's box at a canvas edge or center after resizing. Center is horizontal, middle is vertical. Keep the coordinate on that axis unspecified.", required: false, choices: SlideAlignment.allCases.map(\.rawValue))
     ]
 
+    private static let listShapePresets = CommandDefinition("list_editor_shape_presets", "List the choices in both editors’ Shape menus. Pass a preset’s fields plus slide_id to insert_slide_object, or its fields plus theme_id to add_theme_element, to insert exactly that menu choice.", [],
+        result: CommandField.structure([CommandField("presets", "array", "Choices in the order shown in the Shape menu.", items: CommandField.structure([
+            CommandField("name", "string", "Visible menu name."),
+            CommandField("fields", schema: CommandField.structure([
+                CommandField("kind", "string", "The shape’s element type."),
+                CommandField("corner_radius", "number", "Initial corner radius in pixels.", required: false),
+                CommandField("height", "number", "Initial height as a fraction of the canvas.", required: false)
+            ]))
+        ]))]), readOnly: true) { _, _ in
+            ["presets": ShapeChoice.allCases.map { ["name": $0.title, "fields": $0.fields] as JSONRecord }]
+        }
+
     static let editorCommands: [CommandDefinition] = [
-        listFonts, arrangeObjects,
-        CommandDefinition("insert_slide_object", "Place a text box, shape or imported photo above existing objects in a slide. Choose the shape in kind. Optional initial styling and geometry are applied in one undo step.", [
+        listFonts, arrangeObjects, unlockAllObjects, listShapePresets,
+        CommandDefinition("insert_slide_object", "Place a text box, shape, imported photo or video, live video, web page or pen-drawn path above existing objects in a slide. Choose the shape in kind. A path needs path_points. An image or video needs a media_id from list_media: a photo for image, a video for video. Optional initial styling and geometry are applied in one undo step.", [
             slideID, CommandField("kind", "string", "Element to insert.", choices: SlideElementKind.allCases.map(\.rawValue))
         ] + textFields + elementEditFields, result: objectResult, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
@@ -43,6 +57,7 @@ extension PresentationCommands {
             var slide = state.session.service.items[p.item].slides[p.slide]
             var object = slide.objects[p.object]
             object.id = UUID().uuidString
+            object.remapVisibilityReferences(using: [slide.objects[p.object].id: object.id])
             object.groupID = nil
             object.x = min(1, object.x + 0.025)
             object.y = min(1, object.y + 0.04)
@@ -98,13 +113,39 @@ extension PresentationCommands {
             state.session.selectedSlideID = slide.id
             return selectedResult(state.session)
         }
-    ] + clipboardCommands + objectGroupCommands
+    ] + clipboardCommands + objectGroupCommands + guideCommands
+
+    /// Unlock All is one undoable edit even when the slide or layout contains many locked objects.
+    private static let unlockAllObjects = CommandDefinition("unlock_all_editor_objects", "Unlock every locked object on a slide or theme layout, like Unlock All in the Edit menu’s Arrange submenu. Choose exactly one slide_id or theme_id.", [
+        CommandField("slide_id", "string", "Slide ID from get_service.", required: false),
+        CommandField("theme_id", "string", "Layout ID from list_presentation_themes.", required: false)
+    ], result: CommandField.structure([CommandField("unlocked", "integer", "How many objects were unlocked.")]), draftEdit: true) { state, args in
+        func unlock(_ objects: inout [SlideObject]) throws -> Int {
+            let locked = objects.indices.filter { objects[$0].isLocked }
+            let change = CommandValues(raw: ["locked": false])
+            for index in locked { try objects[index].applyEditorValues(change) }
+            return locked.count
+        }
+
+        switch (args.raw["slide_id"] as? String, args.raw["theme_id"] as? String) {
+        case (let slideID?, nil):
+            let location = try state.session.slideLocation(slideID)
+            return ["unlocked": try unlock(&state.session.service.items[location.item].slides[location.slide].objects)]
+        case (nil, let themeID?):
+            var theme = try state.session.presentationTheme(themeID)
+            let count = try unlock(&theme.elements)
+            if count > 0 { try state.session.storePresentationTheme(theme) }
+            return ["unlocked": count]
+        default: throw StudioError("Choose exactly one slide or theme layout.")
+        }
+    }
+
 }
 
 extension SlideObject {
     mutating func applyEditorValues(_ args: CommandValues) throws {
         // A locked object keeps its place unless the same change unlocks it.
-        let geometry = ["x", "y", "width", "height", "angle", "align_to_canvas"].filter { args.raw[$0] != nil }
+        let geometry = ["x", "y", "width", "height", "angle", "align_to_canvas", "path_points"].filter { args.raw[$0] != nil }
         if isLocked, !geometry.isEmpty, args.raw["locked"] as? Bool != false {
             throw StudioError("This object is locked. Unlock it before moving, resizing or rotating it.")
         }
@@ -134,7 +175,7 @@ extension SlideObject {
         if let value = args.raw["weight"] as? String { weight = SlideFontWeight(rawValue: value) }
         if let value = args.raw["hidden"] as? Bool { hidden = value }
         if let value = args.raw["media_id"] as? String {
-            guard elementKind == .image else { throw StudioError("Choose an image object before assigning a photo.") }
+            guard elementKind.showsMedia else { throw StudioError("Choose an image or video object before assigning media.") }
             mediaID = value
         }
         if proportional, previousWidth > 0, previousHeight > 0 {
@@ -152,5 +193,55 @@ extension SlideObject {
             edge.apply(to: &self)
         }
         try ObjectStyleOptions.apply(args, to: &style)
+        if args.raw["visibility"] != nil { visibility = try ObjectVisibility.parse(args.raw["visibility"]) }
+        if args.raw["path_points"] != nil {
+            guard elementKind == .path else { throw StudioError("Only a path object has points. Insert one with kind path.") }
+            pathPoints = try PathPoint.parse(args.raw["path_points"])
+            fitBoxToPath()
+        }
+        if let address = args.raw["web_url"] as? String, !address.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let url = WebAddress.normalized(address) else { throw StudioError("Enter an http or https web address.") }
+            style?.set("web_url", .text(url))
+        }
+    }
+}
+
+/// Web objects accept a full http or https address, or a bare host such as example.com, which gets https.
+enum WebAddress {
+    static func normalized(_ text: String) -> String? {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        guard let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false else { return nil }
+        return url.absoluteString
+    }
+}
+
+/// The shapes offered by both editors' Shape menus. A rounded rectangle is a rectangle with a corner radius.
+enum ShapeChoice: CaseIterable, Identifiable {
+    case roundedRectangle, rectangle, ellipse, triangle, rightTriangle, rhombus, polygon, star, doubleArrow, arrow, line
+
+    var id: Self { self }
+    var kind: SlideElementKind {
+        switch self {
+        case .roundedRectangle, .rectangle: .rectangle
+        case .ellipse: .ellipse
+        case .triangle: .triangle
+        case .rightTriangle: .rightTriangle
+        case .rhombus: .rhombus
+        case .polygon: .polygon
+        case .star: .star
+        case .doubleArrow: .doubleArrow
+        case .arrow: .arrow
+        case .line: .line
+        }
+    }
+    var title: String { self == .roundedRectangle ? "Rounded rectangle" : kind.displayName }
+    /// The command fields that insert this shape.
+    var fields: JSONRecord {
+        var fields: JSONRecord = ["kind": kind.rawValue]
+        if self == .roundedRectangle { fields["corner_radius"] = 40 }
+        if self == .line { fields["height"] = 0.02 }
+        return fields
     }
 }

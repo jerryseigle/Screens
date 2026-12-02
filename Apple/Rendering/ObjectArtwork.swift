@@ -69,20 +69,39 @@ struct SlideObjectArtwork: View {
         switch object.elementKind {
         case .text:
             StyledSlideText(object: object, size: size, fitsLyricPreview: fitsLyricPreview)
-        case .image:
+        case .image, .video:
             if let asset = media.first(where: { $0.id == object.mediaID }) {
-                MediaBackdrop(asset: asset, matte: false).frame(width: width, height: height)
-                    .background { ObjectFill.box(style, fallback: nil, radius: radius) }
+                MediaBackdrop(asset: asset, matte: false, scaling: style.choice("media_scaling", MediaScaling.fill),
+                              playback: MoviePlayback(style: style), objectKey: object.id)
+                    .frame(width: width, height: height)
+                    .background { ObjectFill.box(style, fallback: nil, radius: radius, object: object) }
                     .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                     .overlay { ObjectOutline(shape: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), style: style, scale: scale, line: false) }
             }
+        case .web:
+            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * 1920, height: object.boxHeight * 1080),
+                       zoom: style.number("web_zoom") ?? 1, refresh: style.number("web_refresh") ?? 0)
+                .frame(width: width, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay { ObjectOutline(shape: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), style: style, scale: scale, line: false) }
+        case .videoInput:
+            VideoInputPicture(inputID: style.text("video_input_id"), scaling: style.choice("media_scaling", MediaScaling.fill),
+                              mirrored: style.flag("video_input_mirror"))
+                .frame(width: width, height: height)
+                .background { ObjectFill.box(style, fallback: nil, radius: radius, object: object) }
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay { ObjectOutline(shape: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), style: style, scale: scale, line: false) }
         default:
             let shape = SlideShapes.shape(for: object, radius: radius)
             ZStack {
-                if object.elementKind != .line, let paint = ObjectFill.paint(style, fallback: object.color, size: CGSize(width: width, height: height)) {
-                    shape.fill(paint)
+                if object.elementKind != .line, !object.isOpenPath {
+                    if style.choice("fill_style", ObjectFillKind.solid).showsSource {
+                        SourceFill(object: object).clipShape(shape)
+                    } else if let paint = ObjectFill.paint(style, fallback: object.color, size: CGSize(width: width, height: height)) {
+                        shape.fill(paint)
+                    }
                 }
-                ObjectOutline(shape: shape, style: style, scale: scale, line: object.elementKind == .line, lineColor: object.color)
+                ObjectOutline(shape: shape, style: style, scale: scale, line: object.elementKind == .line || object.isOpenPath, lineColor: object.color)
             }
             .frame(width: width, height: height)
         }
@@ -103,6 +122,7 @@ enum SlideShapes {
         case .arrow: return AnyShape(PointsShape { r in arrow(in: r, double: false) })
         case .doubleArrow: return AnyShape(PointsShape { r in arrow(in: r, double: true) })
         case .line: return AnyShape(LineShape())
+        case .path: return AnyShape(DrawnPath(points: object.pathPoints ?? [], closed: !object.isOpenPath))
         default: return AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
     }
@@ -139,6 +159,31 @@ private struct PointsShape: Shape {
     }
 }
 
+/// A shape drawn with the pen tool. Each segment curves when either end has a handle.
+struct DrawnPath: Shape {
+    let points: [PathPoint]
+    let closed: Bool
+
+    func path(in rect: CGRect) -> Path {
+        func place(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: place(first.x, first.y))
+        let segments = closed ? points.count : points.count - 1
+        for index in 0..<max(0, segments) {
+            let from = points[index], to = points[(index + 1) % points.count]
+            let end = place(to.x, to.y)
+            if from.outX != nil || to.inX != nil {
+                path.addCurve(to: end, control1: place(from.outX ?? from.x, from.outY ?? from.y), control2: place(to.inX ?? to.x, to.inY ?? to.y))
+            } else {
+                path.addLine(to: end)
+            }
+        }
+        if closed { path.closeSubpath() }
+        return path
+    }
+}
+
 private struct LineShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -155,7 +200,7 @@ enum ObjectFill {
         let first = Color(slideHex: style.text("fill_color") ?? fallback ?? "#000000")
         let opacity = style.number("fill_opacity") ?? 1
         switch kind {
-        case .none: return nil
+        case .none, .media, .videoInput, .web, .currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus: return nil
         case .solid: return AnyShapeStyle(first.opacity(opacity))
         case .linear, .radial:
             let colors = [first, Color(slideHex: style.text("fill_color_2") ?? "#000000")].map { $0.opacity(opacity) }
@@ -168,11 +213,48 @@ enum ObjectFill {
         }
     }
 
-    @ViewBuilder static func box(_ style: ObjectStyle, fallback: String?, radius: CGFloat) -> some View {
-        GeometryReader { frame in
-            if let paint = paint(style, fallback: fallback, size: frame.size) {
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(paint)
+    @ViewBuilder static func box(_ style: ObjectStyle, fallback: String?, radius: CGFloat, object: SlideObject) -> some View {
+        if style.choice("fill_style", ObjectFillKind.none).showsSource {
+            SourceFill(object: object).clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            GeometryReader { frame in
+                if let paint = paint(style, fallback: fallback, size: frame.size) {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).fill(paint)
+                }
             }
+        }
+    }
+}
+
+/// A shape or text box filled with a photo or video, a live camera, or a web page, clipped by the caller.
+/// It uses the same options as the video, live video and web objects.
+struct SourceFill: View {
+    let object: SlideObject
+    @Environment(\.slideObjectMedia) private var media
+
+    var body: some View {
+        picture.opacity(object.styling.number("fill_opacity") ?? 1)
+    }
+
+    @ViewBuilder private var picture: some View {
+        let style = object.styling
+        let scaling = style.choice("media_scaling", MediaScaling.fill)
+        switch style.choice("fill_style", ObjectFillKind.solid) {
+        case .media:
+            if let asset = media.first(where: { $0.id == style.text("fill_media_id") }) {
+                MediaBackdrop(asset: asset, matte: false, scaling: scaling, playback: MoviePlayback(style: style), objectKey: object.id)
+            } else {
+                ObjectPlaceholder(symbol: "photo", title: "Choose media")
+            }
+        case .videoInput:
+            VideoInputPicture(inputID: style.text("video_input_id"), scaling: scaling, mirrored: style.flag("video_input_mirror"))
+        case .web:
+            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * 1920, height: object.boxHeight * 1080),
+                       zoom: style.number("web_zoom") ?? 1, refresh: style.number("web_refresh") ?? 0)
+        case let kind where kind.isLiveInformation:
+            LiveInformationFill(kind: kind, outputID: style.text("fill_output_id"))
+        default:
+            Color.clear
         }
     }
 }
@@ -294,7 +376,7 @@ private struct StyledSlideText: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .background { if !style.flag("lines_only") { ObjectFill.box(style, fallback: nil, radius: radius) } }
+        .background { if !style.flag("lines_only") { ObjectFill.box(style, fallback: nil, radius: radius, object: object) } }
         .overlay { ObjectOutline(shape: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), style: style, scale: scale) }
         .modifier(BoxClip(radius: radius, active: fixedHeight != nil || scroll != .none))
     }
@@ -447,7 +529,7 @@ private struct BoxClip: ViewModifier {
 
 extension SlideFonts {
     @MainActor static func font(for object: SlideObject, size: CGFloat) -> Font {
-        let weight: Font.Weight = switch object.weight ?? (object.typeface == .serif ? .medium : .semibold) {
+        let weight: Font.Weight = switch object.effectiveWeight {
         case .regular: .regular
         case .medium: .medium
         case .semibold: .semibold

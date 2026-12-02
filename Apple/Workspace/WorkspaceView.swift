@@ -22,14 +22,16 @@ struct WorkspaceView: View {
             let compact = layout == .compact
             let inset = Desk.panelInset
             VStack(spacing: 0) {
-                if !compact || navigation.page == .slides {
-                    liveBar(compact: compact, width: size.size.width)
+                if navigation.showsTopBar(in: layout) {
+                    // While editing, the editor bar takes the live strip's place, as ProPresenter's editor does.
+                    if navigation.showsEditorBar { editorBar(compact: compact) } else { liveBar(compact: compact, width: size.size.width) }
                 }
                 if wide {
                     let showingSlides = navigation.destination == .run && navigation.form == nil && navigation.composer == nil
-                    // Like ProPresenter, the theme editor gives the service list's room to its canvas.
-                    // The Display panel stays so the operator can still see what is live.
+                    // Like ProPresenter, the theme editor gives the service list's room to its canvas, and both
+                    // editors give it the Display panel's room unless the operator brings the panel back.
                     let editingThemes = !navigation.showsService(in: layout)
+                    let showsDisplays = navigation.showsDisplays(in: layout)
                     let serviceWidth = showingSlides
                         ? min(218, max(180, size.size.width * 0.15))
                         : min(243, max(184, size.size.width * 0.169))
@@ -41,9 +43,11 @@ struct WorkspaceView: View {
                             service.frame(width: serviceWidth * OperatorAppearance.shared.number(.serviceWidth))
                                 .deskPanel().padding([.leading, .bottom], inset)
                         }
-                        center(compact: false).padding(.leading, editingThemes ? inset : 0)
-                        displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
-                            .deskPanel().padding([.trailing, .bottom], inset)
+                        center(compact: false).padding(.leading, editingThemes ? inset : 0).padding(.trailing, showsDisplays ? 0 : inset)
+                        if showsDisplays {
+                            displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
+                                .deskPanel().padding([.trailing, .bottom], inset)
+                        }
                     }
                 } else if medium {
                     HStack(spacing: 0) {
@@ -66,6 +70,7 @@ struct WorkspaceView: View {
                     pageTabs
                 }
             }
+            .environment(\.deskLayout, layout)
             .background { OperatorWindowAnchor(layout: layout).accessibilityHidden(true) }
             #if os(macOS)
             .background {
@@ -150,7 +155,7 @@ struct WorkspaceView: View {
             switch navigation.destination {
             case .run:
                 SlideDesk(store: store, phoneLayout: compact, showTransparency: Binding(get: { transparency }, set: { run("set_workspace_preference", ["name":WorkspacePreference.transparency.rawValue,"enabled":$0]) }), run: run, show: show)
-            case .edit: SlideEditorWorkspace(store: store, done: { open(.run) })
+            case .edit: SlideEditorWorkspace(store: store, done: { open(.run) }, part: .content)
             case .connections: ServiceConnectionsView(store: store, onFinish: { open(.run) })
             case .broadcast: BroadcastDesk(store: store)
             case .bible: ScriptureLibraryView(store: store)
@@ -160,7 +165,7 @@ struct WorkspaceView: View {
             case .assistant: AssistantSettingsView(store: store)
             case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
             case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
-            case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) })
+            case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .content)
             }
         }
     }
@@ -182,6 +187,17 @@ struct WorkspaceView: View {
                     displayBar(nameWidth: nameWidth, fills: false)
                     Spacer(minLength: 0)
                 }
+            }
+        }
+        .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : 2).padding(.bottom, compact ? 6 : 10)
+    }
+
+    @ViewBuilder private func editorBar(compact: Bool) -> some View {
+        Group {
+            if navigation.destination == .themes {
+                ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .bar)
+            } else {
+                SlideEditorWorkspace(store: store, done: { open(.run) }, part: .bar)
             }
         }
         .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : 2).padding(.bottom, compact ? 6 : 10)

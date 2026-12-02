@@ -56,6 +56,9 @@ final class ScriptureBrowser: ObservableObject {
         let reference = CommandField("reference", "string", "Verse or passage to preview.", required: false)
         let verse = CommandField.structure([CommandField("reference", "string", "Verse reference."), CommandField("text", "string", "Published verse text.")])
         let result = CommandField.structure([mode, query, section, offset, reference, CommandField("has_more", "boolean", "Another word-search page is available."),
+                                            CommandField("page_size", "integer", "Number of matches per page."),
+                                            CommandField("previous_offset", "integer", "Offset for the previous results page.", required: false),
+                                            CommandField("next_offset", "integer", "Offset for the next results page.", required: false),
                                             CommandField("can_search", "boolean", "The current query enables Search."),
                                             CommandField("can_add", "boolean", "The preview can be added to its destination."),
                                             CommandField("sections", "array", "The destination choices shown in the Bible workspace.", items: ["type": "string"]),
@@ -66,6 +69,9 @@ final class ScriptureBrowser: ObservableObject {
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { [self, weak store] _ in
             guard let store else { throw StudioError("The Bible workspace has closed.") }
             var fields = state.fields
+            fields["page_size"] = pageSize
+            if state.offset > 0 { fields["previous_offset"] = max(0, state.offset - pageSize) }
+            if state.hasMore { fields["next_offset"] = state.offset + pageSize }
             fields["sections"] = sectionNames(in: store)
             fields["issue"] = issue
             return fields
