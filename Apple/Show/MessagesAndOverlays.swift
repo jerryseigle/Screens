@@ -291,6 +291,27 @@ extension ShowCommands {
             }
             return ["text": text, "output_ids": indices.map { state.session.outputs[$0].id }]
         },
+        CommandDefinition("show_quick_message", "Type a message and show it right away with the standard look: white bold words on a dark box, where you choose. No template needed. Same layer as other messages, so hide_message takes it down.",
+                          [CommandField("text", "string", "The words, 1 to 500 characters."),
+                           CommandField("position", "string", "Where it sits: bottom (default), top, center, or banner (a full-width strip along the bottom).", required: false, choices: MessageTemplate.Position.allCases.map(\.rawValue)),
+                           anyOutput],
+                          result: CommandField.structure([CommandField("text", "string", "The message as shown."), CommandField("output_ids", "array", "Displays showing it.", items: ["type": "string"])])) { state, args in
+            let text = args.string("text").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= 500 else { throw StudioError("Type a message of 1 to 500 characters.") }
+            var style = MessageStyle()
+            if let position = args.optionalString("position").flatMap(MessageTemplate.Position.init(rawValue:)) { style.position = position }
+            let indices = try state.session.targetOutputs(args.optionalString("output_id"))
+            for index in indices {
+                var channels = state.session.outputs[index].channels ?? OutputChannels()
+                channels.message = text
+                channels.messageStyle = style
+                channels.messageID = nil
+                channels.messageShownAt = Date()
+                channels.messageAutoHide = nil
+                state.session.outputs[index].channels = channels
+            }
+            return ["text": text, "output_ids": indices.map { state.session.outputs[$0].id }]
+        },
         CommandDefinition("hide_message", "Take the message down from one display, or from every display showing one.", [CommandField("output_id", "string", "One display. Omit for all displays.", required: false)],
                           result: PresentationCommands.ack) { state, args in
             let indices = args.optionalString("output_id").map { [try? state.session.outputIndex($0)].compactMap { $0 } } ?? Array(state.session.outputs.indices)
@@ -343,7 +364,7 @@ extension ShowCommands {
         CommandDefinition("create_overlay", "Save an overlay. Without layout_id it starts from a ready-made design in the Overlays gallery; open_overlay_design opens it in the theme editor, where every object type is available.",
                           [CommandField("name", "string", "Overlay name."),
                            CommandField("layout_id", "string", "Use an existing theme layout as the design.", required: false),
-                           CommandField("style", "string", "Starting design when no layout is given: banner (a lower banner), corner (a small card in the top right), fullscreen (a centered title card).", required: false, choices: ["banner", "corner", "fullscreen"]),
+                           CommandField("style", "string", "Starting design when no layout is given: blank (an empty transparent canvas to design from scratch), banner (a lower banner), corner (a small card in the top right), fullscreen (a centered title card).", required: false, choices: OverlayStarters.styles),
                            CommandField("text", "string", "Words for the starting design.", required: false),
                            CommandField("auto_clear_seconds", "number", "Take itself down after this many seconds.", required: false, min: 0.5, max: 3600),
                            CommandField("exclusive", "boolean", "Showing it takes down the other overlays in its groups.", required: false)],
@@ -473,6 +494,9 @@ extension ShowCommands {
 
 /// Ready-made overlay designs, so a new overlay looks finished before anyone edits it.
 enum OverlayStarters {
+    /// The starting designs a new overlay can begin from, in the order the New overlay choices list them.
+    static let styles = ["blank", "banner", "corner", "fullscreen"]
+
     static func layout(_ style: String, text: String) -> PresentationTheme {
         let id = UUID().uuidString
         func label(_ words: String, x: Double, y: Double, size: Double, width: Double, align: SlideTextAlignment = .left, weight: SlideFontWeight = .semibold) -> SlideObject {
@@ -481,6 +505,8 @@ enum OverlayStarters {
             return object
         }
         switch style {
+        case "blank":
+            return PresentationTheme(id: id, name: "Blank", elements: [])
         case "corner":
             var card = SlideObject(id: id + "-card", text: "", x: 0.86, y: 0.1, z: -1, color: "#101418", kind: .rectangle, width: 0.22, height: 0.1, opacity: 0.86)
             card.style = ObjectStyle(["corner_radius": .number(18)])

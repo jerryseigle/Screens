@@ -76,11 +76,15 @@ final class MusicPlayer: ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        layerObservation = store.rawOutputChanges.sink { [weak self] outputs in
+            self?.layerChanged(outputs)
+        }
         self.store = store
         let status = CommandField.structure([
             CommandField("playing", "boolean", "Music is playing."), CommandField("playlist_id", "string", "Playlist.", required: false),
             CommandField("track_id", "string", "Track.", required: false), CommandField("track", "string", "Track name.", required: false),
             CommandField("elapsed", "number", "Seconds into the track."), CommandField("duration", "number", "Track length."),
+            CommandField("remaining", "number", "Seconds left in the track."), CommandField("paused", "boolean", "A track is loaded but paused."),
             CommandField("next_track", "string", "What plays next.", required: false),
             CommandField("level_left", "number", "Peak level, 0 to 1."), CommandField("level_right", "number", "Peak level, 0 to 1."),
             CommandField("issue", "string", "Why music cannot play.", required: false)
@@ -144,8 +148,17 @@ final class MusicPlayer: ObservableObject {
         store.registerNativeTool(name: "next_music_track", description: "Crossfade to the next track of the playlist.", inputs: CommandField.structure([]), outputSchema: status) { [self] _ in
             try advance(by: 1); return statusRecord()
         }
-        store.registerNativeTool(name: "previous_music_track", description: "Go back to the previous track of the playlist.", inputs: CommandField.structure([]), outputSchema: status) { [self] _ in
-            try advance(by: -1); return statusRecord()
+        store.registerNativeTool(name: "previous_music_track", description: "Go back to the start of the track, or to the previous track of the playlist when the track is in its first 3 seconds, as a player's back button does.", inputs: CommandField.structure([]), outputSchema: status) { [self] _ in
+            if elapsed > 3 || order.count <= 1 { try seek(to: 0) } else { try advance(by: -1) }
+            return statusRecord()
+        }
+        store.registerNativeTool(name: "seek_music", description: "Move the playing or paused track to a time, as dragging the music timeline does.",
+                                 inputs: CommandField.structure([CommandField("seconds", "number", "Seconds from the start of the track.", min: 0)]), outputSchema: status) { [self] args in
+            try seek(to: (args["seconds"] as? NSNumber)?.doubleValue ?? 0); return statusRecord()
+        }
+        store.registerNativeTool(name: "skip_music", description: "Jump forward or back within the track, as the rewind and fast-forward buttons do (10 seconds each).",
+                                 inputs: CommandField.structure([CommandField("seconds", "number", "Seconds to jump. Negative goes back.", min: -600, max: 600)]), outputSchema: status) { [self] args in
+            try seek(to: elapsed + ((args["seconds"] as? NSNumber)?.doubleValue ?? 10)); return statusRecord()
         }
         store.registerNativeTool(name: "get_music_status", description: "Read what music is playing, how far along it is, what comes next and the output level.",
                                  inputs: CommandField.structure([]), outputSchema: status, readOnly: true) { [self] _ in statusRecord() }
@@ -221,6 +234,7 @@ final class MusicPlayer: ObservableObject {
         playing = true
         fading = nil
         issue = nil
+        markLayer()
         ShowAutomation.shared.log("music", "Playing " + track.name, ok: true)
     }
 
@@ -260,10 +274,48 @@ final class MusicPlayer: ObservableObject {
         deck.player.play()
         deck.startedAt = Date()
         playing = true
+        markLayer()
+    }
+
+    // MARK: The Audio layer
+
+    /// Music sits on the Audio layer of the displays following the service while it plays, so the layer's button
+    /// turns red there, and clearing that layer (its button, Clear All, or a command) stops the music.
+    static let layerMark = "music"
+    private var layerObservation: AnyCancellable?
+    /// The displays whose Audio layer holds the music.
+    private var markedIDs = Set<String>()
+
+    private func markLayer() {
+        guard let store else { return }
+        let ids = store.outputs.filter { $0.displayLook.followsService && $0.channels?.audio != Self.layerMark }.map(\.id)
+        if !ids.isEmpty { try? store.markPlayingAudio(Self.layerMark, outputIDs: ids) }
+        markedIDs = Set(store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
+    }
+
+    private func unmarkLayer() {
+        markedIDs = []
+        guard let store else { return }
+        let ids = store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id)
+        if !ids.isEmpty { try? store.markPlayingAudio(nil, outputIDs: ids) }
+    }
+
+    /// Music is one sound for the whole room, so clearing the Audio layer on any display that has it stops it,
+    /// with a short fade, and takes it off the others.
+    private func layerChanged(_ outputs: [StudioOutput]) {
+        guard playing || trackID != nil, fading == nil, !markedIDs.isEmpty else { return }
+        let current = Set(outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
+        guard !markedIDs.isSubset(of: current) else { return }
+        markedIDs = []
+        // Take the music off the other displays once this update has finished, so the change is not overwritten.
+        Task { @MainActor [weak self] in self?.unmarkLayer() }
+        // Playing music fades out quickly; paused music is simply stopped.
+        if playing { fade(seconds: 0.5) } else { stop() }
     }
 
     func stop() {
         for deck in decks { deck.player.stop(); deck.startedAt = nil; deck.offset = 0 }
+        unmarkLayer()
         playing = false
         trackID = nil
         crossfading = nil
@@ -274,6 +326,28 @@ final class MusicPlayer: ObservableObject {
         guard playing else { return }
         if seconds <= 0 { stop(); return }
         fading = (Date(), seconds, decks[active].mixer.outputVolume)
+    }
+
+    /// Plays the current track from a new point. A crossfade in progress finishes at once.
+    func seek(to seconds: Double) throws {
+        let deck = decks[active]
+        guard trackID != nil, let file = deck.file else { throw StudioError("No music is playing.") }
+        if let cross = crossfading {
+            decks[cross.outgoing].player.stop()
+            decks[cross.outgoing].startedAt = nil
+            crossfading = nil
+        }
+        let target = max(0, min(deck.duration - 0.25, seconds))
+        let start = AVAudioFramePosition(target * file.processingFormat.sampleRate)
+        deck.player.stop()
+        if file.length > start { deck.player.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil) }
+        deck.offset = target
+        deck.startedAt = nil
+        if playing {
+            try prepareEngine()
+            deck.player.play()
+            deck.startedAt = Date()
+        }
     }
 
     private func advance(by step: Int) throws {
@@ -321,7 +395,7 @@ final class MusicPlayer: ObservableObject {
 
     func statusRecord() -> JSONRecord {
         let deck = decks[active]
-        var result: JSONRecord = ["playing": playing, "elapsed": deck.elapsed, "duration": deck.duration,
+        var result: JSONRecord = ["playing": playing, "paused": !playing && trackID != nil, "elapsed": elapsed, "duration": deck.duration, "remaining": max(0, deck.duration - elapsed),
                                   "level_left": Double(levels.left), "level_right": Double(levels.right)]
         result["playlist_id"] = playlistID
         result["track_id"] = trackID
@@ -331,7 +405,7 @@ final class MusicPlayer: ObservableObject {
         return result
     }
 
-    var elapsed: Double { decks[active].elapsed }
+    var elapsed: Double { min(decks[active].elapsed, decks[active].duration) }
     var duration: Double { decks[active].duration }
     var trackName: String? { currentTrack?.name }
 }

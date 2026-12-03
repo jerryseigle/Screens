@@ -15,6 +15,17 @@ final class ScreenChoices: ObservableObject {
         var arrangementName = "Sunday"
     }
 
+    /// The New playlist form in the Music tab: a name and the playing options, chosen before the playlist exists.
+    struct NewPlaylist: Equatable {
+        var open = false
+        var name = ""
+        var shuffle = false
+        var loop = true
+        var crossfade = 4.0
+
+        var record: JSONRecord { ["open": open, "name": name, "shuffle": shuffle, "loop": loop, "crossfade": crossfade] }
+    }
+
     /// A step being built for a macro, a slide's actions, a timer cue or a control mapping.
     struct StepDraft: Equatable {
         var list: String
@@ -28,11 +39,13 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var songTools = SongTools()
     @Published private(set) var composer: StepDraft?
     @Published private(set) var selectedMessageID: String?
+    @Published private(set) var selectedPlaylistID: String?
+    @Published private(set) var newPlaylist = NewPlaylist()
     @Published private(set) var serviceTimesOpen = false
     @Published private(set) var canvasDisplayIDs: [String] = []
     @Published private(set) var exitPromptOpen = false
     @Published private(set) var learningMapping: String?
-    @Published private(set) var fields: [String: [String: String]] = ["library": ["palette": "midnight"], "control": ["test_command": "next"]]
+    @Published private(set) var fields: [String: [String: String]] = ["library": ["palette": "midnight"], "control": ["test_command": "next"], "messages": ["quick_position": "bottom"]]
     /// Lists a page shows after a button, such as PraiseCharts results or media problems.
     @Published private(set) var lists: [String: [JSONRecord]] = [:]
     /// The last result each page reported under its heading.
@@ -45,6 +58,8 @@ final class ScreenChoices: ObservableObject {
                     "design_title": "Words for a title card (design_graphic).",
                     "palette": "Colors for title cards and moving backgrounds: " + GraphicDesign.Palette.allCases.map(\.rawValue).joined(separator: ", ") + "."],
         "control": ["test_command": "A text command to try, such as next or macro Worship (run_text_command)."],
+        "messages": ["quick_text": "Words typed into the Quick message box (show_quick_message shows them).",
+                     "quick_position": "Where the quick message will sit: bottom, top, center or banner."],
         "broadcast": ["destination_name": "Name for a new extra stream destination.", "destination_server": "Its RTMP or RTMPS server address."]
     ]
 
@@ -133,6 +148,8 @@ final class ScreenChoices: ObservableObject {
             CommandField("song_tools", "object", "Song and slide tools: slide_id, nashville, find_words and arrangement_name."),
             CommandField("step_composer", "object", "The step being built, if the composer is open.", required: false),
             CommandField("selected_message_id", "string", "The message chosen in the Messages tab.", required: false),
+            CommandField("selected_playlist_id", "string", "The playlist whose tracks the Music tab shows.", required: false),
+            CommandField("new_playlist", "object", "The New playlist form in the Music tab: open, name, shuffle, loop and crossfade."),
             CommandField("service_times_open", "boolean", "The service times editor is open in the Timers tab."),
             CommandField("canvas_display_ids", "array", "Displays chosen, left to right, for a new canvas.", items: ["type": "string"]),
             CommandField("exit_code_prompt_open", "boolean", "Show mode is asking for its exit code."),
@@ -149,6 +166,8 @@ final class ScreenChoices: ObservableObject {
             ]
             result["step_composer"] = composer?.record
             result["selected_message_id"] = selectedMessageID ?? store.showSetup.messages.first?.id
+            result["selected_playlist_id"] = shownPlaylistID(in: store)
+            result["new_playlist"] = newPlaylist.record
             result["learning_mapping"] = learningMapping
             return result
         }
@@ -233,6 +252,42 @@ final class ScreenChoices: ObservableObject {
             selectedMessageID = id
             return snapshot()
         }
+        store.registerNativeTool(name: "select_music_playlist", description: "Choose the playlist whose tracks the Music tab shows, without playing it.",
+                                 inputs: CommandField.structure([CommandField("playlist_id", "string", "Playlist from list_music.")]), outputSchema: state) { [self, weak store] args in
+            let id = args["playlist_id"] as? String ?? ""
+            guard store?.showSetup.musicPlaylists.contains(where: { $0.id == id }) == true else { throw StudioError("Choose a playlist from list_music.") }
+            selectedPlaylistID = id
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_new_playlist_form", description: "Open, close or fill in the New playlist form in the Music tab: the name and whether it shuffles, loops and crossfades. finish_new_playlist_form makes the playlist.",
+                                 inputs: CommandField.structure([CommandField("open", "boolean", "Show the form. Opening it starts empty.", required: false),
+                                                                 CommandField("name", "string", "Playlist name, such as Walk-in or Offering.", required: false),
+                                                                 CommandField("shuffle", "boolean", "Play in a random order.", required: false),
+                                                                 CommandField("loop", "boolean", "Start over after the last track.", required: false),
+                                                                 CommandField("crossfade", "number", "Seconds each track fades into the next. 0 is off.", required: false, min: 0, max: 20)]),
+                                 outputSchema: state) { [self] args in
+            if let open = args["open"] as? Bool { newPlaylist = open ? NewPlaylist(open: true) : NewPlaylist() }
+            if let name = args["name"] as? String { newPlaylist.name = name }
+            if let shuffle = args["shuffle"] as? Bool { newPlaylist.shuffle = shuffle }
+            if let loop = args["loop"] as? Bool { newPlaylist.loop = loop }
+            if let seconds = (args["crossfade"] as? NSNumber)?.doubleValue {
+                guard (0...20).contains(seconds) else { throw StudioError("Choose a crossfade from 0 to 20 seconds.") }
+                newPlaylist.crossfade = seconds
+            }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "finish_new_playlist_form", description: "Make the playlist the New playlist form describes and show it in the Music tab, as the form's Create button does, or cancel the form.",
+                                 inputs: CommandField.structure([CommandField("create", "boolean", "Make the playlist. false cancels.")]), outputSchema: state) { [self, weak store] args in
+            guard let store else { return [:] }
+            if args["create"] as? Bool ?? true {
+                let name = newPlaylist.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { throw StudioError("Name the playlist first.") }
+                let made = try store.perform("create_music_playlist", ["name": name, "shuffle": newPlaylist.shuffle, "loop": newPlaylist.loop, "crossfade": newPlaylist.crossfade])
+                selectedPlaylistID = made["playlist_id"] as? String
+            }
+            newPlaylist = NewPlaylist()
+            return snapshot()
+        }
         store.registerNativeTool(name: "show_service_times", description: "Open or close the service times editor in the Timers tab. set_service_times changes the times.",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the editor.")]), outputSchema: state) { [self] args in
             serviceTimesOpen = args["visible"] as? Bool ?? true
@@ -259,6 +314,7 @@ final class ScreenChoices: ObservableObject {
             for (name, value) in args["values"] as? JSONRecord ?? [:] {
                 guard known[name] != nil else { throw StudioError("\(page) has no field called \(name). It has " + known.keys.sorted().joined(separator: ", ") + ".") }
                 guard let text = value as? String else { throw StudioError("Give \(name) as words.") }
+                if page == "messages", name == "quick_position", MessageTemplate.Position(rawValue: text) == nil { throw StudioError("Choose a position: bottom, top, center or banner.") }
                 if page == "library", name == "palette", GraphicDesign.Palette(rawValue: text) == nil { throw StudioError("Choose a palette: " + GraphicDesign.Palette.allCases.map(\.rawValue).joined(separator: ", ") + ".") }
                 fields[page, default: [:]][name] = text
             }
@@ -284,6 +340,14 @@ final class ScreenChoices: ObservableObject {
             let made = try store.perform("create_control_mapping", ["name": title ?? "Mapping", "trigger": trigger, "actions": []])
             return ["mapping_id": made["mapping_id"] ?? "", "trigger": trigger]
         }
+    }
+
+    /// The playlist the Music tab shows: the one chosen, else the one playing, else the first.
+    func shownPlaylistID(in store: StudioStore) -> String? {
+        let playlists = store.showSetup.musicPlaylists
+        if let id = selectedPlaylistID, playlists.contains(where: { $0.id == id }) { return id }
+        if let id = MusicPlayer.shared.playlistID, playlists.contains(where: { $0.id == id }) { return id }
+        return playlists.first?.id
     }
 
     private func songRecord(_ store: StudioStore) -> JSONRecord {

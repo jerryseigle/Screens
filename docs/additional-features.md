@@ -40,7 +40,7 @@ Branch: `additional-features`. This list tracks the features added on this branc
 | 15 | Smooth loops | ✅ | Crossfaded copy made in the background; not yet watched on a long video. |
 | 16 | Mac folders in the media bin and media collections | 🧪 | The Media bin's title is a menu: the service's media or any Mac folder. Folder files show with thumbnails, new files appear by themselves, and a click plays one. Pictures and videos join the service the first time and are reused after that; sounds play as music. Right-click to attach, make a slide or show in Finder. Folders are added from the bin or the Library page. Folder videos play from the folder at any size. |
 | 17 | Missing-media check | ✅ | Finds moved folders, music and linked videos, music and videos in temporary places, and very large videos. |
-| 18 | Music playlists | 🧪 | Playlists with crossfades, shuffle, loop, fade out and a level meter. Played live. |
+| 18 | Music playlists | 🧪 | Playlists with crossfades, shuffle, loop, fade out and a level meter. Played live. The Music tab is a player: transport, a timeline you can drag, volume, a New playlist form, songs dragged in from Finder and dragged to reorder. Seeking not yet tried with sound. |
 | 19 | Sound routing and level meters | ✅ | Output device, music, video, clip and main levels, and ducking. Not tried on a second device. |
 | 20 | Live backgrounds: camera, NDI and app windows | ✅ | Cameras, NDI sources and app windows on the Media layer and in fills. NDI and window capture not tried live. |
 

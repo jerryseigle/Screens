@@ -73,7 +73,17 @@ final class ShowWorkspace: ObservableObject {
     }
 
     func check(_ destination: DeskDestination, store: StudioStore) throws {
-        guard showModeActive, let part = Self.part(for: destination), store.showSetup.showMode.state(part) != .open else { return }
+        guard showModeActive else { return }
+        // Going back to Run leaves Show mode, so the two never disagree: with the exit code when one is set.
+        if destination == .run {
+            guard store.showSetup.showMode.exitCode.isEmpty else {
+                _ = try? store.perform("show_exit_code_prompt", ["visible": true])
+                throw StudioError("Enter the exit code to leave Show mode.")
+            }
+            showModeActive = false
+            return
+        }
+        guard let part = Self.part(for: destination), store.showSetup.showMode.state(part) != .open else { return }
         throw StudioError("Show mode keeps \(part.title.lowercased()) closed during the service. Leave Show mode to use it.")
     }
 
@@ -147,6 +157,19 @@ final class ShowWorkspace: ObservableObject {
                 drawerOpen = true
                 revealDrawer()
             }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "open_overlay_design", description: "Open an overlay's design in the theme editor, where every object type is available, as Edit design and making a new overlay do.",
+                                 inputs: CommandField.structure([ShowCommands.overlayID]), outputSchema: state) { [self, weak store] args in
+            guard let store else { return snapshot() }
+            guard allows(.macros, in: store), !showModeActive else { throw StudioError("Show mode keeps editing closed. Leave Show mode to edit.") }
+            let id = args["overlay_id"] as? String ?? ""
+            guard let overlay = store.showSetup.overlays.first(where: { $0.id == id }) else { throw StudioError("Choose an overlay from list_overlays.") }
+            if let gallery = store.presentationThemes.first(where: { $0.id == overlay.layoutID })?.galleryID {
+                try store.perform("open_theme_gallery", ["gallery_id": gallery])
+            }
+            try store.perform("select_presentation_theme", ["theme_id": overlay.layoutID])
+            try store.perform("open_workspace_view", ["view": "themes"])
             return snapshot()
         }
         store.registerNativeTool(name: "close_show_editor", description: "Close the editor open in the controls drawer.", inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
