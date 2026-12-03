@@ -96,7 +96,7 @@ final class MovieFrames {
             // Video sound follows the sound routing: its device and the video and main levels.
             let routing = MainActor.assumeIsolated { ScreensSessionAccess.store?.showSetup.audio } ?? AudioRouting()
             player.isMuted = options.volume == nil
-            player.volume = (options.volume ?? 0) * Float(routing.videoLevel * routing.masterLevel)
+            player.volume = Float(AudioRouting.loudness(Double(options.volume ?? 0)) * AudioRouting.loudness(routing.videoLevel) * AudioRouting.loudness(routing.masterLevel))
             #if os(macOS)
             player.audioOutputDeviceUniqueID = routing.outputDeviceUID.isEmpty ? nil : routing.outputDeviceUID
             #endif

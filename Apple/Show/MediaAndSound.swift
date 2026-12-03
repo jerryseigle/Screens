@@ -142,6 +142,12 @@ struct AudioRouting: Codable, Equatable {
     var masterLevel = 1.0
     /// Lower the music while a video with sound plays.
     var duckMusicForVideo = true
+
+    /// How loud a level sounds. A gentle audio curve: half a slider is about 8 dB quieter, a clear and natural step
+    /// down, so the top of a slider makes a difference without the bottom falling away too fast.
+    static func loudness(_ level: Double) -> Double {
+        level <= 0 ? 0 : pow(min(level, 1), 1.3)
+    }
     var tracks: [MusicTrack] = []
     var record: JSONRecord {
         ["output_device_uid": outputDeviceUID, "output_device_name": outputDeviceName, "music_level": musicLevel, "video_level": videoLevel,

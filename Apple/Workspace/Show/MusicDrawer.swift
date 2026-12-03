@@ -69,7 +69,11 @@ private struct MusicPlayerBar: View {
             LevelMeter(left: player.levels.left, right: player.levels.right).frame(width: 70)
             volumeControl
             Button("Fade out") { run("fade_out_music", ["seconds": 4]) }
-                .buttonStyle(DeskControl()).disabled(!player.playing).help("Fade the music out over 4 seconds")
+                .buttonStyle(DeskControl(primary: player.fadingOut)).disabled(!player.playing || player.fadingOut)
+                .help(player.fadingOut ? "Fading out…" : "Fade the music out over 4 seconds")
+                // Flashes while the music fades, until it is silent.
+                .phaseAnimator(player.fadingOut ? [1.0, 0.35] : [1.0]) { button, opacity in button.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.45) }
+                .accessibilityValue(player.fadingOut ? "Fading out" : "")
         }
         .deskCard(padding: 10)
     }
@@ -124,10 +128,11 @@ private struct MusicPlayerBar: View {
     private var volumeControl: some View {
         HStack(spacing: 5) {
             Image(systemName: "speaker.fill").font(.system(size: 10)).foregroundStyle(Desk.secondary)
-            Slider(value: Binding(get: { volume ?? store.showSetup.audio.musicLevel }, set: { volume = $0 }), in: 0...1) { editing in
+            Slider(value: Binding(get: { volume ?? store.showSetup.audio.musicLevel }, set: { volume = $0; MusicPlayer.shared.draggedLevel = $0 }), in: 0...1) { editing in
                 if !editing, let level = volume {
                     run("set_audio_routing", ["music_level": level])
                     volume = nil
+                    MusicPlayer.shared.draggedLevel = nil
                 }
             }
             .controlSize(.mini).frame(width: 80).accessibilityLabel("Music volume")

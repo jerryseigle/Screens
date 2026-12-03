@@ -24,7 +24,11 @@ final class MusicPlayer: ObservableObject {
     private var order: [String] = []
     private var position = 0
     private var ticker: Timer?
-    private var fading: (start: Date, seconds: Double, from: Float)?
+    private var fading: (start: Date, seconds: Double, from: Float)? {
+        didSet { if (fading != nil) != fadingOut { fadingOut = fading != nil } }
+    }
+    /// The music is fading out; the Fade out button flashes until it is silent.
+    @Published private(set) var fadingOut = false
     private var fadeIn: (start: Date, seconds: Double)?
     private var crossfading: (start: Date, seconds: Double, outgoing: Int)?
     private weak var store: StudioStore?
@@ -69,8 +73,15 @@ final class MusicPlayer: ObservableObject {
     private var currentTrack: MusicTrack? { routing.tracks.first { $0.id == trackID } }
 
     /// The level the music should sit at: the playlist's volume times the music and main levels, ducked while a video speaks.
+    /// The music level while the operator drags the volume slider, heard at once; letting go saves it with
+    /// set_audio_routing, so one drag is one step on the Undo list.
+    var draggedLevel: Double? {
+        // Applied at once: while the mouse is held down on a slider, macOS pauses ordinary timers.
+        didSet { if playing, fading == nil, crossfading == nil { decks[active].mixer.outputVolume = targetVolume } }
+    }
+
     private var targetVolume: Float {
-        var volume = Float((playlist?.volume ?? 0.8) * routing.musicLevel * routing.masterLevel)
+        var volume = Float(AudioRouting.loudness(playlist?.volume ?? 0.8) * AudioRouting.loudness(draggedLevel ?? routing.musicLevel) * AudioRouting.loudness(routing.masterLevel))
         if routing.duckMusicForVideo, store?.session.outputs.contains(where: { $0.visibleMedia?.backgroundMedia?.adjustments?.volume != nil }) == true { volume *= 0.3 }
         return volume
     }
@@ -85,6 +96,7 @@ final class MusicPlayer: ObservableObject {
             CommandField("track_id", "string", "Track.", required: false), CommandField("track", "string", "Track name.", required: false),
             CommandField("elapsed", "number", "Seconds into the track."), CommandField("duration", "number", "Track length."),
             CommandField("remaining", "number", "Seconds left in the track."), CommandField("paused", "boolean", "A track is loaded but paused."),
+            CommandField("fading", "boolean", "The music is fading out."),
             CommandField("next_track", "string", "What plays next.", required: false),
             CommandField("level_left", "number", "Peak level, 0 to 1."), CommandField("level_right", "number", "Peak level, 0 to 1."),
             CommandField("issue", "string", "Why music cannot play.", required: false)
@@ -183,6 +195,8 @@ final class MusicPlayer: ObservableObject {
             return ["copied": copied]
         }
         ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+        // Keep ticking while a slider or the timeline is being dragged.
+        if let ticker { RunLoop.main.add(ticker, forMode: .common) }
     }
 
     static func audioFiles(in paths: [String]) -> [URL] {
@@ -395,7 +409,7 @@ final class MusicPlayer: ObservableObject {
 
     func statusRecord() -> JSONRecord {
         let deck = decks[active]
-        var result: JSONRecord = ["playing": playing, "paused": !playing && trackID != nil, "elapsed": elapsed, "duration": deck.duration, "remaining": max(0, deck.duration - elapsed),
+        var result: JSONRecord = ["playing": playing, "paused": !playing && trackID != nil, "fading": fadingOut, "elapsed": elapsed, "duration": deck.duration, "remaining": max(0, deck.duration - elapsed),
                                   "level_left": Double(levels.left), "level_right": Double(levels.right)]
         result["playlist_id"] = playlistID
         result["track_id"] = trackID
