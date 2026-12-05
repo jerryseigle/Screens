@@ -1,0 +1,9 @@
+---
+description: Screens project rules and design system
+alwaysApply: true
+---
+
+Follow the project rules in AGENTS.md and the design system in docs/design-system.md on every change. Read the design system before changing the interface, adding a command or adding files.
+
+@AGENTS.md
+@docs/design-system.md

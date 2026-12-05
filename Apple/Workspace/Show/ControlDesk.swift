@@ -13,6 +13,10 @@ struct ControlDesk: View {
     @ObservedObject private var proPresenter = ProPresenterLinkService.shared
     let run: DeskRun
     let done: () -> Void
+    /// The sections to show: all of them on the Control page, a few on each Settings page.
+    var parts: Set<ControlPart> = Set(ControlPart.allCases)
+
+    enum ControlPart: CaseIterable { case midi, noteMap, network, mappings, lightkey, propresenter }
     @ObservedObject private var choices = ScreenChoices.shared
     private var testCommand: String { choices.field("control", "test_command") }
     private var testResult: String { choices.notice("control") }
@@ -22,7 +26,8 @@ struct ControlDesk: View {
 
     var body: some View {
         ShowPage(title: "Control", symbol: "dial.medium", detail: "MIDI, the network, Stream Deck and Companion, lighting and ProPresenter", done: done) {
-            DeskSection(title: "MIDI", detail: "Notes, controllers and program changes from a keyboard, controller or playback rig") {
+            if parts.contains(.midi) {
+                DeskSection(title: "MIDI", detail: "Notes, controllers and program changes from a keyboard, controller or playback rig") {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingRow(title: "Listen to MIDI") { Toggle("", isOn: Binding(get: { control.midiEnabled }, set: { run("set_midi_settings", ["enabled": $0]) })).labelsHidden() }
                     SettingRow(title: "Sources", detail: midi.sources.isEmpty ? "No MIDI devices are connected." : "None checked listens to every source.") {
@@ -44,7 +49,9 @@ struct ControlDesk: View {
                     if let tempo = midi.tempo { SettingRow(title: "Tempo from MIDI clock") { Text("\(tempo.formatted()) BPM").monospacedDigit() } }
                 }.deskCard()
             }
-            DeskSection(title: "MIDI note map", detail: "One note per function, with the velocity choosing which one. The numbers follow ProPresenter's published layout.") {
+            }
+            if parts.contains(.noteMap) {
+                DeskSection(title: "MIDI note map", detail: "One note per function, with the velocity choosing which one. The numbers follow ProPresenter's published layout.") {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingRow(title: "Use the note map") { Toggle("", isOn: Binding(get: { control.noteMap.enabled }, set: { run("set_midi_note_map", ["enabled": $0]) })).labelsHidden() }
                     SettingRow(title: "Channel") { NumberField(value: Double(control.noteMap.channel), width: 44) { run("set_midi_note_map", ["channel": max(1, min(16, Int($0)))]) } }
@@ -64,7 +71,9 @@ struct ControlDesk: View {
                     }
                 }.deskCard()
             }
-            DeskSection(title: "Network", detail: "Text commands, OSC, HTTP and RossTalk, used by Companion, Stream Deck and switchers") {
+            }
+            if parts.contains(.network) {
+                DeskSection(title: "Network", detail: "Text commands, OSC, HTTP and RossTalk, used by Companion, Stream Deck and switchers") {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(control.network.ports, id: \.name) { port in
                         SettingRow(title: portTitle(port.name), detail: network.status[serviceName(port.name)]) {
@@ -94,7 +103,9 @@ struct ControlDesk: View {
                     }
                 }.deskCard()
             }
-            DeskSection(title: "Mappings", detail: "Turn a MIDI message, OSC address, text line or RossTalk signal into steps") {
+            }
+            if parts.contains(.mappings) {
+                DeskSection(title: "Mappings", detail: "Turn a MIDI message, OSC address, text line or RossTalk signal into steps") {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(control.mappings) { mapping in
                         VStack(alignment: .leading, spacing: 6) {
@@ -123,7 +134,9 @@ struct ControlDesk: View {
                     }
                 }.deskCard()
             }
-            DeskSection(title: "Lightkey", detail: "Lighting cues sent from slides and macros") {
+            }
+            if parts.contains(.lightkey) {
+                DeskSection(title: "Lightkey", detail: "Lighting cues sent from slides and macros") {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingRow(title: "Lightkey's address", detail: "Turn on OSC in Lightkey. It listens on UDP port 21600.") {
                         HStack {
@@ -133,7 +146,9 @@ struct ControlDesk: View {
                     }
                 }.deskCard()
             }
-            DeskSection(title: "ProPresenter", detail: "Follow its live slide for a stream or stage display, or bring a church over from it") {
+            }
+            if parts.contains(.propresenter) {
+                DeskSection(title: "ProPresenter", detail: "Follow its live slide for a stream or stage display, or bring a church over from it") {
                 VStack(alignment: .leading, spacing: 4) {
                     let link = store.showSetup.proPresenter
                     SettingRow(title: "Address and port", detail: "Turn on Network in ProPresenter's settings to see its port.") {
@@ -160,6 +175,7 @@ struct ControlDesk: View {
                             .buttonStyle(DeskControl())
                     }
                 }.deskCard()
+            }
             }
         }
     }

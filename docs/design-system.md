@@ -1,0 +1,386 @@
+# Screens design system
+
+This is the single guide for how Screens looks, where things go, and how its code is organized. Every person, AI assistant and coding tool that changes Screens follows it. When this guide and older code disagree, follow this guide and bring the code in line when you next touch it.
+
+Read sections 1 to 3 before any interface change, section 7 before any new command, and section 8 before adding files.
+
+**Contents**
+1. Principles
+2. Where things go
+3. Visual foundations
+4. Components
+5. Patterns
+6. Writing
+7. Commands
+8. Code organization
+9. Checklists
+
+---
+
+## 1. Principles
+
+1. **Calm and clear during a live service.** A volunteer should always see what is on the screens, what comes next, and how to clear it. Nothing in the main window competes with that.
+2. **Set up once, run simply.** Things a church sets up once or rarely live in the Settings window. The main window is for preparing and running a service. This one rule keeps the main window uncluttered.
+3. **One home for every action.** Each action has exactly one place on screen. Do not add a second button for something that already has one. The menu bar may list an on-screen action when it gives it a keyboard shortcut, because the menu bar is where Mac users find shortcuts.
+4. **Like things live with like things.** Group by what the operator is doing, not by how the code works. Everything about one feature sits together on screen and in code.
+5. **Native first.** Use the platform's own controls, materials and conventions: Liquid Glass and the System Settings look on Mac, with an opaque alternative for older systems and operators who prefer it.
+6. **Premium, quiet and consistent.** Use the shared styles in section 3 and the components in section 4. Never hand-make a one-off color, font size, corner or button.
+7. **Every control has a command.** Anything a person can see or change, a chatbot can read or change through the command layer (section 7). A screen is not finished until its commands are.
+8. **Undo is safe; live is protected.** Edits can be taken back. Clearing or replacing what is live is one deliberate click, and red always means live.
+
+---
+
+## 2. Where things go
+
+Before adding anything, decide which of these homes it belongs to. If an action seems to belong in two places, pick one.
+
+### 2.1 The main window (Mac)
+
+| Area | What belongs there | What never does |
+|---|---|---|
+| **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools: Broadcast, Ask AI. The clock. | Setup, settings, rarely used actions. There is no More button on Mac. |
+| **Action bar** (under the toolbar) | Playback: destination, Previous, Next. The target display with its layer buttons (Slide, Media, Overlays, Messages, Announcements, Stage, Audio) and Clear All. The Controls button. | Anything that is not used while running a service. |
+| **Service panel** (left) | The service order, the library and service browsing. | Settings. |
+| **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
+| **Display panel** (right) | One preview card per display, its Look, and sending content to it. | Display setup, which is in Settings. |
+| **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
+| **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, overlays, music. Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
+| **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
+
+### 2.2 The Settings window (Mac)
+
+Opened from the app menu › Settings… (Command-comma). It looks like macOS System Settings: a searchable sidebar of grouped pages with colored icon tiles, the page on the right, and back and forward arrows before the page title. It is built in `Apple/Settings/SettingsWindow.swift`.
+
+| Group | Pages |
+|---|---|
+| (top) | The Screens row, which opens About |
+| 1 | General, Appearance |
+| 2 | Displays, Audio, Network, Devices |
+| 3 | Media, Import, Integrations, Sync |
+| 4 | AI, Show Mode, Library & Backups |
+
+Rules:
+- Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
+- Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
+- The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
+
+### 2.3 The menu bar (Mac)
+
+The menu bar holds actions with keyboard shortcuts, and opens windows. It never holds setup, except **Settings…** in the app menu.
+
+| Menu | Holds |
+|---|---|
+| **Screens** | About, Settings… (Command-comma), Quit |
+| **File** | Open service, Export service, Import Lyrics |
+| **Edit** | Undo, Redo, copy and paste of slides and styles |
+| **View** | Show Mode, panels, full screen |
+| **Format** | Text styles for words selected in the slide editor (Command-B, I, U) |
+| **Presentation** | Run, Edit, Bible, Media browser, Transitions, Themes, Song and Slide Tools |
+| **Displays** | Display looks, the target display, preview, close outputs |
+| **Live** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo |
+| **Window**, **Help** | Standard |
+
+### 2.4 Separate windows, sheets and popovers
+
+- **Windows:** the operator window, Settings, About, audience outputs. Add a window only for something that is used beside the main window for a long time.
+- **Sheets:** a short task that must finish or be cancelled, such as editing service times.
+- **Popovers:** a small choice tied to the control that opened it, such as choosing a starting design for a new overlay.
+- **Full editors** (the slide editor and the theme editor) take over the slide workspace and replace the action bar with the editor bar.
+
+### 2.5 iPhone and iPad
+
+The same rules, adapted to the space. Small screens keep a More menu because they have no menu bar. Mac is built first.
+
+---
+
+## 3. Visual foundations
+
+All of these come from `Apple/Workspace/WorkspaceStyle.swift` (the `Desk` namespace) and the operator's Appearance settings in `Apple/Workspace/OperatorAppearance.swift`. Operators can change colors, corner sizes, spacing, glow and glass, so **never hard-code a value that Desk provides**.
+
+### 3.1 Color
+
+| Name in code | Default | Means | Use it for |
+|---|---|---|---|
+| `Desk.live` | red `#FF5F57` | On air, active, clears what is live | Live badges, active layer buttons, Clear All when something is showing, destructive actions on live content |
+| `Desk.next` | green `#4FD6A0` | Up next, ready, done | Next badges, "in this service" checks, success |
+| `Desk.accent` | blue `#5CB0FF` | Selected, primary action, link | Selection, primary buttons, toggles that are on, links |
+| `Desk.selected` | blue, 19% | Selected background | Selected rows and tiles |
+| `Desk.primary` | `#F5F5F7` | Main text | Titles and body text |
+| `Desk.secondary` | `#A9ACB4` | Supporting text | Details, captions, labels |
+| `Desk.quiet` | `#7F828B` | Least important text | Placeholders, hints |
+| `Desk.canvas`, `Desk.panel`, `Desk.header`, `Desk.inset` | dark surfaces | Layers of the window | Backgrounds, from back to front |
+| `Desk.edge` | white, 10% | Hairline edges | Borders and dividers |
+| `Desk.guide` and the other guide colors | yellow, red, green, pink | Editor guides only | Alignment and spacing guides on the canvas |
+
+Rules:
+- Red appears only for live and for actions that clear or remove what is live. Never use red for decoration.
+- Green appears only for next, ready and success.
+- Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
+- Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
+- The Settings window follows macOS system colors. Its sidebar tile colors, defined on `SettingsPage.tint`, are the only fixed palette in the interface.
+
+### 3.2 Type
+
+Always use `Desk.font(size:weight:)`. It follows the operator's chosen typeface. In the Settings window, native controls use system fonts.
+
+| Size (pt) | Weight | Use |
+|---|---|---|
+| 9–10 | bold, letter-spaced, capitals | Pills and badges (LIVE, NEXT, ON) |
+| 10.5–11 | regular | Details under a title, captions, hints |
+| 11.5–12.5 | regular or medium | Body text, rows, fields, buttons |
+| 13–14 | semibold | Section titles, panel titles |
+| 20 | semibold | Page titles in the main window |
+| 22 | semibold, rounded | The clock in Show mode |
+
+### 3.3 Spacing
+
+A 4-point rhythm: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
+
+- Between a section title and its card: 10.
+- Between sections on a page: 16 to 18.
+- Inside a card: 16 (`deskCard()`), or 14 by 10 inside the Settings window.
+- Between rows in a card: 4 to 6.
+- Around floating panels: `Desk.panelInset` (the operator's setting, 8 by default).
+- Bars: `Desk.barHeight` (36 on Mac).
+
+### 3.4 Corners
+
+Always use the shapes Desk provides. They follow the operator's settings.
+
+| Shape | Default | Use |
+|---|---|---|
+| `Desk.panelShape` | 16 | Floating panels |
+| `Desk.cardShape` | 12 | Cards of grouped settings, display cards |
+| `Desk.slideShape` | 8 | Slide and media previews (audience output stays square) |
+| `Desk.controlShape` | 8 | Fields, rows and small controls inside cards |
+| `Capsule()` | round | Bars, buttons, pills, tab tracks |
+
+### 3.5 Materials and depth
+
+- **Floating layer** (bars, panels, clusters over the slides): `deskGlass()` or `deskPanel()`. It is Liquid Glass where macOS provides it, and an opaque surface with a soft shadow otherwise (`Desk.usesGlass`).
+- **Content layer** (settings, lists, pages): `deskCard()`. Never put glass on content cards.
+- One level of floating above content. Do not stack glass on glass.
+
+### 3.6 Icons
+
+- SF Symbols only, at the size of the text beside them.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `gearshape` settings, `sparkles` AI.
+- Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
+
+### 3.7 Motion
+
+- Respect Reduce Motion and the operator's motion setting (`operatorMotionEnabled`).
+- Short and quiet: 0.15 to 0.45 seconds, ease in and out.
+- Animate to show that something is happening, such as Fade out flashing until the music is silent. Do not animate for decoration.
+- Never animate anything on an audience display that the operator did not ask for.
+
+---
+
+## 4. Components
+
+Use these before writing new interface code. If a new one is needed, add it to `WorkspaceStyle.swift` (or `ShowParts.swift` for show pages) and to this list.
+
+### Buttons
+
+| Component | Use | Example |
+|---|---|---|
+| `DeskControl()` | A text button | `Button("Hide") { … }.buttonStyle(DeskControl())` |
+| `DeskControl(primary: true)` | The one main action in a group | `Button("Show") { … }.buttonStyle(DeskControl(primary: true))` |
+| `DeskControl(floating: true)` | A button on the glass layer | Done in a heading |
+| `DeskIconButton()` | An icon-only button. Always add `.deskIcon("What it does")` for its tooltip and accessibility | `Button { … } label: { Image(systemName: "trash") }.buttonStyle(DeskIconButton(tint: Desk.live)).deskIcon("Delete macro")` |
+| `DeskIconButton(active:)` | A toggle drawn as an icon, such as Bold | |
+| `DeskRowButton(selected:)` | A full-width selectable row in a list | Saved messages list |
+| `DeskTileButton()` | A tile with a picture, such as media cards | Media bin |
+| `ClearAllButton` | Only for Clear All | Action bar |
+
+At most one primary button per group. Destructive icon buttons are tinted `Desk.live`.
+
+### Structure
+
+| Component | Use |
+|---|---|
+| `DeskHeading` | The title row of a main-window page, with Done. It hides itself inside the Settings window. |
+| `DeskPageColumn` | The scrolling, centered column of a page. |
+| `DeskSection(title:detail:)` | A titled group on a page. The title says what it is; the detail says why it matters, in one line. |
+| `.deskCard()` | The box around a section's controls. It takes the System Settings look inside the Settings window. |
+| `SettingRow(title:detail:) { control }` | One setting: name and help on the left, the control on the right. This is the default row for any setting. |
+| `DeskRule()` | A divider inside a card. |
+| `SectionCaption(label:)` | A small caps label above a group of rows. |
+| `ShowPage` | Heading and column together, for show pages. |
+| `DeskEmpty` | What a list shows before it has anything, with one sentence saying how to start. |
+
+### Status
+
+| Component | Use |
+|---|---|
+| `DeskPill(text:color:)` | A short status: LIVE, NEXT, CUED, ON, Showing. Red for live, green for next or ready, secondary for neutral. |
+| `DeskSymbolTile` | The icon tile beside a page title. |
+
+### Input
+
+| Component | Use |
+|---|---|
+| `CommitField` | A text field that saves on Return or leaving, so typing is one undo step. |
+| `NumberField` | The same, for numbers. |
+| `.deskField()` | The look of any custom field. |
+| `DeskSearchField` | Search in a panel or bin. |
+| `SwatchPicker` | A row of color choices. |
+| `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs. |
+| `Toggle` | On and off. Inside `SettingRow`, toggles show as switches. |
+| `Picker` and `Menu` | Choices. Menus picture their choices (section 3.6). |
+
+### Previews
+
+| Component | Use |
+|---|---|
+| `.deskPreviewFrame(ring:emphasized:)` | The frame around a slide or media preview. Red ring while live. |
+| `SlideCanvas`, `MediaBackdrop` | Drawing slides and media in previews. Displays use `OutputSurface`. |
+
+---
+
+## 5. Patterns
+
+### Live and prepared
+- What is live is always marked red and labeled (LIVE, ON, Showing). What is next is green (NEXT).
+- A display card shows exactly what its screen shows, through the same drawing path as the screen (`OutputSurface`).
+- Clearing a layer is one click on its red layer button. Clear All clears every layer on that display. Gray buttons mean there is nothing to clear.
+- Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
+
+### Creating things
+- A **New** button or a dashed placeholder tile sits at the end of a list or grid. A new item opens its editor right away, named uniquely ("New message 2"), never a fixed sample name.
+- Quick creation (a quick message, a starting design) lives where it is used. The full editor is one click away.
+
+### Editing
+- Edits are draft edits: they go on the Undo list and the Changes list.
+- One drag, or one typing burst, is one undo step. Show the change live while dragging (for example, the music volume), then save once when it ends.
+- Selections and other unsaved screen choices live in `ScreenChoices` or the editor's state, never in a view's private state when a person can change them, so a chatbot can read and change them too.
+
+### Removing things
+- Removing a layout, a gallery or media asks first and says what goes with it or where it is still used.
+- Other deletions can be undone and do not ask.
+
+### Empty, loading and errors
+- An empty list says in one sentence what goes there and how to start.
+- Work that takes time shows progress where it was started.
+- An error says what happened and how to fix it, in a plain sentence, next to the control that caused it.
+
+### Keyboard
+- Every repeated live action has a shortcut, listed in the Live menu.
+- Shortcuts that would clash with typing use a modifier (Control plus a letter for song sections).
+- Every drag has a button or menu alternative.
+
+### Permissions and accounts
+- Camera, microphone, screen recording and speech permissions stay the operator's decision. Explain why before asking.
+- Keys and tokens are stored in the Keychain, typed into secure fields, and never shown or returned by a command.
+- Anything that listens on the network or to devices is off until the operator turns it on.
+
+---
+
+## 6. Writing
+
+- Write for a volunteer on a Sunday morning: plain words, full sentences in help text, no jargon.
+- **Buttons:** a verb, short: Show, Hide, Add step, New macro, Clear All. An ellipsis (…) means it opens a window, sheet or chooser.
+- **Capitalization:** sentence case in the workspace and Settings ("New overlay"). Title case in the Mac menu bar ("Import Lyrics…"), as macOS does.
+- **Help under a setting:** one sentence saying what it does or why, such as "Lower the music while a video speaks."
+- **Errors:** say what to do: "Enter the exit code to leave Show mode."
+- **Names on screen** match names in commands and code where possible: Sync, Show mode, Clear to Logo.
+- Never mention another company's product as the source of an idea.
+
+---
+
+## 7. Commands
+
+Every action and every piece of state a person can change has a command, defined once beside its implementation. Full rules are in `AGENTS.md` ("Direct AI control") and [the command layer plan](command-layer.md).
+
+### Naming
+- Snake case, verb first: `get_`, `list_`, `set_`, `create_`, `update_`, `delete_`, `show_`, `hide_`, `toggle_`, `open_`, `close_`, `start_`, `stop_`, `play_`, `clear_`.
+- One `get_` command per screen or feature that returns everything that screen shows (for example `get_settings`, `get_screen_choices`, `get_music_status`).
+- IDs are named for their thing: `output_id`, `macro_id`, `media_id`.
+- Inputs are snake case, with choices and ranges declared so a chatbot can discover them.
+
+### Where commands live
+- **Saved data** (presentations, show setup): a `CommandDefinition` in `Apple/Core` or `Apple/Show`, marked `draftEdit` so it joins undo and the Changes list.
+- **App services, windows and screen state:** a native tool registered with `store.registerNativeTool` (or `registerNativeAsyncTool` when it waits), in the feature's own file.
+- **Unsaved page choices:** `ScreenChoices` (`Apple/Workspace/Show/ScreenChoices.swift`).
+- **Running state that is never saved:** `ShowLive`.
+
+### From the interface
+- Views call commands through `run(name, args)`. The workspace's `run` uses `store.dispatch`, which handles commands that answer at once and commands that wait. Views never change saved data directly.
+- A control and its command behave the same and show the same result.
+- Descriptions are plain sentences saying what the command does and how it relates to the on-screen control.
+
+### Checking
+- `bash Scripts/check-command-coverage.sh` must pass after any command change.
+
+---
+
+## 8. Code organization
+
+### Folders
+
+| Folder | Holds |
+|---|---|
+| `Apple/Application` | The app, its windows and scenes, launch, the crash guardian, the library manager |
+| `Apple/Core` | Presentation models, playback, displays, Looks, styles and their commands. No interface code. |
+| `Apple/Show` | Saved show features (timers, macros, messages, overlays, songs, output setup, control setup, media and sound) with their commands. No interface code. |
+| `Apple/Live` | Things that run during a service: automation, music, audio, live sources, media folders, services |
+| `Apple/Output` | Audience windows and the single drawing path for every display (`OutputSurface`) |
+| `Apple/Rendering` | Drawing slides, media, objects and transitions |
+| `Apple/Editor` | The slide and theme editors and their tools |
+| `Apple/Workspace` | The main window: toolbar, panels, pages, shared styles. `Workspace/Show` holds the Controls drawer and show pages; `Workspace/Media` the Media bin |
+| `Apple/Settings` | The Settings window and its own pages |
+| `Apple/Control` | Control from and to other equipment: MIDI, network, OSC, HTTP |
+| `Apple/Band` | Sync: following the music |
+| `Apple/Broadcast` | Recording and streaming |
+| `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
+| `Apple/Assistant` | The chatbot connection and AI features |
+| `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |
+| `Tests/…` | Checks, by area. `Tests/Manual` holds helpers for testing by hand |
+| `docs/` | Guides like this one. `docs/testing` holds test plans |
+
+### Rules
+1. **One feature, one file**, named for the feature (`MusicPlayer.swift`, `ScreenChoices.swift`). A feature's model, its commands and its rules live together; its interface lives in `Workspace` or `Settings`.
+2. **Keep layers apart.** `Core` and `Show` never import interface code. Views hold no business rules; they read state and run commands.
+3. **Reuse before adding.** Extend an existing component, page or command before making a new one.
+4. **Names describe the work** in plain words, following Swift conventions: types in UpperCamelCase, everything else lowerCamelCase.
+5. **Comments explain why,** in a full sentence, above the code they explain. Every type starts with a one-line `///` comment saying what it is for.
+6. **Files stay readable.** When a file passes about 800 lines, split it by responsibility.
+7. **Platform code is marked** with `#if os(macOS)` or `#if os(iOS)`, and kept small.
+8. **No secrets, accounts or build output** in the repository.
+9. **Keep changes focused.** One change does one thing, with its commands and checks.
+
+---
+
+## 9. Checklists
+
+### Before adding something to the interface
+- [ ] It has one home (section 2), and nothing else on screen already does it.
+- [ ] Setup goes in Settings, and running goes in the main window.
+- [ ] It uses Desk colors, fonts, shapes and components only.
+- [ ] Red only for live, green only for next or ready.
+- [ ] Icon buttons have tooltips; menus picture their choices.
+- [ ] It works with Liquid Glass and with solid panels.
+- [ ] It works by keyboard or button as well as by dragging.
+- [ ] Help text and errors are plain sentences.
+
+### Before calling a feature finished
+- [ ] Every action has a command, and every visible state can be read.
+- [ ] The control and the command give the same result.
+- [ ] Edits go on the Undo and Changes lists where they change saved data.
+- [ ] `bash Scripts/check-command-coverage.sh` passes, and the Mac app builds.
+- [ ] It was tried in the running app, and live output was checked when it affects displays.
+- [ ] `AGENTS.md`, this guide and the README are updated when a rule or a place changes.
+
+### Do and don't
+
+| Do | Don't |
+|---|---|
+| Put setup in Settings | Add setup to the toolbar, action bar or menu bar |
+| Give each action one home | Add a second button for an existing action |
+| Use `Desk.*` and the shared components | Hard-code colors, font sizes or corners |
+| Use red only for live | Use red for decoration or warnings that are not about live content |
+| Open a new item's editor right away with a unique name | Create items with a fixed sample name |
+| Save a drag or typing burst as one undo step | Save on every movement |
+| Keep unsaved choices in `ScreenChoices` | Hide changeable state in a view's private `@State` |
+| Ask before removing layouts, galleries or media | Ask before every small deletion that can be undone |
+| Explain errors with how to fix them | Show codes or technical messages |

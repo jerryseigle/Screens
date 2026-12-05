@@ -4,6 +4,7 @@ enum PlaybackAction: String, CaseIterable {
     case nextSlide = "next_slide"
     case previousSlide = "previous_slide"
     case nextItem = "next_item"
+    case previousItem = "previous_item"
     case restartItem = "restart_item"
 
     var title: String {
@@ -11,6 +12,7 @@ enum PlaybackAction: String, CaseIterable {
         case .nextSlide: return "Next"
         case .previousSlide: return "Previous"
         case .nextItem: return "Next item"
+        case .previousItem: return "Previous item"
         case .restartItem: return "Restart item"
         }
     }
@@ -20,6 +22,7 @@ enum PlaybackAction: String, CaseIterable {
         case .nextSlide: return "Next slide"
         case .previousSlide: return "Previous slide"
         case .nextItem: return "First slide of next service item"
+        case .previousItem: return "First slide of previous service item"
         case .restartItem: return "First slide of current service item"
         }
     }
@@ -130,11 +133,15 @@ final class PlaybackButtonSettings: ObservableObject {
         switch action {
         case .nextSlide, .previousSlide:
             try store.perform(action.rawValue, ["output_id": output.id])
-        case .nextItem, .restartItem:
+        case .nextItem, .previousItem, .restartItem:
             let slideID = output.playbackSlideID(in: store.service)
             let itemID = store.service.items.first { item in item.slides.contains { $0.id == slideID } }?.id ?? store.selectedItem?.id
             guard let itemID else { throw StudioError("Choose a service item.") }
-            let item = action == .nextItem ? store.service.playableItem(after: itemID) : store.service.items.first { $0.id == itemID }
+            let item: ServiceItem? = switch action {
+            case .nextItem: store.service.playableItem(after: itemID)
+            case .previousItem: store.service.items.prefix(while: { $0.id != itemID }).last { !$0.slides.isEmpty }
+            default: store.service.items.first { $0.id == itemID }
+            }
             guard let slide = item?.slides.first else { throw StudioError("There is no slide for this action.") }
             try store.perform("show_slide", ["output_id": output.id, "slide_id": slide.id])
         }

@@ -251,7 +251,7 @@ final class DeskNavigation: ObservableObject {
             lastAppliedTheme = (theme.name, store.selectedSlide?.id, store.selectedItem?.id)
             return state()
         }
-        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. The themes view is the theme editor, which shows one gallery at a time. Choose it with open_theme_gallery and a layout with select_presentation_theme.",
+        store.registerNativeTool(name: "open_workspace_view", description: "Open an operator workspace without changing audience playback. On Mac, the setup views (displays, appearance, control, band, library, connections, assistant) open their page in the Settings window. The themes view is the theme editor, which shows one gallery at a time. Choose it with open_theme_gallery and a layout with select_presentation_theme.",
                                  inputs: CommandField.structure(fields), outputSchema: viewState) { [self, weak store] args in
             guard let name = args["view"] as? String, let view = DeskDestination(rawValue: name) else { throw StudioError("Choose a workspace.") }
             if let store { try ShowWorkspace.shared.check(view, store: store) }
@@ -264,6 +264,13 @@ final class DeskNavigation: ObservableObject {
             if view == .themes, let store, store.selectedThemeGalleryID != store.editedThemeGalleryID {
                 try store.perform("open_theme_gallery")
             }
+            #if os(macOS)
+            // Setup moved into the Settings window, so these open its page there.
+            if let page = SettingsPage.page(for: view) {
+                try store?.perform("open_settings", ["page": page.rawValue])
+                return state()
+            }
+            #endif
             open(view, lookOutputID: output)
             return state()
         }
@@ -508,8 +515,14 @@ struct DeskHeading<Accessory: View>: View {
     var detail: String? = nil
     let done: () -> Void
     @ViewBuilder var accessory: () -> Accessory
+    /// In the Settings window the window's own title names the page, so the heading steps aside.
+    @Environment(\.inSettingsWindow) private var inSettings
 
     var body: some View {
+        if !inSettings { heading }
+    }
+
+    private var heading: some View {
         HStack(spacing: 12) {
             DeskSymbolTile(symbol: symbol)
             VStack(alignment: .leading, spacing: 2) {

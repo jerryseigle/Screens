@@ -60,6 +60,9 @@ struct OperatorRoot: View {
             .modifier(MobileWorkspaceToolbar(store: store))
             #endif
             .modifier(WorkspaceFileDialogs(store: store))
+            #if os(macOS)
+            .background(SettingsWindowBridge())
+            #endif
             .environment(\.accessibilityEnabled, true)
             .onAppear {
                 if let recovery = store.recoveryMessage { files.issue = recovery }

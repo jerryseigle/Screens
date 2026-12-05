@@ -46,12 +46,13 @@ extension StudioSession {
     func nextServiceSlide(for action: String) throws -> String {
         let position = currentServicePlaybackSlideID
         let reference = position ?? selectedSlideID
-        if action == "next_item" || action == "restart_item" {
+        if action == "next_item" || action == "previous_item" || action == "restart_item" {
             let current = reference.flatMap { try? slideLocation($0).item }
                 ?? service.items.firstIndex { $0.id == selectedItemID }
             guard let current else { throw StudioError("Select a presentation with slides first.") }
             let target: ServiceItem?
             if action == "next_item" { target = service.items.dropFirst(current + 1).first { !$0.slides.isEmpty } }
+            else if action == "previous_item" { target = service.items.prefix(current).last { !$0.slides.isEmpty } }
             else { target = service.items[current] }
             guard let slide = target?.slides.first else { throw StudioError("There is no slide for this service action.") }
             return slide.id
@@ -97,7 +98,7 @@ extension PresentationCommands {
             try state.session.takeServiceSlide(args.string("slide_id"))
         },
         CommandDefinition("step_service_playback", "Navigate from the shared live service cue, even if the selected display has received a direct send. Move all following displays in a single action.",
-                          [CommandField("action", "string", "Service transport action.", choices: ["next_slide", "previous_slide", "next_item", "restart_item"])],
+                          [CommandField("action", "string", "Service transport action.", choices: ["next_slide", "previous_slide", "next_item", "previous_item", "restart_item"])],
                           result: serviceTakeResult) { state, args in
             let action = args.string("action")
             // Next first reveals the live slide's remaining builds, and Previous takes them back.

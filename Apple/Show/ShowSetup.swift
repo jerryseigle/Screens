@@ -17,6 +17,8 @@ struct ShowSetup: Codable, Equatable {
     var overlays: [OverlayDesign] = []
     var overlayGroups: [ShowGroup] = []
     var logo: MediaAsset?
+    /// Shown by Clear to logo when no logo is chosen: the Screens app icon on black, made when the app starts.
+    nonisolated(unsafe) static var defaultLogo: MediaAsset?
     var showMode = ShowModeProfile()
     var outputSettings: [String: OutputSettings] = [:]
     var canvases: [OutputCanvas] = []

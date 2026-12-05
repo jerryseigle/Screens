@@ -461,12 +461,30 @@ extension ShowCommands {
             }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         },
-        CommandDefinition("get_logo", "Read the church logo used by Clear to logo.", [],
-                          result: CommandField.structure([CommandField("media_id", "string", "Logo picture.", required: false), CommandField("name", "string", "File name.", required: false)]), readOnly: true) { state, _ in
-            guard let logo = state.session.showSetup.logo else { return [:] }
-            return ["media_id": logo.id, "name": logo.name]
+        CommandDefinition("clear_every_display", "Clear every display at once, including displays that do not follow the service: all layers (Clear All, F1), or only the layers given, such as just the slides (F2) or just the messages (F5).",
+                          [CommandField("channels", "array", "Layers to clear. Leave out to clear everything.", required: false, items: ["type": "string", "enum": LiveChannel.allCases.map(\.rawValue)])],
+                          result: CommandField.structure([CommandField("output_ids", "array", "Displays cleared.", items: ["type": "string"])])) { state, args in
+            let channels = (args.strings("channels") ?? []).compactMap(LiveChannel.init(rawValue:))
+            for index in state.session.outputs.indices {
+                if channels.isEmpty {
+                    state.session.outputs[index].live = nil
+                    state.session.outputs[index].channels = nil
+                    state.session.outputs[index].announcementPlayback = nil
+                    state.session.live.testPatterns[state.session.outputs[index].id] = nil
+                } else {
+                    for channel in channels { state.session.outputs[index].clear(channel) }
+                }
+            }
+            return ["output_ids": state.session.outputs.map(\.id)]
         },
-        CommandDefinition("set_logo", "Choose the church logo from the service media. Clear to logo shows it on the Media layer after clearing everything else. An empty media_id removes it.",
+        CommandDefinition("get_logo", "Read the church logo used by Clear to logo. With none chosen, the Screens app icon is used.", [],
+                          result: CommandField.structure([CommandField("media_id", "string", "Logo picture.", required: false), CommandField("name", "string", "File name.", required: false),
+                                                          CommandField("is_default", "boolean", "No logo is chosen, so the Screens app icon is used.")]), readOnly: true) { state, _ in
+            if let logo = state.session.showSetup.logo { return ["media_id": logo.id, "name": logo.name, "is_default": false] }
+            guard let icon = ShowSetup.defaultLogo else { return ["is_default": true] }
+            return ["media_id": icon.id, "name": icon.name, "is_default": true]
+        },
+        CommandDefinition("set_logo", "Choose the church logo from the service media. Clear to logo shows it on the Media layer after clearing everything else. An empty media_id goes back to the Screens app icon.",
                           [CommandField("media_id", "string", "Photo or video from list_media, or empty to remove.")],
                           result: PresentationCommands.ack, draftEdit: true) { state, args in
             let id = args.string("media_id")
@@ -477,7 +495,7 @@ extension ShowCommands {
         },
         CommandDefinition("clear_to_logo", "Clear every layer, including audio, and show the church logo on the Media layer.", [anyOutput],
                           result: CommandField.structure([CommandField("output_ids", "array", "Displays cleared to the logo.", items: ["type": "string"])])) { state, args in
-            guard let logo = state.session.showSetup.logo else { throw StudioError("Choose a logo first with set_logo.") }
+            guard let logo = state.session.showSetup.logo ?? ShowSetup.defaultLogo else { throw StudioError("Choose a logo first with set_logo.") }
             let indices = try state.session.targetOutputs(args.optionalString("output_id"))
             let slide = StudioSlide(label: logo.name, theme: .ink, objects: [], backgroundMediaID: logo.id)
             let cue = LiveCue(itemID: "logo", itemTitle: "Logo", slide: slide, backgroundOnly: true, backgroundMedia: logo)

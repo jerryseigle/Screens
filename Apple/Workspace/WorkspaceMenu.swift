@@ -18,8 +18,23 @@ struct WorkspaceMenuAction: Identifiable {
 
     static let openFile = Self("Open service…", "folder", .command("choose_service_file"))
     static let exportFile = Self("Export service…", "square.and.arrow.up", .command("export_service_file"))
-    static let sections: [[Self]] = [
-        [openFile, exportFile],
+    static let sections: [[Self]] = [[openFile, exportFile]] + platformSections
+    #if os(macOS)
+    private static let platformSections: [[Self]] = [
+        // Setup lives in the Settings window; the More menu keeps what is used while preparing and running a service.
+        [Self("Find Scripture…", "book", .view(.bible)),
+         Self("Import lyrics…", "music.note.list", .view(.lyrics))],
+        [Self("Show mode", "lock.display", .command("enter_show_mode")),
+         Self("Controls drawer", "slider.horizontal.3", .command("toggle_controls_drawer")),
+         Self("Song and slide tools…", "music.note.list", .view(.song))],
+        [Self("Display looks…", "rectangle.3.group", .view(.looks)),
+         Self("Broadcast studio…", "dot.radiowaves.left.and.right", .view(.broadcast))],
+        [Self("Undo edit", "arrow.uturn.backward", .command("undo")),
+         Self("Redo edit", "arrow.uturn.forward", .command("redo"))],
+        [Self("Settings…", "gearshape", .command("open_settings"))]
+    ]
+    #else
+    private static let platformSections: [[Self]] = [
         [Self("Find Scripture…", "book", .view(.bible)),
          Self("Import lyrics…", "music.note.list", .view(.lyrics)),
          Self("Connections…", "link", .view(.connections))],
@@ -37,6 +52,7 @@ struct WorkspaceMenuAction: Identifiable {
         [Self("Appearance…", "paintpalette", .view(.appearance)),
          Self("Assistant settings…", "sparkles", .view(.assistant))]
     ]
+    #endif
 
     var id: String { identifier }
     var identifier: String {

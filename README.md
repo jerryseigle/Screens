@@ -124,11 +124,15 @@ The indicator turns green when Screens is sending frames and bytes, yellow while
 
 On Mac, use the assistant control in the workspace to choose an installed chat app. Screens can launch it and arrange the two windows side by side when macOS Accessibility permission is granted.
 
-For direct control, open **Assistant settings**, enable the local connection, and copy the displayed configuration into a chatbot that supports local MCP servers. Keep Screens open. The connection works through a private socket on the Mac, using the operator's account. The chatbot discovers commands directly from Screens. It can read the service, prepare slides and route content to individual displays. Its own account and usage rules apply.
+For direct control, open **Settings › AI**, enable the local connection, and copy the displayed configuration into a chatbot that supports local MCP servers. Keep Screens open. The connection works through a private socket on the Mac, using the operator's account. The chatbot discovers commands directly from Screens. It can read the service, prepare slides and route content to individual displays. Its own account and usage rules apply.
 
-You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Appearance** in the workspace menu to change the same colors, sizing, and typeface by hand. **Panels and controls** switches between Liquid Glass and solid panels. Liquid Glass needs macOS 26 or later, and earlier systems show solid panels. The same page sets the corner radius of panels, cards and slide previews, the space around the floating panels, and the strength of the glow behind the workspace. These settings belong to the operator's device.
+You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Settings › Appearance** to change the same colors, sizing, and typeface by hand. **Panels and controls** switches between Liquid Glass and solid panels. Liquid Glass needs macOS 26 or later, and earlier systems show solid panels. The same page sets the corner radius of panels, cards and slide previews, the space around the floating panels, and the strength of the glow behind the workspace. These settings belong to the operator's device.
 
 On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
+
+## Design and code guide
+
+Every change follows [the design system](docs/design-system.md): where things go in the app, its colors, type and components, how it is written, how commands are named and how the code is organized. Project rules are in [AGENTS.md](AGENTS.md). AI coding tools find both through `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `.cursor/rules`.
 
 ## Verify a change
 

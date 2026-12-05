@@ -122,12 +122,7 @@ extension View {
 
     /// A group of related settings in the content layer.
     func deskCard(padding: CGFloat = 16, highlight: Color? = nil) -> some View {
-        self.padding(padding)
-            .background((highlight ?? .white).opacity(highlight == nil ? 0.045 : 0.10), in: Desk.cardShape)
-            .overlay {
-                Desk.cardShape.strokeBorder(highlight?.opacity(0.55) ?? Desk.edge.opacity(0.75), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+        modifier(DeskCard(padding: padding, highlight: highlight))
     }
 
     /// The rounded frame around a slide, media or output preview.
@@ -554,5 +549,29 @@ struct DeskEmpty: View {
                 Button(action, action: tapped).buttonStyle(DeskControl(primary: true))
             }
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+
+/// A group of related settings. In the Settings window it takes the System Settings look: a soft grouped box with a
+/// hairline edge.
+private struct DeskCard: ViewModifier {
+    let padding: CGFloat
+    let highlight: Color?
+    @Environment(\.inSettingsWindow) private var inSettings
+
+    func body(content: Content) -> some View {
+        if inSettings, highlight == nil {
+            content.padding(.horizontal, 14).padding(.vertical, 10)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.07), lineWidth: 1).allowsHitTesting(false) }
+        } else {
+            content.padding(padding)
+                .background((highlight ?? .white).opacity(highlight == nil ? 0.045 : 0.10), in: Desk.cardShape)
+                .overlay {
+                    Desk.cardShape.strokeBorder(highlight?.opacity(0.55) ?? Desk.edge.opacity(0.75), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+        }
     }
 }

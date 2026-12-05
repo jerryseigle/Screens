@@ -10,6 +10,10 @@ struct LibraryDesk: View {
     @ObservedObject private var library = LibraryManager.shared
     let run: DeskRun
     let done: () -> Void
+    /// The sections to show: all of them on the Library page, a few on each Settings page.
+    var parts: Set<LibraryPart> = Set(LibraryPart.allCases)
+
+    enum LibraryPart: CaseIterable { case changes, imports, graphics, mediaFolders, sound, backups, safety }
     @ObservedObject private var choices = ScreenChoices.shared
     private var message: String { choices.notice("library") }
     private var problems: [JSONRecord] { choices.list("library.media_problems") }
@@ -23,13 +27,13 @@ struct LibraryDesk: View {
 
     var body: some View {
         ShowPage(title: "Library", symbol: "books.vertical", detail: message.isEmpty ? "Changes, backups, imports, graphics and sound" : message, done: done) {
-            changes
-            imports
-            graphics
-            MediaFoldersSection(store: store, run: run)
-            sound
-            backups
-            safety
+            if parts.contains(.changes) { changes }
+            if parts.contains(.imports) { imports }
+            if parts.contains(.graphics) { graphics }
+            if parts.contains(.mediaFolders) { MediaFoldersSection(store: store, run: run) }
+            if parts.contains(.sound) { sound }
+            if parts.contains(.backups) { backups }
+            if parts.contains(.safety) { safety }
         }
     }
 

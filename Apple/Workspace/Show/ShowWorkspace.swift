@@ -152,7 +152,11 @@ final class ShowWorkspace: ObservableObject {
                 try store.perform("set_song_tools", ["slide_id": slideID])
                 DeskNavigation.shared.open(.song)
             case .mapping?:
+                #if os(macOS)
+                try store.perform("open_settings", ["page": SettingsPage.devices.rawValue])
+                #else
                 DeskNavigation.shared.open(.control)
+                #endif
             default:
                 drawerOpen = true
                 revealDrawer()
@@ -227,5 +231,8 @@ enum ShowWorkspaceCommands {
     static func register(in store: StudioStore) {
         ShowWorkspace.shared.register(in: store)
         ScreenChoices.shared.register(in: store)
+        #if os(macOS)
+        SettingsWindowState.shared.register(in: store)
+        #endif
     }
 }

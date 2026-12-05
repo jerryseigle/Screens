@@ -193,7 +193,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         }
 
         func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-            [Self.modesID, Self.sidebarID, .flexibleSpace, Self.utilitiesID, Self.moreID]
+            // No More button: each of its actions has a home in the toolbar, the action bar, Settings or the menu bar.
+            [Self.modesID, Self.sidebarID, .flexibleSpace, Self.utilitiesID]
         }
 
         func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
