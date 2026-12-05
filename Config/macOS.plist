@@ -14,6 +14,8 @@
 	<string>ChurchBuilt Screens</string>
 	<key>ScreensPlanningCenterClientID</key>
 	<string>$(SCREENS_PLANNING_CENTER_CLIENT_ID)</string>
+	<key>ScreensCloudflareClientID</key>
+	<string>$(SCREENS_CLOUDFLARE_CLIENT_ID)</string>
 	<key>CFBundleURLTypes</key>
 	<array><dict>
 		<key>CFBundleURLName</key><string>Planning Center sign-in</string>

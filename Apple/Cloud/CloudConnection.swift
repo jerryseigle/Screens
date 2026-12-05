@@ -1,0 +1,310 @@
+import Foundation
+#if os(macOS)
+import AppKit
+#endif
+
+/// A named workspace in the church's cloud setup.
+struct CloudWorkspace: Identifiable, Equatable, Codable {
+    var id: String
+    var name: String
+}
+
+/// A computer or browser joined to the church's cloud setup.
+struct CloudDevice: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var kind: String
+    var owner: Bool
+    var lastSeen: String?
+}
+
+/// This computer's part in the church's cloud setup, kept in the app's preferences. Tokens are in the Keychain.
+struct CloudSettings: Codable, Equatable {
+    /// The address of the church's own cloud services, such as https://screens-cloud.example.workers.dev.
+    var address: String?
+    var accountID: String?
+    var accountName: String?
+    var deployedVersion: Int?
+    /// How this computer manages the services: "oauth" or "api_token". Nil when signed out of Cloudflare.
+    var signIn: String?
+    var computerID = UUID().uuidString
+    var computerName = CloudSettings.defaultComputerName
+    var deviceID: String?
+    /// Joined from a Cloudflare sign-in, so this computer can invite and remove devices.
+    var owner = false
+    /// The open workspace. Nil means this Mac's own library, which never syncs.
+    var workspaceID: String?
+    /// The library file the workspace was opened with. A workspace never opens by itself into a different library,
+    /// such as one opened from another folder, so it can never replace that library's contents.
+    var libraryFile: String?
+    var remoteControl = false
+    var syncPaused = false
+
+    static var defaultComputerName: String {
+        #if os(macOS)
+        Host.current().localizedName ?? "Mac"
+        #else
+        "iPad"
+        #endif
+    }
+}
+
+/// The church's cloud setup as this computer sees it: the Cloudflare sign-in, the cloud services, the open
+/// workspace and its sync, and the devices and workspaces in the setup. One object serves the Settings page,
+/// the workspace switcher and the commands.
+@MainActor
+final class ScreensCloud: ObservableObject {
+    static let shared = ScreensCloud()
+    static let deviceTokenKey = "cloud.device_token"
+
+    @Published private(set) var settings: CloudSettings {
+        didSet { if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Self.settingsKey) } }
+    }
+    @Published private(set) var workspaces: [CloudWorkspace] = []
+    @Published private(set) var devices: [CloudDevice] = []
+    /// What setup is doing now, such as "Uploading the cloud services…". Nil when idle.
+    @Published var progress: String?
+    /// The most recent problem, in a plain sentence with what to do about it.
+    @Published var problem: String?
+    @Published var joinCode: (code: String, expires: Date, link: String)?
+
+    private static let settingsKey = "screens.cloud.settings"
+    weak var store: StudioStore?
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.settingsKey), let saved = try? JSONDecoder().decode(CloudSettings.self, from: data) {
+            settings = saved
+        } else {
+            settings = CloudSettings()
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.workspacesKey), let saved = try? JSONDecoder().decode([CloudWorkspace].self, from: data) {
+            workspaces = saved
+        }
+    }
+
+    private static let workspacesKey = "screens.cloud.workspaces"
+
+    /// This device's token, read from the Keychain once per launch. Views ask whether this computer is joined many
+    /// times a second, and each Keychain read can make macOS ask for the login password.
+    private lazy var cachedToken: String? = settings.address == nil ? nil : Keychain.get(Self.deviceTokenKey)
+    var deviceToken: String? { cachedToken }
+    var isJoined: Bool { settings.address != nil && !(cachedToken ?? "").isEmpty }
+    var isSignedInToCloudflare: Bool { settings.signIn != nil }
+    var openWorkspace: CloudWorkspace? { workspaces.first { $0.id == settings.workspaceID } }
+    var updateAvailable: Bool { isSignedInToCloudflare && (settings.deployedVersion ?? CloudServices.bundledVersion) < CloudServices.bundledVersion }
+
+    func update(_ change: (inout CloudSettings) -> Void) { change(&settings) }
+
+    func start(store: StudioStore) {
+        self.store = store
+        WorkspaceSync.shared.start(store: store)
+        ChurchDisplays.shared.start(store: store)
+        guard isJoined else { return }
+        if settings.workspaceID != nil, settings.libraryFile != StudioStore.defaultStorageURL.path {
+            settings.workspaceID = nil
+            problem = "Screens opened a different library than the one the workspace was using, so the workspace was closed. Open it again here to bring it into this library."
+        }
+        Task {
+            try? await refreshWorkspaces()
+            if let id = settings.workspaceID { WorkspaceSync.shared.open(workspaceID: id) }
+        }
+    }
+
+    // MARK: The church's cloud services
+
+    /// Calls the church's cloud services with this device's token.
+    func call(_ method: String, _ path: String, body: Any? = nil) async throws -> Any {
+        guard let address = settings.address, let url = URL(string: address + path) else {
+            throw StudioError("This computer is not joined to a cloud setup. Sign in to Cloudflare or join with a code in Settings › Cloud.")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        if let token = deviceToken { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        return try await Self.send(request)
+    }
+
+    static func send(_ request: URLRequest) async throws -> Any {
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw StudioError("Screens could not reach the cloud services. Check the internet connection and try again.")
+        }
+        let value = (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) ?? [:]
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw StudioError((value as? JSONRecord)?["error"] as? String ?? "The cloud services answered with an error (\(status)). Try again in a moment.")
+        }
+        return value
+    }
+
+    /// Joins the church's cloud setup with a code from a computer signed in to Cloudflare.
+    func join(address: String, code: String) async throws {
+        var base = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        var code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A join link carries both: https://screens-cloud.church.workers.dev/#join=ABC-123
+        if let range = base.range(of: "#join=") {
+            if code.isEmpty { code = String(base[range.upperBound...]) }
+            base = String(base[..<range.lowerBound])
+        }
+        if !base.hasPrefix("http") { base = "https://" + base }
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + "/api/join"), url.host != nil else { throw StudioError("Enter the address shown under Invite a device, such as screens-cloud.church.workers.dev.") }
+        guard !code.isEmpty else { throw StudioError("Enter the code shown under Invite a device.") }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["code": code, "name": settings.computerName, "kind": "mac"])
+        let result = try await Self.send(request) as? JSONRecord ?? [:]
+        try finishJoining(address: base, result: result, owner: false)
+    }
+
+    func finishJoining(address: String, result: JSONRecord, owner: Bool) throws {
+        guard let token = result["token"] as? String, let device = result["device"] as? JSONRecord else {
+            throw StudioError("The cloud services did not accept this computer. Try again with a new code.")
+        }
+        Keychain.set(Self.deviceTokenKey, token)
+        cachedToken = token
+        settings.address = address
+        settings.deviceID = device["id"] as? String
+        settings.owner = owner
+        problem = nil
+        Task {
+            try? await refreshWorkspaces()
+            ChurchDisplays.shared.report()
+        }
+    }
+
+    /// Forgets the cloud setup on this computer. The library stays as it is, as this Mac's own library.
+    func leave() async {
+        // Go back to this Mac's own library first, while the open workspace can still sync its last edits.
+        if settings.workspaceID != nil { try? await WorkspaceSync.shared.switchTo(workspaceID: nil, startingWith: .thisLibrary) }
+        if let id = settings.deviceID { _ = try? await call("DELETE", "/api/devices/\(id)") }
+        WorkspaceSync.shared.close()
+        Keychain.set(Self.deviceTokenKey, nil)
+        cachedToken = nil
+        settings.address = nil
+        settings.deviceID = nil
+        settings.owner = false
+        settings.workspaceID = nil
+        workspaces = []
+        devices = []
+        ChurchDisplays.shared.forgetAll()
+    }
+
+    // MARK: Workspaces
+
+    func refreshWorkspaces() async throws {
+        let list = try await call("GET", "/api/workspaces") as? [JSONRecord] ?? []
+        workspaces = list.compactMap { entry in
+            guard let id = entry["id"] as? String, let name = entry["name"] as? String else { return nil }
+            return CloudWorkspace(id: id, name: name)
+        }
+        if let data = try? JSONEncoder().encode(workspaces) { UserDefaults.standard.set(data, forKey: Self.workspacesKey) }
+    }
+
+    func createWorkspace(name: String, copyLibrary: Bool) async throws -> CloudWorkspace {
+        let result = try await call("POST", "/api/workspaces", body: ["name": name]) as? JSONRecord ?? [:]
+        guard let id = result["id"] as? String else { throw StudioError("The workspace could not be created. Try again.") }
+        try await refreshWorkspaces()
+        try await WorkspaceSync.shared.switchTo(workspaceID: id, startingWith: copyLibrary ? .thisLibrary : .empty(title: name))
+        return CloudWorkspace(id: id, name: result["name"] as? String ?? name)
+    }
+
+    func renameWorkspace(_ id: String, name: String) async throws {
+        _ = try await call("PATCH", "/api/workspaces/\(id)", body: ["name": name])
+        try await refreshWorkspaces()
+    }
+
+    func deleteWorkspace(_ id: String) async throws {
+        if settings.workspaceID == id { try await WorkspaceSync.shared.switchTo(workspaceID: nil, startingWith: .saved) }
+        _ = try await call("DELETE", "/api/workspaces/\(id)")
+        WorkspaceSync.shared.forgetCache(workspaceID: id)
+        try await refreshWorkspaces()
+    }
+
+    func setOpenWorkspace(_ id: String?) {
+        settings.workspaceID = id
+        settings.libraryFile = id == nil ? nil : StudioStore.defaultStorageURL.path
+    }
+
+    // MARK: Devices
+
+    func refreshDevices() async throws {
+        let list = try await call("GET", "/api/devices") as? [JSONRecord] ?? []
+        devices = list.compactMap { entry in
+            guard let id = entry["id"] as? String else { return nil }
+            return CloudDevice(id: id, name: entry["name"] as? String ?? "Device", kind: entry["kind"] as? String ?? "other",
+                               owner: entry["owner"] as? Bool ?? false, lastSeen: entry["last_seen"] as? String)
+        }
+    }
+
+    func makeJoinCode() async throws -> JSONRecord {
+        let result = try await call("POST", "/api/join-codes") as? JSONRecord ?? [:]
+        guard let code = result["code"] as? String, let address = settings.address else { throw StudioError("A code could not be made. Try again.") }
+        let expires = ISO8601DateFormatter.withFractions.date(from: result["expires_at"] as? String ?? "") ?? Date().addingTimeInterval(900)
+        let link = "\(address)/#join=\(code)"
+        joinCode = (code, expires, link)
+        return ["code": code, "expires_at": result["expires_at"] as? String ?? "", "join_link": link, "address": address]
+    }
+
+    func removeDevice(_ id: String) async throws {
+        _ = try await call("DELETE", "/api/devices/\(id)")
+        try await refreshDevices()
+    }
+
+    func renameComputer(_ name: String) async throws {
+        try StudioValidation.name(name, "Computer name")
+        settings.computerName = name
+        guard isJoined else { return }
+        if let id = settings.deviceID { _ = try await call("PATCH", "/api/devices/\(id)", body: ["name": name]) }
+        _ = try? await call("PATCH", "/api/computers/\(settings.computerID)", body: ["name": name])
+    }
+
+    /// Everything Settings › Cloud shows, for get_cloud_status.
+    var statusRecord: JSONRecord {
+        let sync = WorkspaceSync.shared
+        var record: JSONRecord = [
+            "signed_in_to_cloudflare": isSignedInToCloudflare,
+            "joined": isJoined,
+            "owner": settings.owner,
+            "computer_id": settings.computerID,
+            "computer_name": settings.computerName,
+            "bundled_version": CloudServices.bundledVersion,
+            "update_available": updateAvailable,
+            "remote_control": settings.remoteControl,
+            "sync_paused": settings.syncPaused,
+            "sync_state": sync.state.rawValue,
+            "pending_changes": sync.pendingCount,
+            "workspaces": workspaces.map { ["workspace_id": $0.id, "name": $0.name] },
+            "oauth_available": CloudflareSetup.oauthAvailable,
+        ]
+        record["sign_in_method"] = settings.signIn
+        record["account_id"] = settings.accountID
+        record["account_name"] = settings.accountName
+        record["address"] = settings.address
+        record["deployed_version"] = settings.deployedVersion
+        record["workspace_id"] = settings.workspaceID
+        record["workspace_name"] = openWorkspace?.name
+        record["last_synced"] = sync.lastSynced.map { ISO8601DateFormatter().string(from: $0) }
+        record["sync_message"] = sync.message
+        record["remote_hosts"] = sync.hosts
+        record["progress"] = progress
+        record["problem"] = problem
+        if let joinCode, joinCode.expires > Date() {
+            record["join_code"] = joinCode.code
+            record["join_link"] = joinCode.link
+        }
+        return record
+    }
+}
+
+extension ISO8601DateFormatter {
+    static let withFractions: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+}

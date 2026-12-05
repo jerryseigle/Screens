@@ -37,6 +37,7 @@ struct ServicePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            WorkspaceSwitcher(run: run)
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
                     DeskTab(title: "Service", active: !library, identifier: "sidebar-service") { browse("service") }

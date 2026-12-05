@@ -25,6 +25,7 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     }
 
     func prepareMovie() throws {
+        if cloudMissing == true { throw StudioError("\(name) is on another computer in this workspace. Add the video on this computer to play it here.") }
         if let path {
             guard FileManager.default.fileExists(atPath: path) else { throw StudioError("\(name) cannot be found at \(path). Point it at its new place with relink_media.") }
             return
@@ -43,10 +44,13 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     /// A video that stays where it is on this Mac and plays from there, for files too large to keep inside the
     /// service and for videos shown from a media folder. Its `data` is empty.
     var path: String?
+    /// A photo or video added on another computer in the same cloud workspace. Media does not sync yet, so this
+    /// computer knows its name and where it is used but not its picture. Its `data` is empty.
+    var cloudMissing: Bool?
 
     var isLinked: Bool { path != nil }
     /// A linked video's file is where Screens expects it. Embedded media is always available.
-    var isAvailable: Bool { path.map { FileManager.default.fileExists(atPath: $0) } ?? true }
+    var isAvailable: Bool { cloudMissing == true ? false : path.map { FileManager.default.fileExists(atPath: $0) } ?? true }
     var byteCount: Int {
         guard let path else { return data.count }
         return ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.intValue ?? 0
@@ -91,6 +95,10 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     }
 
     func validateImage() throws {
+        if cloudMissing == true {
+            guard Self.supportedMIMEs.contains(mimeType), data.isEmpty, !id.isEmpty else { throw StudioError("A photo from another computer is not valid.") }
+            return
+        }
         if path != nil {
             // A linked video is checked when it is linked. A file that has since moved still loads, so the service
             // opens and check_media can say where to point it.

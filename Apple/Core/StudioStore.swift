@@ -340,6 +340,40 @@ final class StudioStore: ObservableObject {
         state = next
     }
 
+    /// Replaces the saved library with a version received from another computer in the same cloud workspace. What
+    /// is live on each display stays as it is: cues are snapshots, so a changed slide reaches the audience only at
+    /// the next cue. Undo steps for the parts that changed are dropped, because undoing would rewind the other
+    /// computer's work.
+    func applyExternalChange(_ change: (inout StudioSession) throws -> Void) throws {
+        var next = state
+        try change(&next.session)
+        let session = next.session
+        try session.service.validate()
+        try session.validateServiceLibrary()
+        try session.validateDisplayLooks()
+        try session.validatePresentationThemes()
+        try session.showSetup.validate()
+        var ids = Set<String>()
+        guard !session.outputs.isEmpty, session.outputs.allSatisfy({ !$0.id.isEmpty && ids.insert($0.id).inserted }) else {
+            throw StudioError("The display setup from the other computer is invalid.")
+        }
+        next.session.repairSelection()
+        guard next.session != state.session else { return }
+        let serviceChanged = next.session.service != state.session.service || next.session.archivedServices != state.session.archivedServices
+            || next.session.savedPresentations != state.session.savedPresentations
+        let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
+            || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
+        let showChanged = next.session.show != state.session.show
+        next.undo.removeAll { ($0.changesService && serviceChanged) || ($0.changesThemes && themesChanged) || ($0.changesShow && showChanged) }
+        next.redo.removeAll { ($0.changesService && serviceChanged) || ($0.changesThemes && themesChanged) || ($0.changesShow && showChanged) }
+        if let url = storageURL {
+            guard !writeBlocked else { throw StudioError(recoveryMessage ?? "The saved service is unavailable.") }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(next.session.persisted()).write(to: url, options: .atomic)
+        }
+        state = next
+    }
+
     /// Lets automation change live state, such as a timer reaching zero, without a command call.
     func updateLive(_ change: (inout StudioSession) -> Void) {
         var next = state
@@ -415,7 +449,7 @@ final class StudioStore: ObservableObject {
         let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
             || next.session.activeLookPresetID != state.session.activeLookPresetID
             || !next.session.outputs.elementsEqual(state.session.outputs) {
-                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look
+                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look && $0.churchDisplay == $1.churchDisplay
             }
         // Taking a live cue or browsing drafts should never block on writing a photo library.
         if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged || showChanged), let url = storageURL {

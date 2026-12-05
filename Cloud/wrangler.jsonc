@@ -1,0 +1,15 @@
+// For local development only (npm run dev). Churches never run this: the Mac app uploads the same bundle,
+// Apple/Resources/Cloud/screens-cloud.js, through Cloudflare's API with the same bindings and migration.
+{
+  "name": "screens-cloud",
+  "main": "../Apple/Resources/Cloud/screens-cloud.js",
+  "compatibility_date": "2025-09-01",
+  "no_bundle": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "WORKSPACE", "class_name": "Workspace" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Workspace"] }]
+}

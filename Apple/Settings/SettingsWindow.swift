@@ -9,7 +9,7 @@ import AppKit
 enum SettingsPage: String, CaseIterable, Identifiable {
     case about, general, appearance
     case displays, audio, network, devices
-    case media, imports, integrations, sync
+    case media, imports, integrations, cloud, sync
     case ai, showMode = "show_mode", library
 
     var id: String { rawValue }
@@ -26,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media: "Media"
         case .imports: "Import"
         case .integrations: "Integrations"
+        case .cloud: "Cloud"
         case .sync: "Sync"
         case .ai: "AI"
         case .showMode: "Show Mode"
@@ -45,6 +46,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media: "photo.on.rectangle"
         case .imports: "square.and.arrow.down"
         case .integrations: "link"
+        case .cloud: "cloud"
         case .sync: "arrow.triangle.2.circlepath"
         case .ai: "sparkles"
         case .showMode: "lock.display"
@@ -64,6 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media: Color(red: 0.24, green: 0.72, blue: 0.47)
         case .imports: Color(red: 0.20, green: 0.68, blue: 0.62)
         case .integrations: Color(red: 0.60, green: 0.38, blue: 0.93)
+        case .cloud: Color(red: 0.20, green: 0.62, blue: 0.95)
         case .sync: Color(red: 0.69, green: 0.36, blue: 0.90)
         case .ai: Color(red: 0.86, green: 0.33, blue: 0.67)
         case .showMode: Color(red: 0.17, green: 0.60, blue: 0.80)
@@ -84,6 +87,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media: "folders media bin pictures videos"
         case .imports: "propresenter keynote openlyrics chordpro songselect pdf pictures sermon notes praisecharts"
         case .integrations: "planning center connections accounts"
+        case .cloud: "cloudflare workspaces sync computers devices join code invite browser remote control church displays update"
         case .sync: "band playback app tracks guide track singer vocal midi markers timing"
         case .ai: "assistant chatbot claude chatgpt mcp connection image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
@@ -95,7 +99,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static let groups: [[SettingsPage]] = [
         [.general, .appearance],
         [.displays, .audio, .network, .devices],
-        [.media, .imports, .integrations, .sync],
+        [.media, .imports, .integrations, .cloud, .sync],
         [.ai, .showMode, .library]
     ]
 
@@ -177,7 +181,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, displays, audio, network, devices, media, import, integrations, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, displays, audio, network, devices, media, import, integrations, cloud, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -359,6 +363,7 @@ struct SettingsWindowView: View {
             case .media: LibraryDesk(store: store, run: run, done: {}, parts: [.mediaFolders])
             case .imports: LibraryDesk(store: store, run: run, done: {}, parts: [.imports])
             case .integrations: ServiceConnectionsView(store: store, onFinish: {})
+            case .cloud: CloudSettingsPage(store: store, run: run)
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)
             case .showMode: ShowModeSettingsPage(store: store, run: run, showModeActive: show.showModeActive)

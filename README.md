@@ -130,6 +130,10 @@ You can also ask it to operate the workspace. For example, “Open Media and sea
 
 On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
 
+## Sync with Screens Cloud
+
+Open **Settings › Cloud** to keep workspaces in step across the church's computers and browsers, using the church's own Cloudflare account on the free plan. Sign in, press **Set Up**, then **Invite a Device…** for each other computer or browser. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. The browser version prepares services and runs as a remote while a Mac with **Remote control** on has the workspace open. Media does not sync yet. See [Screens Cloud](docs/cloud-sync.md) for what syncs, building the cloud service and what is still open.
+
 ## Design and code guide
 
 Every change follows [the design system](docs/design-system.md): where things go in the app, its colors, type and components, how it is written, how commands are named and how the code is organized. Project rules are in [AGENTS.md](AGENTS.md). AI coding tools find both through `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `.cursor/rules`.
@@ -139,6 +143,8 @@ Every change follows [the design system](docs/design-system.md): where things go
 To test by hand or with another assistant, follow [the test plan](docs/testing/additional-features-test-plan.md). `python3 Tests/Manual/screens.py <command> '<json>'` calls any Screens command from a terminal while Screens is open.
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
+
+After a change to workspace syncing, run `bash Scripts/check-cloud-records.sh`. After a change under `Cloud/`, run `npm run check` and `npm run build` there.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
 

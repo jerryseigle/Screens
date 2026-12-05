@@ -8,6 +8,7 @@ enum ScreensSession {
         if !testing {
             AssistantBridge.shared.start(store: store)
             ShowServices.start(store)
+            ScreensCloud.shared.start(store: store)
         }
         return store
     }()
@@ -43,6 +44,7 @@ enum ScreensSession {
         PenTool.shared.register(in: store)
         ThemeSelection.shared.register(in: store)
         ShowServices.register(in: store)
+        CloudCommands.register(in: store)
         return store
     }
 }

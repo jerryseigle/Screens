@@ -37,7 +37,12 @@ struct DisplaySetupDesk: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottomLeading) { EmptyView() }
-        .safeAreaInset(edge: .bottom, spacing: 12) { OutputExtras(store: store, output: output, run: run) }
+        .safeAreaInset(edge: .bottom, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                ChurchDisplayPicker(output: output, run: run)
+                OutputExtras(store: store, output: output, run: run)
+            }
+        }
         .deskCard(padding: 16)
     }
 

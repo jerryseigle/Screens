@@ -311,3 +311,12 @@ extension PresentationCommands {
         }
     ]
 }
+
+extension StudioOutput {
+    /// The slide on this display was edited after it went live, so the audience still sees the earlier version.
+    func liveSlideWasEdited(in service: ServicePlan) -> Bool {
+        guard let live = cue(in: service) else { return false }
+        guard let current = service.items.first(where: { $0.id == live.itemID })?.slides.first(where: { $0.id == live.slide.id }) else { return false }
+        return current.objects != live.slide.objects || current.backgroundMediaID != live.slide.backgroundMediaID || current.backgroundColor != live.slide.backgroundColor
+    }
+}

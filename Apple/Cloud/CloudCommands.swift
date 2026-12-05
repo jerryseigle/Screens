@@ -1,0 +1,205 @@
+import Foundation
+
+/// Commands for the church's cloud setup: Cloudflare sign-in, the cloud services, workspaces and their sync,
+/// devices, remote control and the church's displays. Settings › Cloud and the workspace switcher run these same
+/// commands, so a chatbot can do everything a person can there.
+@MainActor
+enum CloudCommands {
+    static func register(in store: StudioStore) {
+        let cloud = ScreensCloud.shared
+        let setup = CloudflareSetup.shared
+        let sync = WorkspaceSync.shared
+        let displays = ChurchDisplays.shared
+        let ack = CommandField.structure([CommandField("ok", "boolean", "The change was made.")])
+        let none = CommandField.structure([])
+        let workspaceID = CommandField("workspace_id", "string", "A workspace ID from list_workspaces.")
+        let displayID = CommandField("church_display_id", "string", "A church display ID from list_church_displays.")
+        let computerID = CommandField("computer_id", "string", "A computer ID from list_church_displays.")
+        func status() -> JSONRecord { cloud.statusRecord }
+
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control and any problem.",
+                                 inputs: none, readOnly: true) { _ in status() }
+
+        // MARK: Cloudflare and the cloud services
+
+        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. Afterwards set_up_cloud_services creates or picks up the cloud services.",
+                                      inputs: none) { _ in
+            try await setup.signInWithOAuth()
+            return status()
+        }
+        store.registerNativeAsyncTool(name: "set_cloudflare_api_token", description: "Sign in to Cloudflare with an API token made from the Edit Cloudflare Workers template, instead of the sign-in page. The token is stored in the Keychain and never returned.",
+                                      inputs: CommandField.structure([CommandField("token", "string", "The Cloudflare API token.")])) { args in
+            try await setup.signIn(apiToken: args["token"] as? String ?? "")
+            return status()
+        }
+        store.registerNativeTool(name: "sign_out_of_cloudflare", description: "Forget the Cloudflare sign-in on this computer. The cloud services keep running and this computer keeps syncing; signing in again with the same account picks up the same setup.",
+                                 inputs: none, outputSchema: ack) { _ in
+            setup.signOut()
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "list_cloudflare_accounts", description: "List the Cloudflare accounts this sign-in can use, and which one is chosen.",
+                                      inputs: none, readOnly: true) { _ in
+            let accounts = cloud.isSignedInToCloudflare ? try await setup.accounts() : []
+            return ["accounts": accounts.map { ["account_id": $0.id, "name": $0.name, "chosen": $0.id == cloud.settings.accountID] }]
+        }
+        store.registerNativeAsyncTool(name: "set_cloudflare_account", description: "Choose the Cloudflare account that holds the cloud services, when the sign-in can see more than one.",
+                                      inputs: CommandField.structure([CommandField("account_id", "string", "An account ID from list_cloudflare_accounts.")]), outputSchema: ack) { args in
+            try await setup.chooseAccount(args["account_id"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "set_up_cloud_services", description: "Create the cloud services in the chosen Cloudflare account, or pick up the ones already there, then join this computer as an owner. Safe to run again; it never makes a second copy.",
+                                      inputs: none) { _ in
+            try await setup.setUp()
+            return status()
+        }
+        store.registerNativeAsyncTool(name: "update_cloud_services", description: "Upload the cloud services this version of Screens carries. Every workspace, device and setting is kept.",
+                                      inputs: none) { _ in
+            try await setup.updateServices()
+            return status()
+        }
+
+        // MARK: Joining
+
+        store.registerNativeAsyncTool(name: "create_join_code", description: "Make a code another computer or a browser uses to join the church's cloud setup. It works once and lasts 15 minutes. Only a computer signed in to Cloudflare can make one.",
+                                      inputs: none, outputSchema: CommandField.structure([
+                                        CommandField("code", "string", "The code, such as ABC-123."), CommandField("expires_at", "string", "When it stops working."),
+                                        CommandField("join_link", "string", "A link that opens the browser version with the code filled in."), CommandField("address", "string", "The cloud address to enter on another computer.")
+                                      ])) { _ in try await cloud.makeJoinCode() }
+        store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the church's cloud setup with the address and code from Invite a device. A join link can be given as the address alone.",
+                                      inputs: CommandField.structure([CommandField("address", "string", "The cloud address or join link."),
+                                                                      CommandField("code", "string", "The join code.", required: false)])) { args in
+            try await cloud.join(address: args["address"] as? String ?? "", code: args["code"] as? String ?? "")
+            return status()
+        }
+        store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the church's cloud setup. The library stays on this computer as it is.",
+                                      inputs: none, outputSchema: ack) { _ in
+            await cloud.leave()
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "list_cloud_devices", description: "List the computers and browsers joined to the church's cloud setup.",
+                                      inputs: none, readOnly: true) { _ in
+            if cloud.isJoined { try await cloud.refreshDevices() }
+            return ["devices": cloud.devices.map { ["device_id": $0.id, "name": $0.name, "kind": $0.kind, "owner": $0.owner,
+                                                    "last_seen": $0.lastSeen ?? "", "this_computer": $0.id == cloud.settings.deviceID] }]
+        }
+        store.registerNativeAsyncTool(name: "remove_cloud_device", description: "Remove a computer or browser from the church's cloud setup. It stops syncing at once and needs a new code to join again.",
+                                      inputs: CommandField.structure([CommandField("device_id", "string", "A device ID from list_cloud_devices.")]), outputSchema: ack) { args in
+            try await cloud.removeDevice(args["device_id"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "set_computer_name", description: "Rename this computer as the church's cloud setup and its displays list show it.",
+                                      inputs: CommandField.structure([CommandField("name", "string", "The new name, such as Booth Mac.")]), outputSchema: ack) { args in
+            try await cloud.renameComputer(args["name"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "set_remote_control", description: "Let browsers in the open workspace run this computer's service: they see what is live and can take slides, step and clear layers. Off until the operator turns it on.",
+                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Accept remote control.")]), outputSchema: ack) { args in
+            cloud.update { $0.remoteControl = args["enabled"] as? Bool ?? false }
+            sync.reconnect()
+            return ["ok": true]
+        }
+
+        // MARK: Workspaces
+
+        let workspaceSchema = CommandField.structure([workspaceID, CommandField("name", "string", "Workspace name."), CommandField("open", "boolean", "Open on this computer.")])
+        store.registerNativeAsyncTool(name: "list_workspaces", description: "List the church's workspaces and which one is open here. Workspace this_mac is this computer's own library, which never syncs.",
+                                      inputs: none, outputSchema: CommandField.structure([CommandField("workspaces", "array", "Workspaces.", items: workspaceSchema)]), readOnly: true) { _ in
+            if cloud.isJoined { try await cloud.refreshWorkspaces() }
+            let rows = cloud.workspaces.map { ["workspace_id": $0.id, "name": $0.name, "open": $0.id == cloud.settings.workspaceID] as JSONRecord }
+            return ["workspaces": [["workspace_id": "this_mac", "name": "This Mac only", "open": cloud.settings.workspaceID == nil] as JSONRecord] + rows]
+        }
+        store.registerNativeAsyncTool(name: "create_workspace", description: "Create a named workspace and open it here. It starts as a copy of the library open now, or empty with one blank service. Every computer and browser in the setup can open it.",
+                                      inputs: CommandField.structure([CommandField("name", "string", "Workspace name, such as Sunday Service."),
+                                                                      CommandField("start_from", "string", "What it starts with. Defaults to this_library.", required: false, choices: ["this_library", "empty"])])) { args in
+            let workspace = try await cloud.createWorkspace(name: args["name"] as? String ?? "", copyLibrary: (args["start_from"] as? String ?? "this_library") == "this_library")
+            return ["workspace_id": workspace.id, "name": workspace.name]
+        }
+        store.registerNativeAsyncTool(name: "open_workspace", description: "Open a workspace on this computer. Unsent edits go out first, and what is live on each display stays live. Use this_mac for this computer's own library.",
+                                      inputs: CommandField.structure([workspaceID]), outputSchema: ack) { args in
+            let id = args["workspace_id"] as? String ?? ""
+            if id == "this_mac" { try await sync.switchTo(workspaceID: nil, startingWith: .saved) }
+            else {
+                if !cloud.workspaces.contains(where: { $0.id == id }) { try await cloud.refreshWorkspaces() }
+                guard cloud.workspaces.contains(where: { $0.id == id }) else { throw StudioError("Choose a workspace from list_workspaces.") }
+                try await sync.switchTo(workspaceID: id, startingWith: .saved)
+            }
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "rename_workspace", description: "Rename a workspace for every computer and browser.",
+                                      inputs: CommandField.structure([workspaceID, CommandField("name", "string", "New name.")]), outputSchema: ack) { args in
+            try await cloud.renameWorkspace(args["workspace_id"] as? String ?? "", name: args["name"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "delete_workspace", description: "Delete a workspace and everything in it for every computer and browser. This cannot be undone; computers keep their own copy of the library they had open.",
+                                      inputs: CommandField.structure([workspaceID]), outputSchema: ack) { args in
+            try await cloud.deleteWorkspace(args["workspace_id"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "sync_now", description: "Send unsent edits and take in edits from other computers now.",
+                                      inputs: none) { _ in
+            await sync.sync()
+            return status()
+        }
+        store.registerNativeTool(name: "set_sync_paused", description: "Pause or resume syncing on this computer. While paused, edits stay here and go out when syncing resumes.",
+                                 inputs: CommandField.structure([CommandField("paused", "boolean", "Pause syncing.")]), outputSchema: ack) { args in
+            sync.setPaused(args["paused"] as? Bool ?? false)
+            return ["ok": true]
+        }
+        let replacedSchema = CommandField.structure([
+            CommandField("change_id", "integer", "Replaced change ID."), CommandField("record", "string", "What it changed, such as service:ID."),
+            CommandField("edited_by", "string", "Who made it."), CommandField("replaced_by", "string", "Whose edit replaced it."),
+            CommandField("edited_at", "string", "When it was made."), CommandField("deleted", "boolean", "It removed the item.")
+        ])
+        store.registerNativeAsyncTool(name: "list_replaced_changes", description: "List edits that a more recent edit to the same thing replaced, newest first, so one can be brought back.",
+                                      inputs: none, outputSchema: CommandField.structure([CommandField("changes", "array", "Replaced changes.", items: replacedSchema)]), readOnly: true) { _ in
+            if cloud.isJoined { try await sync.refreshReplaced() }
+            return ["changes": sync.replaced.map(CloudCommands.replacedRow)]
+        }
+        store.registerNativeAsyncTool(name: "restore_replaced_change", description: "Bring back a replaced edit. It becomes the newest edit on every computer.",
+                                      inputs: CommandField.structure([CommandField("change_id", "integer", "A change ID from list_replaced_changes.")]), outputSchema: ack) { args in
+            try await sync.restoreReplaced((args["change_id"] as? NSNumber)?.intValue ?? 0)
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "discard_replaced_change", description: "Remove a replaced edit from the list without bringing it back.",
+                                      inputs: CommandField.structure([CommandField("change_id", "integer", "A change ID from list_replaced_changes.")]), outputSchema: ack) { args in
+            try await sync.discardReplaced((args["change_id"] as? NSNumber)?.intValue ?? 0)
+            return ["ok": true]
+        }
+
+        // MARK: Church displays
+
+        store.registerNativeAsyncTool(name: "list_church_displays", description: "List every computer in the church's cloud setup and the displays it has reported, connected or not, with the outputs assigned to each. Assign an output with set_output_church_display.",
+                                      inputs: none, readOnly: true) { _ in
+            if cloud.isJoined { try await displays.refresh() }
+            return ["displays": displays.computers.flatMap { computer in computer.displays.map { displays.record($0, computer: computer) } },
+                    "computers": displays.computers.map { ["computer_id": $0.id, "name": $0.name, "this_computer": $0.id == cloud.settings.computerID] }]
+        }
+        store.registerNativeAsyncTool(name: "rename_church_display", description: "Name a church display, such as Center wall. Every computer and browser sees the name.",
+                                      inputs: CommandField.structure([displayID, CommandField("name", "string", "New name.")]), outputSchema: ack) { args in
+            try await displays.rename(displayID: args["church_display_id"] as? String ?? "", name: args["name"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "forget_church_display", description: "Forget a remembered display. It comes back if its computer reports it connected again.",
+                                      inputs: CommandField.structure([displayID]), outputSchema: ack) { args in
+            try await displays.forget(displayID: args["church_display_id"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "rename_church_computer", description: "Rename a computer in the church's displays list.",
+                                      inputs: CommandField.structure([computerID, CommandField("name", "string", "New name.")]), outputSchema: ack) { args in
+            try await displays.rename(computerID: args["computer_id"] as? String ?? "", name: args["name"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "remove_church_computer", description: "Remove a computer and its remembered displays from the church's displays list.",
+                                      inputs: CommandField.structure([computerID]), outputSchema: ack) { args in
+            try await displays.remove(computerID: args["computer_id"] as? String ?? "")
+            return ["ok": true]
+        }
+    }
+
+    static func replacedRow(_ entry: JSONRecord) -> JSONRecord {
+        let edited = ((entry["edited_at"] as? NSNumber)?.doubleValue ?? 0) / 1000
+        return ["change_id": (entry["id"] as? NSNumber)?.intValue ?? 0, "record": entry["key"] as? String ?? "",
+                "edited_by": entry["edited_by"] as? String ?? "", "replaced_by": entry["replaced_by"] as? String ?? "",
+                "edited_at": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: edited)), "deleted": entry["deleted"] as? Bool ?? false]
+    }
+}

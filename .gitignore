@@ -18,3 +18,8 @@ xcuserdata/
 
 # Python caches from the manual test helper.
 __pycache__/
+
+# Packages for building the Screens cloud services.
+node_modules/
+.wrangler/
+.dev.vars

@@ -58,6 +58,10 @@ struct DisplayPanel: View {
                 }.buttonStyle(.plain).deskIcon("Target \(output.name)")
                     .accessibilityIdentifier("target-output-" + output.id)
                 Spacer(minLength: 2)
+                if output.liveSlideWasEdited(in: store.service) {
+                    // Edited since it went live, here or on another computer. The audience sees the edit at the next cue.
+                    DeskPill(text: "Updated", color: Desk.secondary).help("This slide changed after it went live. Take it again to show the change.")
+                }
                 DeskPill(text: status.rawValue, color: cueColor, filled: onAir, label: Desk.label(on: .live))
                     .operatorFeedback(for: status)
             }
@@ -120,6 +124,11 @@ struct DisplayPanel: View {
             if let route, let destination = router.destinations.first(where: { $0.contains(route: route) }) {
                 Label(destination.label(for: route), systemImage: route == "preview" ? "macwindow" : "cable.connector")
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let elsewhere = ChurchDisplays.shared.elsewhereLabel(for: output) {
+                Label(elsewhere, systemImage: "display")
+                    .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

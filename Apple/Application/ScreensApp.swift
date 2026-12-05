@@ -50,6 +50,8 @@ struct ScreensApp: App {
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                 Divider()
                 Button("Import Lyrics…") { openView("lyrics") }
+                Divider()
+                OpenWorkspaceMenu(execute: execute)
             }
             CommandMenu("Presentation") {
                 Button("Run") { openView("run") }.keyboardShortcut("1", modifiers: [.command])

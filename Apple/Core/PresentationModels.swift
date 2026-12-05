@@ -300,6 +300,9 @@ struct StudioOutput: Identifiable, Codable, Equatable {
     var channels: OutputChannels?
     var look: OutputLook?
     var announcementPlayback: ServicePlaybackPosition?
+    /// The church display this output belongs on, as computer ID / display key from the cloud setup. The computer
+    /// with that display puts the output there when Screens opens. Set from any computer, including from home.
+    var churchDisplay: String?
 
     func playbackSlideID(in service: ServicePlan) -> String? {
         if let announcementPlayback, announcementPlayback.serviceID == service.id { return announcementPlayback.slideID }
@@ -413,7 +416,7 @@ extension ServicePlan {
             if libraryChanged {
                 let previous = previousByID[asset.id]
                 if previous?.mimeType != asset.mimeType || previous?.data != asset.data || previous?.path != asset.path { try asset.validateImage() }
-                guard asset.isLinked || uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same photo.") }
+                guard asset.isLinked || asset.cloudMissing == true || uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same photo.") }
             }
         }
         for item in items {

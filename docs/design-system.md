@@ -40,7 +40,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 |---|---|---|
 | **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools: Broadcast, Ask AI. The clock. | Setup, settings, rarely used actions. There is no More button on Mac. |
 | **Action bar** (under the toolbar) | Playback: destination, Previous, Next. The target display with its layer buttons (Slide, Media, Overlays, Messages, Announcements, Stage, Audio) and Clear All. The Controls button. | Anything that is not used while running a service. |
-| **Service panel** (left) | The service order, the library and service browsing. | Settings. |
+| **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
 | **Display panel** (right) | One preview card per display, its Look, and sending content to it. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
@@ -56,7 +56,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 | (top) | The Screens row, which opens About |
 | 1 | General, Appearance |
 | 2 | Displays, Audio, Network, Devices |
-| 3 | Media, Import, Integrations, Sync |
+| 3 | Media, Import, Integrations, Cloud, Sync |
 | 4 | AI, Show Mode, Library & Backups |
 
 Rules:
@@ -71,7 +71,7 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | Menu | Holds |
 |---|---|
 | **Screens** | About, Settings… (Command-comma), Quit |
-| **File** | Open service, Export service, Import Lyrics |
+| **File** | Open service, Export service, Import Lyrics, Open Workspace |
 | **Edit** | Undo, Redo, copy and paste of slides and styles |
 | **View** | Show Mode, panels, full screen |
 | **Format** | Text styles for words selected in the slide editor (Command-B, I, U) |
@@ -334,6 +334,8 @@ Every action and every piece of state a person can change has a command, defined
 | `Apple/Broadcast` | Recording and streaming |
 | `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
 | `Apple/Assistant` | The chatbot connection and AI features |
+| `Apple/Cloud` | Screens Cloud on the Mac: joining, Cloudflare setup, workspace sync, church displays and their commands |
+| `Cloud/` | The Cloudflare Worker and the browser version, built into `Apple/Resources/Cloud/screens-cloud.js` |
 | `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |
 | `Tests/…` | Checks, by area. `Tests/Manual` holds helpers for testing by hand |
 | `docs/` | Guides like this one. `docs/testing` holds test plans |
