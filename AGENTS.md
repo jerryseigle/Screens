@@ -1,5 +1,7 @@
 # Screens
 
+> **DO NOT MERGE THIS BRANCH INTO MAIN.** The `remote-control-temp-dec6th` branch holds a temporary local web remote (Jerry, December 6, 2026). It may be committed and pushed, but it must never be merged into `main` or any branch that goes into `main`. Jerry deletes it by returning to `main`. Its remote has no MCP commands on purpose, because it is temporary.
+
 These instructions apply throughout the Screens repository. Keep this file current as Jerry Seigle makes project decisions.
 
 **Read the [design system](docs/design-system.md) before changing the interface, adding a command or adding files.** It defines where each kind of control goes, the colors, type, spacing and components, how to write on screen, how commands are named and how the code is organized. When older code disagrees with it, follow the design system.

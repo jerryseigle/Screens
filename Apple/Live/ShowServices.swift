@@ -43,5 +43,7 @@ enum ShowServices {
             store.sessionChanges.sink { BandFollowing.shared.observe($0) }
         ]
         LibraryManager.shared.start()
+        // TEMPORARY (branch remote-control-temp-dec6th): the local web remote.
+        WebRemote.shared.restore()
     }
 }

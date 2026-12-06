@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<!-- TEMPORARY (branch remote-control-temp-dec6th, never merged into main): Screens' web remote, served by the Mac on
+     the church's own network. It reads /api/state every second and runs commands through /api/run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#141416">
+<title>Screens Remote</title>
+<style>
+  :root {
+    --live: #FF5F57; --next: #4FD6A0; --accent: #5CB0FF;
+    --primary: #F5F5F7; --secondary: #A9ACB4; --quiet: #7F828B;
+    --canvas: #141416; --panel: #1C1C1F; --raised: #26262A; --edge: rgba(255,255,255,0.09);
+    --glass: rgba(40,40,44,0.72);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--canvas); color: var(--primary);
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+
+  /* Top bar */
+  .top { position: fixed; inset: 0 0 auto 0; height: 68px; display: grid; grid-template-columns: 1fr auto 1fr;
+    align-items: center; padding: 10px 14px 0; z-index: 20; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .round { width: 44px; height: 44px; border-radius: 22px; background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    display: grid; place-items: center; color: var(--secondary); transition: color .15s, background .15s; }
+  .round:active { background: rgba(70,70,76,0.8); }
+  .round svg { width: 20px; height: 20px; }
+  .tabs { display: flex; gap: 2px; padding: 4px; border-radius: 26px; background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); }
+  .tabs button { height: 38px; padding: 0 20px; border-radius: 19px; color: var(--secondary); font-weight: 500; font-size: 16px;
+    transition: background .2s, color .2s; white-space: nowrap; }
+  .tabs button.on { background: rgba(255,255,255,0.13); color: var(--primary); font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+  .status { justify-self: end; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 17px;
+    background: var(--glass); border: 1px solid var(--edge); color: var(--secondary); font-size: 13px; font-weight: 500;
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); max-width: 100%; overflow: hidden; }
+  .status .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--next); flex: none; }
+  .status.off .dot { background: var(--quiet); }
+  .status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Layout */
+  .body { position: fixed; inset: 68px 0 0 0; display: flex; }
+  .side { width: 330px; flex: none; background: var(--panel); border-right: 1px solid var(--edge); display: flex; flex-direction: column;
+    transition: margin-left .28s ease; margin-top: 10px; border-top-right-radius: 16px; overflow: hidden; }
+  .side.hidden { margin-left: -330px; }
+  .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+  .section { padding: 12px 18px; font-weight: 700; font-size: 16px; letter-spacing: .01em; }
+  .item { display: flex; align-items: center; gap: 14px; width: calc(100% - 16px); margin: 2px 8px; padding: 13px 12px; border-radius: 12px;
+    text-align: left; font-size: 17px; color: var(--primary); transition: background .15s; }
+  .item:active { background: rgba(255,255,255,0.06); }
+  .item.on { background: var(--accent); color: #0B1A2A; font-weight: 600; }
+  .item .icon { width: 26px; height: 20px; flex: none; opacity: .9; }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .live { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .08em; color: #fff; background: var(--live);
+    padding: 3px 7px; border-radius: 6px; }
+  .search { padding: 12px 14px calc(14px + var(--safe-b)); border-top: 1px solid var(--edge); }
+  .search label { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; border-radius: 23px;
+    background: var(--raised); border: 1px solid var(--edge); color: var(--quiet); }
+  .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--primary); font: inherit; font-size: 17px; }
+  .search svg { width: 18px; height: 18px; flex: none; }
+
+  .main { flex: 1; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 20px 120px; }
+  .heading { display: flex; align-items: baseline; gap: 12px; margin: 4px 4px 16px; }
+  .heading h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
+  .heading p { margin: 0; color: var(--secondary); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+  .slide { position: relative; background: var(--raised); border-radius: 14px; padding: 8px 8px 0; text-align: left;
+    box-shadow: 0 0 0 1px var(--edge), 0 6px 18px rgba(0,0,0,.25); transition: transform .12s ease, box-shadow .2s; }
+  .slide:active { transform: scale(.975); }
+  .slide img, .slide .blank { display: block; width: 100%; aspect-ratio: 16/9; border-radius: 8px; background: #000; object-fit: cover; }
+  .slide .label { display: flex; gap: 8px; align-items: center; padding: 9px 4px 10px; font-size: 13px; color: var(--secondary); font-weight: 500; }
+  .slide .label b { color: var(--primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .slide .label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slide.live { box-shadow: 0 0 0 3px var(--live), 0 10px 26px rgba(255,95,87,.25); }
+  .slide .pill { position: absolute; top: 16px; left: 16px; display: none; font-size: 10px; font-weight: 800; letter-spacing: .08em;
+    color: #fff; background: var(--live); padding: 4px 8px; border-radius: 6px; }
+  .slide.live .pill { display: block; }
+  .empty { margin: 80px auto; max-width: 420px; text-align: center; color: var(--secondary); font-size: 16px; }
+
+  /* Cards for timers, audio and Looks */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--edge); border-radius: 18px; padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+  .card .sub { color: var(--secondary); font-size: 13px; }
+  .clock { font-size: 46px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 10px 0 14px; }
+  .clock.running { color: var(--next); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { height: 44px; padding: 0 20px; border-radius: 22px; background: var(--raised); border: 1px solid var(--edge); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .15s, opacity .15s; }
+  .btn:active { background: rgba(255,255,255,0.14); }
+  .btn.primary { background: var(--accent); color: #0B1A2A; border-color: transparent; }
+  .btn.round-btn { width: 54px; padding: 0; height: 54px; border-radius: 27px; }
+  .btn.big { width: 68px; height: 68px; border-radius: 34px; }
+  .btn svg { width: 22px; height: 22px; }
+  .btn:disabled { opacity: .35; pointer-events: none; }
+  .now { grid-column: 1 / -1; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .now .info { flex: 1; min-width: 220px; }
+  .now .track { font-size: 22px; font-weight: 650; margin: 2px 0; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); margin: 14px 0 6px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--primary); border-radius: 3px; transition: width .9s linear; }
+  .times { display: flex; justify-content: space-between; color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .look { text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 76px; }
+  .look.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .tag { font-size: 10px; font-weight: 800; letter-spacing: .08em; padding: 4px 8px; border-radius: 6px; background: rgba(92,176,255,.18); color: var(--accent); }
+  .tag.live { background: var(--live); color: #fff; }
+
+  /* Transport and eraser */
+  .transport { position: fixed; left: calc((100% - 94px) / 2); transform: translateX(-50%); bottom: calc(22px + var(--safe-b)); display: flex; gap: 4px; padding: 5px;
+    border-radius: 30px; background: var(--glass); border: 1px solid var(--edge); z-index: 15;
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .transport.beside { left: calc(330px + (100% - 330px - 94px) / 2); }
+  .transport button { height: 50px; padding: 0 22px; border-radius: 25px; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--primary); }
+  .transport button:active { background: rgba(255,255,255,0.1); }
+  .transport button.next { background: rgba(255,255,255,0.12); }
+  .transport svg { width: 18px; height: 18px; }
+  .transport button.dest { padding: 0 16px 0 14px; color: var(--secondary); font-size: 15px; max-width: 260px; }
+  .transport button.dest span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transport button.dest svg.chev { width: 12px; height: 12px; flex: none; }
+  .transport .divider { width: 1px; margin: 12px 2px; background: var(--edge); }
+  .eraser { position: fixed; right: 22px; bottom: calc(22px + var(--safe-b)); width: 72px; height: 72px; border-radius: 36px; z-index: 31;
+    background: var(--glass); border: 1px solid var(--edge); display: grid; place-items: center; color: var(--primary);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0,0,0,.4);
+    transition: background .2s, transform .12s; }
+  .eraser:active { transform: scale(.94); }
+  .eraser svg { width: 30px; height: 30px; }
+  .eraser.active { background: rgba(255,95,87,0.92); border-color: transparent; }
+  .eraser .count { position: absolute; top: 2px; right: 2px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--live); color: #fff;
+    font-size: 12px; font-weight: 700; display: none; place-items: center; padding: 0 6px; border: 2px solid var(--canvas); }
+  .eraser.active .count { display: none; }
+  .eraser.some .count { display: grid; }
+
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 29; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; right: 22px; bottom: calc(108px + var(--safe-b)); width: min(400px, calc(100vw - 44px)); z-index: 30;
+    background: rgba(32,32,36,0.92); border: 1px solid var(--edge); border-radius: 22px; padding: 16px;
+    backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    transform-origin: bottom right; transform: scale(.92) translateY(10px); opacity: 0; pointer-events: none; transition: transform .22s ease, opacity .18s; }
+  .sheet.open { transform: none; opacity: 1; pointer-events: auto; }
+  .sheet.dest-sheet { right: auto; left: max(22px, calc((100% - 94px) / 2 - 200px)); transform-origin: bottom center; max-height: calc(100vh - 140px); overflow-y: auto; }
+  .sheet.dest-sheet.beside { left: max(22px, calc(330px + (100% - 330px - 94px) / 2 - 200px)); }
+  .opt { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--raised);
+    border: 1px solid var(--edge); text-align: left; margin-bottom: 8px; transition: border-color .15s, box-shadow .15s; }
+  .opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .opt .radio { width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--quiet); flex: none; box-sizing: border-box; }
+  .opt.on .radio { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+  .opt .t { display: block; font-size: 16px; font-weight: 600; color: var(--primary); }
+  .opt .d { display: block; font-size: 13px; color: var(--secondary); margin-top: 2px; }
+  .follows { margin: -2px 0 12px 46px; }
+  .follow { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 4px; font-size: 15px; color: var(--primary); }
+  .switch { width: 46px; height: 28px; border-radius: 14px; background: rgba(255,255,255,0.16); position: relative; flex: none; transition: background .18s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .18s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(18px); }
+  .caption { margin: 14px 4px 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); }
+  .sheet h3 { margin: 2px 4px 12px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--secondary);
+    display: flex; justify-content: space-between; align-items: center; }
+  .sheet h3 button { color: var(--secondary); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 4px 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chips button { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--raised); border: 1px solid var(--edge); font-size: 14px; font-weight: 600; color: var(--secondary); }
+  .chips button.on { background: rgba(255,255,255,0.16); color: var(--primary); }
+  .chips .live { color: var(--live); margin-left: 4px; }
+  .layers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .layer { height: 52px; border-radius: 14px; background: var(--raised); color: var(--quiet); font-weight: 600; display: flex; align-items: center;
+    justify-content: center; gap: 8px; border: 1px solid var(--edge); transition: background .15s, color .15s; }
+  .layer.on { background: var(--live); color: #fff; border-color: transparent; }
+  .layer:disabled { pointer-events: none; }
+  .layer.on:active { filter: brightness(.9); }
+  .clearall { margin-top: 10px; width: 100%; height: 56px; border-radius: 16px; font-weight: 700; font-size: 17px;
+    background: var(--raised); color: var(--quiet); border: 1px solid var(--edge); }
+  .clearall.on { background: var(--live); color: #fff; border-color: transparent; box-shadow: 0 8px 24px rgba(255,95,87,.3); }
+  .clearall:disabled { pointer-events: none; }
+
+  .toast { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); background: rgba(40,40,44,.95); border: 1px solid var(--edge);
+    padding: 10px 18px; border-radius: 20px; font-size: 14px; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 760px) {
+    .tabs button { padding: 0 12px; font-size: 14px; }
+    .status { display: none; }
+    .side { position: absolute; inset: 0 auto 0 0; z-index: 10; width: 300px; box-shadow: 20px 0 40px rgba(0,0,0,.4); }
+    .side.hidden { margin-left: -310px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .transport button { padding: 0 16px; }
+    .transport.beside { left: calc((100% - 94px) / 2); }
+    .transport button.dest { max-width: 140px; }
+    .sheet.dest-sheet, .sheet.dest-sheet.beside { left: 22px; }
+  }
+  @media (max-width: 520px) {
+    .top { grid-template-columns: auto 1fr; gap: 8px; padding: 10px 10px 0; }
+    .tabs { min-width: 0; justify-self: stretch; }
+    .tabs button, .tabs button.on { flex: 1; padding: 0 6px; font-size: 13.5px; }
+    .transport, .transport.beside { left: 10px; transform: none; }
+    .transport button[data-step] { font-size: 0; gap: 0; padding: 0 14px; }
+    .transport button[data-step] svg { width: 22px; height: 22px; }
+    .transport button.dest { max-width: 150px; padding: 0 10px; gap: 6px; }
+    .eraser { right: 10px; width: 64px; height: 64px; }
+    .sheet { right: 10px; bottom: calc(92px + var(--safe-b)); width: calc(100vw - 20px); }
+    .sheet.dest-sheet, .sheet.dest-sheet.beside { left: 10px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top">
+    <button class="round" id="toggleSide" aria-label="Show or hide the service">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="18" height="15" rx="3.5"/><path d="M9 4.5v15M5.5 8h1.5M5.5 11h1.5"/></svg>
+    </button>
+    <nav class="tabs" id="tabs">
+      <button data-tab="presentation" class="on">Presentation</button>
+      <button data-tab="timers">Timers</button>
+      <button data-tab="audio">Audio</button>
+      <button data-tab="looks">Looks</button>
+    </nav>
+    <div class="status off" id="status"><span class="dot"></span><span>Connecting…</span></div>
+  </header>
+
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="list" id="items"></div>
+      <div class="search">
+        <label><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="search" type="search" placeholder="Search" autocomplete="off"></label>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+
+  <div class="transport" id="transport">
+    <button class="dest" id="dest" aria-label="Where slides go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="6" width="13" height="9.5" rx="2"/><path d="M8.5 3.5h11a2 2 0 0 1 2 2v7.5"/></svg><span id="destLabel">All Displays</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m6 15 6-6 6 6"/></svg></button>
+    <span class="divider"></span>
+    <button data-step="previous_slide" aria-label="Previous slide"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 5 8 12l7.5 7z"/></svg>Previous</button>
+    <button class="next" data-step="next_slide" aria-label="Next slide">Next<svg viewBox="0 0 24 24" fill="currentColor"><path d="m8.5 5 7.5 7-7.5 7z"/></svg></button>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <section class="sheet" id="sheet" aria-label="Clear layers"></section>
+  <section class="sheet dest-sheet" id="destSheet" aria-label="Where slides go"></section>
+  <button class="eraser" id="eraser" aria-label="Clear layers">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="m14.5 4.5 5 5-8.5 8.5H6l-2-2 10.5-11.5z"/><path d="m9 10 5 5M11 18h9"/></svg>
+    <span class="count" id="eraserCount"></span>
+  </button>
+  <div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ui = {
+  tab: localStorage.getItem("remote.tab") || "presentation",
+  itemID: localStorage.getItem("remote.item") || null,
+  outputID: null, sheet: null, search: "",
+  sideHidden: localStorage.getItem("remote.side") === "hidden" || innerWidth < 760,
+};
+let state = null, drawn = {};
+
+async function send(command, args = {}) {
+  try {
+    const reply = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command, arguments: args }) });
+    const body = await reply.json();
+    if (!reply.ok) { toast(body.error || "That didn't work."); return false; }
+    return true;
+  } catch { toast("Can't reach Screens."); return false; }
+}
+async function run(command, args = {}) { await send(command, args); refresh(); }
+
+let toastTimer;
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function refresh() {
+  try {
+    const reply = await fetch("/api/state", { cache: "no-store" });
+    state = await reply.json();
+    $("status").classList.remove("off");
+    draw();
+  } catch {
+    $("status").classList.add("off");
+    $("status").lastElementChild.textContent = "Can't reach Screens";
+  }
+}
+
+function setHTML(id, html) { if (drawn[id] !== html) { $(id).innerHTML = html; drawn[id] = html; } }
+const items = () => state?.service?.items ?? [];
+const liveItem = () => items().find((item) => item.slides.some((slide) => slide.id === state.live_slide_id));
+const fmt = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const sectionTints = ["#2F4A24", "#1F3A4A", "#4A3A20", "#3E2A4F", "#4A2630", "#22443F"];
+
+function draw() {
+  if (!state) return;
+  $("status").lastElementChild.textContent = state.service?.title || "Screens";
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === ui.tab));
+  $("side").classList.toggle("hidden", ui.tab !== "presentation" || ui.sideHidden);
+  $("transport").style.display = ui.tab === "presentation" ? "" : "none";
+  $("transport").classList.toggle("beside", !ui.sideHidden);
+  $("destSheet").classList.toggle("beside", !ui.sideHidden);
+  if (!items().some((item) => item.id === ui.itemID)) ui.itemID = liveItem()?.id ?? items()[0]?.id ?? null;
+  drawItems();
+  if (ui.tab === "presentation") drawSlides();
+  else if (ui.tab === "timers") drawTimers();
+  else if (ui.tab === "audio") drawAudio();
+  else drawLooks();
+  drawEraser();
+  drawDestination();
+}
+
+function drawItems() {
+  const query = ui.search.trim().toLowerCase();
+  const live = liveItem()?.id;
+  let html = "", section = null, tint = -1;
+  for (const item of items()) {
+    if (query && !item.title.toLowerCase().includes(query)) continue;
+    if (item.section && item.section !== section) {
+      section = item.section; tint = (tint + 1) % sectionTints.length;
+      html += `<div class="section" style="background:${sectionTints[tint]}">${esc(section)}</div>`;
+    }
+    html += `<button class="item ${item.id === ui.itemID ? "on" : ""}" data-item="${esc(item.id)}">
+      <svg class="icon" viewBox="0 0 26 20" fill="currentColor"><path d="M2 3.5 9 1v18l-7-2.5zM24 3.5 17 1v18l7-2.5z"/><rect x="10.5" y="3" width="5" height="14" rx="1"/></svg>
+      <span class="name">${esc(item.title)}</span>${item.id === live ? `<span class="live">LIVE</span>` : ""}</button>`;
+  }
+  setHTML("items", html || `<p class="empty" style="margin:40px 20px">${query ? "Nothing matches." : "The service is empty."}</p>`);
+}
+
+function drawSlides() {
+  const item = items().find((entry) => entry.id === ui.itemID);
+  if (!item) { setHTML("main", `<p class="empty">Open a service in Screens to see its slides here.</p>`); return; }
+  // The grid is redrawn only when the slides change; the live ring moves on its own so pictures don't reload.
+  setHTML("main", `<div class="heading"><h1>${esc(item.title)}</h1><p>${item.slides.length} slide${item.slides.length === 1 ? "" : "s"}</p></div>
+    <div class="grid">${item.slides.map((slide, i) => `
+      <button class="slide" data-slide="${esc(slide.id)}">
+        <img src="/api/thumbnail?slide=${encodeURIComponent(slide.id)}&v=${slide.version}" alt="" loading="lazy">
+        <span class="pill">LIVE</span>
+        <div class="label"><b>${i + 1}.</b><span>${esc(slide.label)}</span></div>
+      </button>`).join("")}</div>`);
+  document.querySelectorAll(".slide").forEach((el) => el.classList.toggle("live", el.dataset.slide === state.live_slide_id));
+}
+
+function drawTimers() {
+  const timers = state.timers ?? [];
+  setHTML("main", `<div class="heading"><h1>Timers</h1></div>` + (timers.length ? `<div class="cards">${timers.map((t) => `
+    <div class="card"><h2>${esc(t.name)}</h2><div class="sub">${esc(t.kind.replace(/_/g, " "))}</div>
+      <div class="clock ${t.running ? "running" : ""}">${esc(t.display)}</div>
+      <div class="row"><button class="btn ${t.running ? "" : "primary"}" data-timer="toggle_timer" data-id="${esc(t.id)}">${t.running ? "Pause" : "Start"}</button>
+        <button class="btn" data-timer="reset_timer" data-id="${esc(t.id)}">Reset</button></div></div>`).join("")}</div>`
+    : `<p class="empty">No timers yet. Make one in Screens' Controls drawer.</p>`));
+}
+
+const icon = {
+  prev: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14l-10-7z"/></svg>`,
+  next: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l10-7z"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>`,
+  pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`,
+  stop: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
+};
+
+function drawAudio() {
+  const m = state.music ?? {};
+  const playlists = state.playlists ?? [];
+  const has = Boolean(m.track_id);
+  const pct = m.duration ? Math.min(100, (m.elapsed / m.duration) * 100) : 0;
+  setHTML("main", `<div class="heading"><h1>Audio</h1></div><div class="cards">
+    <div class="card now"><div class="info"><div class="sub">${m.playing ? "Playing" : has ? "Paused" : "Nothing playing"}</div>
+      <div class="track">${esc(m.track || "Choose a playlist")}</div>
+      <div class="sub">${m.next_track ? "Up next: " + esc(m.next_track) : ""}</div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+      <div class="times"><span>${fmt(m.elapsed)}</span><span>-${fmt(m.remaining)}</span></div></div>
+      <div class="row" style="align-items:center">
+        <button class="btn round-btn" data-music="previous_music_track" ${has ? "" : "disabled"} aria-label="Previous">${icon.prev}</button>
+        <button class="btn big primary" data-music="${m.playing ? "pause_music" : "resume_music"}" ${has ? "" : "disabled"} aria-label="Play or pause">${m.playing ? icon.pause : icon.play}</button>
+        <button class="btn round-btn" data-music="next_music_track" ${has ? "" : "disabled"} aria-label="Next">${icon.next}</button>
+        <button class="btn round-btn" data-music="stop_music" ${has ? "" : "disabled"} aria-label="Stop">${icon.stop}</button>
+        <button class="btn" data-music="fade_out_music" ${m.playing ? "" : "disabled"}>${m.fading ? "Fading…" : "Fade out"}</button>
+      </div></div>
+    ${playlists.map((p) => `<div class="card"><h2>${esc(p.name)}</h2><div class="sub">${(p.track_ids ?? []).length} tracks</div>
+      <div class="row" style="margin-top:14px"><button class="btn ${m.playlist_id === p.playlist_id || m.playlist_id === p.id ? "" : "primary"}" data-playlist="${esc(p.playlist_id ?? p.id)}">${icon.play}${m.playlist_id === (p.playlist_id ?? p.id) ? "Play again" : "Play"}</button></div></div>`).join("")}
+    ${playlists.length ? "" : `<p class="empty" style="grid-column:1/-1">No playlists yet. Make one in Screens' Controls drawer under Music.</p>`}
+  </div>`);
+}
+
+function drawLooks() {
+  const looks = state.looks?.presets ?? [];
+  setHTML("main", `<div class="heading"><h1>Looks</h1></div>` + (looks.length ? `<div class="cards">${looks.map((l) => `
+    <button class="card look ${l.id === state.looks.active_id ? "on" : ""}" data-look="${esc(l.id)}"><h2>${esc(l.name)}</h2>
+      ${l.id === state.looks.active_id ? `<span class="tag">ACTIVE</span>` : ""}</button>`).join("")}</div>`
+    : `<p class="empty">No saved Looks yet. Save one in Screens' Display panel.</p>`));
+}
+
+function drawEraser() {
+  const outputs = state.outputs ?? [];
+  if (!outputs.some((o) => o.id === ui.outputID)) ui.outputID = state.selected_output_id ?? outputs[0]?.id ?? null;
+  const output = outputs.find((o) => o.id === ui.outputID);
+  const anyActive = outputs.reduce((n, o) => n + o.active.length, 0);
+  $("eraser").classList.toggle("some", anyActive > 0);
+  $("eraserCount").textContent = anyActive;
+  setHTML("sheet", `<h3>Clear layers <button id="closeSheet">Done</button></h3>
+    ${outputs.length > 1 ? `<div class="caption" style="margin-top:0">Display</div><div class="chips">${outputs.map((o) => `<button data-output="${esc(o.id)}" class="${o.id === ui.outputID ? "on" : ""}">${esc(o.name)}${o.active.length ? `<span class="live">●</span>` : ""}</button>`).join("")}</div>` : ""}
+    ${output ? `<div class="caption">Layers on ${esc(output.name)}</div><div class="layers">${state.channels.map((c) => {
+      const on = output.active.includes(c.id);
+      return `<button class="layer ${on ? "on" : ""}" data-clear="${c.id}" ${on ? "" : "disabled"}>${esc(c.title)}</button>`;
+    }).join("")}</div>
+    <button class="clearall ${output.can_clear_all ? "on" : ""}" data-clearall ${output.can_clear_all ? "" : "disabled"}>Clear All on ${esc(output.name)}</button>`
+    : `<p class="sub">No displays are set up in Screens.</p>`}`);
+}
+
+// Where slide taps and Previous and Next go: every display that follows the service, or only one display, as the
+// destination menu beside Next does in Screens.
+function drawDestination() {
+  const outputs = state.outputs ?? [];
+  const playback = state.playback ?? {};
+  const one = playback.scope === "selected_output";
+  const following = outputs.filter((o) => o.follows).length;
+  const name = outputs.find((o) => o.id === state.selected_output_id)?.name;
+  $("destLabel").textContent = one ? (name || "No display") : following === outputs.length ? "All Displays" : following ? `${following} of ${outputs.length} Displays` : "No Displays";
+  setHTML("destSheet", `<h3>Slides go to <button id="closeDest">Done</button></h3>
+    <button class="opt ${one ? "" : "on"}" data-scope="service"><span class="radio"></span>
+      <span><span class="t">Following displays</span><span class="d">${following === outputs.length ? "All displays" : `${following} of ${outputs.length} displays`} move together</span></span></button>
+    <div class="follows">${outputs.map((o) => `<button class="follow" data-follow="${esc(o.id)}" data-on="${o.follows ? 1 : 0}" aria-pressed="${o.follows}">
+      <span>${esc(o.name)}</span><span class="switch ${o.follows ? "on" : ""}"></span></button>`).join("")}</div>
+    ${outputs.length ? `<div class="caption">Send only to</div>` : ""}
+    ${outputs.map((o) => `<button class="opt ${one && o.id === state.selected_output_id ? "on" : ""}" data-only="${esc(o.id)}"><span class="radio"></span>
+      <span><span class="t">${esc(o.name)}</span><span class="d">${o.follows ? "Follows the service" : "Independent"}</span></span></button>`).join("")}
+    ${outputs.length ? "" : `<p class="sub">No displays are set up in Screens.</p>`}`);
+}
+
+// Only one menu is open at a time. Choosing in a menu keeps it open; Done, Escape or a tap outside closes it.
+function openSheet(name) {
+  ui.sheet = name;
+  $("sheet").classList.toggle("open", name === "clear");
+  $("destSheet").classList.toggle("open", name === "dest");
+  $("backdrop").classList.toggle("open", Boolean(name));
+}
+
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("button");
+  if (!el) return;
+  if (el.dataset.tab) { ui.tab = el.dataset.tab; localStorage.setItem("remote.tab", ui.tab); $("main").scrollTop = 0; draw(); }
+  else if (el.id === "toggleSide") {
+    if (ui.tab !== "presentation") { ui.tab = "presentation"; ui.sideHidden = false; }
+    else ui.sideHidden = !ui.sideHidden;
+    localStorage.setItem("remote.side", ui.sideHidden ? "hidden" : "shown"); draw();
+  }
+  else if (el.dataset.item) {
+    ui.itemID = el.dataset.item; localStorage.setItem("remote.item", ui.itemID); $("main").scrollTop = 0;
+    if (innerWidth < 760) ui.sideHidden = true;
+    draw();
+  }
+  else if (el.dataset.slide) {
+    // Show the change at once; the next refresh confirms it.
+    state.live_slide_id = el.dataset.slide;
+    document.querySelectorAll(".slide").forEach((s) => s.classList.toggle("live", s.dataset.slide === state.live_slide_id));
+    if (state.playback?.scope === "selected_output" && state.selected_output_id) run("show_slide", { output_id: state.selected_output_id, slide_id: el.dataset.slide });
+    else run("take_service_slide", { slide_id: el.dataset.slide });
+  }
+  else if (el.dataset.step) run("step_workspace_playback", { action: el.dataset.step });
+  else if (el.dataset.timer) run(el.dataset.timer, { timer_id: el.dataset.id });
+  else if (el.dataset.music) run(el.dataset.music);
+  else if (el.dataset.playlist) run("play_music_playlist", { playlist_id: el.dataset.playlist });
+  else if (el.dataset.look) run("apply_look_preset", { preset_id: el.dataset.look });
+  else if (el.id === "eraser") openSheet(ui.sheet === "clear" ? null : "clear");
+  else if (el.id === "dest") openSheet(ui.sheet === "dest" ? null : "dest");
+  else if (el.id === "closeSheet" || el.id === "closeDest") openSheet(null);
+  else if (el.dataset.scope) run("set_playback_scope", { scope: "service" });
+  else if (el.dataset.only) (async () => { if (await send("select_output", { output_id: el.dataset.only })) await send("set_playback_scope", { scope: "selected_output" }); refresh(); })();
+  else if (el.dataset.follow) run("set_output_look", { output_id: el.dataset.follow, follows_service: el.dataset.on !== "1" });
+  else if (el.dataset.output) { ui.outputID = el.dataset.output; drawEraser(); }
+  // Clearing keeps the menu open, so several layers can be cleared in a row.
+  else if (el.dataset.clear) run("clear_output_channel", { output_id: ui.outputID, channel: el.dataset.clear });
+  else if (el.hasAttribute("data-clearall")) run("clear_output", { output_id: ui.outputID });
+});
+$("backdrop").addEventListener("click", () => openSheet(null));
+document.addEventListener("keydown", (event) => {
+  if (event.target.tagName === "INPUT") return;
+  if (event.key === "Escape") openSheet(null);
+  if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); run("step_workspace_playback", { action: "next_slide" }); }
+  if (event.key === "ArrowLeft") run("step_workspace_playback", { action: "previous_slide" });
+});
+$("search").addEventListener("input", (event) => { ui.search = event.target.value; drawItems(); });
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

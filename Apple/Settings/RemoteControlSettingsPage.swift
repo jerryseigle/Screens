@@ -7,6 +7,7 @@ struct RemoteControlSettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var cloud = ScreensCloud.shared
+    @ObservedObject private var webRemote = WebRemote.shared
 
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
         cloud.dismissProblem()
@@ -15,6 +16,7 @@ struct RemoteControlSettingsPage: View {
 
     var body: some View {
         Form {
+            webRemoteSection
             Section {
                 Toggle(isOn: Binding(get: { cloud.settings.remoteControl }, set: { perform("set_remote_control", ["enabled": $0]) })) {
                     Text("Let Screens Web run this Mac")
@@ -37,5 +39,46 @@ struct RemoteControlSettingsPage: View {
         }
         .formStyle(.grouped)
         .labeledContentStyle(SettingsRowStyle())
+    }
+
+    // TEMPORARY (branch remote-control-temp-dec6th, never merged into main): the local web remote. It has no
+    // command on purpose, because the feature is temporary.
+    @ViewBuilder private var webRemoteSection: some View {
+        Section {
+            Toggle(isOn: Binding(get: { webRemote.enabled }, set: { webRemote.setEnabled($0) })) {
+                Text("Web remote")
+                Text("Control slides, timers, audio, Looks and layers from a phone or tablet on this network. No cloud or account needed.")
+            }
+            if webRemote.enabled {
+                if let address = webRemote.addresses.first {
+                    HStack(alignment: .top, spacing: 16) {
+                        if let qr = CloudSettingsPage.qrCode(address) {
+                            Image(nsImage: qr).interpolation(.none).resizable().frame(width: 132, height: 132)
+                                .padding(6).background(.white, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Scan with your phone's camera, or open this address in a browser:").font(.callout).foregroundStyle(.secondary)
+                            Text(address).font(.system(size: 17, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                            ForEach(webRemote.addresses.dropFirst(), id: \.self) { other in
+                                Text("Also: " + other).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                            Text("The phone or tablet must be on the same network as this Mac.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else if let problem = webRemote.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                } else {
+                    Text(webRemote.port == nil ? "Starting…" : "Connect this Mac to a network to use the remote.").foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("On this network")
+        } footer: {
+            if webRemote.enabled, let port = webRemote.port {
+                Text(port == WebRemote.preferredPort ? "The remote always uses port \(String(port)), so the address stays the same."
+                     : "Port \(String(WebRemote.preferredPort)) is in use by another app, so the remote is on port \(String(port)) for now.")
+            }
+        }
     }
 }
