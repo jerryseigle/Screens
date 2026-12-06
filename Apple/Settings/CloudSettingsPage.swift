@@ -2,7 +2,10 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// Settings › Cloud: sign in to Cloudflare and press one button to set up the church's cloud services, then manage
-/// workspaces, devices, remote control and the church's displays. Every control runs a command from CloudCommands.
+/// workspaces, devices and the church's displays. Once this computer is set up or has joined, the page splits into
+/// two tabs: Account (Cloudflare, media storage, the cloud services, this computer and devices) and Workspaces
+/// (syncing, workspaces, screens and replaced changes). Every control runs a command from CloudCommands or
+/// ScreenChoices. Remote control has its own page, Settings › Remote Control.
 struct CloudSettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
@@ -38,7 +41,8 @@ struct CloudSettingsPage: View {
 
     private static let promptFailureTitle = ["new_workspace": "Couldn't make the workspace", "rename_workspace": "Couldn't rename the workspace",
                                              "delete_workspace": "Couldn't delete the workspace", "remove_device": "Couldn't remove the device",
-                                             "leave": "Couldn't leave the cloud setup"]
+                                             "leave": "Couldn't leave the cloud setup", "delete_cloud_media": "Couldn't delete the file",
+                                             "delete_unused_cloud_media": "Couldn't delete the unused files"]
 
     /// Runs a command and shows any problem in an alert named for what was being done.
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
@@ -57,31 +61,33 @@ struct CloudSettingsPage: View {
         case "join_cloud": "Couldn't join"
         case "leave_cloud": "Couldn't leave the cloud setup"
         case "sync_now": "Couldn't sync"
+        case "turn_on_cloud_media": "Couldn't turn on media sync"
+        case "check_cloud_media": "Couldn't check the cloud storage"
+        case "sync_media_now": "Couldn't sync media"
         default: "Something didn't work"
         }
     }
 
+    /// The tab shown. Before this computer is set up or joined there is only the Account tab.
+    private var tab: String { cloud.isJoined ? page.tab : "account" }
+
     var body: some View {
-        Form {
-            Section {
-                Text("Keep your work the same on every computer, assign any computer's screens from anywhere, and use Screens in a browser. Everything runs in your church's own Cloudflare account on its free plan.")
-                    .foregroundStyle(.secondary)
-                if let progress = cloud.progress, cloud.setupStep == nil {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) }
-                }
-            }
-            cloudflareSection
-            if cloud.isSignedInToCloudflare { servicesSection }
-            if !cloud.isJoined && !cloud.isSignedInToCloudflare { joinSection }
+        VStack(spacing: 0) {
             if cloud.isJoined {
-                computerSection
-                workspacesSection
-                if cloud.settings.owner { devicesSection }
-                displaysSection
-                if cloud.settings.workspaceID != nil { replacedSection }
+                HStack(spacing: 0) {
+                    DeskTab(title: "Account", active: page.tab == "account") { setPage(["tab": "account"]) }
+                    DeskTab(title: "Workspaces", active: page.tab == "workspaces") { setPage(["tab": "workspaces"]) }
+                }
+                .deskTabTrack()
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Cloud tabs")
+                .padding(.top, 12)
             }
+            Form {
+                if tab == "workspaces" { workspacesTab } else { accountTab }
+            }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
         .labeledContentStyle(SettingsRowStyle())
         .onAppear {
             computerName = cloud.settings.computerName
@@ -125,6 +131,20 @@ struct CloudSettingsPage: View {
         } message: {
             Text(cloud.problem ?? "")
         }
+        .confirmationDialog("Delete \(cloudMediaFile?.name ?? "this file") from the cloud?", isPresented: promptBinding("delete_cloud_media")) {
+            Button("Delete from Cloud", role: .destructive) { answerPrompt("confirm") }
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
+        } message: {
+            Text(cloudMediaFile.map { CloudMedia.shared.isUsed($0) == true } == true
+                 ? "This workspace still uses it, so it stops syncing. Computers that already have it keep it; others won't get it. This cannot be undone."
+                 : "It is removed from your church's cloud storage. This cannot be undone.")
+        }
+        .confirmationDialog("Delete unused files from the cloud?", isPresented: promptBinding("delete_unused_cloud_media")) {
+            Button("Delete \(CloudMedia.shared.unusedFiles().count) Files", role: .destructive) { answerPrompt("confirm") }
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
+        } message: {
+            Text("Removes photos and videos this workspace no longer uses, and files left by deleted workspaces. This cannot be undone.")
+        }
         .confirmationDialog("Leave your church's cloud setup?", isPresented: promptBinding("leave")) {
             Button("Leave", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
@@ -132,6 +152,33 @@ struct CloudSettingsPage: View {
             Text("This computer stops syncing and goes back to its own library. The workspaces stay in the cloud for everyone else, and this computer needs a new code to join again.")
         }
     }
+
+    @ViewBuilder private var accountTab: some View {
+        Section {
+            Text("Keep your work the same on every computer, assign any computer's screens from anywhere, and use Screens Web in any browser. Everything runs in your church's own Cloudflare account on its free plan.")
+                .foregroundStyle(.secondary)
+            if let progress = cloud.progress, cloud.setupStep == nil {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) }
+            }
+        }
+        cloudflareSection
+        if cloud.isSignedInToCloudflare { servicesSection }
+        if !cloud.isJoined && !cloud.isSignedInToCloudflare { joinSection }
+        if cloud.isJoined {
+            computerSection
+            if cloud.settings.owner { devicesSection }
+        }
+    }
+
+    @ViewBuilder private var workspacesTab: some View {
+        syncSection
+        workspacesSection
+        displaysSection
+        if cloud.settings.workspaceID != nil { replacedSection }
+    }
+
+    /// The stored file a Delete… prompt is about.
+    private var cloudMediaFile: CloudMediaFile? { CloudMedia.shared.files.first { $0.id == page.promptTarget } }
 
     /// Reads the workspaces, screens, devices and replaced changes the page lists once this computer is joined.
     private func loadJoinedLists() {
@@ -192,6 +239,7 @@ struct CloudSettingsPage: View {
                     }
                 }
             }
+            if cloud.isJoined { CloudMediaStorageRows(page: page, setPage: setPage, perform: perform) }
         } header: { Text("Cloudflare") }
     }
 
@@ -201,7 +249,7 @@ struct CloudSettingsPage: View {
                 LabeledContent {
                     HStack {
                         Button("Copy") { perform("copy_cloud_address") }
-                        Button("Open in Browser") { perform("open_cloud_in_browser") }
+                        Button("Open Screens Web") { perform("open_cloud_in_browser") }
                     }
                 } label: {
                     Text("Running")
@@ -271,6 +319,15 @@ struct CloudSettingsPage: View {
                 TextField("Name", text: $computerName).labelsHidden().frame(maxWidth: 220)
                     .onSubmit { perform("set_computer_name", ["name": computerName]) }
             }
+            HStack {
+                Spacer()
+                Button("Leave Cloud Setup…", role: .destructive) { setPage(["prompt": "leave"]) }
+            }
+        } header: { Text("This computer") }
+    }
+
+    @ViewBuilder private var syncSection: some View {
+        Section {
             LabeledContent {
                 HStack {
                     if sync.state == .syncing { ProgressView().controlSize(.small) }
@@ -284,15 +341,7 @@ struct CloudSettingsPage: View {
                 Text("Pause syncing")
                 Text("Edits stay on this computer and go out when syncing resumes.")
             }
-            Toggle(isOn: Binding(get: { cloud.settings.remoteControl }, set: { perform("set_remote_control", ["enabled": $0]) })) {
-                Text("Remote control")
-                Text("Lets the browser version run this computer's service: take slides, step and clear layers.")
-            }
-            HStack {
-                Spacer()
-                Button("Leave Cloud Setup…", role: .destructive) { setPage(["prompt": "leave"]) }
-            }
-        } header: { Text("This computer") }
+        } header: { Text("Syncing") }
     }
 
     private var syncTitle: String {
@@ -354,7 +403,7 @@ struct CloudSettingsPage: View {
                     if let qr = Self.qrCode(code.link) { Image(nsImage: qr).interpolation(.none).resizable().frame(width: 120, height: 120) }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(code.code).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                        Text("On another Mac, enter this code and the address in Settings › Cloud. In a browser, scan the code or open the link.")
+                        Text("On another Mac, enter this code and the address in Settings › Cloud. For Screens Web, scan the code or open the link in a browser.")
                             .font(.callout).foregroundStyle(.secondary)
                         Text(code.link).font(.callout).textSelection(.enabled)
                         Text("Works once, until \(code.expires.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(.secondary)

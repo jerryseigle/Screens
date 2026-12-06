@@ -1,6 +1,7 @@
-// The browser version of Screens: prepare a workspace (services, slides and display assignments) and run the
-// service remotely through a computer running Screens. Edits are saved straight to the church's cloud services, so they
-// work while every computer is off. Remote control goes through a Mac that has Remote control turned on.
+// Screens Web, the browser version of Screens served by the church's Screens Cloud: prepare a workspace (services,
+// slides and display assignments) and run the service from anywhere through a computer running Screens. Edits are
+// saved straight to the church's cloud services, so they work while every computer is off. Running goes through a Mac
+// with Let Screens Web run this Mac turned on (Settings › Remote Control). The internal mode is still called remote.
 
 type Json = Record<string, any>;
 
@@ -232,18 +233,18 @@ function draw() {
   app.innerHTML = `
     <div class="shell">
       <header class="toolbar glass">
-        <span class="brand">SCREENS</span>
+        <span class="brand">SCREENS WEB</span>
         <select class="field" style="width:auto" data-change="workspace" aria-label="Workspace">
           ${state.workspaces.map((entry) => `<option value="${escape(entry.id)}" ${entry.id === state.workspaceID ? "selected" : ""}>${escape(entry.name)}</option>`).join("")}
           ${state.workspaces.length ? "" : "<option>No workspaces yet</option>"}
         </select>
         <div class="tabs" role="tablist">
           <button class="${state.mode === "prepare" ? "on" : ""}" data-action="mode" data-value="prepare">Prepare</button>
-          <button class="${state.mode === "remote" ? "on" : ""}" data-action="mode" data-value="remote">Remote</button>
+          <button class="${state.mode === "remote" ? "on" : ""}" data-action="mode" data-value="remote">Run</button>
         </div>
         <span class="spacer"></span>
         <span id="status" class="detail">${escape(state.status)}</span>
-        ${state.hosts.length ? `<span class="pill next" title="Remote control is on">${escape(state.hosts[0])}</span>` : `<span class="pill" title="No computer has Remote control turned on">No church computer</span>`}
+        ${state.hosts.length ? `<span class="pill next" title="This computer lets Screens Web run its service">${escape(state.hosts[0])}</span>` : `<span class="pill" title="No computer lets Screens Web run it right now">No church computer</span>`}
         <button class="button small" data-action="sign-out" title="Remove this browser from the church's cloud setup">Leave</button>
       </header>
       ${workspace ? `<div class="main">
@@ -264,7 +265,7 @@ function renderJoin() {
   const code = new URLSearchParams(location.hash.slice(1)).get("join") ?? "";
   app.innerHTML = `
     <form class="join glass" data-submit="join">
-      <div class="brand">SCREENS</div>
+      <div class="brand">SCREENS WEB</div>
       <div class="page-title">Join your church</div>
       <p class="detail">On a Mac signed in to Cloudflare, open Settings › Cloud and choose Invite a device. Enter the code it shows.</p>
       <label class="row"><span>Code</span><input class="field" name="code" value="${escape(code)}" placeholder="ABC-123" autocomplete="one-time-code" required></label>
@@ -375,7 +376,7 @@ function renderInspector(): string {
 function renderRemote(): string {
   const live = state.live?.state;
   if (!state.hosts.length) {
-    return `<h2>Remote</h2><p class="detail">No computer is accepting remote control. On the computer running the service, open Settings › Cloud and turn on Remote control.</p>`;
+    return `<h2>Run</h2><p class="detail">No church computer is letting Screens Web run it. On the computer running the service, turn on Let Screens Web run this Mac in Settings › Remote Control.</p>`;
   }
   return `
     <div class="transport glass">

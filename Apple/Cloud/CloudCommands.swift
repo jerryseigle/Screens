@@ -4,7 +4,7 @@ import AppKit
 #endif
 
 /// Commands for the church's cloud setup: Cloudflare sign-in, the cloud services, workspaces and their sync,
-/// devices, remote control and the church's displays. Settings › Cloud and the workspace switcher run these same
+/// devices, remote control (Settings › Remote Control) and the church's displays. Settings › Cloud and the workspace switcher run these same
 /// commands, so a chatbot can do everything a person can there.
 @MainActor
 enum CloudCommands {
@@ -19,8 +19,9 @@ enum CloudCommands {
         let displayID = CommandField("screen_id", "string", "A screen ID from list_screens.")
         let computerID = CommandField("computer_id", "string", "A computer ID from list_screens.")
         func status() -> JSONRecord { cloud.statusRecord }
+        CloudMedia.register(in: store)
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the setup checklist (setup_steps, each done, working, failed or waiting, and setup_finished), the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control and any problem.",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the setup checklist (setup_steps, each done, working, failed or waiting, and setup_finished), the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control (whether Screens Web may run this Mac), any problem, and media (the same as get_cloud_media_status).",
                                  inputs: none, readOnly: true) { _ in status() }
         store.registerNativeTool(name: "dismiss_cloud_problem", description: "Close the alert Settings › Cloud shows when a cloud action fails, as its OK button does. get_cloud_status reports the alert as problem_title and problem.",
                                  inputs: none, outputSchema: ack) { _ in
@@ -78,7 +79,7 @@ enum CloudCommands {
         store.registerNativeAsyncTool(name: "create_join_code", description: "Make a code another computer or a browser uses to join the church's cloud setup. It works once and lasts 15 minutes. Only a computer signed in to Cloudflare can make one.",
                                       inputs: none, outputSchema: CommandField.structure([
                                         CommandField("code", "string", "The code, such as ABC-123."), CommandField("expires_at", "string", "When it stops working."),
-                                        CommandField("join_link", "string", "A link that opens the browser version with the code filled in."), CommandField("address", "string", "The cloud address to enter on another computer.")
+                                        CommandField("join_link", "string", "A link that opens Screens Web with the code filled in."), CommandField("address", "string", "The cloud address to enter on another computer.")
                                       ])) { _ in try await cloud.makeJoinCode() }
         store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the church's cloud setup with the address and code from Invite a device, as Join does. A join link can be given as the address alone. Joining empties the Join fields in Settings › Cloud.",
                                       inputs: CommandField.structure([CommandField("address", "string", "The cloud address or join link."),
@@ -96,7 +97,7 @@ enum CloudCommands {
             #endif
             return ["address": address]
         }
-        store.registerNativeTool(name: "open_cloud_in_browser", description: "Open the browser version of Screens at the cloud services' address in this Mac's web browser, as Open in Browser does.",
+        store.registerNativeTool(name: "open_cloud_in_browser", description: "Open Screens Web, the browser version, at the cloud services' address in this Mac's web browser, as Open Screens Web does.",
                                  inputs: none, outputSchema: CommandField.structure([CommandField("address", "string", "The address opened.")])) { _ in
             guard let address = cloud.settings.address, let url = URL(string: address) else { throw StudioError("Set up the cloud services first.") }
             #if os(macOS)
@@ -125,8 +126,8 @@ enum CloudCommands {
             try await cloud.renameComputer(args["name"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeTool(name: "set_remote_control", description: "Let browsers in the open workspace run this computer's service: they see what is live and can take slides, step and clear layers. Off until the operator turns it on.",
-                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Accept remote control.")]), outputSchema: ack) { args in
+        store.registerNativeTool(name: "set_remote_control", description: "Let Screens Web, the browser version served by Screens Cloud, run this computer's service from anywhere: browsers in the open workspace see what is live and can take slides, step and clear layers. Off until the operator turns it on. It is the Let Screens Web run this Mac switch in Settings › Remote Control.",
+                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Let Screens Web run this Mac.")]), outputSchema: ack) { args in
             cloud.update { $0.remoteControl = args["enabled"] as? Bool ?? false }
             sync.reconnect()
             return ["ok": true]

@@ -5,7 +5,7 @@ import Foundation
 /// computers and browsers arrive over a live connection and are put into the library. A computer that was off
 /// catches up first and then sends only what changed on it, so older work never overwrites newer work.
 ///
-/// With Remote control on, this computer also shares what is live and runs commands sent from a browser, through
+/// With Let Screens Web run this Mac on (remote control), this computer also shares what is live and runs commands sent from a browser, through
 /// the same command layer the buttons and the chatbot connection use.
 @MainActor
 final class WorkspaceSync: ObservableObject {
@@ -242,6 +242,8 @@ final class WorkspaceSync: ObservableObject {
             lastSynced = Date()
             state = .upToDate
             if socket == nil { connect() }
+            // Photos and videos follow the records that use them.
+            CloudMedia.shared.requestSync()
         } catch {
             state = .offline
             message = error.localizedDescription
@@ -390,7 +392,7 @@ final class WorkspaceSync: ObservableObject {
         let name = message["name"] as? String ?? ""
         var reply: JSONRecord = ["type": "result", "id": message["id"] ?? "", "reply_to": message["reply_to"] ?? ""]
         if !cloud.settings.remoteControl {
-            reply["ok"] = false; reply["error"] = "Remote control is turned off on this computer."
+            reply["ok"] = false; reply["error"] = "Screens Web can't run this computer. Turn on Let Screens Web run this Mac in Settings › Remote Control."
         } else if !Self.remoteAllowed(name) {
             reply["ok"] = false; reply["error"] = "\(name) can only be used on the computer itself."
         } else {

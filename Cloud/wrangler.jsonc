@@ -11,5 +11,7 @@
       { "name": "WORKSPACE", "class_name": "Workspace" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Workspace"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Workspace"] }],
+  // The Mac app adds this binding only after the church turns on R2 (Turn On Media Sync in Settings › Cloud).
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "screens-media" }]
 }

@@ -8,8 +8,11 @@ import AppKit
 /// The cloud services this version of Screens carries: the Worker bundle in Resources/Cloud, built from Cloud/.
 enum CloudServices {
     /// Keep equal to CLOUD_VERSION in Cloud/src/shared.ts.
-    static let bundledVersion = 1
+    static let bundledVersion = 2
     static let scriptName = "screens-cloud"
+    /// The R2 bucket for photos and videos, bound to the Worker as MEDIA once the church turns on R2. Keep equal to
+    /// MEDIA_BUCKET in Cloud/src/media.ts.
+    static let mediaBucket = "screens-media"
     static let compatibilityDate = "2025-09-01"
     /// Durable Object migrations in order. Add a step here, and raise MIGRATION_TAG in Cloud/src/shared.ts, when
     /// the Worker gains or renames a Durable Object class.
@@ -47,13 +50,14 @@ final class CloudflareSetup: NSObject {
     static var redirectURI: String { Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareRedirectURI") as? String ?? "https://churchsimply.com/cloudflare/authorized/" }
     static let callbackScheme = "com.churchsimply.screens"
     /// Scope IDs as Cloudflare names them: Workers Admin (create and update the service with its Durable Objects,
-    /// secret and address) and Account Settings Read (list the accounts to choose from). Workers Editor
+    /// secret and address), Account Settings Read (list the accounts to choose from) and Workers R2 Storage Write
+    /// (make the media bucket; optional on Cloudflare's consent screen, so a church can decline it). Workers Editor
     /// (workers-scripts.edit) is not enough: Cloudflare refuses to create a new Worker with it, and the dashboard no
-    /// longer offers Workers Scripts Write to OAuth clients. The client in the ScreenApp account lists the same two.
+    /// longer offers Workers Scripts Write to OAuth clients. The client in the ScreenApp account lists the same three.
     /// Cloudflare does not let this client ask for offline_access, so a sign-in lasts until its token expires; Set Up
     /// and Update ask to sign in again after that.
     static var scopes: String {
-        Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareScopes") as? String ?? "workers-scripts.admin account-settings.read"
+        Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareScopes") as? String ?? "workers-scripts.admin account-settings.read workers-r2.write"
     }
     static var oauthAvailable: Bool { !clientID.isEmpty }
 
@@ -335,14 +339,17 @@ final class CloudflareSetup: NSObject {
         }
     }
 
-    private func upload(_ account: String, newScript: Bool, fromTag: String?, setupKey: String?) async throws {
+    /// Uploads the Worker. An update keeps the setup key and, once media is on, the media bucket; `bindMedia` binds the
+    /// bucket explicitly when media is being turned on.
+    private func upload(_ account: String, newScript: Bool, fromTag: String?, setupKey: String?, bindMedia: Bool = false) async throws {
         var bindings: [JSONRecord] = [
             ["type": "durable_object_namespace", "name": "DIRECTORY", "class_name": "Directory"],
             ["type": "durable_object_namespace", "name": "WORKSPACE", "class_name": "Workspace"],
         ]
         if let setupKey { bindings.append(["type": "secret_text", "name": "SETUP_KEY", "text": setupKey]) }
+        if bindMedia { bindings.append(["type": "r2_bucket", "name": "MEDIA", "bucket_name": CloudServices.mediaBucket]) }
         var metadata: JSONRecord = ["main_module": "screens-cloud.js", "compatibility_date": CloudServices.compatibilityDate, "bindings": bindings]
-        if !newScript { metadata["keep_bindings"] = ["secret_text"] }
+        if !newScript { metadata["keep_bindings"] = bindMedia ? ["secret_text"] : ["secret_text", "r2_bucket"] }
         let pending = newScript ? CloudServices.migrations : Array(CloudServices.migrations.drop { $0.tag != fromTag }.dropFirst())
         if let last = pending.last {
             var migrations: JSONRecord = ["new_tag": last.tag, "steps": pending.map(\.step)]
@@ -360,6 +367,70 @@ final class CloudflareSetup: NSObject {
         part("Content-Disposition: form-data; name=\"screens-cloud.js\"; filename=\"screens-cloud.js\"\r\nContent-Type: application/javascript+module", try CloudServices.bundle)
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         try await cf("PUT", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)", multipart: (boundary, body))
+    }
+
+    // MARK: Media storage (Cloudflare R2)
+
+    /// Whether the chosen account can hold the church's photos and videos: R2 off (Cloudflare wants a payment method
+    /// first), the sign-in lacking the R2 permission, or ready.
+    func checkMediaStorage() async -> CloudMediaStorage {
+        guard cloud.isSignedInToCloudflare, let account = cloud.settings.accountID else { return .unknown }
+        do {
+            _ = try await mediaBucketExists(account)
+            return .ready
+        } catch let error as CloudflareError where error.codes.contains(10042) {
+            return .needsR2
+        } catch let error as CloudflareError where error.refused {
+            return .needsPermission
+        } catch {
+            return .unknown
+        }
+    }
+
+    private func mediaBucketExists(_ account: String) async throws -> Bool {
+        let result = try await cf("GET", "/accounts/\(account)/r2/buckets?name_contains=\(CloudServices.mediaBucket)") as? JSONRecord
+        let buckets = result?["buckets"] as? [JSONRecord] ?? []
+        return buckets.contains { $0["name"] as? String == CloudServices.mediaBucket }
+    }
+
+    /// Turns on media sync: makes the church's media bucket in R2 if it isn't there, connects it to the cloud services
+    /// and waits until they answer with media on. R2 itself is turned on by the church in Cloudflare, because
+    /// Cloudflare asks for a payment method there.
+    func turnOnMedia() async throws {
+        guard let account = cloud.settings.accountID, let address = cloud.settings.address, cloud.isJoined else {
+            throw StudioError("Sign in to Cloudflare and set up the cloud services first.")
+        }
+        cloud.progress = "Checking Cloudflare R2…"
+        defer { cloud.progress = nil }
+        let exists: Bool
+        do {
+            exists = try await mediaBucketExists(account)
+        } catch let error as CloudflareError where error.codes.contains(10042) {
+            throw StudioError("R2 isn't turned on in your Cloudflare account yet. Choose Open Cloudflare, add R2 (“Add R2 subscription to my account”; Cloudflare asks for a card, but the first 10 GB each month are free), then choose Turn On Media Sync again.")
+        } catch let error as CloudflareError where error.refused {
+            throw StudioError("Your Cloudflare sign-in doesn't let Screens use R2\(error.quoted). Sign out, sign in again and allow Workers R2 Storage on Cloudflare's page.")
+        }
+        if !exists {
+            cloud.progress = "Making your media storage…"
+            do {
+                try await cf("POST", "/accounts/\(account)/r2/buckets", json: ["name": CloudServices.mediaBucket])
+            } catch let error as CloudflareError where error.codes.contains(10004) {
+                // Another computer made it a moment ago.
+            }
+        }
+        cloud.progress = "Connecting media storage to the cloud services…"
+        let running = try? await runningVersion(address)
+        try await upload(account, newScript: false, fromTag: running?.tag ?? CloudServices.migrations.last?.tag, setupKey: nil, bindMedia: true)
+        cloud.progress = "Waiting for Cloudflare to publish the change…"
+        for _ in 0..<40 {
+            if let info = try? await ScreensCloud.send(URLRequest(url: URL(string: address + "/api/version")!, timeoutInterval: 10)) as? JSONRecord,
+               info["media"] as? Bool == true {
+                cloud.update { $0.deployedVersion = (info["version"] as? NSNumber)?.intValue ?? CloudServices.bundledVersion }
+                return
+            }
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+        throw StudioError("Cloudflare hasn't finished connecting the media storage yet. Wait a minute, then choose Turn On Media Sync again. Nothing is made twice.")
     }
 
     private func runningVersion(_ address: String) async throws -> (version: Int, tag: String) {

@@ -2,8 +2,9 @@ import Foundation
 
 /// Splits a library into the separate records a cloud workspace keeps, and puts records from the workspace back
 /// into a library. Each service, presentation, layout, gallery, Look, output and show feature is its own record,
-/// so two people editing different things never collide. Photos and videos stay on the computer that has them:
-/// a record carries each one's name and ID, and its picture is filled back in from this computer when it has it.
+/// so two people editing different things never collide. A record carries each photo's and video's name and ID but
+/// not its bytes: those travel separately through media sync (CloudMedia), and are filled back in from this
+/// computer's library or the copy media sync downloaded.
 enum WorkspaceRecords {
     /// Record names mapped to their JSON text, with keys sorted so the same content always reads the same.
     typealias Records = [String: String]
@@ -113,6 +114,45 @@ enum WorkspaceRecords {
         return next
     }
 
+    // MARK: Media
+
+    /// Every photo and video in the library once, preferring the copy that has its bytes, for media sync.
+    static func mediaAssets(in session: StudioSession) throws -> [MediaAsset] {
+        var found: [String: MediaAsset] = [:]
+        var order: [String] = []
+        func collect<T: Encodable>(_ value: T) throws {
+            let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed)
+            _ = StudioSession.visitMedia(object) { media in
+                guard let id = media["id"] as? String,
+                      let data = try? JSONSerialization.data(withJSONObject: media),
+                      let asset = try? JSONDecoder().decode(MediaAsset.self, from: data) else { return }
+                if let existing = found[id] {
+                    if existing.data.isEmpty && existing.path == nil && (!asset.data.isEmpty || asset.path != nil) { found[id] = asset }
+                } else {
+                    found[id] = asset
+                    order.append(id)
+                }
+            }
+        }
+        try collect(session.service)
+        try collect(session.archivedServices ?? [])
+        try collect(session.savedPresentations ?? [])
+        try collect(session.presentationThemeLibrary ?? [])
+        return order.compactMap { found[$0] }
+    }
+
+    /// Fills in photos and videos from another computer that media sync has since downloaded.
+    static func fillDownloadedMedia(_ session: inout StudioSession) throws {
+        try session.changeMediaCopies { media in
+            guard media["cloudMissing"] as? Bool == true, (media["data"] as? String ?? "").isEmpty, media["path"] == nil,
+                  let id = media["id"] as? String,
+                  let data = CloudMediaCache.embeddableData(id: id, mimeType: media["mimeType"] as? String ?? "") else { return false }
+            media["data"] = data.base64EncodedString()
+            media["cloudMissing"] = nil
+            return true
+        }
+    }
+
     // MARK: JSON
 
     private struct OutputSetup: Decodable {
@@ -160,7 +200,11 @@ enum WorkspaceRecords {
     private static func restoreMedia(_ value: Any, from media: [String: String]) -> Any {
         if var object = value as? JSONRecord {
             if isMedia(object), (object["data"] as? String ?? "").isEmpty, object["path"] == nil, let id = object["id"] as? String {
-                if let data = media[id] { object["data"] = data; object["cloudMissing"] = nil } else { object["cloudMissing"] = true }
+                if let data = media[id] { object["data"] = data; object["cloudMissing"] = nil }
+                else if let data = CloudMediaCache.embeddableData(id: id, mimeType: object["mimeType"] as? String ?? "") {
+                    object["data"] = data.base64EncodedString()
+                    object["cloudMissing"] = nil
+                } else { object["cloudMissing"] = true }
             }
             return object.mapValues { restoreMedia($0, from: media) }
         }

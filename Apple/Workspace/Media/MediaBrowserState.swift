@@ -63,6 +63,8 @@ final class MediaBrowserState: ObservableObject {
             CommandField("linked", "boolean", "A video that plays from its place on this Mac.", required: false),
             CommandField("available", "boolean", "For a linked video: its file can be found. false means it moved; use relink_media.", required: false),
             CommandField("can_edit_transition", "boolean", "A media transition override is available for this imported asset."),
+            CommandField("cloud_state", "string", "For imported files in a cloud workspace: off (media sync off or no workspace), synced, uploading, waiting_to_upload, downloading, waiting_to_download, on_another_computer or not_synced, as the tile's cloud badge shows.", required: false),
+            CommandField("sync_to_cloud", "boolean", "For imported files: Sync to Cloud in the right-click menu. Change it with set_media_cloud_sync.", required: false),
             CommandField("can_remove", "boolean", "Remove from Library is available. Use request_operator_removal with kind media and this media_id."),
             PresentationCommands.theme()
         ])
@@ -96,6 +98,10 @@ final class MediaBrowserState: ObservableObject {
                     if case .asset(let asset) = entry, asset.isLinked {
                         fields["linked"] = true
                         fields["available"] = !self.missingLinked.contains(asset.id)
+                    }
+                    if case .asset(let asset) = entry {
+                        fields["cloud_state"] = CloudMedia.shared.state(of: asset)
+                        fields["sync_to_cloud"] = asset.syncsToCloud
                     }
                     fields["can_edit_transition"] = fields["media_id"] != nil
                     fields["can_remove"] = fields["media_id"] != nil

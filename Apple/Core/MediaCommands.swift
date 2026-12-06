@@ -19,15 +19,23 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     }
 
     var movieURL: URL {
-        if let path { return URL(fileURLWithPath: path) }
+        // A video from another computer plays from the copy media sync downloaded.
+        if cloudMissing == true, let copy = cloudCopy { return copy }
+        if let path {
+            if !FileManager.default.fileExists(atPath: path), let copy = cloudCopy { return copy }
+            return URL(fileURLWithPath: path)
+        }
         return FileManager.default.temporaryDirectory.appendingPathComponent("screens-movie-" + id)
             .appendingPathExtension(mimeType == "video/quicktime" ? "mov" : "mp4")
     }
 
     func prepareMovie() throws {
-        if cloudMissing == true { throw StudioError("\(name) is on another computer in this workspace. Add the video on this computer to play it here.") }
+        if cloudMissing == true {
+            if cloudCopy != nil { return }
+            throw StudioError("\(name) is on another computer in this workspace. It arrives here once media sync has copied it, or add the video on this computer to play it now.")
+        }
         if let path {
-            guard FileManager.default.fileExists(atPath: path) else { throw StudioError("\(name) cannot be found at \(path). Point it at its new place with relink_media.") }
+            guard FileManager.default.fileExists(atPath: path) || cloudCopy != nil else { throw StudioError("\(name) cannot be found at \(path). Point it at its new place with relink_media.") }
             return
         }
         let url = movieURL
@@ -44,13 +52,22 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     /// A video that stays where it is on this Mac and plays from there, for files too large to keep inside the
     /// service and for videos shown from a media folder. Its `data` is empty.
     var path: String?
-    /// A photo or video added on another computer in the same cloud workspace. Media does not sync yet, so this
-    /// computer knows its name and where it is used but not its picture. Its `data` is empty.
+    /// A photo or video added on another computer in the same cloud workspace that this computer doesn't have yet.
+    /// It knows its name and where it is used; media sync fills in its picture once it is copied. Its `data` is empty.
     var cloudMissing: Bool?
+    /// false keeps this photo or video out of the church's cloud storage, on the computers that already have it.
+    /// Nil means it syncs, which is the default once media sync is on.
+    var syncToCloud: Bool?
 
+    var syncsToCloud: Bool { syncToCloud ?? true }
     var isLinked: Bool { path != nil }
+    /// The copy media sync downloaded, for a video kept on another computer's drive.
+    var cloudCopy: URL? { CloudMediaCache.cachedFile(id: id, mimeType: mimeType) }
     /// A linked video's file is where Screens expects it. Embedded media is always available.
-    var isAvailable: Bool { cloudMissing == true ? false : path.map { FileManager.default.fileExists(atPath: $0) } ?? true }
+    var isAvailable: Bool {
+        if cloudMissing == true { return cloudCopy != nil }
+        return path.map { FileManager.default.fileExists(atPath: $0) || cloudCopy != nil } ?? true
+    }
     var byteCount: Int {
         guard let path else { return data.count }
         return ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.intValue ?? 0
@@ -87,7 +104,8 @@ struct MediaAsset: Identifiable, Codable, Equatable {
     }
 
     var summary: JSONRecord {
-        var result: JSONRecord = ["id": id, "name": name, "mimeType": mimeType, "byte_count": byteCount, "linked": isLinked, "available": isAvailable]
+        var result: JSONRecord = ["id": id, "name": name, "mimeType": mimeType, "byte_count": byteCount, "linked": isLinked, "available": isAvailable,
+                                  "sync_to_cloud": syncsToCloud]
         result["path"] = path
         result["transition"] = transition?.record
         result["adjustments"] = adjustments?.record
@@ -153,6 +171,7 @@ extension PresentationCommands {
     static let assetSummary = CommandField.structure(assetIdentity + [CommandField("byte_count", "integer", "File size."),
                                                                       CommandField("linked", "boolean", "The video stays on this Mac and plays from its place instead of being kept inside the service."),
                                                                       CommandField("available", "boolean", "The file can be found. A linked video that moved needs relink_media."),
+                                                                      CommandField("sync_to_cloud", "boolean", "Goes to the church's cloud storage when media sync is on. Change it with set_media_cloud_sync."),
                                                                       CommandField("path", "string", "Where a linked video is on this Mac.", required: false)])
     static let assetDocument = CommandField.structure(assetIdentity + [CommandField("data", "string", "Base64 encoded file bytes. Empty for a linked video."),
                                                                        CommandField("path", "string", "Where a linked video is on this Mac.", required: false)])
@@ -203,6 +222,19 @@ extension PresentationCommands {
             state.session.service.media[index].mimeType = found.mimeType
             return ["ok": true]
         },
+        CommandDefinition("set_media_cloud_sync", "Choose whether a photo or video goes to the church's cloud storage when media sync is on, as Sync to Cloud in the media bin's right-click menu does. Every copy in the library changes. Turning it off keeps it on the computers that already have it and stops new uploads; delete_cloud_media also removes a copy already stored.", [
+            mediaID, CommandField("sync", "boolean", "true to sync it (the default), false to keep it out of the cloud.")
+        ], result: ack, draftEdit: true) { state, args in
+            let id = args.string("media_id")
+            let sync = args.flag("sync")
+            let found = try state.session.changeMediaCopies { asset in
+                guard asset["id"] as? String == id else { return false }
+                asset["syncToCloud"] = sync ? nil : false
+                return true
+            }
+            guard found else { throw StudioError("Choose media from list_media.") }
+            return ["ok": true]
+        },
         CommandDefinition("set_slide_media", "Assign a library Media cue to a draft slide. It starts when the operator takes that slide.",
                           [slideID, mediaID], result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
@@ -236,5 +268,37 @@ extension ServicePlan {
             }
         }
         return (copy, linked)
+    }
+}
+
+extension StudioSession {
+    /// Changes every copy of photos and videos wherever the library keeps one: the open and archived services, saved
+    /// presentations and theme layouts. `change` gets each one as its saved JSON and returns whether it changed it.
+    @discardableResult
+    mutating func changeMediaCopies(_ change: (inout JSONRecord) -> Bool) throws -> Bool {
+        var changed = false
+        func transform<T: Codable>(_ value: T) throws -> T {
+            var touched = false
+            let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed)
+            let result = Self.visitMedia(object) { if change(&$0) { touched = true } }
+            guard touched else { return value }
+            changed = true
+            return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result, options: .fragmentsAllowed))
+        }
+        service = try transform(service)
+        if let archived = archivedServices { archivedServices = try transform(archived) }
+        if let saved = savedPresentations { savedPresentations = try transform(saved) }
+        if let themes = presentationThemeLibrary { presentationThemeLibrary = try transform(themes) }
+        return changed
+    }
+
+    /// Calls `visit` on every photo or video object (one with an ID, a MIME type and data) inside saved JSON.
+    static func visitMedia(_ value: Any, _ visit: (inout JSONRecord) -> Void) -> Any {
+        if var object = value as? JSONRecord {
+            if object["id"] is String, object["mimeType"] is String, object["data"] is String { visit(&object) }
+            return object.mapValues { visitMedia($0, visit) }
+        }
+        if let array = value as? [Any] { return array.map { visitMedia($0, visit) } }
+        return value
     }
 }

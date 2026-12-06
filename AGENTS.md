@@ -61,7 +61,7 @@ These instructions apply throughout the Screens repository. Keep this file curre
 
 ## Native platform development
 
-Build for macOS, iPhone, iPad, Windows, Android, Chromebook, and Linux. Direction (Jerry, December 2026): Mac, Windows and Chromebook get the full app. The browser version prepares services and works as a remote. iPhone, iPad and Android become remote controls; iPhone and iPad work is paused for now. Use each platform's native development tools, interface conventions, and system features. Keep React Native and other cross-platform app frameworks out of the app architecture. Share file format specifications, example presentation files, and expected behavior across platforms where useful. Give each app clear ownership of its windows, input, displays, and media playback.
+Build for macOS, iPhone, iPad, Windows, Android, Chromebook, and Linux. Direction (Jerry, December 2026): Mac, Windows and Chromebook get the full app. Screens Web, the browser version, prepares services and runs them from anywhere. iPhone, iPad and Android become remote controls; iPhone and iPad work is paused for now. Use each platform's native development tools, interface conventions, and system features. Keep React Native and other cross-platform app frameworks out of the app architecture. Share file format specifications, example presentation files, and expected behavior across platforms where useful. Give each app clear ownership of its windows, input, displays, and media playback.
 
 | Platform | Development direction |
 | --- | --- |
@@ -79,15 +79,16 @@ The first implementation targets macOS, iPhone and iPad. They share Swift presen
 - Build NDI into the app so a church installs nothing extra, as ProPresenter does. Keep the NDI library out of the public repository and include NDI's required notices.
 - Blackmagic DeckLink output uses Blackmagic's Desktop Video SDK compiled into Screens. Churches install only Blackmagic's driver.
 - Image generation is optional and works with a church's own key from OpenAI, Google Gemini or xAI's Grok, and Meta AI if Meta offers a developer API for its image generator. The on-Mac designer makes graphics with no account. Every feature still works without any AI account.
-- The browser version replaces the planned web remote. It is served by the church's own Screens Cloud and does preparation and remote control (Jerry, December 2026).
+- **Screens Web** is a light version of Screens in a browser, between a remote and the full app (named by Jerry, December 2026). It is served by the church's own Screens Cloud, prepares services and runs them from anywhere. It is not called a remote: "remote" is kept for a simple remote control, such as one on the church's own network with no cloud.
 
 ## Screens Cloud
 
 - A church's workspaces sync through its own Cloudflare account on the free plan, set up from **Settings › Cloud** with one sign-in and a **Set Up** button. Screens uploads and updates the cloud service itself; churches install nothing and need no domain. Details are in [Screens Cloud](docs/cloud-sync.md).
 - Devices join with a one-time code instead of a login per workspace. An offline computer catches up when it reconnects and never overwrites newer work: the later edit wins and the other is kept under Replaced changes.
-- Sync what a church prepares (services, presentations, themes, Looks, show setup, output assignments). Keep hardware, network, keys, folders and appearance on each computer. Media is not synced until R2 can be turned on from the app.
+- Sync what a church prepares (services, presentations, themes, Looks, show setup, output assignments). Keep hardware, network, keys, folders and appearance on each computer.
+- Photos and videos sync through the church's own Cloudflare R2 bucket, turned on with **Turn On Media Sync** in Settings › Cloud (Jerry, December 2026). Cloudflare asks for a card before it turns on R2, even though the first 10 GB a month are free, so the page says so plainly, in Cloudflare's own words. Everything else stays free with no card, and there is no Google or other storage option; a church that wants one can add it from the source. Settings › Cloud shows the space used against the free 10 GB and lists the stored files to delete them. Each photo or video has **Sync to Cloud** in the media bin's right-click menu.
 - Each Mac reports its displays so outputs can be assigned from anywhere and open on the right physical display at church.
-- Edits from elsewhere reach the audience at the next cue and are marked Updated. A browser can run only the commands `WorkspaceSync.remoteAllowed` permits, and only while a Mac with Remote control on has the workspace open.
+- Edits from elsewhere reach the audience at the next cue and are marked Updated. A browser can run only the commands `WorkspaceSync.remoteAllowed` permits, and only while a Mac with Let Screens Web run this Mac on (Settings › Remote Control) has the workspace open.
 - When the Worker changes, rebuild `Apple/Resources/Cloud/screens-cloud.js` (`cd Cloud && npm run build`) and raise the cloud version so existing churches see **Update**.
 
 ## Service planning integrations

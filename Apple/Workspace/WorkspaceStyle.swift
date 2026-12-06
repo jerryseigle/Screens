@@ -375,15 +375,41 @@ private struct DeskTileButtonBody: View {
     }
 }
 
-/// One choice in a compact switcher such as Service and Library.
+/// One choice in a compact switcher such as Service and Library. Inside the Settings window it follows the system's
+/// colors and is a size larger, as tabs at the top of a System Settings page are.
 struct DeskTab: View {
     let title: String
     var symbol: String?
     let active: Bool
     var identifier: String?
     let action: () -> Void
+    @Environment(\.inSettingsWindow) private var inSettings
 
     var body: some View {
+        if inSettings { settingsBody } else { deskBody }
+    }
+
+    private var settingsBody: some View {
+        Button(action: action) {
+            Text(title).lineLimit(1)
+                .font(.system(size: 13, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .primary : .secondary)
+                .padding(.horizontal, 22)
+                .frame(minWidth: 96, minHeight: 28)
+                .background {
+                    if active {
+                        Capsule().fill(Color.primary.opacity(0.11))
+                            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 1) }
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier ?? title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var deskBody: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).font(Desk.font(size: 11, weight: .medium)) }
@@ -409,12 +435,23 @@ struct DeskTab: View {
     }
 }
 
+/// The capsule behind a row of DeskTab choices, in system colors inside the Settings window.
+private struct DeskTabTrack: ViewModifier {
+    @Environment(\.inSettingsWindow) private var inSettings
+
+    func body(content: Content) -> some View {
+        if inSettings {
+            content.padding(3).background(Color.primary.opacity(0.05), in: Capsule())
+        } else {
+            content.padding(3).background(.white.opacity(0.06), in: Capsule())
+                .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
+        }
+    }
+}
+
 extension View {
     /// The track behind a row of DeskTab choices.
-    func deskTabTrack() -> some View {
-        padding(3).background(.white.opacity(0.06), in: Capsule())
-            .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.6), lineWidth: 1).allowsHitTesting(false) }
-    }
+    func deskTabTrack() -> some View { modifier(DeskTabTrack()) }
 
     /// A search or entry row inside a panel.
     func deskField() -> some View {

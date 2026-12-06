@@ -12,6 +12,7 @@ struct MediaBrowser: View {
     @ObservedObject private var browser = MediaBrowserState.shared
     @ObservedObject private var files = ServiceFiles.shared
     @ObservedObject private var playback = PlaybackButtonSettings.shared
+    @ObservedObject private var cloudMedia = CloudMedia.shared
     private var playingID: String? { MediaLibraryItem.playingID(on: store.selectedOutput) }
     private var entries: [MediaLibraryItem] { browser.entries(in: store) }
     private var search: Binding<String> {
@@ -217,6 +218,14 @@ struct MediaBrowser: View {
                             .help(found ? "Plays from " + (asset.path ?? "") : "Cannot be found at " + (asset.path ?? "") + ". Right-click to find it.")
                     }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    if case .asset(let asset) = entry, let badge = Self.cloudBadge(cloudMedia.state(of: asset)) {
+                        Image(systemName: badge.symbol)
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(badge.active ? Desk.accent : Desk.secondary)
+                            .padding(4).background(.black.opacity(0.45), in: Circle()).padding(3)
+                            .help(badge.help)
+                    }
+                }
                 .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: min(Desk.slideRadius, 6))
                 Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: 10, weight: .medium)).lineLimit(1)
                     .foregroundStyle(playing ? Desk.primary : Desk.secondary)
@@ -249,6 +258,12 @@ struct MediaBrowser: View {
             }
             if case .asset(let asset) = entry {
                 Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
+                if cloudMedia.state(of: asset) != "off" {
+                    Toggle("Sync to Cloud", isOn: Binding(get: { asset.syncsToCloud }, set: { sync in
+                        do { try store.perform("set_media_cloud_sync", ["media_id": asset.id, "sync": sync]) }
+                        catch { ServiceFiles.shared.issue = error.localizedDescription }
+                    }))
+                }
                 Divider()
                 Button("Remove from Library…", role: .destructive) {
                     do { try store.perform("request_operator_removal", ["kind": "media", "target_id": asset.id]) }
@@ -257,6 +272,20 @@ struct MediaBrowser: View {
             }
         }
     }
+    /// The small mark on a tile in a cloud workspace with media sync on, from CloudMedia's state for the asset.
+    static func cloudBadge(_ state: String) -> (symbol: String, help: String, active: Bool)? {
+        switch state {
+        case "synced": ("icloud", "In your church's cloud storage.", false)
+        case "uploading": ("icloud.and.arrow.up", "Uploading to your church's cloud storage.", true)
+        case "waiting_to_upload": ("icloud.and.arrow.up", "Waiting to upload to your church's cloud storage.", false)
+        case "downloading": ("icloud.and.arrow.down", "Downloading from your church's cloud storage.", true)
+        case "waiting_to_download": ("icloud.and.arrow.down", "Waiting to download from your church's cloud storage.", false)
+        case "on_another_computer": ("desktopcomputer", "On another computer. It arrives here once that computer uploads it.", false)
+        case "not_synced": ("icloud.slash", "Kept out of the cloud. Right-click and choose Sync to Cloud to send it.", false)
+        default: nil
+        }
+    }
+
     /// Asks where a moved linked video is now, and points the service at it.
     private func relink(_ asset: MediaAsset) {
         #if os(macOS)

@@ -151,7 +151,7 @@ export class Workspace extends DurableObject<Env> {
     } else if (message.type === "command" && !isHost) {
       const hosts = this.ctx.getWebSockets("host");
       if (!hosts.length) {
-        socket.send(JSON.stringify({ type: "result", id: message.id, ok: false, error: "No computer is accepting remote control right now. Turn on Remote control in Settings › Cloud on the church computer." }));
+        socket.send(JSON.stringify({ type: "result", id: message.id, ok: false, error: "No church computer is letting Screens Web run it right now. On the computer running the service, turn on Let Screens Web run this Mac in Settings › Remote Control." }));
         return;
       }
       hosts[hosts.length - 1].send(JSON.stringify({ type: "command", id: message.id, name: message.name, args: message.args ?? {}, from: name, reply_to: socketTag.slice(5) }));

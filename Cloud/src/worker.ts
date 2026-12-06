@@ -1,5 +1,6 @@
 import { Directory } from "./directory";
 import { Workspace } from "./workspace";
+import { deleteWorkspaceMedia, mediaRoute, mediaSummary } from "./media";
 import { CLOUD_VERSION, Device, Env, HttpError, json, MIGRATION_TAG, sameSecret } from "./shared";
 import page from "../web/index.html";
 import style from "../web/style.css";
@@ -8,7 +9,7 @@ import script from "../build/app.txt";
 export { Directory, Workspace };
 
 /// The Screens cloud services. Runs in the church's own Cloudflare account, keeps workspaces in sync between
-/// computers and browsers, remembers the church's displays, relays remote control, and serves the browser version.
+/// computers and browsers, remembers the church's displays, relays remote control, and serves Screens Web, the browser version.
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
@@ -25,13 +26,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   const method = request.method;
   const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName("main"));
 
-  // The browser version.
+  // Screens Web, the browser version.
   if (method === "GET" && (path === "/" || path === "/index.html")) return asset(page, "text/html; charset=utf-8");
   if (method === "GET" && path === "/app.css") return asset(style, "text/css; charset=utf-8");
   if (method === "GET" && path === "/app.js") return asset(script, "text/javascript; charset=utf-8");
 
   if (method === "GET" && path === "/api/version") {
-    return json({ name: "Screens Cloud", version: CLOUD_VERSION, migration_tag: MIGRATION_TAG });
+    return json({ name: "Screens Cloud", version: CLOUD_VERSION, migration_tag: MIGRATION_TAG, media: Boolean(env.MEDIA) });
   }
 
   // A computer that signed in to Cloudflare proves it by knowing the setup key it just wrote to the Worker.
@@ -54,6 +55,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!device) throw new HttpError(401, "This device is not joined to the church's cloud setup. Join again with a new code.");
 
   const parts = path.split("/").filter(Boolean).slice(1).map(decodeURIComponent);
+  // Media carries file bytes, not JSON, so it is routed before the body is read.
+  if (method === "GET" && parts[0] === "media" && parts.length === 1) return mediaSummary(env);
+  if (parts[0] === "w" && parts[2] === "media") {
+    await requireWorkspace(directory, parts[1] ?? "");
+    return mediaRoute(request, env, device, parts[1] ?? "", parts.slice(3));
+  }
   const body = method === "GET" || method === "DELETE" ? {} : await readJSON(request);
 
   switch (`${method} ${parts[0]}`) {
@@ -68,6 +75,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     case "DELETE workspaces": {
       await requireWorkspace(directory, parts[1]);
       await env.WORKSPACE.get(env.WORKSPACE.idFromName(parts[1])).destroy();
+      await deleteWorkspaceMedia(env, parts[1]);
       await directory.deleteWorkspace(parts[1]);
       return json({ deleted: true });
     }
@@ -105,7 +113,7 @@ async function workspaceRoute(request: Request, env: Env, directory: DurableObje
     case "GET socket": {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "Connect with a WebSocket.");
       const role = new URL(request.url).searchParams.get("role");
-      if (role === "host" && device.kind !== "mac") throw new HttpError(403, "Only a computer running Screens can accept remote control.");
+      if (role === "host" && device.kind !== "mac") throw new HttpError(403, "Only a computer running Screens can let Screens Web run it.");
       const headers = new Headers(request.headers);
       headers.set("x-device-name", device.name);
       return workspace.fetch(new Request(request.url, { headers }));

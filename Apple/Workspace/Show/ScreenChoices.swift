@@ -40,8 +40,17 @@ final class ScreenChoices: ObservableObject {
     /// is left out on purpose: a secret typed on screen stays off the command layer, and set_cloudflare_api_token
     /// takes the token directly.
     struct CloudPage: Equatable {
-        static let prompts = ["new_workspace", "rename_workspace", "delete_workspace", "remove_device", "leave"]
+        static let prompts = ["new_workspace", "rename_workspace", "delete_workspace", "remove_device", "leave",
+                              "delete_cloud_media", "delete_unused_cloud_media"]
+        static let tabs = ["account", "workspaces"]
+        /// The tab the page shows: account (Cloudflare, cloud services, media storage, this computer, devices) or
+        /// workspaces (syncing, workspaces, screens on your computers, replaced changes).
+        var tab = "account"
         var tokenOpen = false
+        /// Media storage is expanded in the Cloudflare section.
+        var mediaOpen = false
+        /// Files in the cloud is expanded under Media storage.
+        var mediaFilesOpen = false
         var joinAddress = ""
         var joinCode = ""
         var expandedComputerIDs: [String] = []
@@ -52,7 +61,7 @@ final class ScreenChoices: ObservableObject {
         var promptName = ""
 
         var record: JSONRecord {
-            var record: JSONRecord = ["token_open": tokenOpen, "join_address": joinAddress, "join_code": joinCode,
+            var record: JSONRecord = ["tab": tab, "token_open": tokenOpen, "media_open": mediaOpen, "media_files_open": mediaFilesOpen, "join_address": joinAddress, "join_code": joinCode,
                                       "expanded_computer_ids": expandedComputerIDs, "prompt_name": promptName]
             record["prompt"] = prompt
             record["prompt_target"] = promptTarget
@@ -184,7 +193,7 @@ final class ScreenChoices: ObservableObject {
             CommandField("fields", "object", "Words typed into each page before pressing its button, by page."),
             CommandField("lists", "object", "Results a page is showing, such as library.praisecharts and library.media_problems."),
             CommandField("notices", "object", "The last result each page reported, by page."),
-            CommandField("cloud_page", "object", "Settings › Cloud: token_open (Use an API token instead is expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
+            CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_open and media_files_open (Media storage and its Files in the cloud are expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
             var result: JSONRecord = [
@@ -317,18 +326,24 @@ final class ScreenChoices: ObservableObject {
             newPlaylist = NewPlaylist()
             return snapshot()
         }
-        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: expand or collapse Use an API token instead, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove… or Leave Cloud Setup…) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
+        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead, Media storage or Files in the cloud, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave Cloud Setup…, or Delete… and Delete Unused… for files in the cloud) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
                                  inputs: CommandField.structure([
+                                    CommandField("tab", "string", "The tab to show: account or workspaces.", required: false, choices: CloudPage.tabs),
                                     CommandField("token_open", "boolean", "Expand Use an API token instead.", required: false),
+                                    CommandField("media_open", "boolean", "Expand Media storage in the Cloudflare section.", required: false),
+                                    CommandField("media_files_open", "boolean", "Expand Files in the cloud under Media storage.", required: false),
                                     CommandField("join_address", "string", "The address or join link typed under Join with a code.", required: false),
                                     CommandField("join_code", "string", "The code typed under Join with a code.", required: false),
                                     CommandField("expanded_computer_ids", "array", "Computers expanded under Screens on your computers, from list_screens.", required: false, items: ["type": "string"]),
                                     CommandField("prompt", "string", "The prompt to open, or none to close it.", required: false, choices: CloudPage.prompts + ["none"]),
-                                    CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, or the device_id for remove_device.", required: false),
+                                    CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, the device_id for remove_device, or workspace_id/media_id from list_cloud_media for delete_cloud_media.", required: false),
                                     CommandField("prompt_name", "string", "The name typed into the New workspace or Rename workspace prompt.", required: false)
                                  ]), outputSchema: state) { [self] args in
             var page = cloudPage
+            if let tab = args["tab"] as? String { page.tab = tab }
             if let open = args["token_open"] as? Bool { page.tokenOpen = open }
+            if let open = args["media_open"] as? Bool { page.mediaOpen = open }
+            if let open = args["media_files_open"] as? Bool { page.mediaFilesOpen = open }
             if let address = args["join_address"] as? String { page.joinAddress = address }
             if let code = args["join_code"] as? String { page.joinCode = code }
             if let ids = args["expanded_computer_ids"] as? [String] {
@@ -352,10 +367,15 @@ final class ScreenChoices: ObservableObject {
                         guard target != cloud.settings.deviceID else { throw StudioError("This computer can't remove itself. Use Leave Cloud Setup instead.") }
                     case "new_workspace":
                         if args["prompt_name"] == nil { page.promptName = "" }
+                    case "delete_cloud_media":
+                        let parts = (target ?? "").split(separator: "/").map(String.init)
+                        guard parts.count == 2, CloudMedia.shared.files.contains(where: { $0.workspaceID == parts[0] && $0.mediaID == parts[1] }) else {
+                            throw StudioError("Give prompt_target as workspace_id/media_id from list_cloud_media.")
+                        }
                     default: break
                     }
                     page.prompt = prompt
-                    page.promptTarget = prompt == "new_workspace" || prompt == "leave" ? nil : target
+                    page.promptTarget = ["new_workspace", "leave", "delete_unused_cloud_media"].contains(prompt) ? nil : target
                 }
             }
             if let name = args["prompt_name"] as? String { page.promptName = name }
@@ -367,7 +387,7 @@ final class ScreenChoices: ObservableObject {
                                         CommandField("answer", "string", "Confirm the prompt's action or cancel it.", choices: ["confirm", "cancel"]),
                                         CommandField("start_from", "string", "For New workspace: copy what's open now, or start empty.", required: false, choices: ["this_library", "empty"]),
                                         CommandField("prompt", "string", "The prompt being answered. Defaults to the open one.", required: false, choices: CloudPage.prompts),
-                                        CommandField("prompt_target", "string", "Its workspace_id or device_id. Defaults to the open prompt's.", required: false),
+                                        CommandField("prompt_target", "string", "Its workspace_id, device_id, or workspace_id/media_id for delete_cloud_media. Defaults to the open prompt's.", required: false),
                                         CommandField("prompt_name", "string", "The name for New workspace or Rename. Defaults to the one typed.", required: false)
                                       ]), outputSchema: state) { [self, weak store] args in
             let page = cloudPage
@@ -386,6 +406,12 @@ final class ScreenChoices: ObservableObject {
                 _ = try await store.performAsync("delete_workspace", ["workspace_id": target])
             case "remove_device":
                 _ = try await store.performAsync("remove_cloud_device", ["device_id": target])
+            case "delete_cloud_media":
+                let parts = target.split(separator: "/").map(String.init)
+                guard parts.count == 2 else { throw StudioError("Give prompt_target as workspace_id/media_id from list_cloud_media.") }
+                _ = try await store.performAsync("delete_cloud_media", ["workspace_id": parts[0], "media_id": parts[1]])
+            case "delete_unused_cloud_media":
+                _ = try await store.performAsync("delete_unused_cloud_media", [:])
             default:
                 _ = try await store.performAsync("leave_cloud", [:])
             }

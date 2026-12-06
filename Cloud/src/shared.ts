@@ -3,7 +3,7 @@
 /// The version of the cloud services this source builds. Screens compares it with the running copy to offer
 /// Update cloud services. Raise it whenever the Worker changes, and keep it equal to CloudServices.bundledVersion
 /// in the Mac app.
-export const CLOUD_VERSION = 1;
+export const CLOUD_VERSION = 2;
 
 /// The newest Durable Object migration. Raise it, and add a step in the Mac app's upload, when a class is added.
 export const MIGRATION_TAG = "v1";
@@ -13,6 +13,9 @@ export interface Env {
   WORKSPACE: DurableObjectNamespace<import("./workspace").Workspace>;
   /// Written by the Mac app during setup. Only a computer signed in to Cloudflare can know or replace it.
   SETUP_KEY: string;
+  /// The church's R2 bucket for photos and videos. Bound only after the church turns on R2 in Cloudflare, which
+  /// asks for a card even though the first 10 GB are free.
+  MEDIA?: R2Bucket;
 }
 
 /// A computer or browser that has joined this church's cloud setup.

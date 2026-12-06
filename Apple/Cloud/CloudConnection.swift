@@ -164,6 +164,7 @@ final class ScreensCloud: ObservableObject {
         self.store = store
         WorkspaceSync.shared.start(store: store)
         KnownScreens.shared.start(store: store)
+        CloudMedia.shared.start(store: store)
         guard isJoined else { return }
         if settings.workspaceID != nil, settings.libraryFile != StudioStore.defaultStorageURL.path {
             settings.workspaceID = nil
@@ -171,6 +172,7 @@ final class ScreensCloud: ObservableObject {
         }
         Task {
             try? await refreshWorkspaces()
+            try? await CloudMedia.shared.refresh()
             if let id = settings.workspaceID { WorkspaceSync.shared.open(workspaceID: id) }
         }
     }
@@ -364,6 +366,7 @@ final class ScreensCloud: ObservableObject {
         record["granted_scopes"] = settings.grantedScopes
         record["problem"] = problem
         record["problem_title"] = problemTitle
+        record["media"] = CloudMedia.shared.statusRecord
         if let joinCode, joinCode.expires > Date() {
             record["join_code"] = joinCode.code
             record["join_link"] = joinCode.link

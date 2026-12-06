@@ -56,11 +56,13 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 | (top) | The Screens row, which opens About |
 | 1 | General, Appearance |
 | 2 | Displays, Audio, Network, Devices |
-| 3 | Media, Import, Integrations, Cloud, Sync |
+| 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
 | 4 | AI, Show Mode, Library & Backups |
 
 Rules:
 - Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
+- Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (Media storage sits in the Cloudflare section and appears after setup), never at the bottom of the page.
+- Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
 
@@ -225,7 +227,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 | `.deskField()` | The look of any custom field. |
 | `DeskSearchField` | Search in a panel or bin. |
 | `SwatchPicker` | A row of color choices. |
-| `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs. |
+| `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs and the tabs at the top of a Settings page (Settings › Cloud). The chosen tab is a gray capsule on a gray track, never the accent color; inside the Settings window it takes system colors and a larger size. |
 | `Toggle` | On and off. Inside `SettingRow`, toggles show as switches. |
 | `Picker` and `Menu` | Choices. Menus picture their choices (section 3.6). |
 
