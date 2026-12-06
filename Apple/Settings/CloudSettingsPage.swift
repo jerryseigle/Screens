@@ -9,22 +9,36 @@ struct CloudSettingsPage: View {
     @ObservedObject private var cloud = ScreensCloud.shared
     @ObservedObject private var sync = WorkspaceSync.shared
     @ObservedObject private var displays = KnownScreens.shared
+    @ObservedObject private var choices = ScreenChoices.shared
+    /// The API token stays in the view: a secret typed on screen is kept off the command layer.
     @State private var apiToken = ""
-    @State private var joinAddress = ""
-    @State private var joinCode = ""
     @State private var computerName = ""
     @State private var accounts: [(id: String, name: String)] = []
-    @State private var naming: Naming?
-    @State private var newName = ""
-    @State private var startEmpty = false
-    @State private var deleting: CloudWorkspace?
-    @State private var removing: CloudDevice?
-    @State private var leaving = false
 
-    private enum Naming: Identifiable {
-        case newWorkspace, workspace(CloudWorkspace)
-        var id: String { if case .workspace(let workspace) = self { return workspace.id }; return "new" }
+    private var page: ScreenChoices.CloudPage { choices.cloudPage }
+
+    /// Changes what the page shows (expanded groups, typed fields, the open prompt) through set_cloud_page.
+    private func setPage(_ args: JSONRecord) { run("set_cloud_page", args) }
+
+    /// A binding for whether one prompt is open. Closing it any way other than its buttons cancels it.
+    private func promptBinding(_ names: String...) -> Binding<Bool> {
+        Binding(get: { page.prompt.map(names.contains) ?? false }, set: { if !$0 { setPage(["prompt": "none"]) } })
     }
+
+    /// Answers the open prompt. The prompt closes as its button is pressed, so its details go with the answer.
+    private func answerPrompt(_ answer: String, _ extra: JSONRecord = [:]) {
+        var args: JSONRecord = ["answer": answer, "prompt_name": page.promptName]
+        args["prompt"] = page.prompt
+        args["prompt_target"] = page.promptTarget
+        let title = Self.promptFailureTitle[page.prompt ?? ""] ?? "Something didn't work"
+        setPage(["prompt": "none"])
+        cloud.dismissProblem()
+        store.dispatch("finish_cloud_prompt", args.merging(extra) { $1 }) { cloud.report($0.localizedDescription, title: title) }
+    }
+
+    private static let promptFailureTitle = ["new_workspace": "Couldn't make the workspace", "rename_workspace": "Couldn't rename the workspace",
+                                             "delete_workspace": "Couldn't delete the workspace", "remove_device": "Couldn't remove the device",
+                                             "leave": "Couldn't leave the cloud setup"]
 
     /// Runs a command and shows any problem in an alert named for what was being done.
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
@@ -82,25 +96,27 @@ struct CloudSettingsPage: View {
             await loadAccounts()
             if cloud.isSignedInToCloudflare && !cloud.isJoined { run("check_cloud_setup", [:]) }
         }
-        .alert(naming.map { if case .newWorkspace = $0 { return "New workspace" }; return "Rename workspace" } ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("Name", text: $newName)
-            if case .newWorkspace = naming {
-                Button("Copy what's open now") { perform("create_workspace", ["name": newName, "start_from": "this_library"]) }
-                Button("Start empty") { perform("create_workspace", ["name": newName, "start_from": "empty"]) }
-            } else if case .workspace(let workspace) = naming {
-                Button("Rename") { perform("rename_workspace", ["workspace_id": workspace.id, "name": newName]) }
+        .alert(page.prompt == "new_workspace" ? "New workspace" : "Rename workspace", isPresented: promptBinding("new_workspace", "rename_workspace")) {
+            TextField("Name", text: Binding(get: { page.promptName }, set: { setPage(["prompt_name": $0]) }))
+            if page.prompt == "new_workspace" {
+                Button("Copy what's open now") { answerPrompt("confirm", ["start_from": "this_library"]) }
+                Button("Start empty") { answerPrompt("confirm", ["start_from": "empty"]) }
+            } else {
+                Button("Rename") { answerPrompt("confirm") }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            if case .newWorkspace = naming { Text("Every computer and browser in your church's setup can open it.") }
+            if page.prompt == "new_workspace" { Text("Every computer and browser in your church's setup can open it.") }
         }
-        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete Workspace", role: .destructive) { if let deleting { perform("delete_workspace", ["workspace_id": deleting.id]) } }
+        .confirmationDialog("Delete \(cloud.workspaces.first { $0.id == page.promptTarget }?.name ?? "")?", isPresented: promptBinding("delete_workspace")) {
+            Button("Delete Workspace", role: .destructive) { answerPrompt("confirm") }
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
             Text("Everything in it is removed for every computer and browser. This cannot be undone. Each computer keeps its own copy of what it had open.")
         }
-        .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
-            Button("Remove Device", role: .destructive) { if let removing { perform("remove_cloud_device", ["device_id": removing.id]) } }
+        .confirmationDialog("Remove \(cloud.devices.first { $0.id == page.promptTarget }?.name ?? "")?", isPresented: promptBinding("remove_device")) {
+            Button("Remove Device", role: .destructive) { answerPrompt("confirm") }
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
             Text("It stops syncing at once and needs a new code to join again.")
         }
@@ -109,8 +125,9 @@ struct CloudSettingsPage: View {
         } message: {
             Text(cloud.problem ?? "")
         }
-        .confirmationDialog("Leave your church's cloud setup?", isPresented: $leaving) {
-            Button("Leave", role: .destructive) { perform("leave_cloud") }
+        .confirmationDialog("Leave your church's cloud setup?", isPresented: promptBinding("leave")) {
+            Button("Leave", role: .destructive) { answerPrompt("confirm") }
+            Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
             Text("This computer stops syncing and goes back to its own library. The workspaces stay in the cloud for everyone else, and this computer needs a new code to join again.")
         }
@@ -160,7 +177,7 @@ struct CloudSettingsPage: View {
                          ? "Sign in, approve Screens, then press Set up. Screens does the rest."
                          : "Cloudflare sign-in is not set up in this copy of Screens yet. Use an API token below.")
                 }
-                DisclosureGroup("Use an API token instead") {
+                DisclosureGroup("Use an API token instead", isExpanded: Binding(get: { page.tokenOpen }, set: { setPage(["token_open": $0]) })) {
                     Text("In Cloudflare, create a token from the Edit Cloudflare Workers template, then paste it here. It is kept in the Keychain.")
                         .font(.callout).foregroundStyle(.secondary)
                     Link("Create a token in Cloudflare", destination: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!)
@@ -183,8 +200,8 @@ struct CloudSettingsPage: View {
             if let address = cloud.settings.address, cloud.isJoined {
                 LabeledContent {
                     HStack {
-                        Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(address, forType: .string) }
-                        Button("Open in Browser") { if let url = URL(string: address) { NSWorkspace.shared.open(url) } }
+                        Button("Copy") { perform("copy_cloud_address") }
+                        Button("Open in Browser") { perform("open_cloud_in_browser") }
                     }
                 } label: {
                     Text("Running")
@@ -239,10 +256,10 @@ struct CloudSettingsPage: View {
         Section {
             Text("Already set up on another computer? There, choose Invite a device, then enter the address and code here.")
                 .font(.callout).foregroundStyle(.secondary)
-            TextField("Address or join link", text: $joinAddress)
-            TextField("Code", text: $joinCode)
-            Button("Join") { perform("join_cloud", ["address": joinAddress, "code": joinCode]) }
-                .disabled(joinAddress.isEmpty)
+            TextField("Address or join link", text: Binding(get: { page.joinAddress }, set: { setPage(["join_address": $0]) }))
+            TextField("Code", text: Binding(get: { page.joinCode }, set: { setPage(["join_code": $0]) }))
+            Button("Join") { perform("join_cloud", ["address": page.joinAddress, "code": page.joinCode]) }
+                .disabled(page.joinAddress.isEmpty)
         } header: { Text("Join with a code") }
     }
 
@@ -273,7 +290,7 @@ struct CloudSettingsPage: View {
             }
             HStack {
                 Spacer()
-                Button("Leave Cloud Setup…", role: .destructive) { leaving = true }
+                Button("Leave Cloud Setup…", role: .destructive) { setPage(["prompt": "leave"]) }
             }
         } header: { Text("This computer") }
     }
@@ -307,11 +324,11 @@ struct CloudSettingsPage: View {
                     perform("open_workspace", ["workspace_id": workspace.id])
                 }
                 .contextMenu {
-                    Button("Rename…") { newName = workspace.name; naming = .workspace(workspace) }
-                    Button("Delete…", role: .destructive) { deleting = workspace }
+                    Button("Rename…") { setPage(["prompt": "rename_workspace", "prompt_target": workspace.id]) }
+                    Button("Delete…", role: .destructive) { setPage(["prompt": "delete_workspace", "prompt_target": workspace.id]) }
                 }
             }
-            Button("New Workspace…") { newName = ""; naming = .newWorkspace }
+            Button("New Workspace…") { setPage(["prompt": "new_workspace"]) }
         } header: {
             Text("Workspaces")
         } footer: {
@@ -348,7 +365,7 @@ struct CloudSettingsPage: View {
             ForEach(cloud.devices) { device in
                 LabeledContent {
                     if device.id == cloud.settings.deviceID { Text("This computer").foregroundStyle(.secondary) }
-                    else { Button("Remove…") { removing = device } }
+                    else { Button("Remove…") { setPage(["prompt": "remove_device", "prompt_target": device.id]) } }
                 } label: {
                     Text(device.name)
                     Text([device.kind == "browser" ? "Browser" : "Computer", device.owner ? "Signed in to Cloudflare" : nil].compactMap { $0 }.joined(separator: " · "))
@@ -375,7 +392,10 @@ struct CloudSettingsPage: View {
                 Text("Screens appear here after Screens opens on each computer.").foregroundStyle(.secondary)
             }
             ForEach(displays.computers) { computer in
-                DisclosureGroup {
+                DisclosureGroup(isExpanded: Binding(get: { page.expandedComputerIDs.contains(computer.id) }, set: { open in
+                    let others = page.expandedComputerIDs.filter { $0 != computer.id }
+                    setPage(["expanded_computer_ids": open ? others + [computer.id] : others])
+                })) {
                     ForEach(computer.displays) { display in
                         ScreenRow(display: display, outputs: store.outputs.filter { $0.assignedScreen == display.id }.map(\.name), perform: perform)
                     }

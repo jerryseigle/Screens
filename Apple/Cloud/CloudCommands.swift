@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 /// Commands for the church's cloud setup: Cloudflare sign-in, the cloud services, workspaces and their sync,
 /// devices, remote control and the church's displays. Settings › Cloud and the workspace switcher run these same
@@ -77,11 +80,29 @@ enum CloudCommands {
                                         CommandField("code", "string", "The code, such as ABC-123."), CommandField("expires_at", "string", "When it stops working."),
                                         CommandField("join_link", "string", "A link that opens the browser version with the code filled in."), CommandField("address", "string", "The cloud address to enter on another computer.")
                                       ])) { _ in try await cloud.makeJoinCode() }
-        store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the church's cloud setup with the address and code from Invite a device. A join link can be given as the address alone.",
+        store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the church's cloud setup with the address and code from Invite a device, as Join does. A join link can be given as the address alone. Joining empties the Join fields in Settings › Cloud.",
                                       inputs: CommandField.structure([CommandField("address", "string", "The cloud address or join link."),
                                                                       CommandField("code", "string", "The join code.", required: false)])) { args in
             try await cloud.join(address: args["address"] as? String ?? "", code: args["code"] as? String ?? "")
+            ScreenChoices.shared.clearCloudJoin()
             return status()
+        }
+        store.registerNativeTool(name: "copy_cloud_address", description: "Copy the cloud services' address to this Mac's clipboard, as Copy beside Running does. get_cloud_status reports it as address.",
+                                 inputs: none, outputSchema: CommandField.structure([CommandField("address", "string", "The address copied.")])) { _ in
+            guard let address = cloud.settings.address else { throw StudioError("Set up the cloud services first.") }
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(address, forType: .string)
+            #endif
+            return ["address": address]
+        }
+        store.registerNativeTool(name: "open_cloud_in_browser", description: "Open the browser version of Screens at the cloud services' address in this Mac's web browser, as Open in Browser does.",
+                                 inputs: none, outputSchema: CommandField.structure([CommandField("address", "string", "The address opened.")])) { _ in
+            guard let address = cloud.settings.address, let url = URL(string: address) else { throw StudioError("Set up the cloud services first.") }
+            #if os(macOS)
+            NSWorkspace.shared.open(url)
+            #endif
+            return ["address": address]
         }
         store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the church's cloud setup. The library stays on this computer as it is.",
                                       inputs: none, outputSchema: ack) { _ in

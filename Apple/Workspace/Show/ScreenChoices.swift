@@ -36,7 +36,32 @@ final class ScreenChoices: ObservableObject {
         var record: JSONRecord { ["list": list, "command": command, "values": values.mapValues(\.raw), "custom_text": customText] }
     }
 
+    /// Settings › Cloud: what is expanded, what is typed before Join, and which prompt is open. The API token field
+    /// is left out on purpose: a secret typed on screen stays off the command layer, and set_cloudflare_api_token
+    /// takes the token directly.
+    struct CloudPage: Equatable {
+        static let prompts = ["new_workspace", "rename_workspace", "delete_workspace", "remove_device", "leave"]
+        var tokenOpen = false
+        var joinAddress = ""
+        var joinCode = ""
+        var expandedComputerIDs: [String] = []
+        /// The prompt open over the page, from `prompts`, and the workspace or device it is about.
+        var prompt: String?
+        var promptTarget: String?
+        /// The name typed into the New workspace or Rename workspace prompt.
+        var promptName = ""
+
+        var record: JSONRecord {
+            var record: JSONRecord = ["token_open": tokenOpen, "join_address": joinAddress, "join_code": joinCode,
+                                      "expanded_computer_ids": expandedComputerIDs, "prompt_name": promptName]
+            record["prompt"] = prompt
+            record["prompt_target"] = promptTarget
+            return record
+        }
+    }
+
     @Published private(set) var songTools = SongTools()
+    @Published private(set) var cloudPage = CloudPage()
     @Published private(set) var composer: StepDraft?
     @Published private(set) var selectedMessageID: String?
     @Published private(set) var selectedPlaylistID: String?
@@ -64,6 +89,8 @@ final class ScreenChoices: ObservableObject {
     ]
 
     func field(_ page: String, _ name: String) -> String { fields[page]?[name] ?? "" }
+    /// Empties the Join with a code fields once joining succeeds.
+    func clearCloudJoin() { cloudPage.joinAddress = ""; cloudPage.joinCode = "" }
     func notice(_ page: String) -> String { notices[page] ?? "" }
     func list(_ key: String) -> [JSONRecord] { lists[key] ?? [] }
 
@@ -156,7 +183,8 @@ final class ScreenChoices: ObservableObject {
             CommandField("learning_mapping", "string", "The mapping waiting for a controller button: a mapping ID, or new.", required: false),
             CommandField("fields", "object", "Words typed into each page before pressing its button, by page."),
             CommandField("lists", "object", "Results a page is showing, such as library.praisecharts and library.media_problems."),
-            CommandField("notices", "object", "The last result each page reported, by page.")
+            CommandField("notices", "object", "The last result each page reported, by page."),
+            CommandField("cloud_page", "object", "Settings › Cloud: token_open (Use an API token instead is expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
             var result: JSONRecord = [
@@ -169,9 +197,10 @@ final class ScreenChoices: ObservableObject {
             result["selected_playlist_id"] = shownPlaylistID(in: store)
             result["new_playlist"] = newPlaylist.record
             result["learning_mapping"] = learningMapping
+            result["cloud_page"] = cloudPage.record
             return result
         }
-        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages that are not saved: the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, and each page's last result.",
+        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud that are not saved: the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
         store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name for a new arrangement.",
@@ -286,6 +315,80 @@ final class ScreenChoices: ObservableObject {
                 selectedPlaylistID = made["playlist_id"] as? String
             }
             newPlaylist = NewPlaylist()
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: expand or collapse Use an API token instead, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove… or Leave Cloud Setup…) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
+                                 inputs: CommandField.structure([
+                                    CommandField("token_open", "boolean", "Expand Use an API token instead.", required: false),
+                                    CommandField("join_address", "string", "The address or join link typed under Join with a code.", required: false),
+                                    CommandField("join_code", "string", "The code typed under Join with a code.", required: false),
+                                    CommandField("expanded_computer_ids", "array", "Computers expanded under Screens on your computers, from list_screens.", required: false, items: ["type": "string"]),
+                                    CommandField("prompt", "string", "The prompt to open, or none to close it.", required: false, choices: CloudPage.prompts + ["none"]),
+                                    CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, or the device_id for remove_device.", required: false),
+                                    CommandField("prompt_name", "string", "The name typed into the New workspace or Rename workspace prompt.", required: false)
+                                 ]), outputSchema: state) { [self] args in
+            var page = cloudPage
+            if let open = args["token_open"] as? Bool { page.tokenOpen = open }
+            if let address = args["join_address"] as? String { page.joinAddress = address }
+            if let code = args["join_code"] as? String { page.joinCode = code }
+            if let ids = args["expanded_computer_ids"] as? [String] {
+                let known = Set(KnownScreens.shared.computers.map(\.id))
+                guard ids.allSatisfy(known.contains) else { throw StudioError("Choose computers from list_screens.") }
+                page.expandedComputerIDs = ids
+            }
+            if let prompt = args["prompt"] as? String {
+                if prompt == "none" {
+                    page.prompt = nil
+                    page.promptTarget = nil
+                } else {
+                    let target = args["prompt_target"] as? String
+                    let cloud = ScreensCloud.shared
+                    switch prompt {
+                    case "rename_workspace", "delete_workspace":
+                        guard let workspace = cloud.workspaces.first(where: { $0.id == target }) else { throw StudioError("Choose a workspace from list_workspaces.") }
+                        if prompt == "rename_workspace" && args["prompt_name"] == nil { page.promptName = workspace.name }
+                    case "remove_device":
+                        guard cloud.devices.contains(where: { $0.id == target }) else { throw StudioError("Choose a device from list_cloud_devices.") }
+                        guard target != cloud.settings.deviceID else { throw StudioError("This computer can't remove itself. Use Leave Cloud Setup instead.") }
+                    case "new_workspace":
+                        if args["prompt_name"] == nil { page.promptName = "" }
+                    default: break
+                    }
+                    page.prompt = prompt
+                    page.promptTarget = prompt == "new_workspace" || prompt == "leave" ? nil : target
+                }
+            }
+            if let name = args["prompt_name"] as? String { page.promptName = name }
+            cloudPage = page
+            return snapshot()
+        }
+        store.registerNativeAsyncTool(name: "finish_cloud_prompt", description: "Answer the prompt open in Settings › Cloud, as its buttons do: confirm or cancel. A New workspace prompt confirms with start_from this_library (Copy what's open now) or empty (Start empty); a Rename prompt uses the name typed with set_cloud_page. The prompt, its target and name can also be given here, as the page's own buttons do once the prompt has closed.",
+                                      inputs: CommandField.structure([
+                                        CommandField("answer", "string", "Confirm the prompt's action or cancel it.", choices: ["confirm", "cancel"]),
+                                        CommandField("start_from", "string", "For New workspace: copy what's open now, or start empty.", required: false, choices: ["this_library", "empty"]),
+                                        CommandField("prompt", "string", "The prompt being answered. Defaults to the open one.", required: false, choices: CloudPage.prompts),
+                                        CommandField("prompt_target", "string", "Its workspace_id or device_id. Defaults to the open prompt's.", required: false),
+                                        CommandField("prompt_name", "string", "The name for New workspace or Rename. Defaults to the one typed.", required: false)
+                                      ]), outputSchema: state) { [self, weak store] args in
+            let page = cloudPage
+            guard let store, let prompt = args["prompt"] as? String ?? page.prompt else { throw StudioError("No prompt is open in Settings › Cloud.") }
+            let target = args["prompt_target"] as? String ?? page.promptTarget ?? ""
+            let name = args["prompt_name"] as? String ?? page.promptName
+            cloudPage.prompt = nil
+            cloudPage.promptTarget = nil
+            guard args["answer"] as? String == "confirm" else { return snapshot() }
+            switch prompt {
+            case "new_workspace":
+                _ = try await store.performAsync("create_workspace", ["name": name, "start_from": args["start_from"] as? String ?? "this_library"])
+            case "rename_workspace":
+                _ = try await store.performAsync("rename_workspace", ["workspace_id": target, "name": name])
+            case "delete_workspace":
+                _ = try await store.performAsync("delete_workspace", ["workspace_id": target])
+            case "remove_device":
+                _ = try await store.performAsync("remove_cloud_device", ["device_id": target])
+            default:
+                _ = try await store.performAsync("leave_cloud", [:])
+            }
             return snapshot()
         }
         store.registerNativeTool(name: "show_service_times", description: "Open or close the service times editor in the Timers tab. set_service_times changes the times.",
