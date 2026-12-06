@@ -3,7 +3,7 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// About ChurchBuilt Screens: a compact card that expands downward to show the license or the acknowledgments.
+/// About ChurchSimply Screens: a compact card that expands downward to show the license or the acknowledgments.
 /// The app menu item, the window's buttons and the about commands all change this one state.
 @MainActor
 final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
@@ -132,7 +132,7 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
             CommandField("y", "number", "Bottom edge in global Mac desktop points.")
         ]
         let state = CommandField.structure([
-            CommandField("visible", "boolean", "About ChurchBuilt Screens is open."),
+            CommandField("visible", "boolean", "About ChurchSimply Screens is open."),
             CommandField("frame", schema: CommandField.structure(coordinates + [
                 CommandField("width", "number", "Window width in points."), CommandField("height", "number", "Window height in points.")
             ]), required: false),
@@ -153,11 +153,11 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
             CommandField("notice", "string", "The notice under the credits."),
             CommandField("version_copied", "boolean", "The version was just copied and the window shows a checkmark beside it.")
         ])
-        store.registerNativeTool(name: "get_about_window", description: "Read About ChurchBuilt Screens: whether it is open, which document is expanded, and every line of its credits.",
+        store.registerNativeTool(name: "get_about_window", description: "Read About ChurchSimply Screens: whether it is open, which document is expanded, and every line of its credits.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [unowned self] _ in snapshot() }
         store.registerNativeTool(
             name: "show_about_window",
-            description: "Open or close About ChurchBuilt Screens, as its app menu item and close button do, and expand the License or Acknowledgments text below the credits or collapse it with none. Opening it does not bring Screens in front of another app.",
+            description: "Open or close About ChurchSimply Screens, as its app menu item and close button do, and expand the License or Acknowledgments text below the credits or collapse it with none. Opening it does not bring Screens in front of another app.",
             inputs: CommandField.structure([
                 CommandField("visible", "boolean", "Open (true, the default) or close (false) the window.", required: false),
                 CommandField("section", "string", "Expand this document, or none to collapse. Omit to keep the current one.", required: false, choices: sectionChoices)
@@ -187,12 +187,12 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
             window.setFrameOrigin(window.constrainFrameRect(requested, to: screen).origin)
             return snapshot()
         }
-        store.registerNativeTool(name: "copy_app_version", description: "Copy the app name, version and build to the clipboard, as clicking the version in About ChurchBuilt Screens does.",
+        store.registerNativeTool(name: "copy_app_version", description: "Copy the app name, version and build to the clipboard, as clicking the version in About ChurchSimply Screens does.",
                                  inputs: CommandField.structure([]),
                                  outputSchema: CommandField.structure([CommandField("text", "string", "The text placed on the clipboard.")])) { [unowned self] _ in
             ["text": copyVersion()]
         }
-        store.registerNativeTool(name: "get_app_acknowledgments", description: "Read the third-party notices shown under Acknowledgments in About ChurchBuilt Screens.",
+        store.registerNativeTool(name: "get_app_acknowledgments", description: "Read the third-party notices shown under Acknowledgments in About ChurchSimply Screens.",
                                  inputs: CommandField.structure([]),
                                  outputSchema: CommandField.structure([CommandField("text", "string", "The full notices text.")]), readOnly: true) { _ in
             ["text": try AboutSection.acknowledgments.text()]

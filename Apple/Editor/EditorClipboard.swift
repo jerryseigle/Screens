@@ -9,7 +9,7 @@ import UIKit
 /// The system clipboard only receives a typed, portable Screens slide when an operator explicitly copies it.
 @MainActor
 enum EditorClipboard {
-    static let contentType = UTType(exportedAs: "church.createit.screens.slide-clip", conformingTo: .json)
+    static let contentType = UTType(exportedAs: "com.churchsimply.screens.slide-clip", conformingTo: .json)
 
     static func register(in store: StudioStore) {
         store.registerNativeTool(name: "copy_slide_to_clipboard",
@@ -20,7 +20,7 @@ enum EditorClipboard {
             let data = try encoded(slideID: args["slide_id"] as? String ?? "", store: store)
             #if os(macOS)
             let board = ProcessInfo.processInfo.arguments.contains("--screens-ui-test")
-                ? NSPasteboard(name: .init("church.createit.screens.editor-test")) : NSPasteboard.general
+                ? NSPasteboard(name: .init("com.churchsimply.screens.editor-test")) : NSPasteboard.general
             board.clearContents()
             guard board.setData(data, forType: .init(contentType.identifier)) else { throw StudioError("The slide could not be copied.") }
             #else
@@ -36,7 +36,7 @@ enum EditorClipboard {
             guard let store else { throw StudioError("Open Screens to paste a slide.") }
             #if os(macOS)
             let board = ProcessInfo.processInfo.arguments.contains("--screens-ui-test")
-                ? NSPasteboard(name: .init("church.createit.screens.editor-test")) : NSPasteboard.general
+                ? NSPasteboard(name: .init("com.churchsimply.screens.editor-test")) : NSPasteboard.general
             let data = board.data(forType: .init(contentType.identifier))
             #else
             let data = namedPasteboard().data(forPasteboardType: contentType.identifier)
@@ -65,7 +65,7 @@ enum EditorClipboard {
     #if os(iOS)
     private static func namedPasteboard() -> UIPasteboard {
         if ProcessInfo.processInfo.arguments.contains("--screens-ui-test"),
-           let test = UIPasteboard(name: .init("church.createit.screens.editor-test"), create: true) { return test }
+           let test = UIPasteboard(name: .init("com.churchsimply.screens.editor-test"), create: true) { return test }
         return .general
     }
     #endif

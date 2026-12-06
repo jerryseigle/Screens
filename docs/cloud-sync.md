@@ -24,19 +24,19 @@ Screens Cloud keeps a church's workspaces in step across its computers and brows
 - Edits that arrive from elsewhere reach the audience at the next cue. The Display panel marks a live slide that changed with an **Updated** pill.
 - **This Mac only** is the computer's own library. Opening a workspace first saves that library (and makes a backup), and returning to This Mac only, or leaving the cloud setup, brings it back.
 
-## Church displays
+## Screens on your computers
 
-Every Mac reports its connected displays by vendor, model and serial number. In **Settings › Displays**, an output's **Church display** menu lists every computer's displays, so an operator at home can assign the outputs for Sunday. When that Mac opens the workspace, each assigned output opens on the matching physical display. Displays can be renamed or forgotten in Settings › Cloud.
+Every Mac reports its connected displays by vendor, model and serial number. In **Settings › Displays**, an output's **Screen** menu lists every computer's displays, so an operator at home can assign the outputs for Sunday. When that Mac opens the workspace, each assigned output opens on the matching physical display. Displays can be renamed or forgotten in Settings › Cloud.
 
 ## The browser version
 
-The browser version prepares and runs: services, slide text, labels, stage notes, slide order, library items and church display assignments under **Prepare**, and Previous, Next, taking a slide and clearing layers under **Remote**. Remote control works only while a Mac with **Remote control** turned on has the workspace open. The browser cannot change the cloud setup, switch the Mac's library or workspace, run backups, leave Show mode or set keys ([`WorkspaceSync.remoteAllowed`](../Apple/Cloud/WorkspaceSync.swift)).
+The browser version prepares and runs: services, slide text, labels, stage notes, slide order, library items and screen assignments under **Prepare**, and Previous, Next, taking a slide and clearing layers under **Remote**. Remote control works only while a Mac with **Remote control** turned on has the workspace open. The browser cannot change the cloud setup, switch the Mac's library or workspace, run backups, leave Show mode or set keys ([`WorkspaceSync.remoteAllowed`](../Apple/Cloud/WorkspaceSync.swift)).
 
 Browsers do not offer operating-system controls, so the browser version uses Screens' own glass styling, matching the Mac app's Desk colors, on every system.
 
 ## Commands
 
-Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, Cloudflare sign-in and account, `set_up_cloud_services`, `update_cloud_services`, joining and devices, workspaces (`list_`, `create_`, `open_`, `rename_`, `delete_workspace`), `sync_now`, `set_sync_paused`, replaced changes, church displays and computers, and `set_output_church_display` for an output's assignment.
+Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, Cloudflare sign-in and account, `set_up_cloud_services`, `update_cloud_services`, joining and devices, workspaces (`list_`, `create_`, `open_`, `rename_`, `delete_workspace`), `sync_now`, `set_sync_paused`, replaced changes, screens and computers, and `set_output_screen` for an output's assignment.
 
 ## Code
 
@@ -45,8 +45,8 @@ Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommand
 | `Cloud/src` | The Cloudflare Worker: the Directory Durable Object (devices, join codes, workspaces, computers, displays) and one Workspace Durable Object per workspace (records, replaced changes, the live WebSocket) |
 | `Cloud/web` | The browser version |
 | `Apple/Resources/Cloud/screens-cloud.js` | The built Worker, checked in so the Mac app builds and uploads it without Node |
-| `Apple/Cloud` | The Mac side: connection, Cloudflare setup, sync engine, records, church displays, commands |
-| `Apple/Settings/CloudSettingsPage.swift`, `Apple/Workspace/CloudControls.swift` | The Settings page, the workspace switcher, the church display picker and File › Open Workspace |
+| `Apple/Cloud` | The Mac side: connection, Cloudflare setup, sync engine, records, screens, commands |
+| `Apple/Settings/CloudSettingsPage.swift`, `Apple/Workspace/CloudControls.swift` | The Settings page, the workspace switcher, the screen picker and File › Open Workspace |
 
 To change the Worker or browser version:
 
@@ -56,8 +56,14 @@ cd Cloud && npm install && npm run build
 
 `npm run check` type-checks, and `npm run dev` runs the service locally at `http://localhost:8787` (with `Cloud/.dev.vars` holding `SETUP_KEY=…`). When the Worker changes in a way existing setups need, raise `CLOUD_VERSION` in `Cloud/src/shared.ts` and `CloudServices.bundledVersion` together, and add a migration to both when a Durable Object class changes. `bash Scripts/check-cloud-records.sh` checks that workspace records round-trip.
 
+## Cloudflare sign-in and churchsimply.com
+
+**Sign in to Cloudflare** uses an OAuth client in the ScreenApp Cloudflare account, with no client secret (PKCE), redirect address `https://churchsimply.com/cloudflare/authorized/`, client address `https://churchsimply.com`, and the app icon as its logo. Cloudflare only redirects to web addresses, so that page (in [Site](../Site/public/cloudflare/authorized/index.html)) passes the answer straight to `com.churchsimply.screens://cloudflare/authorized`, which the sign-in window in Screens catches. Its ID goes in the `SCREENS_CLOUDFLARE_CLIENT_ID` build setting, which fills the `ScreensCloudflareClientID` Info.plist key. Its scopes are `workers-scripts.admin account-settings.read` (Workers Admin and Account Settings Read), set in `CloudflareSetup.scopes` and overridable with a `ScreensCloudflareScopes` key in `Config/macOS.plist`; the client in the dashboard must list the same scopes, both required. Cloudflare's scope names follow its API token permission names, and `GET /client/v4/oauth/scopes` lists them. Don't use Workers Editor (`workers-scripts.edit`): Cloudflare refuses to create a new Worker with it ("No access to the specified resource", status 403), so Set Up fails at installing the cloud services. The dashboard no longer offers Workers Scripts Write to OAuth clients. The client may not ask for `offline_access`, so the sign-in lasts until Cloudflare expires it; Screens then asks the operator to sign in again, which matters only for Set Up and Update.
+
+The client is public (made public with Jerry's approval in December 2026), so any church can sign in with its own Cloudflare account. Set Up then installs the cloud services in that church's account, never in ScreenApp. Cloudflare verified churchsimply.com through a TXT record, which must stay in the domain's DNS. The domain is in a different Cloudflare account, and only that record is needed, so the domain didn't have to move. A public client can't be made private again.
+
+The site at churchsimply.com (home page, privacy policy and terms) is in [Site](../Site/). Deploy it with `npx wrangler deploy` from that folder, signed in to the account that holds the domain.
+
 ## Still open
 
-- **Sign in to Cloudflare** needs an OAuth client. Register one in Cloudflare with redirect address `church.createit.screens://cloudflare/authorized` and set `SCREENS_CLOUDFLARE_CLIENT_ID` when building (it fills the `ScreensCloudflareClientID` Info.plist key; `ScreensCloudflareRedirectURI` and `ScreensCloudflareScopes` can override the defaults). Until then the button stays disabled and churches use an API token. A public client will likely need a verified domain, privacy policy and logo.
-- The first setup on a real Cloudflare account has been tested only against a local Worker (`wrangler dev`).
 - Media syncing, Windows and Chromebook apps, and remote control from iPhone and Android are future work.

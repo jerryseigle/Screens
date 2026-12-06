@@ -24,8 +24,8 @@ enum OperatorWindowCommands {
             CommandField("window_id", "string", "The Screens operator window."),
             CommandField("title", "string", "The name shown in the Mac operator title bar."),
             CommandField("app_name", "string", "The macOS application name used in the app menu and About window."),
-            CommandField("about_description", "string", "The description in About ChurchBuilt Screens. get_about_window reads each line separately.", required: false),
-            CommandField("about_credits", "string", "The full credits and attribution notice in About ChurchBuilt Screens.", required: false),
+            CommandField("about_description", "string", "The description in About ChurchSimply Screens. get_about_window reads each line separately.", required: false),
+            CommandField("about_credits", "string", "The full credits and attribution notice in About ChurchSimply Screens.", required: false),
             CommandField("mode", schema: mode.schema),
             CommandField("zoomed", schema: zoomed.schema),
             CommandField("can_zoom", "boolean", "The operator window currently supports native Zoom."),
@@ -39,11 +39,11 @@ enum OperatorWindowCommands {
                                  inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
             try snapshot(operatorWindow())
         }
-        store.registerNativeTool(name: "get_app_license", description: "Read the complete license agreement included with this copy of ChurchBuilt Screens.",
+        store.registerNativeTool(name: "get_app_license", description: "Read the complete license agreement included with this copy of ChurchSimply Screens.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("text", "string", "The full license text.")]), readOnly: true) { _ in
             ["text": try AboutSection.license.text()]
         }
-        store.registerNativeTool(name: "open_app_license", description: "Open the license agreement shown under License in About ChurchBuilt Screens in the Mac’s text viewer.",
+        store.registerNativeTool(name: "open_app_license", description: "Open the license agreement shown under License in About ChurchSimply Screens in the Mac’s text viewer.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("opened", "boolean", "The license file was opened.")])) { _ in
             guard try NSWorkspace.shared.open(AboutSection.license.url()) else { throw StudioError("The Mac could not open the license agreement.") }
             return ["opened": true]

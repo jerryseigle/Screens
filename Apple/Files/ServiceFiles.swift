@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let screensService = UTType(exportedAs: "church.createit.screens.service", conformingTo: .json)
+    static let screensService = UTType(exportedAs: "com.churchsimply.screens.service", conformingTo: .json)
 }
 
 struct ServiceFile: FileDocument {

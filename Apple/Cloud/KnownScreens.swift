@@ -6,7 +6,7 @@ import CoreGraphics
 #endif
 
 /// A display connected to a computer in the church's cloud setup, remembered even while that computer is off.
-struct ChurchDisplay: Identifiable, Equatable, Codable {
+struct KnownScreen: Identifiable, Equatable, Codable {
     /// Computer ID / display key.
     var id: String
     var key: String
@@ -18,42 +18,42 @@ struct ChurchDisplay: Identifiable, Equatable, Codable {
 }
 
 /// A computer in the church's cloud setup and the displays it has reported.
-struct ChurchComputer: Identifiable, Equatable, Codable {
+struct KnownComputer: Identifiable, Equatable, Codable {
     var id: String
     var name: String
-    var displays: [ChurchDisplay]
+    var displays: [KnownScreen]
 }
 
-/// Remembers the displays at church so outputs can be assigned to them from anywhere. Each computer reports the
+/// Remembers the screens on every computer in the setup, wherever it is, so outputs can be assigned to them from anywhere. Each computer reports the
 /// displays connected to it; the list belongs to the church's cloud setup and every workspace shares it. Which
 /// output goes on which display is part of each workspace. When this computer has an assigned display, Screens
 /// puts the output on it at launch and whenever the display connects.
 @MainActor
-final class ChurchDisplays: ObservableObject {
-    static let shared = ChurchDisplays()
+final class KnownScreens: ObservableObject {
+    static let shared = KnownScreens()
     private static let cacheKey = "screens.cloud.computers"
 
-    @Published private(set) var computers: [ChurchComputer] = []
+    @Published private(set) var computers: [KnownComputer] = []
     private weak var store: StudioStore?
     private var assignments: AnyCancellable?
     private var placed: [String: String] = [:]
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.cacheKey), let saved = try? JSONDecoder().decode([ChurchComputer].self, from: data) {
+        if let data = UserDefaults.standard.data(forKey: Self.cacheKey), let saved = try? JSONDecoder().decode([KnownComputer].self, from: data) {
             computers = saved
         }
     }
 
-    var displays: [ChurchDisplay] { computers.flatMap(\.displays) }
-    func display(_ id: String?) -> ChurchDisplay? { displays.first { $0.id == id } }
-    func computer(for displayID: String?) -> ChurchComputer? { computers.first { $0.displays.contains { $0.id == displayID } } }
+    var displays: [KnownScreen] { computers.flatMap(\.displays) }
+    func display(_ id: String?) -> KnownScreen? { displays.first { $0.id == id } }
+    func computer(for displayID: String?) -> KnownComputer? { computers.first { $0.displays.contains { $0.id == displayID } } }
 
     /// What the Display panel shows under an output assigned to a display on another computer, or nil.
     func elsewhereLabel(for output: StudioOutput) -> String? {
-        guard let id = output.churchDisplay else { return nil }
+        guard let id = output.assignedScreen else { return nil }
         let computerID = String(id.split(separator: "/").first ?? "")
         guard computerID != ScreensCloud.shared.settings.computerID else { return nil }
-        let name = display(id)?.name ?? "A church display"
+        let name = display(id)?.name ?? "A screen"
         let computer = computer(for: id)?.name ?? "another computer"
         return "\(name) on \(computer). Not connected here."
     }
@@ -61,7 +61,7 @@ final class ChurchDisplays: ObservableObject {
     func start(store: StudioStore) {
         self.store = store
         assignments = store.sessionChanges
-            .map { $0.outputs.map { "\($0.id)=\($0.churchDisplay ?? "")" } }
+            .map { $0.outputs.map { "\($0.id)=\($0.assignedScreen ?? "")" } }
             .removeDuplicates()
             .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.placeAssignedOutputs() }
@@ -114,13 +114,13 @@ final class ChurchDisplays: ObservableObject {
         let list = try await ScreensCloud.shared.call("GET", "/api/computers") as? [JSONRecord] ?? []
         computers = list.compactMap { entry in
             guard let id = entry["id"] as? String else { return nil }
-            let displays = (entry["displays"] as? [JSONRecord] ?? []).compactMap { display -> ChurchDisplay? in
+            let displays = (entry["displays"] as? [JSONRecord] ?? []).compactMap { display -> KnownScreen? in
                 guard let key = display["key"] as? String else { return nil }
-                return ChurchDisplay(id: "\(id)/\(key)", key: key, name: display["name"] as? String ?? key,
+                return KnownScreen(id: "\(id)/\(key)", key: key, name: display["name"] as? String ?? key,
                                      systemName: display["system_name"] as? String ?? "", width: (display["width"] as? NSNumber)?.intValue ?? 0,
                                      height: (display["height"] as? NSNumber)?.intValue ?? 0, connected: display["connected"] as? Bool ?? false)
             }
-            return ChurchComputer(id: id, name: entry["name"] as? String ?? "Computer", displays: displays)
+            return KnownComputer(id: id, name: entry["name"] as? String ?? "Computer", displays: displays)
         }
         if let data = try? JSONEncoder().encode(computers) { UserDefaults.standard.set(data, forKey: Self.cacheKey) }
     }
@@ -134,14 +134,14 @@ final class ChurchDisplays: ObservableObject {
     func rename(displayID: String, name: String) async throws {
         try StudioValidation.name(name, "Display name")
         let parts = displayID.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw StudioError("Use a church display ID from list_church_displays.") }
+        guard parts.count == 2 else { throw StudioError("Use a screen ID from list_screens.") }
         _ = try await ScreensCloud.shared.call("PATCH", "/api/computers/\(parts[0])/displays/\(parts[1])", body: ["name": name])
         try await refresh()
     }
 
     func forget(displayID: String) async throws {
         let parts = displayID.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw StudioError("Use a church display ID from list_church_displays.") }
+        guard parts.count == 2 else { throw StudioError("Use a screen ID from list_screens.") }
         _ = try await ScreensCloud.shared.call("DELETE", "/api/computers/\(parts[0])/displays/\(parts[1])")
         try await refresh()
     }
@@ -169,7 +169,7 @@ final class ChurchDisplays: ObservableObject {
         let local = Self.localDisplays()
         let operatorScreen = OperatorInterface.activeWindow?.screen ?? NSApp.mainWindow?.screen
         for output in store.outputs {
-            guard let assignment = output.churchDisplay, placed[output.id] != assignment else { continue }
+            guard let assignment = output.assignedScreen, placed[output.id] != assignment else { continue }
             let parts = assignment.split(separator: "/").map(String.init)
             guard parts.count == 2, parts[0] == computerID, let match = local.first(where: { $0.key == parts[1] }),
                   match.screen != operatorScreen, let destination = OutputRouter.screenID(match.screen) else { continue }
@@ -180,9 +180,9 @@ final class ChurchDisplays: ObservableObject {
         #endif
     }
 
-    func record(_ display: ChurchDisplay, computer: ChurchComputer) -> JSONRecord {
-        let outputs = store?.outputs.filter { $0.churchDisplay == display.id }.map(\.id) ?? []
-        return ["church_display_id": display.id, "name": display.name, "system_name": display.systemName, "width": display.width,
+    func record(_ display: KnownScreen, computer: KnownComputer) -> JSONRecord {
+        let outputs = store?.outputs.filter { $0.assignedScreen == display.id }.map(\.id) ?? []
+        return ["screen_id": display.id, "name": display.name, "system_name": display.systemName, "width": display.width,
                 "height": display.height, "connected": display.connected, "computer_id": computer.id, "computer_name": computer.name,
                 "this_computer": computer.id == ScreensCloud.shared.settings.computerID, "output_ids": outputs]
     }

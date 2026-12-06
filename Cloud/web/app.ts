@@ -1,5 +1,5 @@
 // The browser version of Screens: prepare a workspace (services, slides and display assignments) and run the
-// service remotely through the church computer. Edits are saved straight to the church's cloud services, so they
+// service remotely through a computer running Screens. Edits are saved straight to the church's cloud services, so they
 // work while every computer is off. Remote control goes through a Mac that has Remote control turned on.
 
 type Json = Record<string, any>;
@@ -158,12 +158,12 @@ function save(key: string, data: Json | null, immediately = false) {
   if (immediately) send(); else state.pending.set(key, window.setTimeout(send, 500));
 }
 
-/// Runs a Screens command on the church computer that accepts remote control.
+/// Runs a Screens command on the computer that accepts remote control.
 function remote(name: string, args: Json = {}): Promise<Json> {
   return new Promise((resolve) => {
     if (!state.socket || state.socket.readyState !== WebSocket.OPEN) { showToast("Not connected. Check the internet connection."); return resolve({ ok: false }); }
     const id = crypto.randomUUID();
-    state.results.set(id, (message) => { if (!message.ok) showToast(message.error ?? "The church computer could not do that."); resolve(message); });
+    state.results.set(id, (message) => { if (!message.ok) showToast(message.error ?? "The computer running Screens could not do that."); resolve(message); });
     state.socket.send(JSON.stringify({ type: "command", id, name, args }));
   });
 }
@@ -353,29 +353,29 @@ function renderInspector(): string {
         <button class="button small" data-action="slide-delete">Delete</button>
       </div>` : ""}
     <h3>Displays</h3>
-    <p class="detail">Choose which church display each output goes to. The church computer puts it there when Screens opens.</p>
+    <p class="detail">Choose which screen each output goes to. That computer puts it there when Screens opens.</p>
     ${outputs.map((output) => `
       <div class="card">
         <div class="card-head"><strong>${escape(output.name)}</strong></div>
-        <select class="field" data-change="output-display" data-value="${escape(output.id)}" aria-label="Church display for ${escape(output.name)}">
+        <select class="field" data-change="output-display" data-value="${escape(output.id)}" aria-label="Screen for ${escape(output.name)}">
           <option value="">Not assigned</option>
-          ${displays.map((display) => `<option value="${escape(display.id)}" ${output.churchDisplay === display.id ? "selected" : ""}>${escape(display.name)} · ${escape(display.computer)}</option>`).join("")}
+          ${displays.map((display) => `<option value="${escape(display.id)}" ${output.assignedScreen === display.id ? "selected" : ""}>${escape(display.name)} · ${escape(display.computer)}</option>`).join("")}
         </select>
       </div>`).join("") || `<p class="detail">Outputs appear after a Mac opens this workspace.</p>`}
-    <h3>Church displays</h3>
+    <h3>Screens on your computers</h3>
     ${state.computers.map((computer) => `
       <div class="card">
         <div class="card-head"><strong>${escape(computer.name)}</strong></div>
         ${computer.displays.map((display) => `
           <label class="row"><span>${escape(display.system_name)} · ${display.width}×${display.height} ${display.connected ? "" : "· not connected"}</span>
           <input class="field" data-change="display-name" data-computer="${escape(computer.id)}" data-value="${escape(display.key)}" value="${escape(display.name)}"></label>`).join("") || `<p class="detail">No displays reported yet.</p>`}
-      </div>`).join("") || `<p class="detail">Displays appear after Screens opens on a church computer.</p>`}`;
+      </div>`).join("") || `<p class="detail">Screens appear after Screens opens on each computer.</p>`}`;
 }
 
 function renderRemote(): string {
   const live = state.live?.state;
   if (!state.hosts.length) {
-    return `<h2>Remote</h2><p class="detail">No church computer is accepting remote control. On the computer running the service, open Settings › Cloud and turn on Remote control.</p>`;
+    return `<h2>Remote</h2><p class="detail">No computer is accepting remote control. On the computer running the service, open Settings › Cloud and turn on Remote control.</p>`;
   }
   return `
     <div class="transport glass">
@@ -515,7 +515,7 @@ app.addEventListener("change", async (event) => {
       const key = `output:${target.dataset.value}`;
       const output = structuredClone(state.records.get(key)?.data);
       if (!output) break;
-      if (target.value) output.churchDisplay = target.value; else delete output.churchDisplay;
+      if (target.value) output.assignedScreen = target.value; else delete output.assignedScreen;
       save(key, output, true);
       break;
     }

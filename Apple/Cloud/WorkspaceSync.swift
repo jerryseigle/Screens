@@ -101,7 +101,7 @@ final class WorkspaceSync: ObservableObject {
                         var restored = session.outputs.first { $0.id == output.id } ?? output
                         restored.name = output.name
                         restored.look = output.look
-                        restored.churchDisplay = output.churchDisplay
+                        restored.assignedScreen = output.assignedScreen
                         return restored
                     }
                 }

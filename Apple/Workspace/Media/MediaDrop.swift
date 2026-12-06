@@ -19,8 +19,8 @@ enum DeskDropTarget {
 }
 
 enum DeskDrag {
-    static let asset = UTType(exportedAs: "church.createit.screens.media-reference")
-    static let slide = UTType(exportedAs: "church.createit.screens.slide-reference")
+    static let asset = UTType(exportedAs: "com.churchsimply.screens.media-reference")
+    static let slide = UTType(exportedAs: "com.churchsimply.screens.slide-reference")
     static let accepted: [UTType] = [asset, slide, .fileURL, .jpeg, .png, .mpeg4Movie, .quickTimeMovie, .image]
 
     static func provider(type: UTType, value: String) -> NSItemProvider {

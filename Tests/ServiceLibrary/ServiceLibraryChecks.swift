@@ -117,7 +117,7 @@ struct ServiceLibraryChecks {
         let callback = URL(string:PlanningCenterAuthorization.callback + "?state=" + oauth.state + "&code=test")!
         try require(try oauth.code(from:callback) == "test", "Legitimate callback rejected.")
         for invalid in [PlanningCenterAuthorization.callback + "?state=other&code=test",
-                        "church.createit.screens://other/authorized?state=" + oauth.state + "&code=test",
+                        "com.churchsimply.screens://other/authorized?state=" + oauth.state + "&code=test",
                         callback.absoluteString + "&code=second"] {
             do {
                 _ = try oauth.code(from:URL(string:invalid)!)

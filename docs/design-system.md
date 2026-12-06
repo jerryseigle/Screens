@@ -262,7 +262,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 ### Empty, loading and errors
 - An empty list says in one sentence what goes there and how to start.
 - Work that takes time shows progress where it was started.
-- An error says what happened and how to fix it, in a plain sentence, next to the control that caused it.
+- An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in to Cloudflare", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
 
 ### Keyboard
 - Every repeated live action has a shortcut, listed in the Live menu.
@@ -334,7 +334,7 @@ Every action and every piece of state a person can change has a command, defined
 | `Apple/Broadcast` | Recording and streaming |
 | `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
 | `Apple/Assistant` | The chatbot connection and AI features |
-| `Apple/Cloud` | Screens Cloud on the Mac: joining, Cloudflare setup, workspace sync, church displays and their commands |
+| `Apple/Cloud` | Screens Cloud on the Mac: joining, Cloudflare setup, workspace sync, screens and their commands |
 | `Cloud/` | The Cloudflare Worker and the browser version, built into `Apple/Resources/Cloud/screens-cloud.js` |
 | `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |
 | `Tests/…` | Checks, by area. `Tests/Manual` holds helpers for testing by hand |

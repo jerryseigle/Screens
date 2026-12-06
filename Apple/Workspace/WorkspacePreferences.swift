@@ -3,7 +3,7 @@ import Foundation
 enum ScreensPreferences {
     static let current: UserDefaults = {
         guard ProcessInfo.processInfo.arguments.contains("--screens-ui-test") else { return .standard }
-        let suite = "church.createit.screens.ui-test"
+        let suite = "com.churchsimply.screens.ui-test"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults

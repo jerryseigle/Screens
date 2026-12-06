@@ -28,15 +28,15 @@ extension PresentationCommands {
             state.session.outputs[i].name = name
             return ["ok": true]
         },
-        CommandDefinition("set_output_church_display", "Choose the church display this output goes to, from list_church_displays. The computer that display is connected to puts the output on it when Screens opens or the display connects, even when the choice was made from home. Omit church_display_id to clear the choice.", [
-            outputID, CommandField("church_display_id", "string", "A church display ID from list_church_displays, written as computer ID / display key.", required: false)
+        CommandDefinition("set_output_screen", "Choose the screen this output goes to, from list_screens. The computer that display is connected to puts the output on it when Screens opens or the display connects, even when the choice was made from home. Omit screen_id to clear the choice.", [
+            outputID, CommandField("screen_id", "string", "A screen ID from list_screens, written as computer ID / display key.", required: false)
         ], result: ack) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
-            let display = args.string("church_display_id").trimmingCharacters(in: .whitespaces)
+            let display = args.string("screen_id").trimmingCharacters(in: .whitespaces)
             guard display.isEmpty || display.split(separator: "/").count == 2 else {
-                throw StudioError("Use a church display ID from list_church_displays.")
+                throw StudioError("Use a screen ID from list_screens.")
             }
-            state.session.outputs[i].churchDisplay = display.isEmpty ? nil : display
+            state.session.outputs[i].assignedScreen = display.isEmpty ? nil : display
             return ["ok": true]
         },
         CommandDefinition("remove_output", "Remove a configured output and its live feed. At least one output must remain.",

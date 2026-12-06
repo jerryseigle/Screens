@@ -126,7 +126,7 @@ struct DisplayPanel: View {
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let elsewhere = ChurchDisplays.shared.elsewhereLabel(for: output) {
+            if let elsewhere = KnownScreens.shared.elsewhereLabel(for: output) {
                 Label(elsewhere, systemImage: "display")
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

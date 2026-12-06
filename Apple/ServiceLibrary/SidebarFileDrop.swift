@@ -7,7 +7,7 @@ enum SidebarDropContent {
 }
 
 enum SidebarFiles {
-    static let itemType = UTType(exportedAs: "church.createit.screens.presentation")
+    static let itemType = UTType(exportedAs: "com.churchsimply.screens.presentation")
 
     static func read(_ url: URL) throws -> SidebarDropContent {
         guard url.isFileURL else { throw StudioError("Choose a file on this device.") }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Build with Apple/Core/*.swift and Apple/Application/AboutContent.swift. Checks that the license and
-/// notices shown in About ChurchBuilt Screens keep every word while rewrapping into readable paragraphs.
+/// notices shown in About ChurchSimply Screens keep every word while rewrapping into readable paragraphs.
 @main
 struct AboutContentChecks {
     static func check(_ condition: Bool, _ detail: String) {

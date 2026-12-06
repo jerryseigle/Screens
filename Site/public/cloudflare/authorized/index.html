@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Returning to Screens · ChurchSimply</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <img src="/logo.png" alt="">
+      <h1>Returning to Screens…</h1>
+      <p id="message">Cloudflare approved the sign-in. Screens finishes setting up in a moment.</p>
+      <p><a id="open" href="#">Open Screens</a></p>
+    </section>
+  </main>
+  <script>
+    // Cloudflare only redirects to web addresses. This page hands its answer (the code and state, or an error)
+    // straight to the Screens app, which finishes the sign-in on the Mac. Nothing is stored or sent anywhere else.
+    const target = "com.churchsimply.screens://cloudflare/authorized" + window.location.search;
+    document.getElementById("open").href = target;
+    if (new URLSearchParams(window.location.search).has("error")) {
+      document.getElementById("message").textContent = "The sign-in was not approved. Return to Screens to try again.";
+    }
+    window.location.replace(target);
+  </script>
+</body>
+</html>

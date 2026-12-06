@@ -27,6 +27,8 @@ struct CloudSettings: Codable, Equatable {
     var deployedVersion: Int?
     /// How this computer manages the services: "oauth" or "api_token". Nil when signed out of Cloudflare.
     var signIn: String?
+    /// The permissions Cloudflare granted at the last sign-in, as it names them, so a refused setup can be explained.
+    var grantedScopes: String?
     var computerID = UUID().uuidString
     var computerName = CloudSettings.defaultComputerName
     var deviceID: String?
@@ -49,6 +51,37 @@ struct CloudSettings: Codable, Equatable {
     }
 }
 
+/// The steps from signing in to a working cloud setup, in order. Settings › Cloud shows them as a checklist with the
+/// one running now, and get_cloud_status reports each one's state.
+enum CloudSetupStep: String, CaseIterable, Identifiable {
+    case signIn = "sign_in", account, address, services, publish, join
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .signIn: "Sign in to Cloudflare"
+        case .account: "Check your Cloudflare account"
+        case .address: "Get your cloud address"
+        case .services: "Install the cloud services"
+        case .publish: "Wait for Cloudflare to publish them"
+        case .join: "Connect this computer"
+        }
+    }
+
+    /// What Screens was trying to do, to finish the sentence "Screens couldn't …".
+    var action: String {
+        switch self {
+        case .signIn: "sign in to Cloudflare"
+        case .account: "check your Cloudflare account"
+        case .address: "get your cloud address"
+        case .services: "install the cloud services"
+        case .publish: "reach the cloud services after Cloudflare published them"
+        case .join: "connect this computer to the cloud services"
+        }
+    }
+}
+
 /// The church's cloud setup as this computer sees it: the Cloudflare sign-in, the cloud services, the open
 /// workspace and its sync, and the devices and workspaces in the setup. One object serves the Settings page,
 /// the workspace switcher and the commands.
@@ -64,8 +97,40 @@ final class ScreensCloud: ObservableObject {
     @Published private(set) var devices: [CloudDevice] = []
     /// What setup is doing now, such as "Uploading the cloud services…". Nil when idle.
     @Published var progress: String?
-    /// The most recent problem, in a plain sentence with what to do about it.
+    /// The setup step running now, and the one the last setup stopped at.
+    @Published var setupStep: CloudSetupStep?
+    @Published var setupFailedStep: CloudSetupStep?
+    /// Whether the chosen account already holds the cloud services, from check_cloud_setup. Nil until checked.
+    @Published var servicesInAccount: Bool?
+
+    /// Where each setup step stands: "done", "working", "failed" or "waiting".
+    func setupState(_ step: CloudSetupStep) -> String {
+        if isJoined { return "done" }
+        if step == .signIn { return isSignedInToCloudflare ? "done" : "waiting" }
+        let steps = CloudSetupStep.allCases
+        if let failed = setupFailedStep, setupStep == nil {
+            if step == failed { return "failed" }
+            return steps.firstIndex(of: step)! < steps.firstIndex(of: failed)! ? "done" : "waiting"
+        }
+        guard let current = setupStep else { return "waiting" }
+        if step == current { return "working" }
+        return steps.firstIndex(of: step)! < steps.firstIndex(of: current)! ? "done" : "waiting"
+    }
+    /// The most recent problem, in a plain sentence with what to do about it. Settings › Cloud shows it in an alert
+    /// titled with `problemTitle` until it is dismissed.
     @Published var problem: String?
+    @Published var problemTitle: String?
+
+    /// Reports a problem from an action someone started, for the alert in Settings › Cloud.
+    func report(_ problem: String, title: String) {
+        problemTitle = title
+        self.problem = problem
+    }
+
+    func dismissProblem() {
+        problem = nil
+        problemTitle = nil
+    }
     @Published var joinCode: (code: String, expires: Date, link: String)?
 
     private static let settingsKey = "screens.cloud.settings"
@@ -98,7 +163,7 @@ final class ScreensCloud: ObservableObject {
     func start(store: StudioStore) {
         self.store = store
         WorkspaceSync.shared.start(store: store)
-        ChurchDisplays.shared.start(store: store)
+        KnownScreens.shared.start(store: store)
         guard isJoined else { return }
         if settings.workspaceID != nil, settings.libraryFile != StudioStore.defaultStorageURL.path {
             settings.workspaceID = nil
@@ -173,7 +238,7 @@ final class ScreensCloud: ObservableObject {
         problem = nil
         Task {
             try? await refreshWorkspaces()
-            ChurchDisplays.shared.report()
+            KnownScreens.shared.report()
         }
     }
 
@@ -191,7 +256,7 @@ final class ScreensCloud: ObservableObject {
         settings.workspaceID = nil
         workspaces = []
         devices = []
-        ChurchDisplays.shared.forgetAll()
+        KnownScreens.shared.forgetAll()
     }
 
     // MARK: Workspaces
@@ -292,7 +357,13 @@ final class ScreensCloud: ObservableObject {
         record["sync_message"] = sync.message
         record["remote_hosts"] = sync.hosts
         record["progress"] = progress
+        record["setup_finished"] = isJoined
+        record["setup_steps"] = CloudSetupStep.allCases.map { ["step": $0.rawValue, "title": $0.title, "state": setupState($0)] }
+        record["setup_failed_step"] = setupFailedStep?.rawValue
+        record["services_in_account"] = servicesInAccount
+        record["granted_scopes"] = settings.grantedScopes
         record["problem"] = problem
+        record["problem_title"] = problemTitle
         if let joinCode, joinCode.expires > Date() {
             record["join_code"] = joinCode.code
             record["join_link"] = joinCode.link

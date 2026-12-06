@@ -93,7 +93,7 @@ Expected: the build ends with `** BUILD SUCCEEDED **`.
 **S-2. Open Screens.** Quit any running copy first, then open the new build:
 
 ```bash
-osascript -e 'tell application id "church.createit.screens" to quit'
+osascript -e 'tell application id "com.churchsimply.screens" to quit'
 open build/mac/Build/Products/Debug/Screens.app
 ```
 

@@ -95,7 +95,7 @@ struct PlanningCenterClient {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue(try await authorization(), forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Screens by Create It for Church (church.createit.screens)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Screens by Create It for Church (com.churchsimply.screens)", forHTTPHeaderField: "User-Agent")
         request.setValue("2018-11-01", forHTTPHeaderField: "X-PCO-API-Version")
         let (data, response) = try await session.data(for: request, delegate: redirects)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? JSONRecord else {
@@ -134,7 +134,7 @@ struct PlanningCenterClient {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue(try await authorization(), forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Screens by Create It for Church (church.createit.screens)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Screens by Create It for Church (com.churchsimply.screens)", forHTTPHeaderField: "User-Agent")
         request.setValue("2018-11-01", forHTTPHeaderField: "X-PCO-API-Version")
         let (data, response) = try await session.data(for: request, delegate: redirects)
         try Task.checkCancellation()

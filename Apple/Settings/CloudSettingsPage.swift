@@ -8,7 +8,7 @@ struct CloudSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var cloud = ScreensCloud.shared
     @ObservedObject private var sync = WorkspaceSync.shared
-    @ObservedObject private var displays = ChurchDisplays.shared
+    @ObservedObject private var displays = KnownScreens.shared
     @State private var apiToken = ""
     @State private var joinAddress = ""
     @State private var joinCode = ""
@@ -26,22 +26,34 @@ struct CloudSettingsPage: View {
         var id: String { if case .workspace(let workspace) = self { return workspace.id }; return "new" }
     }
 
-    /// Runs a command and shows any problem on this page, next to the controls that caused it.
+    /// Runs a command and shows any problem in an alert named for what was being done.
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
-        cloud.problem = nil
-        store.dispatch(name, args) { cloud.problem = $0.localizedDescription }
+        cloud.dismissProblem()
+        // Signing in goes straight on to Set Up, so a setup failure is titled as one whichever command started it.
+        store.dispatch(name, args) { error in
+            cloud.report(error.localizedDescription, title: error is CloudSetupError ? Self.failureTitle(for: "set_up_cloud_services") : Self.failureTitle(for: name))
+        }
+    }
+
+    private static func failureTitle(for command: String) -> String {
+        switch command {
+        case "sign_in_to_cloudflare", "set_cloudflare_api_token": "Couldn't sign in to Cloudflare"
+        case "set_up_cloud_services": "Couldn't set up the cloud services"
+        case "update_cloud_services": "Couldn't update the cloud services"
+        case "join_cloud": "Couldn't join"
+        case "leave_cloud": "Couldn't leave the cloud setup"
+        case "sync_now": "Couldn't sync"
+        default: "Something didn't work"
+        }
     }
 
     var body: some View {
         Form {
             Section {
-                Text("Keep your work the same on every computer, set up the church's displays from home, and use Screens in a browser. Everything runs in your church's own Cloudflare account on its free plan.")
+                Text("Keep your work the same on every computer, assign any computer's screens from anywhere, and use Screens in a browser. Everything runs in your church's own Cloudflare account on its free plan.")
                     .foregroundStyle(.secondary)
-                if let progress = cloud.progress {
+                if let progress = cloud.progress, cloud.setupStep == nil {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) }
-                }
-                if let problem = cloud.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             }
             cloudflareSection
@@ -56,15 +68,20 @@ struct CloudSettingsPage: View {
             }
         }
         .formStyle(.grouped)
+        .labeledContentStyle(SettingsRowStyle())
         .onAppear {
             computerName = cloud.settings.computerName
-            guard cloud.isJoined else { return }
-            perform("list_workspaces")
-            perform("list_church_displays")
-            if cloud.settings.owner { perform("list_cloud_devices") }
-            if cloud.settings.workspaceID != nil { perform("list_replaced_changes") }
+            loadJoinedLists()
         }
-        .task { await loadAccounts() }
+        // Setup and joining finish while the page is open, so its lists load then too.
+        .onChange(of: cloud.isJoined) { _, joined in
+            computerName = cloud.settings.computerName
+            if joined { loadJoinedLists() }
+        }
+        .task {
+            await loadAccounts()
+            if cloud.isSignedInToCloudflare && !cloud.isJoined { run("check_cloud_setup", [:]) }
+        }
         .alert(naming.map { if case .newWorkspace = $0 { return "New workspace" }; return "Rename workspace" } ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $newName)
             if case .newWorkspace = naming {
@@ -87,11 +104,25 @@ struct CloudSettingsPage: View {
         } message: {
             Text("It stops syncing at once and needs a new code to join again.")
         }
+        .alert(cloud.problemTitle ?? "Something didn't work", isPresented: Binding(get: { cloud.problem != nil }, set: { if !$0 { run("dismiss_cloud_problem", [:]) } })) {
+            Button("OK") { run("dismiss_cloud_problem", [:]) }
+        } message: {
+            Text(cloud.problem ?? "")
+        }
         .confirmationDialog("Leave your church's cloud setup?", isPresented: $leaving) {
             Button("Leave", role: .destructive) { perform("leave_cloud") }
         } message: {
             Text("This computer stops syncing and goes back to its own library. The workspaces stay in the cloud for everyone else, and this computer needs a new code to join again.")
         }
+    }
+
+    /// Reads the workspaces, screens, devices and replaced changes the page lists once this computer is joined.
+    private func loadJoinedLists() {
+        guard cloud.isJoined else { return }
+        perform("list_workspaces")
+        perform("list_screens")
+        if cloud.settings.owner { perform("list_cloud_devices") }
+        if cloud.settings.workspaceID != nil { perform("list_replaced_changes") }
     }
 
     private func loadAccounts() async {
@@ -122,7 +153,6 @@ struct CloudSettingsPage: View {
             } else {
                 LabeledContent {
                     Button("Sign In to Cloudflare…") { perform("sign_in_to_cloudflare") }
-                        .buttonStyle(.borderedProminent)
                         .disabled(!CloudflareSetup.oauthAvailable)
                 } label: {
                     Text("Get started")
@@ -162,7 +192,7 @@ struct CloudSettingsPage: View {
                 }
                 LabeledContent {
                     if cloud.updateAvailable {
-                        Button("Update Cloud Services") { perform("update_cloud_services") }.buttonStyle(.borderedProminent)
+                        Button("Update Cloud Services") { perform("update_cloud_services") }
                     } else {
                         Text("Up to date").foregroundStyle(.secondary)
                     }
@@ -172,15 +202,37 @@ struct CloudSettingsPage: View {
                 }
             } else {
                 LabeledContent {
-                    Button("Set Up") { perform("set_up_cloud_services") }
-                        .buttonStyle(.borderedProminent)
+                    Button(cloud.setupFailedStep == nil ? "Set Up" : "Try Again") { perform("set_up_cloud_services") }
                         .disabled(cloud.settings.accountID == nil || cloud.progress != nil)
                 } label: {
-                    Text("Cloud services")
-                    Text("Creates them in your account, or picks up the ones already there. Nothing is made twice.")
+                    setupHeadline
+                    Text(setupDetail)
+                }
+                ForEach(CloudSetupStep.allCases) { step in
+                    SetupStepRow(step: step, state: cloud.setupState(step), detail: cloud.setupStep == step ? cloud.progress : nil)
                 }
             }
         } header: { Text("Cloud services") }
+    }
+
+    /// Whether setup is running, stopped or not started, with a mark so an unfinished setup stands out.
+    @ViewBuilder private var setupHeadline: some View {
+        if cloud.setupStep != nil {
+            Text("Setting up…")
+        } else if cloud.setupFailedStep != nil {
+            Label("Setup didn't finish", systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+        } else {
+            // Orange, not red: red is kept for what is live.
+            Label { Text("Not set up yet") } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
+        }
+    }
+
+    private var setupDetail: String {
+        if cloud.setupStep != nil { return "Keep Screens open. Each step is checked off as it finishes." }
+        if let failed = cloud.setupFailedStep { return "It stopped at “\(failed.title)”. Try again after fixing the problem. Nothing is made twice." }
+        if cloud.settings.accountID == nil { return "Choose an account above, then press Set Up." }
+        if cloud.servicesInAccount == true { return "This account already has cloud services. Press Set Up to connect this computer to them." }
+        return "You're signed in, but the cloud services aren't installed yet. Press Set Up to finish."
     }
 
     @ViewBuilder private var joinSection: some View {
@@ -315,31 +367,31 @@ struct CloudSettingsPage: View {
         return image
     }
 
-    // MARK: Church displays
+    // MARK: Screens on your computers
 
     @ViewBuilder private var displaysSection: some View {
         Section {
             if displays.computers.isEmpty {
-                Text("Displays appear here after Screens opens on each church computer.").foregroundStyle(.secondary)
+                Text("Screens appear here after Screens opens on each computer.").foregroundStyle(.secondary)
             }
             ForEach(displays.computers) { computer in
                 DisclosureGroup {
                     ForEach(computer.displays) { display in
-                        ChurchDisplayRow(display: display, outputs: store.outputs.filter { $0.churchDisplay == display.id }.map(\.name), perform: perform)
+                        ScreenRow(display: display, outputs: store.outputs.filter { $0.assignedScreen == display.id }.map(\.name), perform: perform)
                     }
                 } label: {
                     Text(computer.name + (computer.id == cloud.settings.computerID ? " (this computer)" : ""))
                 }
                 .contextMenu {
                     if computer.id != cloud.settings.computerID {
-                        Button("Remove from List", role: .destructive) { perform("remove_church_computer", ["computer_id": computer.id]) }
+                        Button("Remove from List", role: .destructive) { perform("remove_cloud_computer", ["computer_id": computer.id]) }
                     }
                 }
             }
         } header: {
-            Text("Church displays")
+            Text("Screens on your computers")
         } footer: {
-            Text("Assign an output to a church display in Settings › Displays. The computer it belongs to puts the output there when Screens opens.")
+            Text("Assign an output to a screen in Settings › Displays. The computer it belongs to puts the output there when Screens opens.")
         }
     }
 
@@ -370,9 +422,9 @@ struct CloudSettingsPage: View {
     }
 }
 
-/// One remembered church display, with its name, size and connection, and the outputs assigned to it.
-private struct ChurchDisplayRow: View {
-    let display: ChurchDisplay
+/// One remembered screen, with its name, size and connection, and the outputs assigned to it.
+private struct ScreenRow: View {
+    let display: KnownScreen
     let outputs: [String]
     let perform: (String, JSONRecord) -> Void
     @State private var name = ""
@@ -381,8 +433,8 @@ private struct ChurchDisplayRow: View {
         LabeledContent {
             HStack {
                 TextField("Name", text: $name).labelsHidden().frame(maxWidth: 180)
-                    .onSubmit { perform("rename_church_display", ["church_display_id": display.id, "name": name]) }
-                Button("Forget") { perform("forget_church_display", ["church_display_id": display.id]) }
+                    .onSubmit { perform("rename_screen", ["screen_id": display.id, "name": name]) }
+                Button("Forget") { perform("forget_screen", ["screen_id": display.id]) }
             }
         } label: {
             Text(display.name)
@@ -390,5 +442,56 @@ private struct ChurchDisplayRow: View {
                   outputs.isEmpty ? nil : "Shows " + outputs.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · "))
         }
         .onAppear { name = display.name }
+    }
+}
+
+/// A System Settings row: the name, with its help underneath in secondary text, on the left and the control
+/// centered against both on the right. Grouped forms otherwise line the control up with the name's first line.
+struct SettingsRowStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if #available(macOS 15, *) {
+                    // The first line is the name; any lines after it are help, in smaller secondary text.
+                    Group(subviews: configuration.label) { lines in
+                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                            if index == 0 { line } else { line.font(.callout).foregroundStyle(.secondary) }
+                        }
+                    }
+                } else {
+                    configuration.label
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            configuration.content
+        }
+    }
+}
+
+/// One step of the setup checklist in Settings › Cloud: checked when done, spinning while it runs, marked when it
+/// stopped, and dimmed while it waits.
+struct SetupStepRow: View {
+    let step: CloudSetupStep
+    let state: String
+    let detail: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                switch state {
+                case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                case "working": ProgressView().controlSize(.small)
+                case "failed": Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                default: Image(systemName: "circle").foregroundStyle(.tertiary)
+                }
+            }
+            .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title).foregroundStyle(state == "waiting" ? .secondary : .primary)
+                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(state == "done" ? "Done" : state == "working" ? "In progress" : state == "failed" ? "Stopped" : "Not started")
     }
 }

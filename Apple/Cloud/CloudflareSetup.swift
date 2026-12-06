@@ -39,11 +39,21 @@ final class CloudflareSetup: NSObject {
     static let expiryKey = "cloudflare.access_expiry"
     static let apiTokenKey = "cloudflare.api_token"
 
-    /// The Screens app registered with Cloudflare for sign-in. Set in Config/macOS.plist.
+    /// The ChurchSimply Screens OAuth client in the ScreenApp Cloudflare account. Its ID comes from the
+    /// SCREENS_CLOUDFLARE_CLIENT_ID build setting; the redirect and scopes can be overridden in Config/macOS.plist.
     static var clientID: String { Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareClientID") as? String ?? "" }
-    static var redirectURI: String { Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareRedirectURI") as? String ?? "church.createit.screens://cloudflare/authorized" }
+    /// Cloudflare only accepts web redirect addresses, so it returns to a page on churchsimply.com that hands the
+    /// code straight back to the app through its own URL scheme, which ASWebAuthenticationSession catches.
+    static var redirectURI: String { Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareRedirectURI") as? String ?? "https://churchsimply.com/cloudflare/authorized/" }
+    static let callbackScheme = "com.churchsimply.screens"
+    /// Scope IDs as Cloudflare names them: Workers Admin (create and update the service with its Durable Objects,
+    /// secret and address) and Account Settings Read (list the accounts to choose from). Workers Editor
+    /// (workers-scripts.edit) is not enough: Cloudflare refuses to create a new Worker with it, and the dashboard no
+    /// longer offers Workers Scripts Write to OAuth clients. The client in the ScreenApp account lists the same two.
+    /// Cloudflare does not let this client ask for offline_access, so a sign-in lasts until its token expires; Set Up
+    /// and Update ask to sign in again after that.
     static var scopes: String {
-        Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareScopes") as? String ?? "account:read user:read workers:write workers_scripts:write offline_access"
+        Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareScopes") as? String ?? "workers-scripts.admin account-settings.read"
     }
     static var oauthAvailable: Bool { !clientID.isEmpty }
 
@@ -67,7 +77,7 @@ final class CloudflareSetup: NSObject {
             .init(name: "state", value: stateValue), .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
         ]
-        let scheme = URL(string: Self.redirectURI)?.scheme
+        let scheme = Self.callbackScheme
         let callback: URL = try await withCheckedThrowingContinuation { continuation in
             let session = ASWebAuthenticationSession(url: components.url!, callbackURLScheme: scheme) { url, error in
                 if let url { continuation.resume(returning: url) }
@@ -76,9 +86,13 @@ final class CloudflareSetup: NSObject {
             session.presentationContextProvider = self
             session.start()
         }
-        let query = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard query.first(where: { $0.name == "state" })?.value == stateValue, let code = query.first(where: { $0.name == "code" })?.value else {
-            throw StudioError(query.first(where: { $0.name == "error_description" })?.value ?? "Cloudflare did not approve the sign-in. Try again.")
+        // Cloudflare form-encodes its answer, so a space arrives as "+", which URLComponents leaves alone.
+        let fixed = URL(string: callback.absoluteString.replacingOccurrences(of: "+", with: "%20")) ?? callback
+        let query = URLComponents(url: fixed, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        if let error = value("error") { throw StudioError(Self.explain(error: error, description: value("error_description"))) }
+        guard value("state") == stateValue, let code = value("code") else {
+            throw StudioError("Cloudflare did not finish the sign-in. Try again.")
         }
         try await exchange(["grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirectURI,
                             "client_id": Self.clientID, "code_verifier": verifier])
@@ -106,7 +120,9 @@ final class CloudflareSetup: NSObject {
     /// in again with the same account picks up the same setup.
     func signOut() {
         for key in [Self.accessKey, Self.refreshKey, Self.expiryKey, Self.apiTokenKey] { Keychain.set(key, nil) }
-        cloud.update { $0.signIn = nil }
+        cloud.update { $0.signIn = nil; $0.grantedScopes = nil }
+        cloud.setupFailedStep = nil
+        cloud.servicesInAccount = nil
     }
 
     private func exchange(_ form: [String: String]) async throws {
@@ -117,12 +133,28 @@ final class CloudflareSetup: NSObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         let body = (try? JSONSerialization.jsonObject(with: data)) as? JSONRecord ?? [:]
         guard (response as? HTTPURLResponse)?.statusCode == 200, let access = body["access_token"] as? String else {
-            throw StudioError(body["error_description"] as? String ?? "Cloudflare did not finish the sign-in. Try again.")
+            throw StudioError(Self.explain(error: body["error"] as? String ?? "", description: body["error_description"] as? String))
         }
         Keychain.set(Self.accessKey, access)
         if let refresh = body["refresh_token"] as? String { Keychain.set(Self.refreshKey, refresh) }
+        if let granted = body["scope"] as? String { cloud.update { $0.grantedScopes = granted } }
         let lifetime = (body["expires_in"] as? NSNumber)?.doubleValue ?? 3600
         Keychain.set(Self.expiryKey, String(Date().addingTimeInterval(lifetime - 60).timeIntervalSince1970))
+    }
+
+    /// Turns Cloudflare's OAuth error codes into a plain sentence that says what to do.
+    static func explain(error: String, description: String?) -> String {
+        switch error {
+        case "access_denied": return "The sign-in was not approved in Cloudflare. Choose Sign In to Cloudflare to try again."
+        case "invalid_scope": return "Cloudflare would not give Screens the permissions it needs. Update Screens, then sign in again."
+        case "invalid_client", "unauthorized_client":
+            return "Cloudflare does not recognize this copy of Screens. Use an API token instead, or update Screens."
+        case "invalid_grant": return "The Cloudflare sign-in ended. Choose Sign In to Cloudflare to sign in again."
+        case "temporarily_unavailable", "server_error": return "Cloudflare is not answering right now. Try again in a few minutes."
+        default:
+            let detail = description?.trimmingCharacters(in: .whitespaces) ?? ""
+            return "Cloudflare did not finish the sign-in" + (detail.isEmpty ? ". Try again." : ": \(detail)")
+        }
     }
 
     private func accessToken() async throws -> String {
@@ -186,54 +218,82 @@ final class CloudflareSetup: NSObject {
 
     // MARK: Setting up the cloud services
 
+    /// Runs Set Up straight after signing in, when one account is chosen and this computer is not set up yet, so
+    /// a church never has to find a second button. With several accounts it waits for the operator to choose.
+    func setUpIfReady() async throws {
+        guard cloud.settings.accountID != nil, !cloud.isJoined else { return }
+        try await setUp()
+    }
+
+    /// Checks whether the chosen account already holds the cloud services, for the status in Settings › Cloud.
+    func checkSetup() async {
+        guard cloud.isSignedInToCloudflare, !cloud.isJoined, let account = cloud.settings.accountID else { return }
+        cloud.servicesInAccount = try? await scriptExists(account)
+    }
+
     /// Creates the cloud services in the chosen account, or picks up the ones already there, then joins this computer
-    /// as an owner. Safe to run again: it never makes a second copy.
+    /// as an owner. Safe to run again: it never makes a second copy. Each step is recorded as it starts, so the
+    /// checklist shows progress and a failure names the step it stopped at.
     func setUp() async throws {
         guard let account = cloud.settings.accountID else {
             throw StudioError("Choose which Cloudflare account to use. This sign-in can see more than one.")
         }
-        cloud.progress = "Checking your Cloudflare account…"
-        defer { cloud.progress = nil }
-        let subdomain = try await workersSubdomain(account)
-        let address = "https://\(CloudServices.scriptName).\(subdomain).workers.dev"
-        let exists = try await scriptExists(account)
-        let setupKey = Self.randomString()
-        if exists {
-            cloud.progress = "Picking up the cloud services already in this account…"
-            let running = try? await runningVersion(address)
-            if (running?.version ?? 0) < CloudServices.bundledVersion {
-                try await upload(account, newScript: false, fromTag: running?.tag ?? CloudServices.migrations.last?.tag, setupKey: nil)
-            }
-            try await cf("PUT", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/secrets",
-                         json: ["name": "SETUP_KEY", "text": setupKey, "type": "secret_text"])
-        } else {
-            cloud.progress = "Creating the cloud services…"
-            try await upload(account, newScript: true, fromTag: nil, setupKey: setupKey)
+        var step = CloudSetupStep.account
+        func begin(_ next: CloudSetupStep, _ text: String) {
+            step = next
+            cloud.setupStep = next
+            cloud.progress = text
         }
-        cloud.progress = "Turning on the cloud address…"
-        try await cf("POST", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/subdomain", json: ["enabled": true, "previews_enabled": false])
-        cloud.progress = "Waiting for Cloudflare to finish publishing. This can take a minute the first time…"
-        let version = try await waitUntilReachable(address)
-        cloud.progress = "Joining this computer…"
-        var request = URLRequest(url: URL(string: address + "/api/owners")!, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(setupKey, forHTTPHeaderField: "x-setup-key")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["name": cloud.settings.computerName])
-        var lastError: Error?
-        // A new secret can take a few seconds to reach every Cloudflare location.
-        for _ in 0..<10 {
-            do {
-                let result = try await ScreensCloud.send(request) as? JSONRecord ?? [:]
-                try cloud.finishJoining(address: address, result: result, owner: true)
-                cloud.update { $0.deployedVersion = version }
-                return
-            } catch {
-                lastError = error
-                try await Task.sleep(nanoseconds: 3_000_000_000)
+        cloud.setupFailedStep = nil
+        defer { cloud.progress = nil; cloud.setupStep = nil }
+        do {
+            begin(.account, "Checking your Cloudflare account…")
+            let exists = try await scriptExists(account)
+            cloud.servicesInAccount = exists
+            begin(.address, "Getting your cloud address…")
+            let subdomain = try await workersSubdomain(account)
+            let address = "https://\(CloudServices.scriptName).\(subdomain).workers.dev"
+            let setupKey = Self.randomString()
+            if exists {
+                begin(.services, "Picking up the cloud services already in this account…")
+                let running = try? await runningVersion(address)
+                if (running?.version ?? 0) < CloudServices.bundledVersion {
+                    try await upload(account, newScript: false, fromTag: running?.tag ?? CloudServices.migrations.last?.tag, setupKey: nil)
+                }
+                try await cf("PUT", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/secrets",
+                             json: ["name": "SETUP_KEY", "text": setupKey, "type": "secret_text"])
+            } else {
+                begin(.services, "Installing the cloud services…")
+                try await upload(account, newScript: true, fromTag: nil, setupKey: setupKey)
             }
+            cloud.progress = "Turning on the cloud address…"
+            try await cf("POST", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/subdomain", json: ["enabled": true, "previews_enabled": false])
+            begin(.publish, "This can take a minute the first time.")
+            let version = try await waitUntilReachable(address)
+            begin(.join, "Connecting this computer…")
+            var request = URLRequest(url: URL(string: address + "/api/owners")!, timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.setValue(setupKey, forHTTPHeaderField: "x-setup-key")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["name": cloud.settings.computerName])
+            var lastError: Error?
+            // A new secret can take a few seconds to reach every Cloudflare location.
+            for _ in 0..<10 {
+                do {
+                    let result = try await ScreensCloud.send(request) as? JSONRecord ?? [:]
+                    try cloud.finishJoining(address: address, result: result, owner: true)
+                    cloud.update { $0.deployedVersion = version }
+                    return
+                } catch {
+                    lastError = error
+                    try await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+            }
+            throw lastError ?? StudioError("The cloud services did not accept this computer. Try Set up again.")
+        } catch {
+            cloud.setupFailedStep = step
+            throw CloudSetupError(step: step, underlying: error)
         }
-        throw lastError ?? StudioError("The cloud services did not accept this computer. Try Set up again.")
     }
 
     /// Uploads the cloud services this version of Screens carries, keeping every workspace, device and setting.
@@ -334,13 +394,34 @@ extension CloudflareSetup: ASWebAuthenticationPresentationContextProviding {
     }
 }
 
+/// A setup that stopped, with the step it stopped at, so the alert can say exactly what Screens was doing and what
+/// Cloudflare answered.
+struct CloudSetupError: LocalizedError {
+    var step: CloudSetupStep
+    var underlying: Error
+    var errorDescription: String? {
+        if let refused = underlying as? CloudflareError, refused.refused {
+            return "Cloudflare would not let Screens \(step.action)\(refused.quoted). Sign out, sign in again and approve every permission Screens asks for, or use an API token made with the Edit Cloudflare Workers template."
+        }
+        return "Screens couldn't \(step.action). \(underlying.localizedDescription)"
+    }
+}
+
 /// An error Cloudflare's API answered with, with its codes so setup can tell "not found" from a real problem.
 struct CloudflareError: LocalizedError {
     var codes: [Int]
     var message: String
     var status: Int
+    /// Cloudflare refused the request because the sign-in lacks a permission.
+    var refused: Bool { status == 403 || codes.contains(10000) }
+    /// Cloudflare's own words and error code, as " (Cloudflare said: “…”, error 10000)", or nothing.
+    var quoted: String {
+        let code = codes.first.map { "error \($0)" } ?? (status > 0 ? "status \(status)" : "")
+        let parts = [message.isEmpty ? nil : "Cloudflare said: “\(message)”", code.isEmpty ? nil : code].compactMap { $0 }
+        return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
+    }
     var errorDescription: String? {
-        if status == 403 || codes.contains(10000) { return "Cloudflare did not allow this. Sign in again and allow Screens to edit Workers, or use a token made with the Edit Cloudflare Workers template." }
+        if refused { return "Cloudflare did not allow this\(quoted). Sign in again and allow Screens to edit Workers, or use a token made with the Edit Cloudflare Workers template." }
         return message.isEmpty ? "Cloudflare answered with an error (\(status)). Try again in a moment." : "Cloudflare said: \(message)"
     }
 }

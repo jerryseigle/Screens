@@ -9,27 +9,34 @@ enum CloudCommands {
         let cloud = ScreensCloud.shared
         let setup = CloudflareSetup.shared
         let sync = WorkspaceSync.shared
-        let displays = ChurchDisplays.shared
+        let displays = KnownScreens.shared
         let ack = CommandField.structure([CommandField("ok", "boolean", "The change was made.")])
         let none = CommandField.structure([])
         let workspaceID = CommandField("workspace_id", "string", "A workspace ID from list_workspaces.")
-        let displayID = CommandField("church_display_id", "string", "A church display ID from list_church_displays.")
-        let computerID = CommandField("computer_id", "string", "A computer ID from list_church_displays.")
+        let displayID = CommandField("screen_id", "string", "A screen ID from list_screens.")
+        let computerID = CommandField("computer_id", "string", "A computer ID from list_screens.")
         func status() -> JSONRecord { cloud.statusRecord }
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control and any problem.",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the setup checklist (setup_steps, each done, working, failed or waiting, and setup_finished), the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control and any problem.",
                                  inputs: none, readOnly: true) { _ in status() }
+        store.registerNativeTool(name: "dismiss_cloud_problem", description: "Close the alert Settings › Cloud shows when a cloud action fails, as its OK button does. get_cloud_status reports the alert as problem_title and problem.",
+                                 inputs: none, outputSchema: ack) { _ in
+            cloud.dismissProblem()
+            return ["ok": true]
+        }
 
         // MARK: Cloudflare and the cloud services
 
-        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. Afterwards set_up_cloud_services creates or picks up the cloud services.",
+        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. When the sign-in has one account and this computer is not set up yet, it goes straight on to set_up_cloud_services; with several accounts, choose one with set_cloudflare_account, then run set_up_cloud_services.",
                                       inputs: none) { _ in
             try await setup.signInWithOAuth()
+            try await setup.setUpIfReady()
             return status()
         }
-        store.registerNativeAsyncTool(name: "set_cloudflare_api_token", description: "Sign in to Cloudflare with an API token made from the Edit Cloudflare Workers template, instead of the sign-in page. The token is stored in the Keychain and never returned.",
+        store.registerNativeAsyncTool(name: "set_cloudflare_api_token", description: "Sign in to Cloudflare with an API token made from the Edit Cloudflare Workers template, instead of the sign-in page. The token is stored in the Keychain and never returned. Like sign_in_to_cloudflare, it goes straight on to set up the cloud services when there is one account.",
                                       inputs: CommandField.structure([CommandField("token", "string", "The Cloudflare API token.")])) { args in
             try await setup.signIn(apiToken: args["token"] as? String ?? "")
+            try await setup.setUpIfReady()
             return status()
         }
         store.registerNativeTool(name: "sign_out_of_cloudflare", description: "Forget the Cloudflare sign-in on this computer. The cloud services keep running and this computer keeps syncing; signing in again with the same account picks up the same setup.",
@@ -47,9 +54,14 @@ enum CloudCommands {
             try await setup.chooseAccount(args["account_id"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "set_up_cloud_services", description: "Create the cloud services in the chosen Cloudflare account, or pick up the ones already there, then join this computer as an owner. Safe to run again; it never makes a second copy.",
+        store.registerNativeAsyncTool(name: "set_up_cloud_services", description: "Create the cloud services in the chosen Cloudflare account, or pick up the ones already there, then join this computer as an owner, as Set Up and Try Again do. Safe to run again; it never makes a second copy. get_cloud_status reports each step in setup_steps while it runs, and setup_failed_step names the step a failed setup stopped at.",
                                       inputs: none) { _ in
             try await setup.setUp()
+            return status()
+        }
+        store.registerNativeAsyncTool(name: "check_cloud_setup", description: "Check whether the chosen Cloudflare account already holds the cloud services, as Settings › Cloud does when it opens, and return get_cloud_status with services_in_account and setup_steps.",
+                                      inputs: none, readOnly: true) { _ in
+            await setup.checkSetup()
             return status()
         }
         store.registerNativeAsyncTool(name: "update_cloud_services", description: "Upload the cloud services this version of Screens carries. Every workspace, device and setting is kept.",
@@ -166,30 +178,30 @@ enum CloudCommands {
             return ["ok": true]
         }
 
-        // MARK: Church displays
+        // MARK: Screens on your computers
 
-        store.registerNativeAsyncTool(name: "list_church_displays", description: "List every computer in the church's cloud setup and the displays it has reported, connected or not, with the outputs assigned to each. Assign an output with set_output_church_display.",
+        store.registerNativeAsyncTool(name: "list_screens", description: "List every computer in the church's cloud setup and the screens it has reported, connected or not, with the outputs assigned to each. Assign an output with set_output_screen.",
                                       inputs: none, readOnly: true) { _ in
             if cloud.isJoined { try await displays.refresh() }
-            return ["displays": displays.computers.flatMap { computer in computer.displays.map { displays.record($0, computer: computer) } },
+            return ["screens": displays.computers.flatMap { computer in computer.displays.map { displays.record($0, computer: computer) } },
                     "computers": displays.computers.map { ["computer_id": $0.id, "name": $0.name, "this_computer": $0.id == cloud.settings.computerID] }]
         }
-        store.registerNativeAsyncTool(name: "rename_church_display", description: "Name a church display, such as Center wall. Every computer and browser sees the name.",
+        store.registerNativeAsyncTool(name: "rename_screen", description: "Name a screen, such as Center wall. Every computer and browser sees the name.",
                                       inputs: CommandField.structure([displayID, CommandField("name", "string", "New name.")]), outputSchema: ack) { args in
-            try await displays.rename(displayID: args["church_display_id"] as? String ?? "", name: args["name"] as? String ?? "")
+            try await displays.rename(displayID: args["screen_id"] as? String ?? "", name: args["name"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "forget_church_display", description: "Forget a remembered display. It comes back if its computer reports it connected again.",
+        store.registerNativeAsyncTool(name: "forget_screen", description: "Forget a remembered display. It comes back if its computer reports it connected again.",
                                       inputs: CommandField.structure([displayID]), outputSchema: ack) { args in
-            try await displays.forget(displayID: args["church_display_id"] as? String ?? "")
+            try await displays.forget(displayID: args["screen_id"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "rename_church_computer", description: "Rename a computer in the church's displays list.",
+        store.registerNativeAsyncTool(name: "rename_cloud_computer", description: "Rename a computer in the list of screens.",
                                       inputs: CommandField.structure([computerID, CommandField("name", "string", "New name.")]), outputSchema: ack) { args in
             try await displays.rename(computerID: args["computer_id"] as? String ?? "", name: args["name"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "remove_church_computer", description: "Remove a computer and its remembered displays from the church's displays list.",
+        store.registerNativeAsyncTool(name: "remove_cloud_computer", description: "Remove a computer and its remembered screens from the list of screens.",
                                       inputs: CommandField.structure([computerID]), outputSchema: ack) { args in
             try await displays.remove(computerID: args["computer_id"] as? String ?? "")
             return ["ok": true]

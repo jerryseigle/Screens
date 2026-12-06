@@ -449,7 +449,7 @@ final class StudioStore: ObservableObject {
         let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
             || next.session.activeLookPresetID != state.session.activeLookPresetID
             || !next.session.outputs.elementsEqual(state.session.outputs) {
-                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look && $0.churchDisplay == $1.churchDisplay
+                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look && $0.assignedScreen == $1.assignedScreen
             }
         // Taking a live cue or browsing drafts should never block on writing a photo library.
         if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged || showChanged), let url = storageURL {

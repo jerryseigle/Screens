@@ -8,7 +8,7 @@ struct LiveTransitionChecks {
 
     @MainActor static func main() throws {
         _ = NSApplication.shared
-        let suite = "church.createit.screens.transitions-test." + UUID().uuidString
+        let suite = "com.churchsimply.screens.transitions-test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = StudioStore(storageURL: nil)

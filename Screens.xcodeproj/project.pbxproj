@@ -404,6 +404,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
+				SCREENS_CLOUDFLARE_CLIENT_ID = a2cdfcd4ffb1409ca1ec2d0e02273141;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -415,7 +416,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = church.createit.screens;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
@@ -432,7 +433,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = church.createit.screens.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens.uitests;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -448,7 +449,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = church.createit.screens.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens.uitests;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -470,6 +471,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
+				SCREENS_CLOUDFLARE_CLIENT_ID = a2cdfcd4ffb1409ca1ec2d0e02273141;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -481,7 +483,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = church.createit.screens;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";

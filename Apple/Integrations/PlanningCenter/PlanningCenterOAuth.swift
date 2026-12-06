@@ -5,8 +5,8 @@ import Security
 /// Public native clients use Planning Center's authorization-code exchange with PKCE.
 /// Register this redirect URI for the public application. Its client ID is not a secret.
 struct PlanningCenterAuthorization {
-    static let callbackScheme = "church.createit.screens"
-    static let callback = "church.createit.screens://planning-center/authorized"
+    static let callbackScheme = "com.churchsimply.screens"
+    static let callback = "com.churchsimply.screens://planning-center/authorized"
     let clientID: String
     let verifier: String
     let state: String
@@ -77,7 +77,7 @@ private struct PlanningCenterAccessToken: Decodable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Screens by Create It for Church (church.createit.screens)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Screens by Create It for Church (com.churchsimply.screens)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONEncoder().encode(fields)
         let (data,response) = try await session.data(for: request, delegate: RejectPlanningRedirects())
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StudioError("Planning Center could not authorize Screens. Check the public client ID and registered callback, then sign in again.") }

@@ -3,7 +3,7 @@ import AVFoundation
 /// Captures only the system input explicitly enabled by the operator in Broadcast Studio.
 final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "church.createit.screens.broadcast.microphone")
+    private let queue = DispatchQueue(label: "com.churchsimply.screens.broadcast.microphone")
     private let deliver: @Sendable (CMSampleBuffer) -> Void
 
     init(deliver: @escaping @Sendable (CMSampleBuffer) -> Void) { self.deliver = deliver }

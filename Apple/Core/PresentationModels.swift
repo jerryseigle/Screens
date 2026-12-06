@@ -300,9 +300,9 @@ struct StudioOutput: Identifiable, Codable, Equatable {
     var channels: OutputChannels?
     var look: OutputLook?
     var announcementPlayback: ServicePlaybackPosition?
-    /// The church display this output belongs on, as computer ID / display key from the cloud setup. The computer
+    /// The screen this output belongs on, as computer ID / display key from the cloud setup. The computer
     /// with that display puts the output there when Screens opens. Set from any computer, including from home.
-    var churchDisplay: String?
+    var assignedScreen: String?
 
     func playbackSlideID(in service: ServicePlan) -> String? {
         if let announcementPlayback, announcementPlayback.serviceID == service.id { return announcementPlayback.slideID }

@@ -11,6 +11,7 @@ struct ScreensApp: App {
     init() {
         // The crash guardian is the same program started with --output-guardian; it never shows the app.
         OutputGuardian.runIfRequested()
+        BundleMigration.run()
         if CommandLine.arguments.contains("--list-commands") {
             do {
                 let tools = ScreensSession.configured(StudioStore(storageURL: nil)).tools

@@ -68,31 +68,31 @@ struct WorkspaceSwitcher: View {
     }
 }
 
-/// Chooses which church display an output goes to, in Settings › Displays. The list comes from every computer in the
-/// church's cloud setup, so displays at church can be chosen from home.
-struct ChurchDisplayPicker: View {
+/// Chooses which screen an output goes to, in Settings › Displays. The list comes from every computer in the
+/// church's cloud setup, so any computer's screens can be chosen from anywhere.
+struct ScreenPicker: View {
     let output: StudioOutput
     let run: DeskRun
     @ObservedObject private var cloud = ScreensCloud.shared
-    @ObservedObject private var displays = ChurchDisplays.shared
+    @ObservedObject private var displays = KnownScreens.shared
 
     var body: some View {
         if cloud.isJoined {
             HStack(spacing: 8) {
-                Text("Church display").font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
+                Text("Screen").font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
                 Menu {
-                    Toggle("Not assigned", isOn: Binding(get: { output.churchDisplay == nil }, set: { if $0 { run("set_output_church_display", ["output_id": output.id]) } }))
+                    Toggle("Not assigned", isOn: Binding(get: { output.assignedScreen == nil }, set: { if $0 { run("set_output_screen", ["output_id": output.id]) } }))
                     ForEach(displays.computers) { computer in
                         Section(computer.name) {
                             ForEach(computer.displays) { display in
                                 Toggle(display.name + (display.connected ? "" : " (not connected)"), isOn: Binding(
-                                    get: { output.churchDisplay == display.id },
-                                    set: { if $0 { run("set_output_church_display", ["output_id": output.id, "church_display_id": display.id]) } }))
+                                    get: { output.assignedScreen == display.id },
+                                    set: { if $0 { run("set_output_screen", ["output_id": output.id, "screen_id": display.id]) } }))
                             }
                         }
                     }
                 } label: {
-                    Text(displays.display(output.churchDisplay).map { "\($0.name) · \(displays.computer(for: $0.id)?.name ?? "")" } ?? "Not assigned")
+                    Text(displays.display(output.assignedScreen).map { "\($0.name) · \(displays.computer(for: $0.id)?.name ?? "")" } ?? "Not assigned")
                         .font(Desk.font(size: 11.5, weight: .medium))
                 }
                 .fixedSize()

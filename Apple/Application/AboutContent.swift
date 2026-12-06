@@ -1,6 +1,6 @@
 import Foundation
 
-/// The words About ChurchBuilt Screens shows. The window, its commands and get_operator_window read them from here.
+/// The words About ChurchSimply Screens shows. The window, its commands and get_operator_window read them from here.
 enum AboutScreens {
     static let summary = "Live presentation software for churches."
     static let detail = "Plan worship services and manage what appears on sanctuary screens, stage displays, and livestreams."
@@ -24,7 +24,7 @@ enum AboutScreens {
     }
 }
 
-/// A document that About ChurchBuilt Screens can expand to show.
+/// A document that About ChurchSimply Screens can expand to show.
 enum AboutSection: String, CaseIterable, Identifiable {
     case license, acknowledgments
 

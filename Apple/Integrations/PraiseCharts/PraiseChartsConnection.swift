@@ -8,13 +8,18 @@ import AppKit
 
 /// Secrets in the login keychain, never in the saved library: API keys and sign-in tokens.
 enum Keychain {
-    private static let service = "church.createit.screens"
+    private static let service = "com.churchsimply.screens"
 
     static func get(_ account: String) -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: account, kSecReturnData as String: true]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else {
+            // A secret saved before the app was renamed moves across the first time it is read.
+            guard let previous = BundleMigration.previousSecret(account) else { return nil }
+            set(account, previous)
+            return previous
+        }
         return String(data: data, encoding: .utf8)
     }
 

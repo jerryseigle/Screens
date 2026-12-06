@@ -87,7 +87,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .media: "folders media bin pictures videos"
         case .imports: "propresenter keynote openlyrics chordpro songselect pdf pictures sermon notes praisecharts"
         case .integrations: "planning center connections accounts"
-        case .cloud: "cloudflare workspaces sync computers devices join code invite browser remote control church displays update"
+        case .cloud: "cloudflare workspaces sync computers devices join code invite browser remote control screens update"
         case .sync: "band playback app tracks guide track singer vocal midi markers timing"
         case .ai: "assistant chatbot claude chatgpt mcp connection image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
