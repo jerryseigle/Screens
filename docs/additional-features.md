@@ -23,7 +23,7 @@ Branch: `additional-features`. This list tracks the features added on this branc
 |---|---|---|---|
 | 9 | Song sections and arrangements | 🧪 | Colored sections, arrangements with repeats, go to section, play order follows the arrangement. |
 | 10 | Chord tools: ChordPro, chord editor, transpose, Nashville numbers | 🧪 | ChordPro, charts above the words, transpose, Nashville numbers, playing key. Seen on the Band stage layout. Nashville numbers now count from the key the band plays in (a G chart played in A reads 1, 4, 5). |
-| 11 | Formatting part of a line | 🧪 | Select words with the mouse in the slide editor's Text field and format them from the bar beneath it or the Format menu (Command-B, I and U): bold, italic, underline, strikethrough, color, highlight, size and font. Styles combine, and taking one off keeps the rest. Formatting follows typed edits. The song tools can also format every match of chosen words. A chatbot selects words with set_slide_editor and formats them with format_selected_words or format_text. |
+| 11 | Formatting part of a line | 🧪 | Select words with the mouse in the slide editor's Text field and format them from the bar beneath it or the Edit menu (Command-B, I and U): bold, italic, underline, strikethrough, color, highlight, size and font. Styles combine, and taking one off keeps the rest. Formatting follows typed edits. The song tools can also format every match of chosen words. A chatbot selects words with set_slide_editor and formats them with format_selected_words or format_text. |
 | 12 | Text that builds on each Next press | ✅ | Next reveals each build before moving on; one line at a time. |
 
 ## Stage displays

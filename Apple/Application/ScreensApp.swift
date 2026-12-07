@@ -37,8 +37,20 @@ struct ScreensApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About \(AboutScreens.name)") { execute("show_about_window", ["visible": true]) }
             }
+            // View holds where the operator works, as the toolbar's modes do, then the window's panels.
+            CommandGroup(before: .sidebar) {
+                Button("Run") { openView("run") }.keyboardShortcut("1", modifiers: [.command])
+                Button("Edit") { openView("edit") }.keyboardShortcut("2", modifiers: [.command])
+                Button("Bible") { openView("bible") }.keyboardShortcut("b", modifiers: [.command,.shift])
+                Button("Media Browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }
+                Button("Themes…") { execute("show_theme_browser", ["visible": true]) }
+                Divider()
+            }
             CommandGroup(after: .sidebar) {
+                SidebarMenuButton(execute: execute)
                 Button("Show Mode") { execute("enter_show_mode", [:]) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Divider()
+                Button("Customize Toolbar…") { execute("show_toolbar_customization", ["visible": true]) }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { execute("open_settings", [:]) }.keyboardShortcut(",")
@@ -54,33 +66,9 @@ struct ScreensApp: App {
                 Divider()
                 OpenWorkspaceMenu(execute: execute)
             }
+            // The Presentation menu is where an operator finds the keyboard shortcuts used during a service, then
+            // the tools that act on the presentation itself.
             CommandMenu("Presentation") {
-                Button("Run") { openView("run") }.keyboardShortcut("1", modifiers: [.command])
-                Button("Edit") { openView("edit") }.keyboardShortcut("2", modifiers: [.command])
-                Divider()
-                Button("Bible") { openView("bible") }.keyboardShortcut("b", modifiers: [.command,.shift])
-                Button("Media browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }
-                Button("Transitions…") { openView("transitions") }
-                Button("Themes…") { execute("show_theme_browser", ["visible": true]) }
-                Divider()
-                Button("Song and Slide Tools…") { openView("song") }.keyboardShortcut("t", modifiers: [.command, .shift])
-            }
-            CommandMenu("Displays") {
-                Button("Display looks…") { openView("looks") }
-                Menu("Target display") {
-                    ForEach(store.outputs) { output in
-                        Button(output.name) { execute("select_output", ["output_id":output.id]) }
-                    }
-                }
-                Button("Preview selected display") {
-                    if let id = store.selectedOutput?.id { execute("open_output", ["output_id":id, "destination_id":"preview"]) }
-                }.disabled(store.selectedOutput == nil)
-                Button("Close Physical Outputs") { execute("close_physical_outputs", [:]) }
-                    .keyboardShortcut("d", modifiers: [.command, .control, .shift])
-                    .disabled(!router.routes.values.contains(where: { $0 != "preview" }))
-            }
-            // The Live menu is where an operator finds the keyboard shortcuts used during a service.
-            CommandMenu("Live") {
                 Button("Next Slide") { execute("step_workspace_playback", ["action": "next_slide"]) }
                     .keyboardShortcut(.rightArrow, modifiers: .option)
                 Button("Previous Slide") { execute("step_workspace_playback", ["action": "previous_slide"]) }
@@ -108,6 +96,23 @@ struct ScreensApp: App {
                 Button("Clear Selected Display") {
                     if let output = store.selectedOutput { execute("clear_output", ["output_id": output.id]) }
                 }.disabled(store.selectedOutput?.hasContent != true)
+                Divider()
+                Button("Transitions…") { openView("transitions") }
+                Button("Song and Slide Tools…") { openView("song") }.keyboardShortcut("t", modifiers: [.command, .shift])
+            }
+            CommandMenu("Displays") {
+                Button("Display looks…") { openView("looks") }
+                Menu("Target display") {
+                    ForEach(store.outputs) { output in
+                        Button(output.name) { execute("select_output", ["output_id":output.id]) }
+                    }
+                }
+                Button("Preview selected display") {
+                    if let id = store.selectedOutput?.id { execute("open_output", ["output_id":id, "destination_id":"preview"]) }
+                }.disabled(store.selectedOutput == nil)
+                Button("Close Physical Outputs") { execute("close_physical_outputs", [:]) }
+                    .keyboardShortcut("d", modifiers: [.command, .control, .shift])
+                    .disabled(!router.routes.values.contains(where: { $0 != "preview" }))
             }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo edit") { run("undo") }.keyboardShortcut("z").disabled(!store.canUndo)
@@ -140,6 +145,19 @@ struct ScreensApp: App {
 
     private func run(_ command: String) {
         do { _ = try store.perform(command) } catch { ServiceFiles.shared.issue = error.localizedDescription }
+    }
+}
+
+/// View › Show Sidebar or Hide Sidebar, with the standard Mac shortcut. The toolbar has no sidebar button, so this
+/// is how the operator brings a closed sidebar back.
+private struct SidebarMenuButton: View {
+    let execute: (String, JSONRecord) -> Void
+    @ObservedObject private var navigation = DeskNavigation.shared
+
+    var body: some View {
+        let open = navigation.serviceSidebarOpen(in: OperatorInterface.activeLayout)
+        Button(open ? "Hide Sidebar" : "Show Sidebar") { execute("show_service_sidebar", ["visible": !open]) }
+            .keyboardShortcut("s", modifiers: [.command, .control])
     }
 }
 #else

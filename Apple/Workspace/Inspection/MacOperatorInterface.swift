@@ -175,12 +175,17 @@ extension OperatorInterface {
             })
             appendMenu(menu, path: "Open menu")
         }
-        let editTitles = Set(["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide"])
+        let editTitles = Set(["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide",
+                             "Bold", "Italic", "Underline", "Strikethrough", "Clear Formatting"])
             .union(EditorSlideCommands.CanvasMenuTitle.allCases.map(\.rawValue))
+        // View's own items are Screens' modes and panels; the system adds Enter Full Screen, which stays out.
+        let viewTitles = Set(["Run", "Edit", "Bible", "Media Browser", "Themes…", "Show Sidebar", "Hide Sidebar", "Show Mode",
+                              "Customize Toolbar…"])
         for item in NSApp.mainMenu?.items ?? [] {
             guard let menu = item.submenu else { continue }
-            if ["Presentation", "Displays", "Live"].contains(item.title) { appendMenu(menu, path: item.title) }
+            if ["Presentation", "Displays"].contains(item.title) { appendMenu(menu, path: item.title) }
             else if item.title == "Edit" { appendMenu(menu, path: item.title, allowed: editTitles) }
+            else if item.title == "View" { appendMenu(menu, path: item.title, allowed: viewTitles) }
         }
         return controls
     }

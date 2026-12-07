@@ -56,10 +56,12 @@ struct LiveClearStrip: View {
             }
             .font(Desk.font(size: 12, weight: .semibold))
             .foregroundStyle(active ? Desk.live : Desk.secondary)
-            .padding(.horizontal, 10)
             #if os(iOS)
+            .padding(.horizontal, 10)
             .frame(minHeight: 44)
             #else
+            // A little tighter on Mac, so all seven layers fit beside the sidebar without scrolling.
+            .padding(.horizontal, 8)
             .frame(minHeight: 28)
             #endif
             .background {
@@ -76,7 +78,8 @@ struct LiveClearStrip: View {
     }
 }
 
-private struct LayerSegmentStyle: ButtonStyle {
+/// A plain press for the buttons inside the live bars: the label brightens while held.
+struct LayerSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.brightness(configuration.isPressed ? 0.12 : 0)
     }

@@ -38,11 +38,11 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 
 | Area | What belongs there | What never does |
 |---|---|---|
-| **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools: Broadcast, Ask AI. The clock. | Setup, settings, rarely used actions. There is no More button on Mac. |
-| **Action bar** (under the toolbar) | Playback: destination, Previous, Next. The target display with its layer buttons (Slide, Media, Overlays, Messages, Announcements, Stage, Audio) and Clear All. The Controls button. | Anything that is not used while running a service. |
+| **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools as two buttons: Live (streaming and recording), Ask AI, which is the first to go into the overflow menu. The clock. Operators can rearrange, remove and restore these with Customize Toolbar. | Setup, settings, rarely used actions. There is no More button on Mac. |
+| **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (first slide of the previous service item, Next, first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Overlays, Messages, Announcements, Stage, Audio). The Controls button. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
-| **Display panel** (right) | One preview card per display, its Look, and sending content to it. | Display setup, which is in Settings. |
+| **Display panel** (right) | One preview card per display, its Look, and sending content to it. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, overlays, music. Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
@@ -74,12 +74,10 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 |---|---|
 | **Screens** | About, Settings… (Command-comma), Quit |
 | **File** | Open service, Export service, Import Lyrics, Open Workspace |
-| **Edit** | Undo, Redo, copy and paste of slides and styles |
-| **View** | Show Mode, panels, full screen |
-| **Format** | Text styles for words selected in the slide editor (Command-B, I, U) |
-| **Presentation** | Run, Edit, Bible, Media browser, Transitions, Themes, Song and Slide Tools |
+| **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U) |
+| **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Show Mode, Customize Toolbar… and full screen |
+| **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Display looks, the target display, preview, close outputs |
-| **Live** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo |
 | **Window**, **Help** | Standard |
 
 ### 2.4 Separate windows, sheets and popovers
@@ -267,7 +265,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in to Cloudflare", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
 
 ### Keyboard
-- Every repeated live action has a shortcut, listed in the Live menu.
+- Every repeated live action has a shortcut, listed in the Presentation menu.
 - Shortcuts that would clash with typing use a modifier (Control plus a letter for song sections).
 - Every drag has a button or menu alternative.
 

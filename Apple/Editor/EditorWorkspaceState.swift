@@ -144,7 +144,7 @@ final class EditorWorkspaceState: ObservableObject {
             self.current = next
             return self.record(next, in: store)
         }
-        store.registerNativeTool(name: "format_selected_words", description: "Turn bold, italic, underline or strikethrough on or off for the words selected in the slide editor's Text field (set_slide_editor text_start and text_length), as the format bar, the Format menu and Command-B, I and U do. Leave out on to switch it: on, unless every selected character already has it.",
+        store.registerNativeTool(name: "format_selected_words", description: "Turn bold, italic, underline or strikethrough on or off for the words selected in the slide editor's Text field (set_slide_editor text_start and text_length), as the format bar, Edit › Bold, Italic, Underline and Strikethrough, and Command-B, I and U do. Leave out on to switch it: on, unless every selected character already has it.",
                                  inputs: CommandField.structure([CommandField("style", "string", "The style.", choices: ["bold", "italic", "underline", "strikethrough"]),
                                                                  CommandField("on", "boolean", "Turn it on or off. Leave out to switch it.", required: false)]),
                                  outputSchema: CommandField.structure([CommandField("on", "boolean", "Whether the style is now on for the selected words."),

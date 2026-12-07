@@ -211,15 +211,15 @@ Afterwards, delete the saved `.screens` file.
 3. `get_slide_editor`.
 4. **(hands)** Click Bold, then the yellow color dot, then the larger-size button (the big A), then a highlight dot. Take a screenshot.
 5. **(hands)** With "home" still selected, press Command-I, then Command-U on the keyboard. Take a screenshot.
-6. **(hands)** Use the menu bar: Format › Strikethrough, then Format › Clear Formatting.
-7. **(hands)** Open the Format menu with nothing selected: click once inside the Text field to place the cursor.
+6. **(hands)** Use the menu bar: Edit › Strikethrough, then Edit › Clear Formatting.
+7. **(hands)** Open the Edit menu with nothing selected: click once inside the Text field to place the cursor.
 
 Expected:
 - Step 3: `text_start` is 8, `text_length` is 4 and `selected_text` is "home".
 - Step 4: the slide on the canvas shows "home" bold, yellow, larger and highlighted, and the Text field shows the same. The Bold button shows as on.
 - Step 5: "home" becomes italic and underlined.
 - Step 6: strikethrough appears, then all formatting on "home" goes away.
-- Step 7: the Format menu items are dimmed when no words are selected.
+- Step 7: the text style items in the Edit menu are dimmed when no words are selected.
 
 ### T-08 Typing in the Text field
 

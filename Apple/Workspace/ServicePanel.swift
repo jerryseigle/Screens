@@ -61,6 +61,21 @@ struct ServicePanel: View {
                 if let calendarIssue = browser.calendarIssue { Text(calendarIssue).font(.caption).foregroundStyle(Desk.live).padding(.horizontal, 14).padding(.bottom, 8) }
                 DeskRule().padding(.horizontal, 12)
                 serviceOrder
+                #if os(macOS)
+                // Trial on native-sidebar: the clock and Coming Up sit under the service, so the toolbar has room
+                // for the live controls.
+                DeskRule().padding(.horizontal, 12)
+                VStack(alignment: .leading, spacing: 6) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(OperatorClock.text(at: context.date))
+                            .font(.system(size: OperatorAppearance.shared.number(.toolbarClockSize), weight: .medium).monospacedDigit())
+                            .foregroundStyle(Desk.secondary)
+                            .accessibilityLabel("Clock").accessibilityIdentifier("workspace-clock")
+                    }
+                    ComingUpStrip(store: store, plain: true, named: true, run: run)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15).padding(.vertical, 8)
+                #endif
                 DeskRule().padding(.horizontal, 12)
                 Button { run("open_service_form", ["form": "new_item"]) } label: {
                     Label("Add service item", systemImage: "plus")

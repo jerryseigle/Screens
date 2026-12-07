@@ -43,6 +43,9 @@ final class DeskNavigation: ObservableObject {
     var composer: LiveChannel? { liveDraft?.channel }
     @Published private(set) var form: DeskSheet?
     @Published private(set) var serviceOnly = false
+    /// Whether the operator closed the service sidebar of a wide window, with View › Hide Sidebar or by
+    /// dragging it shut. Remembered between launches.
+    @Published private(set) var sidebarHidden = ScreensPreferences.current.bool(forKey: "studio.workspace.sidebar_hidden")
     @Published private(set) var page = DeskPage.slides
     @Published private(set) var library = false
     @Published private(set) var serviceForm: ServiceDeskForm?
@@ -71,7 +74,7 @@ final class DeskNavigation: ObservableObject {
 
     func showsService(in layout: WorkspaceLayout) -> Bool {
         switch layout {
-        case .wide: destination != .themes || form != nil
+        case .wide: !sidebarHidden && (destination != .themes || form != nil)
         case .medium: serviceOnly
         case .compact: page == .service
         }
@@ -83,6 +86,18 @@ final class DeskNavigation: ObservableObject {
         case .medium: !serviceOnly && !hidesDisplaysForEditing && destination != .show
         case .compact: page == .displays
         }
+    }
+
+    /// Whether View › Show Sidebar and View › Hide Sidebar treat the service sidebar as open. A medium-width window
+    /// shows it in place of the Display panel; a wide window keeps it open unless the operator closes it.
+    func serviceSidebarOpen(in layout: WorkspaceLayout?) -> Bool {
+        layout == .medium ? serviceOnly : !sidebarHidden
+    }
+
+    private func setSidebarHidden(_ hidden: Bool) {
+        guard sidebarHidden != hidden else { return }
+        sidebarHidden = hidden
+        ScreensPreferences.current.set(hidden, forKey: "studio.workspace.sidebar_hidden")
     }
 
     var showsMediaInCenter: Bool {
@@ -145,7 +160,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("panel", "string", "Page on compact devices.", choices: panels),
             CommandField("layout", "string", "Layout currently displayed by the operator window. Omitted before the workspace appears.", required: false, choices: WorkspaceLayout.allCases.map(\.rawValue)),
             CommandField("visible_panels", "array", "Panels actually visible at the current window size: service, slides (center workspace), displays and media. Omitted before the workspace appears.", required: false, items: ["type": "string", "enum": panels + ["media"]]),
-            CommandField("service_sidebar_visible", "boolean", "Whether a medium-width window shows the service sidebar."),
+            CommandField("service_sidebar_visible", "boolean", "Whether the service sidebar is open. A wide window keeps it open unless the operator closes it with View › Hide Sidebar or show_service_sidebar; a medium-width window shows it in place of the Display panel."),
             CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
             CommandField("library_scope", "string", "Library search scope.", choices: scopes),
             CommandField("library_query", "string", "Library search text."),
@@ -166,7 +181,7 @@ final class DeskNavigation: ObservableObject {
             let outputs = Set(store?.outputs.map(\.id) ?? [])
             var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen, "clock": OperatorClock.text(at: .now),
                                       "expanded_look_theme_outputs": expandedLookThemeOutputs.intersection(outputs).sorted(),
-                                      "panel": page.rawValue, "service_sidebar_visible": serviceOnly,
+                                      "panel": page.rawValue, "service_sidebar_visible": serviceSidebarOpen(in: currentLayout()),
                                       "sidebar_tab": library ? "library" : "service",
                                       "library_scope": libraryScope, "library_query": libraryQuery]
             result["editor_display_panel_visible"] = currentLayout() == .compact ? page == .displays : editorDisplaysVisible
@@ -294,6 +309,17 @@ final class DeskNavigation: ObservableObject {
             serviceOnly = panel == .service
             return state()
         }
+        store.registerNativeTool(name: "show_service_sidebar", description: "Open or close the service sidebar, as View › Show Sidebar and View › Hide Sidebar do. A wide window remembers the choice; a medium-width window shows the sidebar in place of the Display panel.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the service sidebar.")]), outputSchema: viewState) { [self] args in
+            guard let visible = args["visible"] as? Bool else { throw StudioError("Choose whether the service sidebar shows.") }
+            if currentLayout() == .medium {
+                page = visible ? .service : .displays
+                serviceOnly = visible
+            } else {
+                setSidebarHidden(!visible)
+            }
+            return state()
+        }
         store.registerNativeTool(name: "set_service_sidebar", description: "Open the service order or library and optionally set its search and scope.",
                                  inputs: CommandField.structure([CommandField("tab", "string", "Sidebar tab.", choices: tabs),
                                                                  CommandField("scope", "string", "Browse services or presentation items.", required: false, choices: scopes),
@@ -306,6 +332,8 @@ final class DeskNavigation: ObservableObject {
             if let query = args["query"] as? String { libraryQuery = query }
             page = .service
             serviceOnly = true
+            // Opening a tab or a form shows it, so a closed sidebar opens again.
+            setSidebarHidden(false)
             return state()
         }
         store.registerNativeTool(name: "open_service_form", description: "Open a service sidebar form. Choose the Service tab with set_service_sidebar to dismiss it.",
@@ -326,6 +354,7 @@ final class DeskNavigation: ObservableObject {
             library = false
             page = .service
             serviceOnly = true
+            setSidebarHidden(false)
             OperatorFormDrafts.shared.open(choice, store: store)
             serviceForm = choice
             return state()

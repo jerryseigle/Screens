@@ -1,21 +1,12 @@
 import SwiftUI
 
+/// A step through the service. The item steps land on the first slide of a service item.
 enum PlaybackAction: String, CaseIterable {
     case nextSlide = "next_slide"
     case previousSlide = "previous_slide"
     case nextItem = "next_item"
     case previousItem = "previous_item"
     case restartItem = "restart_item"
-
-    var title: String {
-        switch self {
-        case .nextSlide: return "Next"
-        case .previousSlide: return "Previous"
-        case .nextItem: return "Next item"
-        case .previousItem: return "Previous item"
-        case .restartItem: return "Restart item"
-        }
-    }
 
     var menuTitle: String {
         switch self {
@@ -58,15 +49,12 @@ extension ServicePlan {
 @MainActor
 final class PlaybackButtonSettings: ObservableObject {
     static let shared = PlaybackButtonSettings(defaults: ScreensPreferences.current)
-    @Published private(set) var action: PlaybackAction
     @Published private(set) var scope: PlaybackScope
-    private let key = "screens.primaryPlaybackAction"
     private let scopeKey = "screens.playbackScope"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        action = PlaybackAction(rawValue: defaults.string(forKey: key) ?? "") ?? .nextSlide
         scope = PlaybackScope(rawValue: defaults.string(forKey: scopeKey) ?? "") ?? .service
     }
 
@@ -79,22 +67,13 @@ final class PlaybackButtonSettings: ObservableObject {
 
     func register(in store: StudioStore) {
         let actionSchema = CommandField.structure([
-            CommandField("action", "string", "Action assigned to the playback button.", choices: PlaybackAction.allCases.map(\.rawValue))
+            CommandField("action", "string", "Playback step. next_item and previous_item go to the first slide of the next or previous service item.", choices: PlaybackAction.allCases.map(\.rawValue))
         ])
         let empty = CommandField.structure([])
-        store.registerNativeTool(name: "get_playback_button", description: "Read the action assigned to the main playback button.",
-                                 inputs: empty, outputSchema: actionSchema, readOnly: true) { [self] _ in ["action": action.rawValue] }
-        store.registerNativeTool(name: "set_playback_button", description: "Assign the main playback button. Changing the assignment does not trigger playback.",
-                                 inputs: actionSchema, outputSchema: actionSchema) { [self] args in
-            guard let value = args["action"] as? String, let choice = PlaybackAction(rawValue: value) else { throw StudioError("Choose a playback action.") }
-            action = choice
-            defaults.set(value, forKey: key)
-            return ["action": value]
-        }
         let scopeField = CommandField("scope", "string", "Send slide clicks, Media bin clicks and transport actions to following displays or only the selected display.", choices: PlaybackScope.allCases.map(\.rawValue))
         let scopeResult = CommandField.structure([
             scopeField,
-            CommandField("label", "string", "Current playback destination shown beside Next."),
+            CommandField("label", "string", "Current playback destination, shown at the foot of the Display panel as Send to."),
             CommandField("output_ids", "array", "Configured displays that will receive the next playback action.", items: ["type": "string"])
         ])
         let scopeState = { [self, weak store] () throws -> JSONRecord in
@@ -114,12 +93,6 @@ final class PlaybackButtonSettings: ObservableObject {
         store.registerNativeTool(name: "step_workspace_playback", description: "Advance or step back using the operator’s current playback destination.", inputs: actionSchema, outputSchema: PresentationCommands.ack) { [self, weak store] args in
             guard let store, let choice = PlaybackAction(rawValue: args["action"] as? String ?? "") else { throw StudioError("Choose a playback action.") }
             try step(choice, in: store)
-            return ["ok": true]
-        }
-        store.registerNativeTool(name: "press_playback_button", description: "Perform the assigned playback action using the operator’s current playback destination.",
-                                 inputs: empty, outputSchema: PresentationCommands.ack) { [self, weak store] _ in
-            guard let store else { throw StudioError("Open the operator workspace.") }
-            try step(action, in: store)
             return ["ok": true]
         }
     }
@@ -148,6 +121,7 @@ final class PlaybackButtonSettings: ObservableObject {
     }
 }
 
+/// Send to: all following displays or only one. It sits at the foot of the Display panel.
 struct PlaybackScopePicker: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var playback = PlaybackButtonSettings.shared
@@ -178,58 +152,46 @@ struct PlaybackScopePicker: View {
             Divider()
             Button("Configure display looks…") { run("open_workspace_view", ["view": "looks"]) }
         } label: {
-            Label(currentLabel,
+            Label("Send to " + currentLabel,
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
-                .font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
+                .font(Desk.font(size: 12, weight: .medium)).lineLimit(1)
                 .frame(maxWidth: oneDisplay ? nameWidth : nil, alignment: .leading)
         }.menuStyle(.borderlessButton).tint(Desk.primary)
-            .fixedSize().deskIcon("Playback destination").accessibilityValue(currentLabel)
+            .fixedSize().deskIcon("Where slide clicks and Next send").accessibilityValue(currentLabel)
     }
 }
 
-struct PrimaryPlaybackButton: View {
-    @ObservedObject private var settings = PlaybackButtonSettings.shared
-    @Environment(\.isEnabled) private var enabled
+/// The transport: first slide of the previous service item, Next, and first slide of the next service item.
+/// Next steps through the current item; the outer buttons jump between items. Each runs `step_workspace_playback`,
+/// so it follows Send to at the foot of the Display panel.
+struct PlaybackTransport: View {
     let run: DeskRun
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { run("press_playback_button", [:]) } label: {
-                Label(settings.action.title, systemImage: settings.action == .previousSlide ? "backward.fill" : "play.fill")
-                    .padding(.leading, 14).padding(.trailing, 9).frame(minHeight: 30).contentShape(Rectangle())
-            }
-            .accessibilityLabel(settings.action.menuTitle).accessibilityIdentifier("primary-playback")
-            .keyboardShortcut(.return, modifiers: .command)
-            Rectangle().fill(Desk.onAccent.opacity(0.22)).frame(width: 1, height: 14)
-            Menu {
-                ForEach(PlaybackAction.allCases, id: \.self) { action in
-                    Button { run("set_playback_button", ["action": action.rawValue]) } label: {
-                        if action == settings.action { Label(action.menuTitle, systemImage: "checkmark") }
-                        else { Text(action.menuTitle) }
-                    }
+        HStack(spacing: 2) {
+            itemButton(.previousItem, symbol: "backward.fill", id: "previous-item")
+            // Next is drawn like the layer buttons beside it, an icon and a word with no fill of its own;
+            // the blue play icon marks it as the main action.
+            Button { run("step_workspace_playback", ["action": PlaybackAction.nextSlide.rawValue]) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "play.fill").foregroundStyle(Desk.accent)
+                    Text("Next").foregroundStyle(Desk.primary)
                 }
-            } label: {
-                Color.clear.contentShape(Rectangle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Assign playback button")
-                    .accessibilityIdentifier("assign-playback")
+                .font(Desk.font(size: 12, weight: .semibold))
+                .padding(.horizontal, 8).frame(minHeight: 28).contentShape(Capsule())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .frame(width: 28, height: 30)
-            .overlay {
-                Image(systemName: "chevron.down")
-                    .font(Desk.font(size: 9, weight: .bold))
-                    .foregroundStyle(Desk.onAccent.opacity(0.85))
-                    .padding(.trailing, 3)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .help("Choose what the playback button does")
+            .buttonStyle(LayerSegmentStyle())
+            .accessibilityLabel(PlaybackAction.nextSlide.menuTitle).accessibilityIdentifier("primary-playback")
+            .keyboardShortcut(.return, modifiers: .command)
+            itemButton(.nextItem, symbol: "forward.fill", id: "next-item")
         }
-        .buttonStyle(.plain).font(Desk.font(size: 12.5, weight: .bold)).foregroundStyle(Desk.onAccent)
-        .background(Desk.accent.gradient, in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1).blendMode(.plusLighter).allowsHitTesting(false) }
-        .shadow(color: Desk.accent.opacity(enabled ? 0.35 : 0), radius: 8, y: 1)
-        .opacity(enabled ? 1 : 0.5)
+    }
+
+    private func itemButton(_ action: PlaybackAction, symbol: String, id: String) -> some View {
+        Button { run("step_workspace_playback", ["action": action.rawValue]) } label: {
+            Image(systemName: symbol).font(Desk.font(size: 11, weight: .semibold))
+        }
+        .buttonStyle(DeskIconButton(size: 28, tint: Desk.primary))
+        .deskIcon(action.menuTitle).accessibilityIdentifier(id)
     }
 }

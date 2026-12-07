@@ -1,0 +1,2 @@
+# The Mac app download is a build, uploaded with the site but never kept in the repository.
+public/download/*.zip

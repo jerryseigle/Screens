@@ -139,7 +139,7 @@ struct EditorSlideCommands: Commands {
     @ObservedObject private var canvas = EditorCanvasOptions.shared
     @ObservedObject private var editorSelection = EditorWorkspaceState.shared
 
-    /// Whether words are selected in the slide editor's Text field, for the Format menu.
+    /// Whether words are selected in the slide editor's Text field, for the text styles in the Edit menu.
     private var wordsSelected: Bool {
         guard navigation.destination == .edit, let slide = store.selectedSlide else { return false }
         let current = editorSelection.selection(in: store)
@@ -147,18 +147,18 @@ struct EditorSlideCommands: Commands {
     }
 
     var body: some Commands {
-        CommandMenu("Format") {
+        CommandGroup(after: .pasteboard) {
+            // Text styles live in Edit rather than a Format menu of their own: Screens formats little outside the
+            // slide editor, which has its own format bar.
+            Divider()
             Button("Bold") { execute("format_selected_words", ["style": "bold"]) }.keyboardShortcut("b", modifiers: .command).disabled(!wordsSelected)
             Button("Italic") { execute("format_selected_words", ["style": "italic"]) }.keyboardShortcut("i", modifiers: .command).disabled(!wordsSelected)
             Button("Underline") { execute("format_selected_words", ["style": "underline"]) }.keyboardShortcut("u", modifiers: .command).disabled(!wordsSelected)
             Button("Strikethrough") { execute("format_selected_words", ["style": "strikethrough"]) }.keyboardShortcut("x", modifiers: [.command, .shift]).disabled(!wordsSelected)
-            Divider()
             Button("Clear Formatting") {
                 let current = editorSelection.selection(in: store)
                 if let id = current.objectID { execute("clear_text_formatting", ["object_id": id, "start": current.textStart, "length": current.textLength]) }
             }.disabled(!wordsSelected)
-        }
-        CommandGroup(after: .pasteboard) {
             if navigation.destination == .edit || navigation.destination == .themes {
                 Divider()
                 Toggle(CanvasMenuTitle.grid.rawValue, isOn: Binding(get: { canvas.showsGrid }, set: { execute("set_editor_canvas", ["show_grid": $0]) }))

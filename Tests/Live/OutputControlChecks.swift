@@ -49,12 +49,9 @@ import AppKit
 
         let slides = store.service.items.first { $0.kind == .song && $0.slides.count > 1 }!.slides
         try run("take_service_slide", ["slide_id": slides[0].id])
-        try run("set_playback_button", ["action": "previous_slide"])
-        let button = try run("get_playback_button")
-        precondition(button["action"] as? String == "previous_slide" && store.servicePlaybackSlideID == slides[0].id)
         try run("step_workspace_playback", ["action": "next_slide"])
         precondition(store.servicePlaybackSlideID == slides[1].id)
-        try run("press_playback_button")
+        try run("step_workspace_playback", ["action": "previous_slide"])
         precondition(store.servicePlaybackSlideID == slides[0].id)
 
         try run("open_output", ["output_id": "main", "destination_id": "preview"])

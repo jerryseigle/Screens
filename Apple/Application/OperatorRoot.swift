@@ -26,6 +26,7 @@ enum ScreensSession {
         OperatorWindowCommands.register(in: store)
         #if os(macOS)
         AboutWindow.shared.register(in: store)
+        ToolbarLayout.register(in: store)
         #endif
         WorkspacePreferences.register(in: store)
         EditorClipboard.register(in: store)

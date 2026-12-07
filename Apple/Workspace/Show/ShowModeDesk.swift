@@ -143,26 +143,100 @@ struct ComingUpStrip: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var automation = ShowAutomation.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
+    /// Plain text beside the clock in the Mac toolbar, rather than a glass pill.
+    var plain = false
+    /// Names what is coming even when it is far off, where there is room, as at the foot of the service sidebar.
+    var named = false
     let run: DeskRun
+    /// Beside the clock, resting the pointer on Coming Up opens its list; a click pins it open until clicked again.
+    /// The list still opens and closes through show_coming_up, so the pointer, a click and a command agree.
+    @State private var pinned = false
+    @State private var overLabel = false
+    @State private var overList = false
+    @State private var hoverTask: Task<Void, Never>?
 
     var body: some View {
         if let first = automation.upcoming.first {
-            Button { run("show_coming_up", ["visible": !workspace.comingUpOpen]) } label: {
+            Button(action: clicked) {
                 TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    if named {
+                        // In the sidebar the name gets the width, and the countdown sits under it.
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: first.symbol).foregroundStyle(Desk.next)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(first.title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 6) {
+                                    if let date = first.date { Text(countdown(date, now: context.date)).monospacedDigit().foregroundStyle(Desk.next) }
+                                    if automation.upcoming.count > 1 { Text("+\(automation.upcoming.count - 1) more").foregroundStyle(Desk.secondary) }
+                                }
+                            }
+                        }
+                        .font(Desk.font(size: 12, weight: .medium))
+                    } else {
                     HStack(spacing: 6) {
                         Image(systemName: first.symbol).foregroundStyle(Desk.next)
-                        Text(first.title).lineLimit(1)
-                        if let date = first.date { Text(countdown(date, now: context.date)).monospacedDigit().foregroundStyle(Desk.next) }
+                        // Beside the clock, something far off shows only its countdown. Its name joins it in the last
+                        // two minutes, when the operator needs to know what is about to change.
+                        if !plain || named || first.date.map({ $0.timeIntervalSince(context.date) < 120 }) ?? true {
+                            Text(first.title).lineLimit(1)
+                        }
+                        if let date = first.date {
+                            Text(countdown(date, now: context.date)).monospacedDigit().foregroundStyle(Desk.next)
+                                .fixedSize().layoutPriority(1)
+                        }
                         if automation.upcoming.count > 1 { Text("+\(automation.upcoming.count - 1)").foregroundStyle(Desk.secondary) }
                     }
-                    .font(Desk.font(size: 11.5, weight: .semibold))
+                    .font(Desk.font(size: plain ? 13 : 11.5, weight: plain ? .medium : .semibold))
+                    }
                 }
-                .padding(.horizontal, 12).frame(height: Desk.barHeight).deskGlass(in: Capsule())
+                .modifier(ComingUpSurface(plain: plain))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Coming up: " + first.title)
-            .popover(isPresented: Binding(get: { workspace.comingUpOpen }, set: { if !$0 { run("show_coming_up", ["visible": false]) } })) {
+            .help(plain ? "" : "What will happen with nobody pressing a button")
+            .onHover { inside in
+                guard plain else { return }
+                overLabel = inside
+                hoverChanged()
+            }
+            .popover(isPresented: Binding(get: { workspace.comingUpOpen }, set: { if !$0 { pinned = false; run("show_coming_up", ["visible": false]) } })) {
                 list.frame(width: 380)
+                    .onHover { inside in
+                        guard plain else { return }
+                        overList = inside
+                        hoverChanged()
+                    }
+            }
+        }
+    }
+
+    /// A click opens the list and pins it. A click on a list the pointer opened pins it; a click on a pinned list closes it.
+    private func clicked() {
+        hoverTask?.cancel()
+        if workspace.comingUpOpen && !pinned {
+            pinned = true
+        } else {
+            pinned = !workspace.comingUpOpen
+            run("show_coming_up", ["visible": !workspace.comingUpOpen])
+        }
+    }
+
+    /// Opens after the pointer rests for half a second, so passing over it does nothing, and closes shortly after the
+    /// pointer leaves both the text and the list, so the pointer can travel to the list's cancel buttons.
+    private func hoverChanged() {
+        hoverTask?.cancel()
+        let over = overLabel || overList
+        if over, !workspace.comingUpOpen {
+            hoverTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, overLabel || overList, !workspace.comingUpOpen else { return }
+                run("show_coming_up", ["visible": true])
+            }
+        } else if !over, workspace.comingUpOpen, !pinned {
+            hoverTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled, !(overLabel || overList), !pinned else { return }
+                run("show_coming_up", ["visible": false])
             }
         }
     }
@@ -191,6 +265,17 @@ struct ComingUpStrip: View {
             }
         }
         .padding(14)
+    }
+
+    private struct ComingUpSurface: ViewModifier {
+        let plain: Bool
+        func body(content: Content) -> some View {
+            if plain {
+                content.padding(.horizontal, 4).contentShape(Rectangle())
+            } else {
+                content.padding(.horizontal, 12).frame(height: Desk.barHeight).deskGlass(in: Capsule())
+            }
+        }
     }
 
     private func countdown(_ date: Date, now: Date) -> String {

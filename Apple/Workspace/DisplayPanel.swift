@@ -34,6 +34,17 @@ struct DisplayPanel: View {
                     }
                 }.padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 10)
             }
+            // Where slide clicks and the transport send, pinned under the display cards as the Service panel
+            // pins Add service item.
+            DeskRule().padding(.horizontal, 12)
+            HStack(spacing: 6) {
+                PlaybackScopePicker(store: store, nameWidth: .infinity, run: run)
+                Spacer(minLength: 0)
+                #if os(macOS)
+                FootAskAIButton(store: store, run: run)
+                #endif
+            }
+            .padding(.leading, 15).padding(.trailing, 4).frame(height: 32).padding(6)
         }
 
     }
@@ -141,3 +152,48 @@ struct DisplayPanel: View {
     }
 
 }
+
+#if os(macOS)
+/// Ask AI at the foot of the Display panel, shown only while it is out of the toolbar, so it keeps one home. It opens
+/// the chat app exactly as the toolbar button does. Command-drag it onto the toolbar, or choose Move to toolbar from its
+/// right-click menu, to put it back.
+private struct FootAskAIButton: View {
+    let store: StudioStore
+    let run: DeskRun
+    @ObservedObject private var presence = ToolbarPresence.shared
+    @ObservedObject private var chat = ChatAppSettings.shared
+
+    var body: some View {
+        if !presence.askAIInToolbar {
+            Button { chat.launchFromToolbar(store: store) } label: { label.padding(.horizontal, 8).frame(height: 26) }
+                .buttonStyle(DeskRowButton(radius: 7)).fixedSize()
+                .overlay {
+                    ToolbarDragSource(picture: dragPicture) { position in
+                        run("add_toolbar_button", ["item": "ask_ai", "position": position])
+                    }
+                }
+                .contextMenu {
+                    Button { run("add_toolbar_button", ["item": "ask_ai"]) } label: {
+                        MenuPictureLabel("Move to toolbar", systemImage: "menubar.arrow.up.rectangle")
+                    }
+                }
+                .help(chat.toolbarHelp).accessibilityIdentifier("workspace-chat")
+        }
+    }
+
+    private var label: some View {
+        Label(ChatAppSettings.toolbarTitle, systemImage: "sparkles")
+            .font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.primary).lineLimit(1)
+    }
+
+    /// What follows the pointer while the button is dragged: the button as a pill, as toolbar buttons look.
+    @MainActor private func dragPicture() -> NSImage? {
+        let pill = label.padding(.horizontal, 12).frame(height: 30)
+            .background(Capsule().fill(Desk.header))
+            .overlay(Capsule().strokeBorder(Desk.edge))
+        let renderer = ImageRenderer(content: pill)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        return renderer.nsImage
+    }
+}
+#endif

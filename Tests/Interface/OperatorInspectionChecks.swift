@@ -124,7 +124,6 @@ struct OperatorInspectionChecks {
         _ = try store.perform("set_operator_appearance", ["dimensions": sizes])
         settle()
         try checkToolbarAlignment(in: window, expectsClock: true, titleSize: 27, clockSize: 22)
-        try checkPlaybackMenu(in: store)
         do {
             _ = try store.perform("activate_operator_control", ["action_id": actionID, "action": "activate"])
             throw StudioError("A control from the previous workspace was still actionable.")
@@ -152,31 +151,6 @@ struct OperatorInspectionChecks {
                     "The native editor button did not reflect the new panel setting.")
         _ = try store.perform("set_editor_display_panel", ["visible": wasVisible])
         print("Passed native window readouts, editable fields, enabled navigation, pagination, normalized scrolling and \(items.count) real operator controls.")
-    }
-
-    @MainActor private static func checkPlaybackMenu(in store: StudioStore) throws {
-        let state = try store.perform("get_operator_interface", ["limit": 500])
-        let controls = state["controls"] as? [JSONRecord] ?? []
-        guard let button = controls.first(where: { $0["identifier"] as? String == "assign-playback" }),
-              button["label"] as? String == "Assign playback button",
-              button["action"] as? String == "open_menu", let id = button["action_id"] as? String else {
-            throw StudioError("The Next assignment menu is missing its native label or open action.")
-        }
-        var choices: [String] = []
-        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated {
-                guard let menu = note.object as? NSMenu else { return }
-                choices = menu.items.map(\.title)
-                let close = Timer(timeInterval: 0.1, repeats: false) { _ in menu.cancelTracking() }
-                RunLoop.main.add(close, forMode: .common)
-            }
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        _ = try store.perform("activate_operator_control", ["action_id": id, "action": "open_menu"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        guard ["Previous slide", "First slide of next service item"].allSatisfy(choices.contains) else {
-            throw StudioError("Opening the Next assignment menu did not show its playback choices.")
-        }
     }
 
     @MainActor private static func checkToolbarAlignment(in window: NSWindow, expectsClock: Bool, titleSize: CGFloat, clockSize: CGFloat) throws {

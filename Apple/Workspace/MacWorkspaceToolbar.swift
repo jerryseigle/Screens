@@ -4,8 +4,8 @@ import SwiftUI
 
 /// Installs the operator controls on the window that actually hosts the workspace.
 struct MacWorkspaceToolbar: NSViewRepresentable {
-    let store: StudioStore
-    let showsSidebarToggle: Bool
+    /// Observed so the layer buttons in the toolbar follow what is live.
+    @ObservedObject var store: StudioStore
     let showsClock: Bool
     private let brandSize = OperatorAppearance.shared.number(.toolbarBrandSize)
     private let clockSize = OperatorAppearance.shared.number(.toolbarClockSize)
@@ -13,6 +13,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var chat = ChatAppSettings.shared
+    @ObservedObject private var showWorkspace = ShowWorkspace.shared
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
@@ -23,8 +24,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
     }
 
     func updateNSView(_ anchor: WindowAnchor, context: Context) {
-        context.coordinator.update(showsSidebarToggle: showsSidebarToggle, showsClock: showsClock,
-                                   brandSize: brandSize, clockSize: clockSize, titleFont: titleFont)
+        context.coordinator.update(showsClock: showsClock, brandSize: brandSize, clockSize: clockSize, titleFont: titleFont)
         if let window = anchor.window { context.coordinator.attach(to: window) }
     }
 
@@ -44,17 +44,29 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSToolbarDelegate, NSMenuDelegate, NSPopoverDelegate {
         private typealias ID = NSToolbarItem.Identifier
-        private static let sidebarID = ID("workspace-sidebar")
-        private static let modesID = ID("workspace-modes")
-        private static let broadcastID = ID("workspace-broadcast")
-        private static let chatID = ID("workspace-chat")
+        private static let modesID = ToolbarLayout.modes
+        private static let broadcastID = ToolbarLayout.live
+        private static let chatID = ToolbarLayout.askAI
         private static let moreID = ID("workspace-options")
-        /// Broadcast and Ask AI share one segmented group, like the modes on the leading side.
-        /// As separate items their spacing followed the width of each caption.
-        private static let utilitiesID = ID("workspace-utilities")
+        /// Trial on native-sidebar: the live strip's controls sit in the toolbar, so the window has one row.
+        private static let transportID = ToolbarLayout.playback
+        /// Clear All and the layer buttons, in one shared pill.
+        private static let layersID = ToolbarLayout.layers
+        private static let transportActions: [PlaybackAction] = [.previousItem, .nextSlide, .nextItem]
+        /// Only Next is captioned. The arrows' tooltips say they go to the first slide of the previous or next
+        /// service item; a caption that says so would take the room the layer names need.
+        private static let transportLabels = ["", "Next", ""]
+        /// The layer buttons: Clear All, then each live layer. A Camera layer will take the room Stage leaves when
+        /// stage displays simply follow the service.
+        private static let layerTitles = ["Clear All"] + LiveChannel.allCases.map(\.title)
+        /// The captions under the layer buttons. A shared pill gives every button the width of its longest caption,
+        /// so Announcements is shortened here; its tooltip and the commands keep the full name.
+        private static let layerCaptions = layerTitles.map { $0 == LiveChannel.announcement.title ? "Announce" : $0 }
+        private static let layerSymbols = ["xmark.circle.fill"] + LiveChannel.allCases.map(\.symbol)
+        private static let transportSymbols = ["backward.fill", "play.fill", "forward.fill"]
 
         private enum Mode: String, CaseIterable {
-            case run = "Run", edit = "Edit", bible = "Bible", media = "Media", themes = "Themes"
+            case run = "Run", edit = "Edit", bible = "Bible", media = "Media", themes = "Themes", controls = "Controls"
             var identifier: String { "workspace-" + rawValue.lowercased() }
             var symbol: String {
                 switch self {
@@ -63,6 +75,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 case .bible: "book"
                 case .media: "photo.on.rectangle"
                 case .themes: "swatchpalette"
+                case .controls: "slider.horizontal.3"
                 }
             }
 
@@ -75,6 +88,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 case .bible: return desk.destination == .bible
                 case .media: return desk.mediaOpen
                 case .themes: return desk.themeBrowserOpen || (desk.destination == .themes && desk.form == nil)
+                case .controls: return ShowWorkspace.shared.drawerOpen
                 }
             }
         }
@@ -84,21 +98,32 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private var originalTitleVisibility: NSWindow.TitleVisibility = .visible
         private var originalTitlebarTransparency = false
         private var addedFullSizeContent = false
-        private var showsSidebarToggle = false
         private var showsClock = false
         private var brandSize = OperatorAppearance.shared.number(.toolbarBrandSize)
         private var clockSize = OperatorAppearance.shared.number(.toolbarClockSize)
         private var titleFont = OperatorAppearance.shared.titleFont
         private var titleAccessory: TitlebarReadout?
         private var clockAccessory: TitlebarReadout?
-        private var broadcastColor: NSColor?
+        /// Coming Up sits as plain text beside the clock, outside the toolbar's glass (trial on native-sidebar).
+        private var comingUpAccessory: ComingUpReadout?
         private var themePopover: NSPopover?
         private var themePopoverClosed = Date.distantPast
+        /// What each layer segment last showed, so images are only replaced when something changes.
+        private var layerStates: [Bool] = []
+        private var layerOutputID: String?
+        private var liveTimer: Timer?
+        /// The tooltip and color the Live button last drew, so its picture is only replaced when the stream changes.
+        private var liveDrawn: String?
         private lazy var toolbar: NSToolbar = {
             let bar = NSToolbar(identifier: "Screens.OperatorToolbar")
             bar.delegate = self
             bar.displayMode = .iconAndLabel
             if #available(macOS 15.0, *) { bar.allowsDisplayModeCustomization = false }
+            // Right-click › Customize Toolbar lets a church drag buttons in, out or into a new order, and the Mac
+            // remembers the arrangement. Every button keeps its name: there is no icon-only choice.
+            bar.allowsUserCustomization = true
+            bar.autosavesConfiguration = true
+            ToolbarLayout.toolbar = bar
             return bar
         }()
 
@@ -122,14 +147,24 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             newWindow.toolbar = toolbar
             updateReadouts()
             refresh()
+            // A layer can stop being live with no edit, such as media finishing, so the layers check each second.
+            if liveTimer == nil {
+                let timer = Timer(timeInterval: 1, target: self, selector: #selector(refreshLive), userInfo: nil, repeats: true)
+                RunLoop.main.add(timer, forMode: .common)
+                liveTimer = timer
+            }
         }
 
         func detach() {
+            liveTimer?.invalidate()
+            liveTimer = nil
             themePopover?.close()
             remove(titleAccessory)
             remove(clockAccessory)
+            remove(comingUpAccessory)
             titleAccessory = nil
             clockAccessory = nil
+            comingUpAccessory = nil
             if window?.toolbar === toolbar {
                 window?.toolbar = nil
                 window?.titleVisibility = originalTitleVisibility
@@ -139,15 +174,12 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             window = nil
         }
 
-        func update(showsSidebarToggle: Bool, showsClock: Bool, brandSize: CGFloat, clockSize: CGFloat,
-                    titleFont: OperatorAppearance.TitleFont) {
-            self.showsSidebarToggle = showsSidebarToggle
+        func update(showsClock: Bool, brandSize: CGFloat, clockSize: CGFloat, titleFont: OperatorAppearance.TitleFont) {
             self.showsClock = showsClock
             self.brandSize = brandSize
             self.clockSize = clockSize
             self.titleFont = titleFont
             guard window != nil else { return }
-            updatePresence(Self.sidebarID, visible: showsSidebarToggle)
             updateReadouts()
             refresh()
         }
@@ -172,46 +204,78 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                     window.addTitlebarAccessoryViewController(accessory)
                     clockAccessory = accessory
                 }
+                // Coming Up moved to the foot of the service sidebar so the live controls fit in the toolbar.
             } else {
                 remove(clockAccessory)
                 clockAccessory = nil
+                remove(comingUpAccessory)
+                comingUpAccessory = nil
             }
         }
 
-        private func remove(_ accessory: TitlebarReadout?) {
+        private func remove(_ accessory: NSTitlebarAccessoryViewController?) {
             guard let window, let accessory,
                   let index = window.titlebarAccessoryViewControllers.firstIndex(of: accessory) else { return }
             window.removeTitlebarAccessoryViewController(at: index)
         }
 
-        private func updatePresence(_ id: ID, visible: Bool) {
-            if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == id }) {
-                if !visible { toolbar.removeItem(at: index) }
-            } else if visible, let index = toolbarDefaultItemIdentifiers(toolbar).firstIndex(of: id) {
-                toolbar.insertItem(withItemIdentifier: id, at: index)
-            }
-        }
-
         func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
             // No More button: each of its actions has a home in the toolbar, the action bar, Settings or the menu bar.
-            [Self.modesID, Self.sidebarID, .flexibleSpace, Self.utilitiesID]
+            // A flexible space between each group shares the spare room out evenly. The clock moved to the foot
+            // of the sidebar, so the layers have room for their names. The sidebar opens and closes from
+            // View › Show Sidebar, as in Music and TV, so the live controls keep the room a button would take.
+            ToolbarLayout.allowedIdentifiers
         }
 
         func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-            toolbarAllowedItemIdentifiers(toolbar).filter {
-                $0 != Self.sidebarID || showsSidebarToggle
-            }
+            ToolbarLayout.defaultIdentifiers
         }
+
+        // Customize Toolbar and set_toolbar_layout rebuild the items they add, so their live state is drawn again.
+        func toolbarWillAddItem(_ notification: Notification) {
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
+
+        // Taking Ask AI out of the toolbar brings its button to the foot of the Display panel.
+        func toolbarDidRemoveItem(_ notification: Notification) {
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
+
+        /// Which button a narrowing window keeps longest, in Jerry's order: the modes, then the layers, then the
+        /// transport, then Live. Ask AI goes into the overflow menu first, since some churches are wary of AI.
+        private static let modesPriority = NSToolbarItem.VisibilityPriority(rawValue: NSToolbarItem.VisibilityPriority.high.rawValue + 500)
+        private static let layersPriority = NSToolbarItem.VisibilityPriority.high
+        private static let transportPriority = NSToolbarItem.VisibilityPriority.standard
+        private static let livePriority = NSToolbarItem.VisibilityPriority(rawValue: NSToolbarItem.VisibilityPriority.low.rawValue + 500)
+        private static let chatPriority = NSToolbarItem.VisibilityPriority.low
 
         func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                      willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+            let item = makeItem(id)
+            // Customize Toolbar names each button by its palette label.
+            if let item, let title = ToolbarLayout.paletteTitle(for: id) { item.paletteLabel = title }
+            return item
+        }
+
+        private func makeItem(_ id: ID) -> NSToolbarItem? {
             switch id {
-            case Self.sidebarID:
-                return button(id, "Sidebar", "sidebar.left", #selector(toggleSidebar))
             case Self.modesID:
                 return modeGroup()
-            case Self.utilitiesID:
-                return utilityGroup()
+            case Self.broadcastID:
+                // Live and Ask AI are separate buttons, so Ask AI can leave the toolbar on its own.
+                let item = button(id, Self.liveTitle, "antenna.radiowaves.left.and.right", #selector(openBroadcast))
+                item.visibilityPriority = Self.livePriority
+                liveDrawn = nil
+                return item
+            case Self.chatID:
+                let item = button(id, ChatAppSettings.toolbarTitle, "sparkles", #selector(openChat))
+                item.toolTip = ChatAppSettings.shared.toolbarHelp
+                item.visibilityPriority = Self.chatPriority
+                return item
+            case Self.transportID:
+                return transportGroup()
+            case Self.layersID:
+                return layerGroup()
             case Self.moreID:
                 let item = NSMenuToolbarItem(itemIdentifier: id)
                 item.label = "More"
@@ -240,6 +304,21 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             NSImage(systemSymbolName: name, accessibilityDescription: description) ?? NSImage()
         }
 
+        /// A symbol drawn in one color. A shared pill draws every symbol, even a tinted one, in gray, so the colored
+        /// copy is a finished picture: red marks a live layer, blue marks Next. Painting over the symbol keeps its
+        /// cut-outs, such as the X in Clear All.
+        private static func colored(_ image: NSImage, _ color: NSColor) -> NSImage {
+            let drawn = NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect)
+                color.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            drawn.isTemplate = false
+            drawn.accessibilityDescription = image.accessibilityDescription
+            return drawn
+        }
+
         private func modeGroup() -> NSToolbarItemGroup {
             let modes = Mode.allCases
             let group = NSToolbarItemGroup(itemIdentifier: Self.modesID,
@@ -247,7 +326,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                                            selectionMode: .selectAny, labels: modes.map(\.rawValue),
                                            target: self, action: #selector(changeMode(_:)))
             group.controlRepresentation = .expanded
-            group.visibilityPriority = .high
+            group.visibilityPriority = Self.modesPriority
             let menu = NSMenu(title: "Workspace")
             for (index, mode) in modes.enumerated() {
                 let option = NSMenuItem(title: mode.rawValue, action: #selector(chooseModeFromMenu(_:)), keyEquivalent: "")
@@ -266,21 +345,112 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
 
         private func refresh() {
             syncThemeBrowser()
+            ToolbarPresence.shared.update(from: toolbar)
             for item in toolbar.items {
                 switch item.itemIdentifier {
                 case Self.modesID:
                     guard let group = item as? NSToolbarItemGroup else { continue }
                     syncModes(group)
-                case Self.utilitiesID:
-                    guard let group = item as? NSToolbarItemGroup, group.subitems.count == 2 else { continue }
-                    identify(group, segments: [Self.broadcastID.rawValue, Self.chatID.rawValue])
-                    updateBroadcast(group.subitems[0], in: group)
-                    setToolTip(ChatAppSettings.shared.toolbarHelp, on: group, at: 1)
-                case Self.sidebarID:
-                    item.toolTip = DeskNavigation.shared.serviceOnly ? "Show displays" : "Show service sidebar"
+                case Self.broadcastID:
+                    updateLive(item)
+                    item.view?.setAccessibilityIdentifier(Self.broadcastID.rawValue)
+                case Self.chatID:
+                    if item.toolTip != ChatAppSettings.shared.toolbarHelp { item.toolTip = ChatAppSettings.shared.toolbarHelp }
+                    item.view?.setAccessibilityIdentifier(Self.chatID.rawValue)
                 default: break
                 }
             }
+            refreshLive()
+        }
+
+        // MARK: Live controls in the toolbar
+
+        /// First slide of the previous service item, Next, and first slide of the next service item.
+        private func transportGroup() -> NSToolbarItemGroup {
+            let images = zip(Self.transportSymbols, Self.transportActions).map { symbol, action in
+                let image = Self.symbol(symbol, action.menuTitle)
+                return action == .nextSlide
+                    ? Self.colored(image, NSColor(Desk.accent)) : image
+            }
+            let group = NSToolbarItemGroup(itemIdentifier: Self.transportID, images: images, selectionMode: .momentary,
+                                           labels: Self.transportLabels, target: self, action: #selector(useTransport(_:)))
+            group.controlRepresentation = .expanded
+            group.visibilityPriority = Self.transportPriority
+            group.autovalidates = false
+            group.subitems.forEach { $0.autovalidates = false }
+            for (index, action) in Self.transportActions.enumerated() { group.subitems[index].toolTip = action.menuTitle }
+            return group
+        }
+
+        /// Clear All and the layers in one shared pill, each named underneath. The pill gives every button the same
+        /// width, so the names line up under their buttons. A narrowing window keeps it after Ask AI and the
+        /// transport have gone. The buttons act on the selected display, which the operator picks by clicking its
+        /// name in the Display panel (or Displays › Target Display); their tooltips name it.
+        private func layerGroup() -> NSToolbarItemGroup {
+            let images = zip(Self.layerSymbols, Self.layerTitles).map { Self.symbol($0, $1) }
+            let group = NSToolbarItemGroup(itemIdentifier: Self.layersID, images: images, selectionMode: .momentary,
+                                           labels: Self.layerCaptions, target: self, action: #selector(useLayer(_:)))
+            group.controlRepresentation = .expanded
+            group.visibilityPriority = Self.layersPriority
+            group.autovalidates = false
+            group.subitems.forEach { $0.autovalidates = false }
+            layerStates = []
+            return group
+        }
+
+        /// The first button is Clear All; each of the rest clears one layer.
+        @objc private func useLayer(_ sender: Any) {
+            guard let group = toolbar.items.first(where: { $0.itemIdentifier == Self.layersID }) as? NSToolbarItemGroup else { return }
+            clear(at: group.selectedIndex)
+        }
+
+        @objc private func useTransport(_ sender: Any) {
+            guard let group = toolbar.items.first(where: { $0.itemIdentifier == Self.transportID }) as? NSToolbarItemGroup,
+                  Self.transportActions.indices.contains(group.selectedIndex) else { return }
+            run("step_workspace_playback", ["action": Self.transportActions[group.selectedIndex].rawValue])
+        }
+
+        private func clear(at index: Int) {
+            guard let output = store.selectedOutput else { return }
+            if index == 0 { run("clear_output", ["output_id": output.id]) }
+            else if LiveChannel.allCases.indices.contains(index - 1) {
+                run("clear_output_channel", ["output_id": output.id, "channel": LiveChannel.allCases[index - 1].rawValue])
+            }
+        }
+
+        /// A live layer is red and clears in one click; an empty one is gray and disabled, as in the live strip.
+        @objc private func refreshLive() {
+            let output = store.selectedOutput
+            for item in toolbar.items {
+                guard let group = item as? NSToolbarItemGroup else { continue }
+                if group.itemIdentifier == Self.transportID {
+                    identify(group, segments: ["previous-item", "primary-playback", "next-item"])
+                    for (index, sub) in group.subitems.enumerated() where sub.isEnabled != (output != nil) {
+                        sub.isEnabled = output != nil
+                        (group.view as? NSSegmentedControl)?.setEnabled(output != nil, forSegment: index)
+                    }
+                }
+            }
+            refreshLayers(for: output)
+        }
+
+        /// A live layer is red and clears in one click; an empty one is gray and disabled.
+        private func refreshLayers(for output: StudioOutput?) {
+            let states = [output?.canClearAll(at: .now) == true] + LiveChannel.allCases.map { output?.isActive($0) == true }
+            guard states != layerStates || output?.id != layerOutputID else { return }
+            let name = output?.name ?? "the selected display"
+            guard let group = toolbar.items.first(where: { $0.itemIdentifier == Self.layersID }) as? NSToolbarItemGroup else { return }
+            for (index, item) in group.subitems.enumerated() where states.indices.contains(index) {
+                let tip = (index == 0 ? "Clear every layer on " : "Clear \(Self.layerTitles[index]) on ") + name
+                let symbol = Self.symbol(Self.layerSymbols[index], tip)
+                item.image = states[index] ? Self.colored(symbol, NSColor(Desk.live)) : symbol
+                item.isEnabled = states[index]
+                item.toolTip = tip
+            }
+            identify(group, segments: ["clear-selected-output"]
+                     + LiveChannel.allCases.map { "channel-" + $0.rawValue })
+            layerStates = states
+            layerOutputID = output?.id
         }
 
         private func identify(_ group: NSToolbarItemGroup, segments identifiers: [String]) {
@@ -296,39 +466,6 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         private func setToolTip(_ tip: String, on group: NSToolbarItemGroup, at index: Int) {
             if group.subitems[index].toolTip != tip { group.subitems[index].toolTip = tip }
             (group.view as? NSSegmentedControl)?.setToolTip(tip, forSegment: index)
-        }
-
-        private func utilityGroup() -> NSToolbarItemGroup {
-            let titles = ["Broadcast", ChatAppSettings.toolbarTitle]
-            let symbols = ["antenna.radiowaves.left.and.right", "sparkles"]
-            let group = NSToolbarItemGroup(itemIdentifier: Self.utilitiesID,
-                                           images: zip(symbols, titles).map { Self.symbol($0, $1) },
-                                           selectionMode: .momentary, labels: titles,
-                                           target: self, action: #selector(useUtility(_:)))
-            group.controlRepresentation = .expanded
-            group.visibilityPriority = .high
-            // A narrow window folds the group into the toolbar's overflow menu.
-            let menu = NSMenu(title: "Broadcast and Ask AI")
-            for (index, title) in titles.enumerated() {
-                let option = NSMenuItem(title: title, action: #selector(chooseUtilityFromMenu(_:)), keyEquivalent: "")
-                option.target = self
-                option.tag = index
-                option.image = Self.symbol(symbols[index], title)
-                menu.addItem(option)
-            }
-            let overflow = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
-            overflow.submenu = menu
-            group.menuFormRepresentation = overflow
-            return group
-        }
-
-        @objc private func useUtility(_ sender: Any) {
-            guard let group = toolbar.items.first(where: { $0.itemIdentifier == Self.utilitiesID }) as? NSToolbarItemGroup else { return }
-            if group.selectedIndex == 0 { openBroadcast() } else if group.selectedIndex == 1 { openChat() }
-        }
-
-        @objc private func chooseUtilityFromMenu(_ sender: NSMenuItem) {
-            if sender.tag == 0 { openBroadcast() } else { openChat() }
         }
 
         private func syncModes(_ group: NSToolbarItemGroup) {
@@ -362,6 +499,8 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
                 // Pressing the button while its pop-up is open has already dismissed it.
                 let justClosed = Date().timeIntervalSince(themePopoverClosed) < 0.35
                 run("show_theme_browser", ["visible": !DeskNavigation.shared.themeBrowserOpen && !justClosed])
+            // Opens the drawer of macros, timers, messages, overlays and music, as the live bar's button did.
+            case .controls: run("toggle_controls_drawer", [:])
             }
         }
 
@@ -395,23 +534,22 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             if DeskNavigation.shared.themeBrowserOpen { run("show_theme_browser", ["visible": false]) }
         }
 
-        private func updateBroadcast(_ item: NSToolbarItem, in group: NSToolbarItemGroup) {
+        /// The name under the streaming and recording button, as in ProPresenter's toolbar.
+        private static let liveTitle = "Live"
+
+        /// The Live button keeps its short name whatever the stream is doing. The stream's state shows in the picture's
+        /// color, a recording in a red record picture, and both in the tooltip.
+        private func updateLive(_ item: NSToolbarItem) {
             let broadcast = BroadcastCoordinator.shared
-            let title = broadcast.state == .offline ? "Broadcast" : broadcast.state.rawValue
-            let label = broadcast.recording ? "\(title) · REC" : title
-            let tip = "Broadcast studio — " + broadcast.state.rawValue + (broadcast.recording ? ", recording" : "")
+            let tip = "Stream and record — " + broadcast.state.rawValue + (broadcast.recording ? ", recording" : "")
             let color: NSColor? = broadcast.recording ? NSColor(Desk.live) :
                 (broadcast.state == .offline ? nil : NSColor(broadcast.state.tint))
-            if item.toolTip != tip || broadcastColor != color {
-                // A segment is read aloud, and reported to commands, by its picture's description.
-                let symbol = Self.symbol(broadcast.recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", label)
-                let image = color.flatMap { symbol.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? symbol
-                item.image = image
-                (group.view as? NSSegmentedControl)?.setImage(image, forSegment: 0)
-                broadcastColor = color
-                setToolTip(tip, on: group, at: 0)
-            }
-            if item.label != label { item.label = label }
+            let drawn = tip + (color?.description ?? "")
+            guard liveDrawn != drawn else { return }
+            let symbol = Self.symbol(broadcast.recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", Self.liveTitle)
+            item.image = color.flatMap { symbol.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? symbol
+            item.toolTip = tip
+            liveDrawn = drawn
         }
 
         private func makeMoreMenu() -> NSMenu {
@@ -449,9 +587,6 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
 
         @objc private func openChat() { ChatAppSettings.shared.launchFromToolbar(store: store) }
         @objc private func openBroadcast() { open(.broadcast) }
-        @objc private func toggleSidebar() {
-            run("set_workspace_panel", ["panel": DeskNavigation.shared.serviceOnly ? "displays" : "service"])
-        }
         private func open(_ destination: DeskDestination) { run("open_workspace_view", ["view": destination.rawValue]) }
         private func run(_ command: String, _ arguments: JSONRecord) {
             do { try store.perform(command, arguments) }
@@ -477,6 +612,55 @@ private extension OperatorAppearance.TitleFont {
 /// A leading/trailing accessory spans the full icon-and-caption row. A standard toolbar
 /// item's custom view only receives the icon row and would place these readouts too high.
 @MainActor
+/// Coming Up as plain text in the title bar beside the clock. It runs the same commands as the live bar's pill did.
+private final class ComingUpReadout: NSTitlebarAccessoryViewController {
+    private let host: NSHostingView<AnyView>
+    private var timer: Timer?
+
+    init(store: StudioStore) {
+        let strip = ComingUpStrip(store: store, plain: true) { command, arguments in
+            store.dispatch(command, arguments) { ServiceFiles.shared.issue = $0.localizedDescription }
+        }
+        host = NSHostingView(rootView: AnyView(strip.foregroundStyle(Desk.primary).tint(Desk.accent).environment(\.colorScheme, .dark)))
+        super.init(nibName: nil, bundle: nil)
+        layoutAttribute = .trailing
+        view = NSView()
+        view.identifier = .init("workspace-coming-up")
+        host.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+        sizeToContent()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The countdown changes width as it ticks and disappears when nothing is scheduled, so the width follows it.
+    private func sizeToContent() {
+        let fitting = host.fittingSize.width
+        let width = fitting > 1 ? ceil(fitting) + 6 : 0
+        if view.frame.width != width { view.setFrameSize(.init(width: width, height: view.frame.height)) }
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 1, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        timer?.invalidate()
+        timer = nil
+    }
+
+    @objc private func tick() { sizeToContent() }
+}
+
 private final class TitlebarReadout: NSTitlebarAccessoryViewController {
     enum Kind { case brand(String), clock }
     private let kind: Kind

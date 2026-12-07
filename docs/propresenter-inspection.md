@@ -15,6 +15,12 @@ For a church moving its songs into Screens, the unit to preserve is more than a 
 | What do the compiled media libraries actually do with audio, video, timecode, projectors and recordings? | [Media engine inspection and rehearsal cases](propresenter-media-binaries.md) |
 | What do the other executables contribute? | [Helper inventory, thumbnail generation, Mac search and workspaces](propresenter-helper-binaries.md) |
 
+## View and Presentation menus
+
+On December 7, 2026, the running 21.4 app's View menu listed Show, Presentation Editor, Reflow Editor and Bibles first. It then listed the slide views, the bins and panels (Audio Bin, Stage, Timers, Messages, Props, Macros, Media Bin and others), Preview and Enter Full Screen. Its Presentation menu is built when it opens. The English catalog names New Slide, Next and Previous Slide, Next and Previous Background, each Clear item, Clear to Logo, Clear Groups, Configure Clear Groups…, Show Triggered Presentation and Announcement, Show Slide on Stage Screens Only and Reveal in Library. [Full menu inventory](propresenter-menus.md)
+
+Screens follows the same split. View holds Run, Edit, Bible, Media Browser and Themes. Presentation holds the shortcuts used during a service, which were in a separate Live menu, followed by Transitions and Song and Slide Tools.
+
 ## Transitions and thumbnail sizing in Show mode
 
 ### Slide timing and announcement destinations
