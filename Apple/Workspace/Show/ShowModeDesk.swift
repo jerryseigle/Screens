@@ -149,8 +149,7 @@ struct ComingUpStrip: View {
     var named = false
     let run: DeskRun
     /// Beside the clock, resting the pointer on Coming Up opens its list; a click pins it open until clicked again.
-    /// The list still opens and closes through show_coming_up, so the pointer, a click and a command agree.
-    @State private var pinned = false
+    /// The list opens, closes and pins through show_coming_up, so the pointer, a click and a command agree.
     @State private var overLabel = false
     @State private var overList = false
     @State private var hoverTask: Task<Void, Never>?
@@ -199,7 +198,7 @@ struct ComingUpStrip: View {
                 overLabel = inside
                 hoverChanged()
             }
-            .popover(isPresented: Binding(get: { workspace.comingUpOpen }, set: { if !$0 { pinned = false; run("show_coming_up", ["visible": false]) } })) {
+            .popover(isPresented: Binding(get: { workspace.comingUpOpen }, set: { if !$0 { run("show_coming_up", ["visible": false]) } })) {
                 list.frame(width: 380)
                     .onHover { inside in
                         guard plain else { return }
@@ -213,11 +212,10 @@ struct ComingUpStrip: View {
     /// A click opens the list and pins it. A click on a list the pointer opened pins it; a click on a pinned list closes it.
     private func clicked() {
         hoverTask?.cancel()
-        if workspace.comingUpOpen && !pinned {
-            pinned = true
+        if workspace.comingUpOpen && workspace.comingUpPinned {
+            run("show_coming_up", ["visible": false])
         } else {
-            pinned = !workspace.comingUpOpen
-            run("show_coming_up", ["visible": !workspace.comingUpOpen])
+            run("show_coming_up", ["visible": true, "pinned": true])
         }
     }
 
@@ -232,10 +230,10 @@ struct ComingUpStrip: View {
                 guard !Task.isCancelled, overLabel || overList, !workspace.comingUpOpen else { return }
                 run("show_coming_up", ["visible": true])
             }
-        } else if !over, workspace.comingUpOpen, !pinned {
+        } else if !over, workspace.comingUpOpen, !workspace.comingUpPinned {
             hoverTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled, !(overLabel || overList), !pinned else { return }
+                guard !Task.isCancelled, !(overLabel || overList), !workspace.comingUpPinned else { return }
                 run("show_coming_up", ["visible": false])
             }
         }

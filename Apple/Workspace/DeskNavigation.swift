@@ -161,6 +161,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("layout", "string", "Layout currently displayed by the operator window. Omitted before the workspace appears.", required: false, choices: WorkspaceLayout.allCases.map(\.rawValue)),
             CommandField("visible_panels", "array", "Panels actually visible at the current window size: service, slides (center workspace), displays and media. Omitted before the workspace appears.", required: false, items: ["type": "string", "enum": panels + ["media"]]),
             CommandField("service_sidebar_visible", "boolean", "Whether the service sidebar is open. A wide window keeps it open unless the operator closes it with View › Hide Sidebar or show_service_sidebar; a medium-width window shows it in place of the Display panel."),
+            CommandField("service_sidebar_width", "number", "Width of the open service sidebar in points, in a wide Mac window. Dragging its edge or set_service_sidebar_width changes it. Omitted when no sidebar is showing.", required: false),
             CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
             CommandField("library_scope", "string", "Library search scope.", choices: scopes),
             CommandField("library_query", "string", "Library search text."),
@@ -173,7 +174,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("theme_browser_target_id", "string", "The selected slide or presentation the open Themes browser will format, if available.", required: false),
             CommandField("channel", "string", "Live channel being prepared.", required: false, choices: channelNames),
             CommandField("form", "string", "Active editing form.", required: false),
-            CommandField("top_bar", "string", "The bar under the toolbar: live shows the display, its layers and Clear All; editor shows the slide or theme editor's tools with a live pill and Clear All for the selected display.", choices: ["live", "editor"]),
+            CommandField("top_bar", "string", "The bar under the toolbar: live shows the display, its layers and Clear All (on Mac these sit in the toolbar itself, so the live bar is empty); editor shows the slide or theme editor's tools with a live pill and Clear All for the selected display.", choices: ["live", "editor"]),
             CommandField("top_bar_visible", "boolean", "Whether the operator can see this bar on the current page. Omitted before a window appears.", required: false),
             CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel is visible while editing. On compact devices this reflects the current page; on larger windows it reports the saved editor preference. Check visible_panels for the current window.")
         ])
@@ -186,6 +187,9 @@ final class DeskNavigation: ObservableObject {
                                       "library_scope": libraryScope, "library_query": libraryQuery]
             result["editor_display_panel_visible"] = currentLayout() == .compact ? page == .displays : editorDisplaysVisible
             result["top_bar"] = showsEditorBar ? "editor" : "live"
+            #if os(macOS)
+            if let width = ServiceSidebarWidth.current() { result["service_sidebar_width"] = width }
+            #endif
             result["theme_browser_open"] = themeBrowserOpen
             result["theme_browser_scope"] = themeBrowserScope.rawValue
             if themeBrowserOpen, let store {
@@ -320,6 +324,15 @@ final class DeskNavigation: ObservableObject {
             }
             return state()
         }
+        #if os(macOS)
+        store.registerNativeTool(name: "set_service_sidebar_width", description: "Resize the open service sidebar of a wide Mac window, as dragging its edge does. Its starting width follows the service width appearance setting.",
+                                 inputs: CommandField.structure([CommandField("width", "number", "Width in points.", min: ServiceSidebarWidth.range.lowerBound, max: ServiceSidebarWidth.range.upperBound)]),
+                                 outputSchema: viewState) { args in
+            guard let width = (args["width"] as? NSNumber)?.doubleValue else { throw StudioError("Choose the sidebar's width in points.") }
+            try ServiceSidebarWidth.set(width)
+            return state()
+        }
+        #endif
         store.registerNativeTool(name: "set_service_sidebar", description: "Open the service order or library and optionally set its search and scope.",
                                  inputs: CommandField.structure([CommandField("tab", "string", "Sidebar tab.", choices: tabs),
                                                                  CommandField("scope", "string", "Browse services or presentation items.", required: false, choices: scopes),

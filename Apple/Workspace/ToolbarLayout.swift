@@ -70,7 +70,9 @@ enum ToolbarLayout {
         let placed = toolbar?.items.map(\.itemIdentifier) ?? defaultIdentifiers
         let names = placed.compactMap(name(of:))
         let missing = entries.filter { !isSpace($0.identifier) && !placed.contains($0.identifier) }.map(\.name)
-        return ["items": names, "available": missing, "default_items": defaultIdentifiers.compactMap(name(of:)),
+        let showing = Set(toolbar?.visibleItems?.map(\.itemIdentifier) ?? placed)
+        let overflow = placed.filter { !isSpace($0) && !showing.contains($0) }.compactMap(name(of:))
+        return ["items": names, "available": missing, "overflow": overflow, "default_items": defaultIdentifiers.compactMap(name(of:)),
                 "customizing": toolbar?.customizationPaletteIsRunning ?? false, "has_toolbar": toolbar != nil,
                 "ask_ai_in_display_panel": !ToolbarPresence.shared.askAIInToolbar]
     }
@@ -148,6 +150,7 @@ enum ToolbarLayout {
         let layout = CommandField.structure([
             CommandField("items", "array", "The toolbar's buttons and spaces, left to right.", items: ["type": "string", "enum": names]),
             CommandField("available", "array", "Buttons that are not in the toolbar and can be added.", items: ["type": "string", "enum": names]),
+            CommandField("overflow", "array", "Buttons in the toolbar that a narrow window has moved into its » menu, where they still work. Widening the window brings them back.", items: ["type": "string", "enum": names]),
             CommandField("default_items", "array", "The arrangement reset_toolbar_layout restores.", items: ["type": "string", "enum": names]),
             CommandField("customizing", "boolean", "Customize Toolbar is open."),
             CommandField("has_toolbar", "boolean", "The operator window's toolbar is installed. Without it, items shows the default arrangement."),

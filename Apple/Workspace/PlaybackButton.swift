@@ -90,7 +90,7 @@ final class PlaybackButtonSettings: ObservableObject {
             defaults.set(next.rawValue, forKey: scopeKey)
             return try scopeState()
         }
-        store.registerNativeTool(name: "step_workspace_playback", description: "Advance or step back using the operator’s current playback destination.", inputs: actionSchema, outputSchema: PresentationCommands.ack) { [self, weak store] args in
+        store.registerNativeTool(name: "step_workspace_playback", description: "Advance or step back using the operator’s current playback destination. The Mac toolbar's transport buttons run it: Prev is previous_item, Next is next_slide and Fwd is next_item.", inputs: actionSchema, outputSchema: PresentationCommands.ack) { [self, weak store] args in
             guard let store, let choice = PlaybackAction(rawValue: args["action"] as? String ?? "") else { throw StudioError("Choose a playback action.") }
             try step(choice, in: store)
             return ["ok": true]

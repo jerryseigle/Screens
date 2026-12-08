@@ -105,7 +105,7 @@ final class OperatorAppearance {
             #if os(macOS)
             case .toolbarBrandSize: "Toolbar logo and name size"
             #endif
-            case .toolbarClockSize: "Toolbar clock size"
+            case .toolbarClockSize: "Clock size"
             }
         }
         var detail: String {
@@ -124,7 +124,7 @@ final class OperatorAppearance {
             #if os(macOS)
             case .toolbarBrandSize: "Size of the Mac title in points. The logo scales with it."
             #endif
-            case .toolbarClockSize: "Size of the local time in points when the toolbar has room for the clock."
+            case .toolbarClockSize: "Size of the local time in points: under the service list on Mac, and in the toolbar on iPhone and iPad when it has room."
             }
         }
         var standard: Double {

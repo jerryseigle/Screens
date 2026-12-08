@@ -53,9 +53,10 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         /// Clear All and the layer buttons, in one shared pill.
         private static let layersID = ToolbarLayout.layers
         private static let transportActions: [PlaybackAction] = [.previousItem, .nextSlide, .nextItem]
-        /// Only Next is captioned. The arrows' tooltips say they go to the first slide of the previous or next
-        /// service item; a caption that says so would take the room the layer names need.
-        private static let transportLabels = ["", "Next", ""]
+        /// Prev, Next and Fwd (Jerry, December 2026). The pill gives each button the width of its
+        /// longest caption, so none is longer than Next. The outer buttons' tooltips say they go to the first slide of
+        /// the previous or next service item.
+        private static let transportLabels = ["Prev", "Next", "Fwd"]
         /// The layer buttons: Clear All, then each live layer. A Camera layer will take the room Stage leaves when
         /// stage displays simply follow the service.
         private static let layerTitles = ["Clear All"] + LiveChannel.allCases.map(\.title)

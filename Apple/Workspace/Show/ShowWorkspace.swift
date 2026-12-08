@@ -46,6 +46,8 @@ final class ShowWorkspace: ObservableObject {
     @Published private(set) var editor: Editor?
     @Published private(set) var showModeActive = false
     @Published private(set) var comingUpOpen = false
+    /// A click on Coming up pins its list open, so it stays when the pointer leaves. Closing the list unpins it.
+    @Published private(set) var comingUpPinned = false
     @Published var messageValues: [String: [String: String]] = [:]
     /// Displays whose More display settings are open in Display setup.
     @Published private(set) var expandedDisplaySettings = Set<String>()
@@ -102,11 +104,12 @@ final class ShowWorkspace: ObservableObject {
             CommandField("editor_id", "string", "What it edits.", required: false),
             CommandField("show_mode", "boolean", "Show mode is on."),
             CommandField("coming_up_open", "boolean", "The Coming up list is open."),
+            CommandField("coming_up_pinned", "boolean", "The open Coming up list stays open when the pointer leaves it, as after clicking Coming up."),
             CommandField("message_values", "object", "Words typed into each message's blanks, by message ID."),
             CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"])
         ])
         func snapshot() -> JSONRecord {
-            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "coming_up_open": comingUpOpen, "message_values": messageValues,
+            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
                                       "expanded_display_settings": expandedDisplaySettings.sorted()]
             result["editor_kind"] = editor?.kind
             result["editor_id"] = editor?.id
@@ -217,9 +220,14 @@ final class ShowWorkspace: ObservableObject {
             if args["expanded"] as? Bool == true { expandedDisplaySettings.insert(id) } else { expandedDisplaySettings.remove(id) }
             return snapshot()
         }
-        store.registerNativeTool(name: "show_coming_up", description: "Open or close the Coming up list, which shows what will happen with nobody pressing a button. get_coming_up reads its contents.",
-                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the list.")]), outputSchema: state) { [self] args in
+        store.registerNativeTool(name: "show_coming_up", description: "Open or close the Coming up list, which shows what will happen with nobody pressing a button. Resting the pointer on Coming up opens it for as long as the pointer stays; clicking it opens and pins it. get_coming_up reads its contents.",
+                                 inputs: CommandField.structure([
+                                    CommandField("visible", "boolean", "Open the list."),
+                                    CommandField("pinned", "boolean", "Keep the open list showing when the pointer leaves it, as clicking Coming up does. Leave it out to keep the current choice. Closing the list unpins it.", required: false)
+                                 ]), outputSchema: state) { [self] args in
             comingUpOpen = args["visible"] as? Bool ?? true
+            if !comingUpOpen { comingUpPinned = false }
+            else if let pinned = args["pinned"] as? Bool { comingUpPinned = pinned }
             return snapshot()
         }
     }
