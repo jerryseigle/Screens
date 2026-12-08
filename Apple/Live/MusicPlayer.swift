@@ -7,7 +7,7 @@ import CoreAudio
 #endif
 
 /// Walk-in, offering and after-service music: a playlist played track after track with crossfades, shuffle and
-/// looping, through its own audio engine so its level can be metered and faded without touching video sound.
+/// looping, on its own bus of Screens' sound engine so its level can be metered and faded without touching video sound.
 @MainActor
 final class MusicPlayer: ObservableObject {
     static let shared = MusicPlayer()
@@ -15,10 +15,15 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var playlistID: String?
     @Published private(set) var trackID: String?
     @Published private(set) var playing = false
-    @Published private(set) var levels: (left: Float, right: Float) = (0, 0)
+    /// The music's left and right meters, read by the Music tab's meter and get_music_status.
+    let meterPeaks = PeakMeter(channels: 2)
+    /// The music's loudest channel now, as the meter under the Music tab's volume shows.
+    var meter: MeterReading { meterPeaks.loudest() }
     @Published private(set) var issue: String?
 
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine { ScreensAudio.shared.engine }
+    /// The music's own bus, metered on its way into the main mix.
+    private let bus = AVAudioMixerNode()
     private var decks: [Deck] = []
     private var active = 0
     private var order: [String] = []
@@ -32,7 +37,6 @@ final class MusicPlayer: ObservableObject {
     private var fadeIn: (start: Date, seconds: Double)?
     private var crossfading: (start: Date, seconds: Double, outgoing: Int)?
     private weak var store: StudioStore?
-    private var lastDevice = ""
 
     private final class Deck {
         let player = AVAudioPlayerNode()
@@ -46,25 +50,24 @@ final class MusicPlayer: ObservableObject {
     }
 
     init() {
+        engine.attach(bus)
+        engine.connect(bus, to: engine.mainMixerNode, format: nil)
         for _ in 0..<2 {
             let deck = Deck()
             engine.attach(deck.player)
             engine.attach(deck.mixer)
             engine.connect(deck.player, to: deck.mixer, format: nil)
-            engine.connect(deck.mixer, to: engine.mainMixerNode, format: nil)
+            engine.connect(deck.mixer, to: bus, format: nil)
             decks.append(deck)
         }
-        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
+        let peaks = meterPeaks
+        bus.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
             guard let data = buffer.floatChannelData else { return }
             let frames = Int(buffer.frameLength)
-            func peak(_ channel: Int) -> Float {
-                guard channel < Int(buffer.format.channelCount), frames > 0 else { return 0 }
-                var value: Float = 0
-                for frame in stride(from: 0, to: frames, by: 4) { value = max(value, abs(data[channel][frame])) }
-                return value
-            }
-            let left = peak(0), right = buffer.format.channelCount > 1 ? peak(1) : left
-            Task { @MainActor in self?.levels = (left, right) }
+            let channels = Int(buffer.format.channelCount)
+            guard channels > 0 else { return }
+            peaks.record(0, data[0], frames: frames)
+            peaks.record(1, data[channels > 1 ? 1 : 0], frames: frames)
         }
     }
 
@@ -81,7 +84,8 @@ final class MusicPlayer: ObservableObject {
     }
 
     private var targetVolume: Float {
-        var volume = Float(AudioRouting.loudness(playlist?.volume ?? 0.8) * AudioRouting.loudness(draggedLevel ?? routing.musicLevel) * AudioRouting.loudness(routing.masterLevel))
+        // The main level applies to the whole mix in ScreensAudio.
+        var volume = Float(AudioRouting.loudness(playlist?.volume ?? 0.8) * AudioRouting.loudness(draggedLevel ?? routing.musicLevel))
         if routing.duckMusicForVideo, store?.session.outputs.contains(where: { $0.visibleMedia?.backgroundMedia?.adjustments?.volume != nil }) == true { volume *= 0.3 }
         return volume
     }
@@ -98,7 +102,8 @@ final class MusicPlayer: ObservableObject {
             CommandField("remaining", "number", "Seconds left in the track."), CommandField("paused", "boolean", "A track is loaded but paused."),
             CommandField("fading", "boolean", "The music is fading out."),
             CommandField("next_track", "string", "What plays next.", required: false),
-            CommandField("level_left", "number", "Peak level, 0 to 1."), CommandField("level_right", "number", "Peak level, 0 to 1."),
+            CommandField("level_left", "number", "The left meter in dBFS: 0 is the loudest a sample can be, -120 is silence."), CommandField("level_right", "number", "The right meter in dBFS."),
+            CommandField("clipping", "boolean", "The red clip light under the music volume is on: the music reached 0 dBFS in the last moment and distorted."),
             CommandField("issue", "string", "Why music cannot play.", required: false)
         ])
         store.registerNativeAsyncTool(name: "add_music_files", description: "Add songs or sounds from this Mac to the music library, optionally into a playlist. The files stay where they are; collect_music copies them into the Screens library.",
@@ -253,21 +258,9 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func prepareEngine() throws {
-        #if os(macOS)
-        let uid = routing.outputDeviceUID
-        if uid != lastDevice {
-            engine.stop()
-            if !uid.isEmpty, var device = AudioDevices.deviceID(for: uid), let unit = engine.outputNode.audioUnit {
-                AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size))
-            }
-            lastDevice = uid
-        }
-        #endif
-        if !engine.isRunning {
-            do { try engine.start() } catch {
-                issue = "The sound output could not start: " + error.localizedDescription
-                throw StudioError(issue!)
-            }
+        do { try ScreensAudio.shared.start() } catch {
+            issue = error.localizedDescription
+            throw error
         }
     }
 
@@ -377,7 +370,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func tick() {
-        guard playing else { if levels != (0, 0) { levels = (0, 0) }; return }
+        guard playing else { return }
         let now = Date()
         if let fade = fading {
             let progress = min(1, now.timeIntervalSince(fade.start) / fade.seconds)
@@ -410,7 +403,7 @@ final class MusicPlayer: ObservableObject {
     func statusRecord() -> JSONRecord {
         let deck = decks[active]
         var result: JSONRecord = ["playing": playing, "paused": !playing && trackID != nil, "fading": fadingOut, "elapsed": elapsed, "duration": deck.duration, "remaining": max(0, deck.duration - elapsed),
-                                  "level_left": Double(levels.left), "level_right": Double(levels.right)]
+                                  "level_left": meterPeaks.read().first?.decibels ?? -120, "level_right": meterPeaks.read().last?.decibels ?? -120, "clipping": meter.clipped]
         result["playlist_id"] = playlistID
         result["track_id"] = trackID
         result["track"] = currentTrack?.name

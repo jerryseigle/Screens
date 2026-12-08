@@ -36,6 +36,17 @@ enum AudioDevices {
     static func name(for uid: String) -> String? { all().first { $0.id == uid }?.name }
 
     #if os(macOS)
+    /// The unique ID of the Mac's default sound output.
+    static func defaultOutputUID() -> String {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device: AudioDeviceID = 0
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return "" }
+        return string(device, kAudioDevicePropertyDeviceUID) ?? ""
+    }
+    #endif
+
+    #if os(macOS)
     static func deviceID(for uid: String) -> AudioDeviceID? {
         var size: UInt32 = 0
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -67,10 +78,19 @@ enum AudioDevices {
 
     @MainActor static func register(in store: StudioStore) {
         AudioDeviceNames.resolve = { name(for: $0) }
-        store.registerNativeTool(name: "list_audio_devices", description: "List this Mac's sound devices with their input and output channels, for choosing the sound output and the guide track and vocal inputs.",
+        AudioDeviceNames.inputChannels = { uid in all().first { $0.id == uid }?.inputChannels ?? 2 }
+        AudioDeviceNames.outputChannels = { uid in
+            #if os(macOS)
+            let device = uid.isEmpty ? defaultOutputUID() : uid
+            return all().first { $0.id == device }?.outputChannels ?? 2
+            #else
+            return 2
+            #endif
+        }
+        store.registerNativeTool(name: "list_audio_devices", description: "List this Mac's sound devices with their input and output channels, for choosing the main output and Listen devices in Settings › Audio, the sound of video inputs and audio inputs in Settings › Inputs, and the guide track and vocal inputs.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([
                                     CommandField("outputs", "array", "Devices Screens can play through.", items: ["type": "object"]),
-                                    CommandField("inputs", "array", "Devices the guide track or vocal can come in on.", items: ["type": "object"])
+                                    CommandField("inputs", "array", "Devices sound can come in on: inputs, the guide track or the vocal.", items: ["type": "object"])
                                  ]), readOnly: true) { _ in
             let devices = all()
             return ["outputs": devices.filter { $0.outputChannels > 0 }.map(\.record), "inputs": devices.filter { $0.inputChannels > 0 }.map(\.record)]

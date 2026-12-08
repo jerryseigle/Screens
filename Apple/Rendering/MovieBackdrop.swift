@@ -92,18 +92,55 @@ final class MovieFrames {
             }
         }
 
+        /// The video's sound on its way through Screens' sound engine, once it has some.
+        private var sound: VideoSound?
+        /// The tap is in place, so the player's own output is silent and the engine plays the sound.
+        private var tapped = false
+        /// The engine could not take the sound, so the player plays it itself.
+        private var direct = false
+
         private func applySound() {
-            // Video sound follows the sound routing: its device and the video and main levels.
+            // Video sound follows Settings › Audio: through the engine at the Video sound level, with the main level,
+            // routing and delay applied in the mix. The player stays on the main device so both share one clock.
             let routing = MainActor.assumeIsolated { ScreensSessionAccess.store?.showSetup.audio } ?? AudioRouting()
-            player.isMuted = options.volume == nil
-            player.volume = Float(AudioRouting.loudness(Double(options.volume ?? 0)) * AudioRouting.loudness(routing.videoLevel) * AudioRouting.loudness(routing.masterLevel))
             #if os(macOS)
             player.audioOutputDeviceUniqueID = routing.outputDeviceUID.isEmpty ? nil : routing.outputDeviceUID
             #endif
+            guard let volume = options.volume else {
+                player.isMuted = true
+                sound?.setGain(0)
+                return
+            }
+            let gain = AudioRouting.loudness(Double(volume)) * AudioRouting.loudness(routing.videoLevel)
+            if sound == nil, !direct, let item = player.currentItem {
+                player.isMuted = true
+                let sound = MainActor.assumeIsolated { VideoSound.attach(to: item, player: player) }
+                sound.ready = { [weak self] in
+                    self?.tapped = true
+                    self?.applySound()
+                }
+                sound.fallBack = { [weak self] in
+                    self?.direct = true
+                    self?.applySound()
+                }
+                self.sound = sound
+            }
+            sound?.setGain(Float(gain))
+            if direct {
+                player.isMuted = false
+                player.volume = Float(gain * AudioRouting.loudness(routing.masterLevel))
+            } else if tapped {
+                player.isMuted = false
+                player.volume = 1
+            }
         }
 
         func refreshSound() { applySound() }
-        deinit { if let endObserver { NotificationCenter.default.removeObserver(endObserver) }; player.pause() }
+        deinit {
+            if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            player.pause()
+            if let sound { Task { @MainActor in sound.close() } }
+        }
     }
     private let posters = NSCache<NSString, CGImage>()
     private var playing: [String:Playback] = [:]

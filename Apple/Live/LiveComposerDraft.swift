@@ -9,6 +9,7 @@ struct LiveComposerDraft {
     var mediaID = ""
     var photoID = ""
     var audioID = ""
+    var videoInputID = ""
     var audioImportIssue: String?
     var volume = 1.0
     var showAllSlides = false
@@ -28,6 +29,7 @@ struct LiveComposerDraft {
         let slides = presentations(in: store.service).flatMap(\.slides)
         slideID = store.selectedSlide.flatMap { selected in slides.first { $0.id == selected.id }?.id } ?? slides.first?.id ?? ""
         mediaID = MediaLibraryItem.playingID(on: store.selectedOutput) ?? ""
+        videoInputID = store.selectedOutput?.channels?.video?.liveSource?.inputID ?? store.showSetup.inputs.videoInputs.first?.id ?? ""
     }
 
     @MainActor
@@ -39,6 +41,7 @@ struct LiveComposerDraft {
         case .announcement: allowed = ["slide_id", "show_all_slides"]
         case .slide: allowed = ["slide_id"]
         case .media: allowed = ["media_id"]
+        case .video: allowed = ["video_input_id"]
         case .audio: allowed = ["audio_id", "volume"]
         }
         guard Set(args.keys).isSubset(of: allowed) else { throw StudioError("Choose fields appropriate to the prepared channel.") }
@@ -64,6 +67,10 @@ struct LiveComposerDraft {
             guard value.isEmpty || OutputAudio.shared.clips.contains(where: { $0.id == value }) else { throw StudioError("Choose an imported audio clip.") }
             audioID = value
         }
+        if let value = args["video_input_id"] as? String {
+            guard value.isEmpty || store.showSetup.inputs.videoInputs.contains(where: { $0.id == value }) else { throw StudioError("Choose a video input from get_inputs.") }
+            videoInputID = value
+        }
         if let value = args["volume"] as? NSNumber { volume = value.doubleValue }
         if let value = args["text"] as? String { text = value }
     }
@@ -84,6 +91,9 @@ struct LiveComposerDraft {
         case .media:
             guard let entry = MediaLibraryItem.items(in: store.service).first(where: { $0.id == mediaID }) else { return nil }
             return ("show_media", entry.playbackFields(on: id))
+        case .video:
+            guard store.showSetup.inputs.videoInputs.contains(where: { $0.id == videoInputID }) else { return nil }
+            return ("show_video_input", ["output_id": id, "video_input_id": videoInputID])
         case .audio:
             guard OutputAudio.shared.clips.contains(where: { $0.id == audioID }) else { return nil }
             return ("play_output_audio", ["output_id": id, "audio_id": audioID, "volume": volume])

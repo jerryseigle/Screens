@@ -131,37 +131,19 @@ struct MusicPlaylist: Identifiable, Codable, Equatable {
     var record: JSONRecord { ["id": id, "name": name, "track_ids": trackIDs, "shuffle": shuffle, "loop": loop, "crossfade": crossfade, "volume": volume] }
 }
 
-/// Where Screens sends its sound and how loud each part plays.
-struct AudioRouting: Codable, Equatable {
-    /// A Core Audio device's unique ID, such as a USB interface or Dante Virtual Soundcard. Empty uses the Mac's default.
-    var outputDeviceUID = ""
-    var outputDeviceName = ""
-    var musicLevel = 1.0
-    var videoLevel = 1.0
-    var clipLevel = 1.0
-    var masterLevel = 1.0
-    /// Lower the music while a video with sound plays.
-    var duckMusicForVideo = true
-
-    /// How loud a level sounds. A gentle audio curve: half a slider is about 8 dB quieter, a clear and natural step
-    /// down, so the top of a slider makes a difference without the bottom falling away too fast.
-    static func loudness(_ level: Double) -> Double {
-        level <= 0 ? 0 : pow(min(level, 1), 1.3)
-    }
-    var tracks: [MusicTrack] = []
-    var record: JSONRecord {
-        ["output_device_uid": outputDeviceUID, "output_device_name": outputDeviceName, "music_level": musicLevel, "video_level": videoLevel,
-         "clip_level": clipLevel, "master_level": masterLevel, "duck_music_for_video": duckMusicForVideo]
-    }
-}
-
-/// A live picture on the Media layer: a camera or capture card, an NDI source, or another app's window.
+/// A live picture on the Video layer: a camera or capture card, an NDI source, or another app's window.
 struct LiveSourceRef: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable { case camera, ndi, window }
     var kind: Kind
     /// Camera unique ID, NDI source name, or window app bundle ID and title written as bundle|title.
     var id: String
     var name: String
+    /// The video input in Settings › Inputs this picture came from, which decides its sound and its look.
+    var inputID: String?
+    /// Flipped left to right, as a camera facing the stage is often wanted.
+    var mirrored: Bool?
+    /// Shown whole inside the screen instead of filling it.
+    var fit: Bool?
     /// What object fills and video input objects store to show this source.
     var fillID: String { kind == .camera ? id : kind.rawValue + ":" + id }
 
@@ -363,32 +345,7 @@ extension ShowCommands {
             state.session.showSetup.musicPlaylists.remove(at: try state.session.showSetup.musicPlaylists.index(of: args.string("playlist_id"), "Playlist"))
             return ["ok": true]
         },
-        CommandDefinition("get_audio_routing", "Read where Screens sends its sound and the level of music, video sound, clips and the main output.", [],
-                          result: CommandField.structure([CommandField("routing", "object", "Routing and levels.")]), readOnly: true) { state, _ in
-            ["routing": state.session.showSetup.audio.record]
-        },
-        CommandDefinition("set_audio_routing", "Choose the sound output, such as a USB interface or Dante Virtual Soundcard, and set the levels of music, video sound, clips and the main output.",
-                          [CommandField("output_device_uid", "string", "Device from list_audio_devices. Empty uses the Mac's default output.", required: false),
-                           CommandField("music_level", "number", "Music, 0 to 1.", required: false, min: 0, max: 1),
-                           CommandField("video_level", "number", "Sound from videos, 0 to 1.", required: false, min: 0, max: 1),
-                           CommandField("clip_level", "number", "Audio clips, 0 to 1.", required: false, min: 0, max: 1),
-                           CommandField("master_level", "number", "Everything, 0 to 1.", required: false, min: 0, max: 1),
-                           CommandField("duck_music_for_video", "boolean", "Lower the music while a video with sound plays.", required: false)],
-                          result: CommandField.structure([CommandField("routing", "object", "Routing and levels.")]), draftEdit: true) { state, args in
-            var routing = state.session.showSetup.audio
-            if let uid = args.optionalString("output_device_uid") {
-                routing.outputDeviceUID = uid
-                routing.outputDeviceName = uid.isEmpty ? "" : (AudioDeviceNames.resolve(uid) ?? uid)
-            }
-            if let v = args.optionalNumber("music_level") { routing.musicLevel = v }
-            if let v = args.optionalNumber("video_level") { routing.videoLevel = v }
-            if let v = args.optionalNumber("clip_level") { routing.clipLevel = v }
-            if let v = args.optionalNumber("master_level") { routing.masterLevel = v }
-            if let v = args.optionalFlag("duck_music_for_video") { routing.duckMusicForVideo = v }
-            state.session.showSetup.audio = routing
-            return ["routing": routing.record]
-        },
-        CommandDefinition("play_live_background", "Put a live picture on the Media layer of one display or every following display: a camera or capture card, an NDI source, or another app's window. list_live_sources lists them.",
+        CommandDefinition("play_live_background", "Put a live picture on the Video layer of one display or every following display: a camera or capture card, an NDI source, or another app's window. list_live_sources lists them. To show a video input set up in Settings › Inputs, with its name, look and sound, use show_video_input.",
                           [CommandField("source_id", "string", "Source ID from list_live_sources."), CommandField("name", "string", "Name to show for it.", required: false),
                            ShowCommands.anyOutput],
                           result: CommandField.structure([CommandField("output_ids", "array", "Displays showing it.", items: ["type": "string"])])) { state, args in
@@ -396,11 +353,8 @@ extension ShowCommands {
             let source = LiveSourceRef.parse(fill) ?? LiveSourceRef(kind: .camera, id: fill, name: args.string("name", default: "Camera"))
             var named = source
             if let name = args.optionalString("name") { named.name = name }
-            let slide = StudioSlide(label: named.name, theme: .ink, objects: [])
-            var cue = LiveCue(itemID: "live-source", itemTitle: named.name, slide: slide, backgroundOnly: true)
-            cue.liveSource = named
             let indices = try state.session.targetOutputs(args.optionalString("output_id"))
-            for index in indices { state.session.outputs[index].playMedia(cue, sourceSlideID: nil) }
+            for index in indices { state.session.outputs[index].playVideo(LiveCue.video(named)) }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         }
     ]

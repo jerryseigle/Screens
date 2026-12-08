@@ -7,7 +7,7 @@ final class ShowWorkspace: ObservableObject {
     static let shared = ShowWorkspace()
 
     enum Tab: String, CaseIterable, Identifiable {
-        case macros, timers, messages, overlays, music
+        case macros, timers, messages, overlays, music, video
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
         var symbol: String {
@@ -17,6 +17,7 @@ final class ShowWorkspace: ObservableObject {
             case .messages: "text.bubble"
             case .overlays: "square.2.layers.3d"
             case .music: "music.note"
+            case .video: "video"
             }
         }
     }
@@ -44,6 +45,9 @@ final class ShowWorkspace: ObservableObject {
     @Published private(set) var drawerOpen = ScreensPreferences.current.bool(forKey: "studio.show.drawer_open")
     @Published private(set) var tab = Tab(rawValue: ScreensPreferences.current.string(forKey: "studio.show.drawer_tab") ?? "") ?? .macros
     @Published private(set) var editor: Editor?
+    /// The Video tab shows each camera's moving picture instead of its name. Off by default, so the drawer never opens
+    /// a camera by itself and stays light on older Macs.
+    @Published private(set) var videoLivePreview = ScreensPreferences.current.bool(forKey: "studio.show.video_live_preview")
     @Published private(set) var showModeActive = false
     @Published private(set) var comingUpOpen = false
     /// A click on Coming up pins its list open, so it stays when the pointer leaves. Closing the list unpins it.
@@ -106,18 +110,19 @@ final class ShowWorkspace: ObservableObject {
             CommandField("coming_up_open", "boolean", "The Coming up list is open."),
             CommandField("coming_up_pinned", "boolean", "The open Coming up list stays open when the pointer leaves it, as after clicking Coming up."),
             CommandField("message_values", "object", "Words typed into each message's blanks, by message ID."),
-            CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"])
+            CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"]),
+            CommandField("video_live_preview", "boolean", "The Video tab shows each camera's moving picture instead of its name.")
         ])
         func snapshot() -> JSONRecord {
-            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
+            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "video_live_preview": videoLivePreview, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
                                       "expanded_display_settings": expandedDisplaySettings.sorted()]
             result["editor_kind"] = editor?.kind
             result["editor_id"] = editor?.id
             return result
         }
-        store.registerNativeTool(name: "get_show_controls", description: "Read the show controls the operator sees: whether the controls drawer is open and on which tab, the editor open in it, Show mode, the Coming up list and the words typed into message blanks.",
+        store.registerNativeTool(name: "get_show_controls", description: "Read the show controls the operator sees: whether the controls drawer is open and on which tab, the editor open in it, Show mode, the Coming up list, the words typed into message blanks and whether the Video tab shows live pictures.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
-        store.registerNativeTool(name: "show_controls_drawer", description: "Open or close the controls drawer under the slides, and choose its tab: macros, timers, messages, overlays or music.",
+        store.registerNativeTool(name: "show_controls_drawer", description: "Open or close the controls drawer under the slides, and choose its tab: macros, timers, messages, overlays, music or video (the cameras and audio inputs set up in Settings › Inputs).",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the drawer."),
                                                                  CommandField("tab", "string", "Tab to show.", required: false, choices: Tab.allCases.map(\.rawValue))]),
                                  outputSchema: state) { [self] args in
@@ -129,6 +134,12 @@ final class ShowWorkspace: ObservableObject {
                 ScreensPreferences.current.set(choice.rawValue, forKey: "studio.show.drawer_tab")
                 editor = nil
             }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_video_live_preview", description: "Turn Live Preview on or off in the Controls drawer's Video tab. On, each camera tile shows its moving picture; off, the default, each tile shows the input's name and no camera is opened for the drawer.",
+                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Show live pictures.")]), outputSchema: state) { [self] args in
+            videoLivePreview = args["enabled"] as? Bool ?? !videoLivePreview
+            ScreensPreferences.current.set(videoLivePreview, forKey: "studio.show.video_live_preview")
             return snapshot()
         }
         store.registerNativeTool(name: "open_show_editor", description: "Open the editor for a macro, timer, message, overlay, music playlist, a slide's actions or a control mapping, as clicking its edit button does. Changes are made with the matching update command.",

@@ -66,7 +66,6 @@ private struct MusicPlayerBar: View {
                 timeline
             }
             .frame(minWidth: 200, maxWidth: .infinity)
-            LevelMeter(left: player.levels.left, right: player.levels.right).frame(width: 70)
             volumeControl
             Button("Fade out") { run("fade_out_music", ["seconds": 4]) }
                 .buttonStyle(DeskControl(primary: player.fadingOut)).disabled(!player.playing || player.fadingOut)
@@ -136,32 +135,12 @@ private struct MusicPlayerBar: View {
                 }
             }
             .controlSize(.mini).frame(width: 80).accessibilityLabel("Music volume")
+            .soundMeterBelow({ MusicPlayer.shared.meter }, gap: 4)
             Image(systemName: "speaker.wave.3.fill").font(.system(size: 10)).foregroundStyle(Desk.secondary)
         }
     }
 
     private func clock(_ seconds: Double) -> String { TimerClock.text(max(0, seconds), format: .automatic) }
-}
-
-/// A stereo peak meter.
-struct LevelMeter: View {
-    let left: Float
-    let right: Float
-    var body: some View {
-        VStack(spacing: 2) {
-            bar(left)
-            bar(right)
-        }.accessibilityLabel("Music level")
-    }
-    private func bar(_ value: Float) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.08))
-                Capsule().fill(LinearGradient(colors: [.green, .yellow, .red], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: geometry.size.width * CGFloat(min(1, max(0, value))))
-            }
-        }.frame(height: 4)
-    }
 }
 
 // MARK: Playlists

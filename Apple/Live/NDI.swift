@@ -20,6 +20,7 @@ final class NDIRuntime: @unchecked Sendable {
     private typealias SendCreate = @convention(c) (UnsafeRawPointer?) -> OpaquePointer?
     private typealias SendVideo = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
     private typealias SendConnections = @convention(c) (OpaquePointer?, UInt32) -> Int32
+    private typealias SendAudio = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 
     private var findCreate: FindCreate?
     private var findWait: FindWait?
@@ -32,6 +33,7 @@ final class NDIRuntime: @unchecked Sendable {
     private var sendCreate: SendCreate?
     private var sendVideo: SendVideo?
     private var sendConnections: SendConnections?
+    private var sendAudio: SendAudio?
     private var sendDestroy: Destroy?
     private(set) var location: String?
     private var finder: OpaquePointer?
@@ -64,12 +66,25 @@ final class NDIRuntime: @unchecked Sendable {
             sendCreate = symbol("NDIlib_send_create", SendCreate.self)
             sendVideo = symbol("NDIlib_send_send_video_v2", SendVideo.self)
             sendConnections = symbol("NDIlib_send_get_no_connections", SendConnections.self)
+            sendAudio = symbol("NDIlib_send_send_audio_v2", SendAudio.self)
             sendDestroy = symbol("NDIlib_send_destroy", Destroy.self)
             location = path
             return findCreate != nil && recvCreate != nil && sendCreate != nil
         }
         return false
     }()
+
+    private var discovery = NDIDiscovery()
+
+    /// Where to look for sources, from Settings › Inputs. A change starts the search again.
+    func setDiscovery(_ next: NDIDiscovery) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard next != discovery else { return }
+        discovery = next
+        if let finder { findDestroy?(finder) }
+        finder = nil
+    }
 
     /// NDI sources seen on the network now.
     func sources() -> [String] {
@@ -80,9 +95,15 @@ final class NDIRuntime: @unchecked Sendable {
             // NDIlib_find_create_t: show_local_sources (bool), p_groups, p_extra_ips.
             let settings = UnsafeMutableRawPointer.allocate(byteCount: 24, alignment: 8)
             settings.initializeMemory(as: UInt8.self, repeating: 0, count: 24)
-            settings.storeBytes(of: true, as: Bool.self)
+            settings.storeBytes(of: discovery.showLocalSources, as: Bool.self)
+            let groups = discovery.groups.isEmpty ? nil : strdup(discovery.groups)
+            let addresses = discovery.extraIPs.isEmpty ? nil : strdup(discovery.extraIPs)
+            settings.storeBytes(of: groups.map { UnsafePointer($0) }, toByteOffset: 8, as: UnsafePointer<CChar>?.self)
+            settings.storeBytes(of: addresses.map { UnsafePointer($0) }, toByteOffset: 16, as: UnsafePointer<CChar>?.self)
             finder = findCreate(settings)
             settings.deallocate()
+            free(groups)
+            free(addresses)
             _ = findWait?(finder, 1000)
         }
         var count: UInt32 = 0
@@ -210,5 +231,40 @@ final class NDIRuntime: @unchecked Sendable {
             frame.storeBytes(of: Int32(CVPixelBufferGetBytesPerRow(buffer)), toByteOffset: 48, as: Int32.self)
             send(handle, frame)
         }
+
+        /// Sends planar float sound: each channel's frames one after another.
+        func sendAudio(_ planar: UnsafePointer<Float>, channels: Int, frames: Int, rate: Int) {
+            guard let send = NDIRuntime.shared.sendAudio, channels > 0, frames > 0 else { return }
+            // NDIlib_audio_frame_v2_t: sample_rate, no_channels, no_samples, timecode, p_data, channel_stride_in_bytes,
+            // p_metadata, timestamp.
+            let frame = UnsafeMutableRawPointer.allocate(byteCount: 56, alignment: 8)
+            defer { frame.deallocate() }
+            frame.initializeMemory(as: UInt8.self, repeating: 0, count: 56)
+            frame.storeBytes(of: Int32(rate), toByteOffset: 0, as: Int32.self)
+            frame.storeBytes(of: Int32(channels), toByteOffset: 4, as: Int32.self)
+            frame.storeBytes(of: Int32(frames), toByteOffset: 8, as: Int32.self)
+            frame.storeBytes(of: Int64.max, toByteOffset: 16, as: Int64.self)                  // synthesize timecode
+            frame.storeBytes(of: UnsafeMutableRawPointer(mutating: planar), toByteOffset: 24, as: UnsafeMutableRawPointer.self)
+            frame.storeBytes(of: Int32(frames * 4), toByteOffset: 32, as: Int32.self)
+            send(handle, frame)
+        }
+    }
+}
+
+/// The NDI outputs that carry Screens' sound, reached from the sound engine's thread.
+final class NDIAudioFeed: @unchecked Sendable {
+    static let shared = NDIAudioFeed()
+    private let lock = NSLock()
+    private var senders: [NDIRuntime.Sender] = []
+
+    var count: Int { lock.lock(); defer { lock.unlock() }; return senders.count }
+
+    func set(_ list: [NDIRuntime.Sender]) { lock.lock(); senders = list; lock.unlock() }
+
+    func send(_ planar: UnsafePointer<Float>, channels: Int, frames: Int, rate: Int) {
+        lock.lock()
+        let list = senders
+        lock.unlock()
+        for sender in list { sender.sendAudio(planar, channels: channels, frames: frames, rate: rate) }
     }
 }

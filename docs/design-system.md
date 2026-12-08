@@ -39,12 +39,12 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | Area | What belongs there | What never does |
 |---|---|---|
 | **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools as two buttons: Live (streaming and recording), Ask AI, which is the first to go into the overflow menu. The clock. Operators can rearrange, remove and restore these with Customize Toolbar. | Setup, settings, rarely used actions. There is no More button on Mac. |
-| **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Overlays, Messages, Announcements, Stage, Audio). The Controls button. | Anything that is not used while running a service. |
+| **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Stage, Audio). The Controls button. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
 | **Display panel** (right) | One preview card per display, its Look, and sending content to it. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
-| **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, overlays, music. Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
+| **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
 
 ### 2.2 The Settings window (Mac)
@@ -55,7 +55,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 |---|---|
 | (top) | The Screens row, which opens About |
 | 1 | General, Appearance |
-| 2 | Displays, Audio, Network, Devices |
+| 2 | Displays, Inputs, Audio, Network, Devices |
 | 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
 | 4 | AI, Show Mode, Library & Backups |
 
@@ -63,6 +63,8 @@ Rules:
 - Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
 - Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (Media storage sits in the Cloudflare section and appears after setup), never at the bottom of the page.
 - Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
+- A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
+- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery opens from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
 
@@ -113,7 +115,7 @@ All of these come from `Apple/Workspace/WorkspaceStyle.swift` (the `Desk` namesp
 | `Desk.guide` and the other guide colors | yellow, red, green, pink | Editor guides only | Alignment and spacing guides on the canvas |
 
 Rules:
-- Red appears only for live and for actions that clear or remove what is live. Never use red for decoration.
+- Red appears only for live and for actions that clear or remove what is live. Never use red for decoration. Sound meters are the one exception, as on a digital mixer: their clip light at the top is red only when sound reaches 0 dBFS and distorts, never as a warning, so an operator can run hot without being told it is broken (Jerry, December 2026).
 - Green appears only for next, ready and success.
 - Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
 - Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
@@ -164,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `gearshape` settings, `sparkles` AI.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `gearshape` settings, `sparkles` AI.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -225,6 +227,10 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 | `.deskField()` | The look of any custom field. |
 | `DeskSearchField` | Search in a panel or bin. |
 | `SwatchPicker` | A row of color choices. |
+| `SoundMeter`, `PeakReadout`, `.soundMeterBelow(_:)` | Real peak meters on the standard meter scale: green to -12 dBFS, yellow up to full scale, and a red clip light that comes on only at 0 dBFS and holds for a moment, falling back 20 dB a second with a held peak segment. They read a `PeakMeter` themselves 30 times a second. A volume slider shows its meter under the track with a gap so it never touches the knob. In `SoundControls.swift`. |
+| `CommitSlider` | A slider that shows its value while dragged and saves once when let go, so one drag is one undo step. In `SoundControls.swift`. |
+| `FormTextField`, `StepperField` | A Settings row's text, or a number with its unit and arrows, saving on Return or leaving. In `SettingsControls.swift`. |
+| `SettingsLinkRow` | A row with an icon tile and a chevron that opens a Settings subpage. |
 | `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs and the tabs at the top of a Settings page (Settings › Cloud). The chosen tab is a gray capsule on a gray track, never the accent color; inside the Settings window it takes system colors and a larger size. |
 | `Toggle` | On and off. Inside `SettingRow`, toggles show as switches. |
 | `Picker` and `Menu` | Choices. Menus picture their choices (section 3.6). |
@@ -245,6 +251,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - A display card shows exactly what its screen shows, through the same drawing path as the screen (`OutputSurface`).
 - Clearing a layer is one click on its red layer button. Clear All clears every layer on that display. Gray buttons mean there is nothing to clear.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
+- Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. Cameras are on the Video layer, under Media.
 
 ### Creating things
 - A **New** button or a dashed placeholder tile sits at the end of a list or grid. A new item opens its editor right away, named uniquely ("New message 2"), never a fixed sample name.

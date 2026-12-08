@@ -10,7 +10,7 @@ enum WorkspaceRecords {
     typealias Records = [String: String]
 
     /// Show settings that belong to one computer's equipment and folders. They never leave the computer.
-    static let computerShowFields: Set<String> = ["audio", "control", "proPresenter", "band", "backups", "library", "mediaFolders", "outputSettings"]
+    static let computerShowFields: Set<String> = ["audio", "inputs", "control", "proPresenter", "band", "backups", "library", "mediaFolders", "outputSettings"]
 
     static func make(from session: StudioSession) throws -> Records {
         var library = session.persisted()

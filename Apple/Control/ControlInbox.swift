@@ -132,7 +132,7 @@ enum TextCommands {
         }
         if lower.hasPrefix("clear ") {
             let words = rest(after: "clear ").lowercased()
-            let aliases = ["slide": "slide", "slides": "slide", "media": "media", "background": "media", "overlay": "overlay", "overlays": "overlay", "props": "overlay",
+            let aliases = ["slide": "slide", "slides": "slide", "media": "media", "background": "media", "video": "video", "camera": "video", "cameras": "video", "video input": "video", "overlay": "overlay", "overlays": "overlay", "props": "overlay",
                            "message": "message", "messages": "message", "announcement": "announcement", "announcements": "announcement", "stage": "stage", "audio": "audio"]
             guard let channel = aliases[words] else { throw StudioError("Clear what? Try clear slide, clear media or clear all.") }
             return ("clear_service_layers", ["channels": [channel]])

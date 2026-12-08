@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Show a camera or capture card in a live video object on your slides.</string>
+	<string>Show a camera or capture card on the Video layer or in a live video object on your slides.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Screens keeps its library, backups, music and recordings in the Screens folder in Documents.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Include your selected microphone or mixer input when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
+	<string>Play sound from your mixer, audio interface or capture card through Screens, include it when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Hear section calls on the guide track, follow the singer, and time songs from their recordings. Recognition runs on this device.</string>
 	<key>CFBundleDevelopmentRegion</key>

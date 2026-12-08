@@ -170,6 +170,17 @@ struct LiveComposer: View {
                             ForEach(store.service.media.filter { $0.mimeType.hasPrefix("image/") }) { Text($0.name).tag($0.id) }
                         }
                     }
+                } else if channel == .video {
+                    if store.showSetup.inputs.videoInputs.isEmpty {
+                        Text("Add a camera or capture card in Settings › Inputs, then choose it here.")
+                            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
+                        Button("Set up inputs…") { run("open_settings", ["page": "inputs"]) }.buttonStyle(DeskControl())
+                    } else {
+                        Picker("Video input", selection: binding("video_input_id", \.videoInputID)) {
+                            Text("Choose a video input").tag("")
+                            ForEach(store.showSetup.inputs.videoInputs) { Label($0.name, systemImage: "video").tag($0.id) }
+                        }
+                    }
                 } else if channel == .media {
                     Picker("Media", selection: binding("media_id", \.mediaID)) {
                         Text("Choose media").tag("")

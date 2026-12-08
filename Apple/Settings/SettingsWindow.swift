@@ -8,9 +8,11 @@ import AppKit
 /// The main window keeps the live controls. Every page reuses the same controls and commands as before.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case about, general, appearance
-    case displays, audio, network, devices
+    case displays, inputs, audio, network, devices
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
+    /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
+    case ndiDiscovery = "ndi_discovery"
 
     var id: String { rawValue }
 
@@ -20,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "General"
         case .appearance: "Appearance"
         case .displays: "Displays"
+        case .inputs: "Inputs"
         case .audio: "Audio"
         case .network: "Network"
         case .devices: "Devices"
@@ -32,6 +35,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: "AI"
         case .showMode: "Show Mode"
         case .library: "Library & Backups"
+        case .ndiDiscovery: "NDI Input Discovery"
         }
     }
 
@@ -41,6 +45,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "paintpalette"
         case .displays: "rectangle.on.rectangle"
+        case .inputs: "camera.on.rectangle"
         case .audio: "waveform"
         case .network: "network"
         case .devices: "pianokeys"
@@ -53,6 +58,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: "sparkles"
         case .showMode: "lock.display"
         case .library: "externaldrive"
+        case .ndiDiscovery: "magnifyingglass"
         }
     }
 
@@ -62,6 +68,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .about, .general: Color(red: 0.55, green: 0.56, blue: 0.60)
         case .appearance: Color(red: 0.25, green: 0.47, blue: 0.96)
         case .displays: Color(red: 0.96, green: 0.36, blue: 0.29)
+        case .inputs: Color(red: 0.93, green: 0.66, blue: 0.13)
         case .audio: Color(red: 0.96, green: 0.42, blue: 0.24)
         case .network: Color(red: 0.24, green: 0.48, blue: 0.97)
         case .devices: Color(red: 0.42, green: 0.36, blue: 0.95)
@@ -74,6 +81,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: Color(red: 0.86, green: 0.33, blue: 0.67)
         case .showMode: Color(red: 0.17, green: 0.60, blue: 0.80)
         case .library: Color(red: 0.30, green: 0.58, blue: 0.95)
+        case .ndiDiscovery: Color(red: 0.55, green: 0.56, blue: 0.60)
         }
     }
 
@@ -84,7 +92,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "service times crash protection guardian"
         case .appearance: "glass solid colors corners spacing glow typeface theme operator"
         case .displays: "outputs screens projectors monitors canvas ndi sdi decklink test pattern screen shape edge blend"
-        case .audio: "sound output device levels music video clips main duck"
+        case .inputs: "cameras capture cards video inputs ndi sources discovery groups audio inputs mixer interface microphone feed auto on off fade sound channels"
+        case .audio: "sound output device levels music video clips main duck routing channels delay mute solo test tone listen headphones monitor ndi sdi"
         case .network: "tcp udp osc http rosstalk ports remote companion stream deck propresenter api follow propresenter"
         case .devices: "midi controller note map mappings learn lightkey lighting"
         case .media: "folders media bin pictures videos"
@@ -96,13 +105,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: "assistant chatbot claude chatgpt mcp connection image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
         case .library: "backups restore library folder changes undo crash media check collect"
+        case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"
         }
     }
+
+    /// The sidebar page a subpage belongs to, which stays highlighted while it is open.
+    var parent: SettingsPage? { self == .ndiDiscovery ? .inputs : nil }
 
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
         [.general, .appearance],
-        [.displays, .audio, .network, .devices],
+        [.displays, .inputs, .audio, .network, .devices],
         [.media, .imports, .integrations, .cloud, .remoteControl, .sync],
         [.ai, .showMode, .library]
     ]
@@ -185,7 +198,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, displays, audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, displays, inputs (and its ndi_discovery page), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -306,7 +319,7 @@ struct SettingsWindowView: View {
     // MARK: Sidebar
 
     private var sidebar: some View {
-        List(selection: Binding(get: { settings.page }, set: { if let page = $0 { run("open_settings", ["page": page.rawValue]) } })) {
+        List(selection: Binding(get: { settings.page.parent ?? settings.page }, set: { if let page = $0 { run("open_settings", ["page": page.rawValue]) } })) {
             if settings.search.isEmpty && SettingsPage.about.access(in: store) != .hidden {
                 appRow.tag(SettingsPage.about)
                     .disabled(SettingsPage.about.access(in: store) == .locked)
@@ -361,7 +374,8 @@ struct SettingsWindowView: View {
             case .general: GeneralSettingsPage(store: store, run: run)
             case .appearance: AppearanceDesk(store: store, done: {})
             case .displays: DisplaySetupDesk(store: store, run: run, show: { run("open_workspace_form", $0.commandFields) }, done: {})
-            case .audio: LibraryDesk(store: store, run: run, done: {}, parts: [.sound])
+            case .inputs: InputsSettingsPage(store: store, run: run)
+            case .audio: AudioSettingsPage(store: store, run: run)
             case .network: ControlDesk(store: store, run: run, done: {}, parts: [.network, .propresenter])
             case .devices: ControlDesk(store: store, run: run, done: {}, parts: [.midi, .noteMap, .mappings, .lightkey])
             case .media: LibraryDesk(store: store, run: run, done: {}, parts: [.mediaFolders])
@@ -369,6 +383,7 @@ struct SettingsWindowView: View {
             case .integrations: ServiceConnectionsView(store: store, onFinish: {})
             case .cloud: CloudSettingsPage(store: store, run: run)
             case .remoteControl: RemoteControlSettingsPage(store: store, run: run)
+            case .ndiDiscovery: NDIDiscoverySettingsPage(store: store, run: run)
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)
             case .showMode: ShowModeSettingsPage(store: store, run: run, showModeActive: show.showModeActive)

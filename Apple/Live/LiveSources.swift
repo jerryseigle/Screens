@@ -166,7 +166,7 @@ final class WindowCapture: NSObject, SCStreamOutput, @unchecked Sendable {
 
 private struct LiveBackdropKey: EnvironmentKey { static let defaultValue: LiveSourceRef? = nil }
 extension EnvironmentValues {
-    /// A live source playing on the Media layer, drawn by SlideCanvas in place of a file or design.
+    /// A live source playing on the Video layer, drawn by SlideCanvas in place of a file or design.
     var liveBackdrop: LiveSourceRef? {
         get { self[LiveBackdropKey.self] }
         set { self[LiveBackdropKey.self] = newValue }
@@ -181,7 +181,8 @@ struct LiveSourcePicture: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             if let frame = source.kind == .camera ? VideoInputs.shared.frame(for: source.id) : LiveSources.shared.frame(for: source.fillID) {
-                MediaPicture(image: Image(decorative: frame, scale: 1), scaling: scaling)
+                MediaPicture(image: Image(decorative: frame, scale: 1), scaling: source.fit == true ? .fit : scaling)
+                    .scaleEffect(x: source.mirrored == true ? -1 : 1, y: 1)
             } else {
                 ZStack {
                     Color.black
@@ -232,6 +233,7 @@ final class NDIOutputs {
             entry.task?.cancel()
             running[id] = nil
         }
+        NDIAudioFeed.shared.set(running.values.map(\.sender))
         guard NDIRuntime.shared.available else { return }
         for (id, settings) in wanted where running[id] == nil {
             guard let sender = NDIRuntime.Sender(name: "Screens " + (settings.ndi.name.isEmpty ? id : settings.ndi.name)),
@@ -250,5 +252,6 @@ final class NDIOutputs {
             }
             running[id] = entry
         }
+        NDIAudioFeed.shared.set(running.values.map(\.sender))
     }
 }

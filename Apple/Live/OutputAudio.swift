@@ -2,9 +2,9 @@ import AVFoundation
 import Combine
 import CryptoKit
 
-/// A service-wide cue shares one audio clock and plays once through the system's audio device.
+/// A service-wide cue shares one audio clock and plays once through Screens' sound engine, at the Clips level.
 @MainActor
-final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class OutputAudio: NSObject, ObservableObject {
     static let shared = OutputAudio()
     struct Clip: Identifiable, Sendable {
         var id: String
@@ -14,7 +14,7 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var clips: [Clip] = []
     private struct Playback {
         let clip: Clip
-        let player: AVAudioPlayer
+        let player: ClipPlayer
         let volume: Float
         var outputIDs: Set<String>
         var audibleIDs: Set<String> = []
@@ -102,10 +102,14 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func play(_ args: JSONRecord, on outputIDs: [String], in store: StudioStore) throws {
         guard let clip = clips.first(where: { $0.id == args["audio_id"] as? String }) else { throw StudioError("Choose an imported audio clip.") }
-        let player = try AVAudioPlayer(contentsOf: clip.url)
-        player.delegate = self
+        let player = try ClipPlayer(url: clip.url)
         player.volume = 0
-        guard player.prepareToPlay(), player.play() else { throw StudioError("Audio playback could not start.") }
+        player.onFinish = { [weak self, weak player] in
+            guard let self, let player, let i = self.playbacks.firstIndex(where: { $0.player === player }) else { return }
+            let completed = self.playbacks.remove(at: i)
+            try? self.store?.markPlayingAudio(nil, outputIDs: Array(completed.outputIDs))
+        }
+        try player.play()
         let ids = Set(outputIDs)
         let previous = playbacks
         for index in playbacks.indices { playbacks[index].outputIDs.subtract(ids) }
@@ -128,10 +132,18 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
             guard !members.isEmpty else { group.player.stop(); return nil }
             group.outputIDs = Set(members.map(\.id))
             group.audibleIDs = Set(members.filter { $0.displayLook.visibleLayers.contains(.audio) }.map(\.id))
-            group.player.volume = group.audibleIDs.isEmpty ? 0 : group.volume
+            group.player.volume = group.audibleIDs.isEmpty ? 0 : group.volume * clipLevel
             return group
         }
     }
+    /// The Clips level from Settings › Audio.
+    private var clipLevel: Float { Float(AudioRouting.loudness(store?.showSetup.audio.clipLevel ?? 1)) }
+
+    /// Applies a change of the Clips level to clips already playing.
+    func refreshLevels() {
+        for group in playbacks { group.player.volume = group.audibleIDs.isEmpty ? 0 : group.volume * clipLevel }
+    }
+
     private nonisolated static func prepare(_ payload: String, name: String) throws -> Clip {
         try StudioValidation.name(name, "Clip name")
         guard payload.utf8.count <= 44_739_244, let bytes = Data(base64Encoded: payload),
@@ -150,12 +162,58 @@ final class OutputAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard let group = playbacks.first(where: { $0.outputIDs.contains(outputID) }), group.player.isPlaying else { return nil }
         return (group.clip, group.player.currentTime, group.audibleIDs.contains(outputID) ? group.volume : 0)
     }
+}
 
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            guard let i = self.playbacks.firstIndex(where: { $0.player === player }) else { return }
-            let completed = self.playbacks.remove(at: i)
-            try? self.store?.markPlayingAudio(nil, outputIDs: Array(completed.outputIDs))
+/// One clip playing on its own node of Screens' sound engine.
+@MainActor
+final class ClipPlayer {
+    private let node = AVAudioPlayerNode()
+    private let file: AVAudioFile
+    private var stopped = false
+    var onFinish: (() -> Void)?
+
+    init(url: URL) throws {
+        file = try AVAudioFile(forReading: url)
+    }
+
+    var volume: Float {
+        get { node.volume }
+        set { node.volume = newValue }
+    }
+
+    func play() throws {
+        try ScreensAudio.shared.start()
+        let engine = ScreensAudio.shared.engine
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+        node.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.stopped else { return }
+                self.stopped = true
+                self.detach()
+                self.onFinish?()
+            }
         }
+        node.play()
+        guard node.isPlaying else { throw StudioError("Audio playback could not start.") }
+    }
+
+    var isPlaying: Bool { !stopped && node.isPlaying }
+
+    /// Seconds into the clip.
+    var currentTime: Double {
+        guard let last = node.lastRenderTime, let time = node.playerTime(forNodeTime: last), time.sampleRate > 0 else { return 0 }
+        return max(0, Double(time.sampleTime) / time.sampleRate)
+    }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        node.stop()
+        detach()
+    }
+
+    private func detach() {
+        if node.engine != nil { ScreensAudio.shared.engine.detach(node) }
     }
 }

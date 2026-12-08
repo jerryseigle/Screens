@@ -69,8 +69,35 @@ final class ScreenChoices: ObservableObject {
         }
     }
 
+    /// Settings › Inputs: the tab shown, the input chosen in each tab's list, whether the chosen video input's picture
+    /// shows, and the input whose Routing sheet is open.
+    struct InputsPage: Equatable {
+        static let tabs = ["video", "audio"]
+        var tab = "video"
+        var videoInputID: String?
+        var audioInputID: String?
+        var preview = true
+        var routingInputID: String?
+        var record: JSONRecord {
+            var result: JSONRecord = ["tab": tab, "preview": preview]
+            result["video_input_id"] = videoInputID
+            result["audio_input_id"] = audioInputID
+            result["routing_input_id"] = routingInputID
+            return result
+        }
+    }
+
+    /// Settings › Audio: which routing grids are expanded.
+    struct AudioPage: Equatable {
+        var mainRoutingOpen = false
+        var broadcastRoutingOpen = false
+        var record: JSONRecord { ["main_routing_open": mainRoutingOpen, "broadcast_routing_open": broadcastRoutingOpen] }
+    }
+
     @Published private(set) var songTools = SongTools()
     @Published private(set) var cloudPage = CloudPage()
+    @Published private(set) var inputsPage = InputsPage()
+    @Published private(set) var audioPage = AudioPage()
     @Published private(set) var composer: StepDraft?
     @Published private(set) var selectedMessageID: String?
     @Published private(set) var selectedPlaylistID: String?
@@ -193,6 +220,8 @@ final class ScreenChoices: ObservableObject {
             CommandField("fields", "object", "Words typed into each page before pressing its button, by page."),
             CommandField("lists", "object", "Results a page is showing, such as library.praisecharts and library.media_problems."),
             CommandField("notices", "object", "The last result each page reported, by page."),
+            CommandField("inputs_page", "object", "Settings › Inputs: tab (video or audio), the video_input_id and audio_input_id chosen in each tab's list, preview (the chosen video input's picture shows) and routing_input_id, the input whose Routing sheet is open."),
+            CommandField("audio_page", "object", "Settings › Audio: main_routing_open and broadcast_routing_open, whether each routing grid is expanded."),
             CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_open and media_files_open (Media storage and its Files in the cloud are expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
@@ -207,9 +236,11 @@ final class ScreenChoices: ObservableObject {
             result["new_playlist"] = newPlaylist.record
             result["learning_mapping"] = learningMapping
             result["cloud_page"] = cloudPage.record
+            result["inputs_page"] = inputsPage.record
+            result["audio_page"] = audioPage.record
             return result
         }
-        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud that are not saved: the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
+        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs and Audio that are not saved: the tabs and expanded sections of those Settings pages, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
         store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name for a new arrangement.",
@@ -324,6 +355,35 @@ final class ScreenChoices: ObservableObject {
                 selectedPlaylistID = made["playlist_id"] as? String
             }
             newPlaylist = NewPlaylist()
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_inputs_page", description: "Change Settings › Inputs without changing any input: switch between its Video Inputs and Audio Inputs tabs, choose the input shown under each tab's list, show or hide the chosen video input's picture (the eye under it), or open and close an input's Routing sheet. Only the inputs given change.",
+                                 inputs: CommandField.structure([
+                                    CommandField("tab", "string", "The tab to show.", required: false, choices: InputsPage.tabs),
+                                    CommandField("video_input_id", "string", "The video input to show, from get_inputs.", required: false),
+                                    CommandField("audio_input_id", "string", "The audio input to show, from get_inputs.", required: false),
+                                    CommandField("preview", "boolean", "Show the chosen video input's picture.", required: false),
+                                    CommandField("routing_input_id", "string", "The input whose Routing sheet to open, or empty to close it.", required: false)
+                                 ]), outputSchema: state) { [self] args in
+            var page = inputsPage
+            if let tab = args["tab"] as? String {
+                guard InputsPage.tabs.contains(tab) else { throw StudioError("Choose the video or audio tab.") }
+                page.tab = tab
+            }
+            if let id = args["video_input_id"] as? String { page.videoInputID = id; page.tab = "video" }
+            if let id = args["audio_input_id"] as? String { page.audioInputID = id; page.tab = "audio" }
+            if let preview = args["preview"] as? Bool { page.preview = preview }
+            if let id = args["routing_input_id"] as? String { page.routingInputID = id.isEmpty ? nil : id }
+            inputsPage = page
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_audio_page", description: "Expand or collapse the routing grids in Settings › Audio: the main output's and the NDI and SDI sound's. Only the inputs given change.",
+                                 inputs: CommandField.structure([
+                                    CommandField("main_routing_open", "boolean", "Expand the main output's routing grid.", required: false),
+                                    CommandField("broadcast_routing_open", "boolean", "Expand the NDI and SDI routing grid.", required: false)
+                                 ]), outputSchema: state) { [self] args in
+            if let open = args["main_routing_open"] as? Bool { audioPage.mainRoutingOpen = open }
+            if let open = args["broadcast_routing_open"] as? Bool { audioPage.broadcastRoutingOpen = open }
             return snapshot()
         }
         store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead, Media storage or Files in the cloud, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave Cloud Setup…, or Delete… and Delete Unused… for files in the cloud) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",

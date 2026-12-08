@@ -21,6 +21,7 @@ struct LiveProgramView: View {
                     } else if animate {
                         LiveTransitionLayers(output: output, size: geometry.size)
                     } else {
+                        if let cue = output.channels?.video { cueView(cue, backgroundOnly: true) }
                         if let cue = output.visibleMedia { cueView(cue, backgroundOnly: true) }
                         if let cue = output.visibleForeground { foreground(cue) }
                         if let announcement = output.channels?.announcement { cueView(announcement, backgroundOnly: false) }

@@ -20,6 +20,9 @@ final class SDIOutputs {
     static let shared = SDIOutputs()
     /// Set when the Desktop Video SDK bridge is built into the app.
     static var makeBridge: (() -> SDIBridge)?
+    /// Where the bridge receives Screens' sound for SDI: planar samples, channel count, frames and sample rate, called
+    /// from the sound engine's thread while Settings › Audio sends sound to SDI and NDI.
+    nonisolated(unsafe) static var audioSink: ((UnsafePointer<Float>, Int, Int, Double) -> Void)?
 
     private struct Running {
         let bridge: SDIBridge

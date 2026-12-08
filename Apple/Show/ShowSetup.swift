@@ -26,6 +26,7 @@ struct ShowSetup: Codable, Equatable {
     var mediaGroups: [ShowGroup] = []
     var musicPlaylists: [MusicPlaylist] = []
     var audio = AudioRouting()
+    var inputs = InputSetup()
     var control = ControlSetup()
     var proPresenter = ProPresenterLink()
     var band = BandSyncSetup()
@@ -37,7 +38,7 @@ struct ShowSetup: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
-        case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, control, proPresenter, band, backups
+        case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
         case serviceFolders, library
     }
 
@@ -62,6 +63,7 @@ struct ShowSetup: Codable, Equatable {
         mediaGroups = read(.mediaGroups, [])
         musicPlaylists = read(.musicPlaylists, [])
         audio = read(.audio, AudioRouting())
+        inputs = read(.inputs, InputSetup())
         control = read(.control, ControlSetup())
         proPresenter = read(.proPresenter, ProPresenterLink())
         band = read(.band, BandSyncSetup())
@@ -88,6 +90,8 @@ struct ShowSetup: Codable, Equatable {
         try unique(canvases, \.id, "canvas")
         try unique(musicPlaylists, \.id, "music playlist")
         try unique(control.mappings, \.id, "control mapping")
+        try unique(inputs.videoInputs, \.id, "video input")
+        try unique(inputs.audioInputs, \.id, "audio input")
         try timers.forEach { try $0.validate() }
         try serviceTimes.forEach { try $0.validate() }
         try macros.forEach { try $0.validate() }
@@ -204,7 +208,7 @@ enum ShowCommands {
     static var all: [CommandDefinition] {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + songCommands + musicCommands + mediaLibraryCommands
-            + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands
+            + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

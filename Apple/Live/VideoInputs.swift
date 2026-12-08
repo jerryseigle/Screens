@@ -2,7 +2,7 @@ import AVFoundation
 import CoreImage
 import SwiftUI
 
-/// Cameras and capture cards that live video objects show, like ProPresenter's Video Input fill.
+/// Cameras and capture cards that the Video layer and live video objects show, like ProPresenter's video inputs.
 /// Each device runs one capture session shared by every display, preview and the broadcast,
 /// and stops a few seconds after nothing shows it. The editor shows a placeholder instead of starting a camera.
 @MainActor
@@ -121,6 +121,12 @@ final class VideoInputs: NSObject, ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        VideoInputNames.resolve = { id in
+            MainActor.assumeIsolated {
+                let name = VideoInputs.shared.name(for: id)
+                return name == "Disconnected input" ? nil : name
+            }
+        }
         let deviceFields = CommandField.structure([
             CommandField("id", "string", "Input ID to use as video_input_id."),
             CommandField("name", "string", "Name the system gives the camera or capture device."),

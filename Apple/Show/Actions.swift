@@ -113,9 +113,11 @@ enum ActionCatalog {
         Entry(command: "hide_overlay", title: "Hide overlay", symbol: "square.2.layers.3d.bottom.filled", category: "Overlays", subject: "overlay_id"),
         Entry(command: "toggle_overlay", title: "Toggle overlay", symbol: "square.2.layers.3d.top.filled", category: "Overlays", subject: "overlay_id"),
         Entry(command: "play_service_media", title: "Play media", symbol: "photo", category: "Media", subject: "media_id"),
+        Entry(command: "show_video_input", title: "Show video input", symbol: "video", category: "Video", subject: "video_input_id"),
         Entry(command: "play_music_playlist", title: "Play music", symbol: "music.note", category: "Audio", subject: "playlist_id"),
         Entry(command: "fade_out_music", title: "Fade out music", symbol: "speaker.wave.1", category: "Audio", subject: nil),
         Entry(command: "next_music_track", title: "Next music track", symbol: "forward", category: "Audio", subject: nil),
+        Entry(command: "update_audio_input", title: "Audio input mode", symbol: "slider.vertical.3", category: "Audio", subject: "audio_input_id"),
         Entry(command: "set_show_mode", title: "Show mode on or off", symbol: "lock.display", category: "Operator", subject: "active"),
         Entry(command: "send_midi", title: "Send MIDI", symbol: "pianokeys", category: "Other equipment", subject: "kind"),
         Entry(command: "send_osc", title: "Send OSC", symbol: "antenna.radiowaves.left.and.right", category: "Other equipment", subject: "address"),
@@ -148,6 +150,10 @@ enum ActionCatalog {
         case ("message_id", .string(let id)): words = setup?.messages.first { $0.id == id }?.name ?? id
         case ("overlay_id", .string(let id)): words = setup?.overlays.first { $0.id == id }?.name ?? id
         case ("playlist_id", .string(let id)): words = setup?.musicPlaylists.first { $0.id == id }?.name ?? id
+        case ("video_input_id", .string(let id)): words = setup?.inputs.videoInputs.first { $0.id == id }?.name ?? id
+        case ("audio_input_id", .string(let id)):
+            let name = setup?.inputs.audioInputs.first { $0.id == id }?.name ?? id
+            if case .string(let mode)? = action.arguments["mode"], let chosen = AudioInput.Mode(rawValue: mode) { words = name + " " + chosen.title } else { words = name }
         case ("preset_id", .string(let id)): words = session?.savedLooks?.first { $0.id == id }?.name ?? id
         case ("output_id", .string(let id)): words = session?.outputs.first { $0.id == id }?.name ?? id
         case ("slide_id", .string(let id)):

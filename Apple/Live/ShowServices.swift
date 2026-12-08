@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 /// Starts every show service and keeps each in step with its settings: listening ports, MIDI, NDI outputs,
-/// following ProPresenter, the band-following inputs and the sound routing.
+/// following ProPresenter, the band-following inputs, the sound engine and its routing, and the sound inputs.
 @MainActor
 enum ShowServices {
     private static var observations: [AnyCancellable] = []
@@ -11,6 +11,8 @@ enum ShowServices {
         ShowAutomation.shared.register(in: store)
         ChangesCommands.register(in: store)
         AudioDevices.register(in: store)
+        ScreensAudio.shared.register(in: store)
+        InputAudio.shared.register(in: store)
         MusicPlayer.shared.register(in: store)
         Outbound.register(in: store)
         ControlInbox.shared.register(in: store)
@@ -39,9 +41,14 @@ enum ShowServices {
             setup.map(\.outputSettings).removeDuplicates().sink { _ in NDIOutputs.shared.apply(store.showSetup); SDIOutputs.shared.apply(store.showSetup) },
             setup.map(\.proPresenter).removeDuplicates().sink { ProPresenterLinkService.shared.apply($0) },
             setup.map(\.band).removeDuplicates().sink { BandFollowing.shared.apply($0); MIDIControl.shared.refresh() },
-            setup.map(\.audio).removeDuplicates().sink { _ in MovieFrames.shared.refreshSound() },
+            setup.map(\.audio).removeDuplicates().sink { audio in
+                ScreensAudio.shared.apply(audio)
+                MovieFrames.shared.refreshSound()
+                OutputAudio.shared.refreshLevels()
+            },
             store.sessionChanges.sink { BandFollowing.shared.observe($0) }
         ]
+        InputAudio.shared.start(store)
         LibraryManager.shared.start()
     }
 }

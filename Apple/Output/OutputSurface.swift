@@ -36,7 +36,7 @@ struct OutputSurface: View {
     }
 }
 
-/// A display on a canvas: the media is drawn at the canvas's size and shifted so this display shows its slice,
+/// A display on a canvas: the media and video are drawn at the canvas's size and shifted so this display shows its slice,
 /// in step with the others because they share one player. Words and overlays stay on this display.
 struct CanvasSliceView: View {
     let output: StudioOutput
@@ -67,13 +67,16 @@ struct CanvasSliceView: View {
     private var mediaOnly: StudioOutput {
         var copy = output
         copy.live = nil
-        copy.channels = OutputChannels(media: output.channels?.media, mediaSourceSlideID: output.channels?.mediaSourceSlideID, clearingMedia: output.channels?.clearingMedia)
+        copy.channels = OutputChannels(media: output.channels?.media, mediaSourceSlideID: output.channels?.mediaSourceSlideID, clearingMedia: output.channels?.clearingMedia,
+                                       video: output.channels?.video, clearingVideo: output.channels?.clearingVideo)
         return copy
     }
 
     private var foreground: StudioOutput {
         var copy = output
         copy.channels?.media = nil
+        copy.channels?.video = nil
+        copy.channels?.clearingVideo = nil
         copy.live?.mediaHidden = true
         if copy.live?.backgroundOnly == true { copy.live = nil }
         return copy

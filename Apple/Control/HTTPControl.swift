@@ -210,7 +210,7 @@ enum PresentationAPI {
         // Requests with an ID in them.
         switch (path.first, path.count) {
         case ("clear", 3) where path[1] == "layer":
-            let layers = ["slide": "slide", "media": "media", "video_input": "media", "props": "overlay", "messages": "message", "announcements": "announcement", "audio": "audio"]
+            let layers = ["slide": "slide", "media": "media", "video_input": "video", "props": "overlay", "messages": "message", "announcements": "announcement", "audio": "audio"]
             guard let layer = layers[path[2]] else { return .json(["error": "Unknown layer"], status: 400) }
             if layer == "audio" { _ = try? await store.performAsync("stop_music", [:], source: "Presentation API") }
             return try await run("clear_service_layers", ["channels": [layer]])

@@ -1,13 +1,16 @@
 import Foundation
 
 enum LiveChannel: String, CaseIterable, Identifiable, Codable {
-    case slide, media, overlay, message, announcement, stage, audio
+    /// Bottom to top under the clear buttons: Video (cameras and capture cards) sits under Media, as ProPresenter's
+    /// Video Input layer does.
+    case slide, media, video, overlay, message, announcement, stage, audio
     var id: Self { self }
 
     var title: String {
         switch self {
         case .slide: return "Slide"
         case .media: return "Media"
+        case .video: return "Video"
         case .overlay: return "Overlays"
         case .message: return "Messages"
         case .announcement: return "Announcements"
@@ -19,6 +22,7 @@ enum LiveChannel: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .slide: return "rectangle.on.rectangle"
         case .media: return "photo"
+        case .video: return "video"
         case .overlay: return "square.2.layers.3d"
         case .message: return "text.bubble"
         case .announcement: return "megaphone"
@@ -48,6 +52,10 @@ struct OutputChannels: Codable, Equatable {
     var messageAutoHide: Double?
     /// The stage message flashes to catch the eye.
     var stageFlash: Bool?
+    /// A camera, capture card, NDI source or app window on the Video layer, the lowest picture on the display.
+    var video: LiveCue?
+    /// The Video layer is fading out after being cleared.
+    var clearingVideo: MediaClear?
 }
 
 struct MediaClear: Codable, Equatable {
@@ -79,7 +87,7 @@ extension StudioOutput {
     }
     var contentSummary: String {
         if isActive(.announcement) { return "Announcement" }
-        if isActive(.slide) { return isActive(.media) ? "Slide + media" : "Slide only" }
+        if isActive(.slide) { return isActive(.media) ? "Slide + media" : isActive(.video) ? "Slide + video" : "Slide only" }
         if isActive(.media) { return "Media only" }
         return LiveChannel.allCases.first(where: isActive)?.title ?? "Send content"
     }
@@ -88,6 +96,7 @@ extension StudioOutput {
         switch channel {
         case .slide: return visibleForeground != nil
         case .media: return visibleMedia != nil
+        case .video: return channels?.video != nil
         case .overlay: return channels?.overlayText != nil || channels?.overlayImage != nil || channels?.overlays?.isEmpty == false
         case .message: return channels?.message != nil
         case .announcement: return channels?.announcement != nil
@@ -109,8 +118,11 @@ extension StudioOutput {
         if let cue = visibleMedia {
             result["media_transition"] = cue.transitionOverrides?.media?.record
             if let media = cue.backgroundMedia { result["media_id"] = media.id }
-            else if let source = cue.liveSource { result["media_source"] = source.fillID }
             else { result["media_theme"] = cue.slide.theme.rawValue }
+        }
+        if let source = channels?.video?.liveSource {
+            result["video_source"] = source.fillID
+            result["video_input_id"] = source.inputID
         }
         result["stage"] = channels?.stage
         result["audio_id"] = channels?.audio
@@ -133,6 +145,11 @@ extension StudioOutput {
             channels?.media = nil
             channels?.mediaSourceSlideID = nil
             if live?.backgroundOnly == true { live = nil } else { live?.mediaHidden = true }
+        case .video:
+            if let video = channels?.video {
+                channels?.clearingVideo = MediaClear(takeID: video.takeID, beganAt: Date(), transition: video.transitionOverrides?.media)
+            }
+            channels?.video = nil
         case .overlay:
             channels?.overlayText = nil
             channels?.overlayImage = nil
@@ -160,6 +177,14 @@ extension StudioOutput {
         channels.clearingMedia = nil
         self.channels = channels
         live?.mediaHidden = nil
+    }
+
+    /// Puts a camera, capture card, NDI source or window on the Video layer, under any media.
+    mutating func playVideo(_ cue: LiveCue) {
+        var layers = channels ?? OutputChannels()
+        layers.video = cue
+        layers.clearingVideo = nil
+        channels = layers
     }
 
     mutating func takeAnnouncement(_ cue: LiveCue) {
@@ -218,7 +243,8 @@ extension PresentationCommands {
         CommandField("media_transition", schema: transitionSpecSchema, required: false),
         CommandField("media_id", "string", "Library asset currently playing on the Media layer.", required: false),
         CommandField("media_theme", "string", "Built-in design currently playing on the Media layer.", required: false),
-        CommandField("media_source", "string", "Live camera, NDI source or window on the Media layer, from list_live_sources.", required: false),
+        CommandField("video_source", "string", "Camera, capture card, NDI source or window on the Video layer, from list_live_sources.", required: false),
+        CommandField("video_input_id", "string", "The video input from get_inputs on the Video layer, when it came from one.", required: false),
         CommandField("stage", "string", "Stage direction visible on this output.", required: false),
         CommandField("audio_id", "string", "Playing audio clip.", required: false)
     ])

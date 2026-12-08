@@ -289,8 +289,16 @@ struct LiveCue: Codable, Equatable {
     var hasExplicitDestination: Bool?
     /// How many of the slide's builds are showing.
     var buildStep: Int?
-    /// A camera, NDI source or app window playing on the Media layer instead of a file.
+    /// A camera, NDI source or app window playing on the Video layer.
     var liveSource: LiveSourceRef?
+
+    /// A cue that shows a live picture on the Video layer.
+    static func video(_ source: LiveSourceRef) -> LiveCue {
+        var cue = LiveCue(itemID: source.inputID.map { "video-input:" + $0 } ?? "live-source", itemTitle: source.name,
+                          slide: StudioSlide(label: source.name, theme: .ink, objects: []), backgroundOnly: true)
+        cue.liveSource = source
+        return cue
+    }
 }
 
 struct StudioOutput: Identifiable, Codable, Equatable {

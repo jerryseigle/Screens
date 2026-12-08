@@ -438,6 +438,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("media_id", "string", "Media asset ID or bundled theme:<name>. Empty clears the choice.", required: false),
             CommandField("image_id", "string", "Image overlay asset ID. Empty uses corner text.", required: false),
             CommandField("audio_id", "string", "Clip ID from list_audio_clips. Empty clears the choice.", required: false),
+            CommandField("video_input_id", "string", "Video input from get_inputs. Empty clears the choice.", required: false),
             CommandField("volume", "number", "Audio volume from 0 to 1.", required: false, min: 0, max: 1)
         ]
         let result = CommandField.structure(fields + [
@@ -472,6 +473,9 @@ final class DeskNavigation: ObservableObject {
             case .media:
                 result["media_id"] = draft.mediaID
                 result["available_items"] = MediaLibraryItem.items(in: store.service).map { ["id": $0.id, "name": $0.name] }
+            case .video:
+                result["video_input_id"] = draft.videoInputID
+                result["available_items"] = store.showSetup.inputs.videoInputs.map { ["id": $0.id, "name": $0.name] }
             case .audio:
                 result["audio_id"] = draft.audioID
                 result["volume"] = draft.volume
@@ -533,6 +537,7 @@ final class DeskNavigation: ObservableObject {
             case "show_output_overlay_image": command = "show_service_overlay_image"
             case "show_output_slide_channel": command = "show_service_slide_channel"
             case "play_output_audio": command = "play_service_audio"
+            case "show_video_input": command = "show_video_input"
             default: throw StudioError("This content needs a single display.")
             }
             try store.perform(command, fields)

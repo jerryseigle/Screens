@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ProgramLayer {
-    case media, slide, announcement
+    case video, media, slide, announcement
 }
 
 struct CaptureChannelFrame {
@@ -53,7 +53,7 @@ struct CaptureChannelFrame {
     private func progress(_ time: TimeInterval) -> Double { settings.progress(at: time - changedAt) }
 
     var finishesAt: TimeInterval {
-        let entrance = layer == .media ? 0 : current?.slide.objects.lazy
+        let entrance = layer == .media || layer == .video ? 0 : current?.slide.objects.lazy
             .filter { $0.animation != .none && $0.hidden != true }.map(\.duration).max() ?? 0
         return changedAt + max(settings.seconds, entrance)
     }
@@ -89,7 +89,7 @@ struct CaptureChannelFrame {
     }
 
     private func artwork(_ cue: LiveCue, elapsed: Double) -> some View {
-        SlideCanvas(slide: cue.slide, media: cue.backgroundMedia, backgroundOnly: layer == .media, hideBackdrop: layer == .slide)
+        SlideCanvas(slide: cue.slide, media: cue.backgroundMedia, backgroundOnly: layer == .media || layer == .video, hideBackdrop: layer == .slide)
             .environment(\.liveBackdrop, cue.liveSource)
             .environment(\.slideObjectMedia, cue.objectMedia ?? [])
             .environment(\.mediaPlaybackID, cue.takeID)
@@ -98,6 +98,7 @@ struct CaptureChannelFrame {
 }
 
 struct CaptureMoment {
+    var video = CaptureChannelFrame(.video)
     var media = CaptureChannelFrame(.media)
     var slide = CaptureChannelFrame(.slide)
     var announcement = CaptureChannelFrame(.announcement)
@@ -118,15 +119,22 @@ struct CaptureMoment {
         let clearingMedia = clearedTake != nil && (media.current == nil || media.current?.takeID == clearedTake)
         let mediaSettings = mediaCue?.transitionOverrides?[.media] ?? (clearingMedia ? media.current?.transitionOverrides?[.media] : nil) ?? defaults.media
         media.update(mediaCue, settings: mediaSettings, at: now, size: size, animateRemoval: clearingMedia)
+        // The Video layer fades in and out with the media transition, like a camera cut on a switcher's preview bus.
+        let videoCue = output.channels?.video
+        let clearedVideo = output.channels?.clearingVideo?.takeID
+        let clearingVideo = clearedVideo != nil && (video.current == nil || video.current?.takeID == clearedVideo)
+        let videoSettings = videoCue?.transitionOverrides?[.media] ?? (clearingVideo ? video.current?.transitionOverrides?[.media] : nil) ?? defaults.media
+        video.update(videoCue, settings: videoSettings, at: now, size: size, animateRemoval: clearingVideo)
         slide.update(slideCue, settings: slideCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size)
         announcement.update(announcementCue, settings: announcementCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size)
     }
 
-    var finishesAt: TimeInterval { max(media.finishesAt, slide.finishesAt, announcement.finishesAt) }
+    var finishesAt: TimeInterval { max(video.finishesAt, media.finishesAt, slide.finishesAt, announcement.finishesAt) }
     var changing: Bool { time < finishesAt }
 
     func content(at time: TimeInterval) -> some View {
         ZStack {
+            video.content(at: time)
             media.content(at: time)
             slide.content(at: time)
             announcement.content(at: time)

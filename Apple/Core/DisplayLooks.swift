@@ -9,10 +9,10 @@ struct OutputLook: Equatable, Codable {
     var themeOverrides: [String: String] = [:]
     /// A stage layout from the Stage layouts gallery. The display shows it instead of the audience picture.
     var stageLayoutID: String?
-    /// While a song is live, leave out the Media layer, so a stream key or lower third shows only the words.
+    /// While a song is live, leave out the Media and Video layers, so a stream key or lower third shows only the words.
     var wordsOnlyForSongs = false
 
-    private enum CodingKeys: String, CodingKey { case followsService, visibleLayers, themeID, themeOverrides, stageLayoutID, wordsOnlyForSongs }
+    private enum CodingKeys: String, CodingKey { case followsService, visibleLayers, themeID, themeOverrides, stageLayoutID, wordsOnlyForSongs, hasVideoLayer }
 
     init() {}
 
@@ -20,10 +20,23 @@ struct OutputLook: Equatable, Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         followsService = try values.decodeIfPresent(Bool.self, forKey: .followsService) ?? true
         visibleLayers = try values.decodeIfPresent(Set<LiveChannel>.self, forKey: .visibleLayers) ?? Set(LiveChannel.allCases)
+        // A Look saved before the Video layer existed shows cameras where it showed media, since cameras played there.
+        if try values.decodeIfPresent(Bool.self, forKey: .hasVideoLayer) != true, visibleLayers.contains(.media) { visibleLayers.insert(.video) }
         themeID = try values.decodeIfPresent(String.self, forKey: .themeID)
         themeOverrides = try values.decodeIfPresent([String: String].self, forKey: .themeOverrides) ?? [:]
         stageLayoutID = try values.decodeIfPresent(String.self, forKey: .stageLayoutID)
         wordsOnlyForSongs = try values.decodeIfPresent(Bool.self, forKey: .wordsOnlyForSongs) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(followsService, forKey: .followsService)
+        try values.encode(visibleLayers, forKey: .visibleLayers)
+        try values.encodeIfPresent(themeID, forKey: .themeID)
+        try values.encode(themeOverrides, forKey: .themeOverrides)
+        try values.encodeIfPresent(stageLayoutID, forKey: .stageLayoutID)
+        try values.encode(wordsOnlyForSongs, forKey: .wordsOnlyForSongs)
+        try values.encode(true, forKey: .hasVideoLayer)
     }
 
     func effectiveThemeID(for kind: ItemKind?) -> String? {
@@ -117,6 +130,10 @@ extension StudioSession {
             result.channels?.mediaSourceSlideID = nil
             result.channels?.clearingMedia = nil
             result.live?.mediaHidden = true
+        }
+        if !look.visibleLayers.contains(.video) || songWordsOnly {
+            result.channels?.video = nil
+            result.channels?.clearingVideo = nil
         }
         if !look.visibleLayers.contains(.overlay) {
             result.channels?.overlayText = nil
