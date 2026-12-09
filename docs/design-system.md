@@ -42,7 +42,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
-| **Display panel** (right) | One preview card per display, its Look, and sending content to it. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
+| **Display panel** (right) | One preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
@@ -79,7 +79,7 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U) |
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
-| **Displays** | Display looks, Stage Layouts… (the stage designer), the target display, preview, close outputs |
+| **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Identify Displays (Option-Command-I), the target display, preview, close outputs |
 | **Window**, **Help** | Standard |
 
 ### 2.4 Separate windows, sheets and popovers
@@ -251,6 +251,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - A display card shows exactly what its screen shows, through the same drawing path as the screen (`OutputSurface`).
 - Clearing a layer is one click on its red layer button. Clear All clears every layer on that display. Gray buttons mean there is nothing to clear.
 - The stage message is a private note to the stage, not a layer. Only stage screens show it, Clear All and Clear to Logo leave it up, and only Hide takes it down. A stage screen is set once in Settings › Displays (Used for: Audience or Stage screen).
+- Everything about one display is one click from wherever the operator starts (Jerry, December 2026). Settings › Displays wires a display once and shows a Look… button, or a stage screen's layout, under Used for. The Looks page says what each display shows, with a stage screen's layout in place of playback, theme and layers. The display's card opens both.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
 - Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. Cameras are on the Video layer, under Media.
 

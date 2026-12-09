@@ -60,6 +60,9 @@ extension OperatorInterface {
         return visible.first(where: \.isKeyWindow) ?? visible.first(where: \.isMainWindow) ?? visible.first
     }
 
+    /// Brings the operator window to the front, for a button in another window, such as Settings, that opens a page there.
+    static func bringForward() { activeWindow?.makeKeyAndOrderFront(nil) }
+
     static func contentSize(_ window: NSWindow) -> CGSize { window.contentView?.bounds.size ?? .zero }
     static func modalActive(_ window: NSWindow) -> Bool { window.attachedSheet != nil || NSApp.modalWindow != nil }
 

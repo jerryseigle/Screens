@@ -49,6 +49,47 @@ struct DisplayPanel: View {
 
     }
 
+    /// Everything about one display, from its card: send to it, then what it shows (its Look, or a stage screen's
+    /// layout) and its settings, so the operator can start from the display they are looking at.
+    @ViewBuilder private func displayMenu(_ output: StudioOutput) -> some View {
+        if let slide = store.selectedSlide {
+            Button("Send selected slide to this display") { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
+            Button("Play selected slide’s media") {
+                run("show_output_slide_channel", ["slide_id": slide.id, "output_id": output.id, "channel": "media"])
+            }.disabled(!slide.hasAssignedMedia)
+        }
+        Menu("Prepare content…") {
+            ForEach(LiveChannel.allCases) { channel in
+                Button { prepare(output, channel) } label: { Label(channel.title, systemImage: channel.symbol) }
+            }
+        }
+        Divider()
+        if output.isStageScreen {
+            Menu {
+                ForEach(store.session.stageLayouts) { layout in
+                    MenuCheckChoice(title: layout.name, checked: layout.id == output.look?.stageLayoutID) {
+                        run("set_output_stage_layout", ["output_id": output.id, "layout_id": layout.id])
+                    }
+                }
+                if !store.session.stageLayouts.isEmpty { Divider() }
+                Button { run("open_stage_designer", output.look?.stageLayoutID.map { ["layout_id": $0] } ?? [:]) } label: {
+                    MenuPictureLabel("Open stage designer…", systemImage: "paintbrush.pointed")
+                }
+            } label: { MenuPictureLabel("Stage layout", systemImage: "person.wave.2") }
+        } else {
+            Button { run("open_workspace_view", ["view": "looks", "look_output_id": output.id]) } label: {
+                MenuPictureLabel("Look…", systemImage: "rectangle.3.group")
+            }.accessibilityIdentifier("output-look-" + output.id)
+        }
+        Button { run("open_workspace_view", ["view": "displays"]) } label: {
+            MenuPictureLabel("Display settings…", systemImage: "gearshape")
+        }
+        Divider()
+        Button("Rename display") { show(.renameOutput(output)) }
+        Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
+            .disabled(store.outputs.count <= 1)
+    }
+
     private func outputCard(_ output: StudioOutput, index: Int) -> some View {
         let isSelected = store.selectedOutput?.id == output.id
         let route = router.routes[output.id]
@@ -90,25 +131,10 @@ struct DisplayPanel: View {
             }
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
             .deskPreviewFrame(ring: onAir ? Desk.live : nil, emphasized: onAir)
+            .contextMenu { displayMenu(output) }
             HStack(spacing: 2) {
                 Menu {
-                    if let slide = store.selectedSlide {
-                        Button("Send selected slide to this display") { run("show_slide", ["slide_id": slide.id, "output_id": output.id]) }
-                        Button("Play selected slide’s media") {
-                            run("show_output_slide_channel", ["slide_id": slide.id, "output_id": output.id, "channel": "media"])
-                        }.disabled(!slide.hasAssignedMedia)
-                    }
-                    Menu("Prepare content…") {
-                        ForEach(LiveChannel.allCases) { channel in
-                            Button { prepare(output, channel) } label: { Label(channel.title, systemImage: channel.symbol) }
-                        }
-                    }
-                    Divider()
-                    Button("Configure Look…") { run("open_workspace_view", ["view": "looks", "look_output_id": output.id]) }
-                        .accessibilityIdentifier("output-look-" + output.id)
-                    Button("Rename display") { show(.renameOutput(output)) }
-                    Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
-                        .disabled(store.outputs.count <= 1)
+                    displayMenu(output)
                 } label: {
                     Text(output.contentSummary)
                         .font(Desk.font(size: 11, weight: .medium)).lineLimit(1)

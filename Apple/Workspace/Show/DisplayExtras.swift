@@ -1,28 +1,61 @@
 import SwiftUI
 
-/// A display's own settings in Display setup: test patterns, screen shaping, its own transitions, NDI and SDI output,
-/// and its size.
-/// What a display is used for: the audience, which sees the service, or the stage, where a stage layout shows the band
-/// or speaker live information and the stage message. Set once here; each stage screen's layout is chosen in the Stage tab.
+/// What a display is used for (the audience, who see the service, or the stage, where a layout shows the band or
+/// speaker live information and the stage message), and right under it what the display shows: its Look, or a stage
+/// screen's layout. The role is set once here; the Look and the layout open from here and from the display's card.
 struct DisplayRoleRow: View {
+    @ObservedObject var store: StudioStore
     let output: StudioOutput
     let run: DeskRun
 
     var body: some View {
-        SettingRow(title: "Used for", detail: output.isStageScreen
-                   ? "Shows a stage layout and the stage message to the band or speaker. Choose its layout in the Controls drawer's Stage tab."
-                   : "Shows the service to the audience.") {
-            Picker("Used for", selection: Binding(get: { output.isStageScreen ? "stage" : "audience" },
-                                                  set: { run("set_display_role", ["output_id": output.id, "role": $0]) })) {
-                Text("Audience").tag("audience")
-                Text("Stage screen").tag("stage")
+        VStack(alignment: .leading, spacing: 4) {
+            SettingRow(title: "Used for", detail: output.isStageScreen
+                       ? "Shows a stage layout and the stage message to the band or speaker."
+                       : "Shows the service to the audience.") {
+                Picker("Used for", selection: Binding(get: { output.isStageScreen ? "stage" : "audience" },
+                                                      set: { run("set_display_role", ["output_id": output.id, "role": $0]) })) {
+                    Text("Audience").tag("audience")
+                    Text("Stage screen").tag("stage")
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .accessibilityIdentifier("display-role-" + output.id)
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityIdentifier("display-role-" + output.id)
+            if output.isStageScreen {
+                SettingRow(title: "Stage layout", detail: "What the band or speaker sees. Make and change layouts in the stage designer.") {
+                    StageLayoutPicker(store: store, output: output, run: opening)
+                }
+            } else {
+                SettingRow(title: "Look", detail: lookSummary) {
+                    Button("Look…") { opening("open_workspace_view", ["view": "looks", "look_output_id": output.id]) }
+                        .buttonStyle(DeskControl())
+                        .help("Choose what " + output.name + " shows: playback, layers and theme")
+                        .accessibilityIdentifier("display-look-" + output.id)
+                }
+            }
         }
+    }
+
+    /// What the display's Look does now, in a few words.
+    private var lookSummary: String {
+        let look = output.displayLook
+        let theme = store.presentationThemes.first { $0.id == look.themeID }?.name ?? "the slide design"
+        let layers = look.visibleLayers.count == LiveChannel.allCases.count ? "every layer" : "\(look.visibleLayers.count) of \(LiveChannel.allCases.count) layers"
+        return (look.followsService ? "Follows the service" : "Plays on its own") + " with " + theme + " and " + layers + "."
+    }
+
+    /// Runs a command that opens a page or the stage designer in the operator window, then brings that window forward,
+    /// since on a Mac this row sits in the Settings window.
+    private func opening(_ command: String, _ arguments: [String: Any]) {
+        run(command, arguments)
+        #if os(macOS)
+        if command.hasPrefix("open_") { OperatorInterface.bringForward() }
+        #endif
     }
 }
 
+/// A display's own settings in Display setup: test patterns, screen shaping, its own transitions, NDI and SDI output,
+/// and its size.
 struct OutputExtras: View {
     @ObservedObject var store: StudioStore
     let output: StudioOutput

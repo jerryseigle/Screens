@@ -86,6 +86,7 @@ final class OutputRouter: NSObject, ObservableObject {
         ]
         #if os(macOS)
         destinationState.append(CommandField("main_destination_id", "string", "Mac system main display. Escape releases only the output on this destination."))
+        destinationState.append(CommandField("identifying", "boolean", "Whether Identify Displays cards are on the screens now (identify_displays)."))
         #endif
         store.registerNativeTool(name: "list_output_destinations",
                                  description: "Read the connected displays and the operator’s Display panel, including its Live, Clear, Preview or Cued status for each output.",
@@ -107,6 +108,7 @@ final class OutputRouter: NSObject, ObservableObject {
             var state: JSONRecord = ["destinations": choices, "routes": routes, "output_cards": cards]
             #if os(macOS)
             state["main_destination_id"] = Self.destinationID(CGMainDisplayID())
+            state["identifying"] = DisplayIdentifier.shared.showing
             #endif
             return state
         }
@@ -150,6 +152,7 @@ final class OutputRouter: NSObject, ObservableObject {
         }
         #if os(macOS)
         mainDisplayEscape.register(in: store, router: self)
+        DisplayIdentifier.shared.register(in: store)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(operatorWindowChangedScreen(_:)),
                                                name: NSWindow.didChangeScreenNotification, object: nil)

@@ -207,23 +207,7 @@ private struct StageScreensPanel: View {
                     Text(output.name).font(Desk.font(size: 12.5, weight: .semibold)).lineLimit(1)
                     if output.channels?.stage != nil { DeskPill(text: "Message", color: Desk.live) }
                 }
-                HStack(spacing: 4) {
-                    Menu {
-                        ForEach(layouts) { layout in
-                            MenuCheckChoice(title: layout.name, checked: layout.id == current?.id) {
-                                run("set_output_stage_layout", ["output_id": output.id, "layout_id": layout.id])
-                            }
-                        }
-                    } label: {
-                        Text(current?.name ?? "Choose a layout").font(Desk.font(size: 12)).lineLimit(1)
-                    }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    .help("The stage layout " + output.name + " shows")
-                    if editable(store), let current {
-                        Button { run("open_stage_designer", ["layout_id": current.id]) } label: { Image(systemName: "pencil") }
-                            .buttonStyle(DeskIconButton(size: 24)).deskIcon("Edit " + current.name + " in the stage designer")
-                    }
-                }
+                StageLayoutPicker(store: store, output: output, run: run)
             }
             Spacer(minLength: 0)
         }
@@ -242,6 +226,36 @@ private struct StageScreensPanel: View {
             Button("Set up…") { run("open_workspace_view", ["view": "displays"]) }
                 .buttonStyle(.plain).font(Desk.font(size: 10.5, weight: .medium)).foregroundStyle(Desk.accent)
                 .help("Choose which displays are stage screens in Settings › Displays")
+        }
+    }
+}
+
+/// The stage layout a stage screen shows, with a pencil to edit it in the stage designer. The Stage tab, the Looks
+/// page and Settings › Displays all use it, so the choice looks and works the same wherever the operator makes it.
+struct StageLayoutPicker: View {
+    @ObservedObject var store: StudioStore
+    let output: StudioOutput
+    let run: DeskRun
+
+    var body: some View {
+        let current = store.session.stageLayouts.first { $0.id == output.look?.stageLayoutID }
+        HStack(spacing: 4) {
+            Menu {
+                ForEach(store.session.stageLayouts) { layout in
+                    MenuCheckChoice(title: layout.name, checked: layout.id == current?.id) {
+                        run("set_output_stage_layout", ["output_id": output.id, "layout_id": layout.id])
+                    }
+                }
+            } label: {
+                Text(current?.name ?? "Choose a layout").font(Desk.font(size: 12)).lineLimit(1)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("The stage layout " + output.name + " shows")
+            .accessibilityIdentifier("stage-layout-" + output.id)
+            if editable(store), let current {
+                Button { run("open_stage_designer", ["layout_id": current.id]) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(DeskIconButton(size: 24)).deskIcon("Edit " + current.name + " in the stage designer")
+            }
         }
     }
 }

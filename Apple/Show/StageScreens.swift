@@ -135,7 +135,7 @@ extension ShowCommands {
             }
             return ["display": state.session.stageScreenRecord(index)]
         },
-        CommandDefinition("set_output_stage_layout", "Choose the stage layout a stage screen shows, as the Stage tab's layout menu does. An empty layout_id makes the display an audience display again. A Look can save the choice.",
+        CommandDefinition("set_output_stage_layout", "Choose the stage layout a stage screen shows, as the layout menu does in the Stage tab, on the Looks page, in Settings › Displays and on the display's card. An empty layout_id makes the display an audience display again. A Look can save the choice.",
                           [PresentationCommands.outputID, CommandField("layout_id", "string", "Layout from list_stage_layouts, or empty.")],
                           result: PresentationCommands.ack) { state, args in
             let index = try state.session.outputIndex(args.string("output_id"))

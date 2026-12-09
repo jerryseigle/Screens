@@ -101,9 +101,12 @@ struct ScreensApp: App {
                 Button("Song and Slide Tools…") { openView("song") }.keyboardShortcut("t", modifiers: [.command, .shift])
             }
             CommandMenu("Displays") {
-                Button("Display looks…") { openView("looks") }
+                Button("Edit Looks…") { openView("looks") }
                 Button("Stage Layouts…") { execute("open_stage_designer", [:]) }
                     .keyboardShortcut("l", modifiers: [.command, .option])
+                Button("Identify Displays") { execute("identify_displays", [:]) }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                Divider()
                 Menu("Target display") {
                     ForEach(store.outputs) { output in
                         Button(output.name) { execute("select_output", ["output_id":output.id]) }

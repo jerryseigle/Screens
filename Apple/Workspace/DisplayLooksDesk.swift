@@ -110,8 +110,8 @@ private struct DisplayLookSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Text(output.name).font(Desk.font(size: 15, weight: .semibold)).lineLimit(1)
-                DeskPill(text: output.displayLook.followsService ? "Following" : "Independent",
-                         color: output.displayLook.followsService ? Desk.accent : Desk.quiet)
+                DeskPill(text: output.isStageScreen ? "Stage screen" : output.displayLook.followsService ? "Following" : "Independent",
+                         color: output.isStageScreen ? Desk.secondary : output.displayLook.followsService ? Desk.accent : Desk.quiet)
                 Spacer()
                 Menu {
                     let others = store.outputs.filter { $0.id != output.id }
@@ -147,7 +147,7 @@ private struct DisplayLookSettings: View {
 
     private var preview: some View {
         let browsing = chooser.selection?.outputID == output.id
-        let current = output.live != nil || output.hasContent || output.channels?.clearingMedia != nil
+        let current = output.isStageScreen || output.live != nil || output.hasContent || output.channels?.clearingMedia != nil
         let label = browsing ? "Theme preview" : (current ? "Current output" : "Selected slide preview")
         return Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
@@ -173,7 +173,25 @@ private struct DisplayLookSettings: View {
             .accessibilityElement(children: .combine)
     }
 
-    private var controls: some View {
+    /// A stage screen shows a stage layout instead of the service, so its Look is that layout; an audience display's
+    /// Look is its playback, theme and layers.
+    @ViewBuilder private var controls: some View {
+        if output.isStageScreen {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionCaption(label: "Stage layout")
+                StageLayoutPicker(store: store, output: output, run: run)
+                Text("This is a stage screen, so it shows a stage layout and the stage message instead of the service.")
+                    .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Display settings…") { run("open_workspace_view", ["view": "displays"]) }
+                    .buttonStyle(.plain).font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.accent)
+                    .help("Change what " + output.name + " is used for in Settings › Displays")
+            }
+        } else {
+            audienceControls
+        }
+    }
+
+    private var audienceControls: some View {
         VStack(alignment: .leading, spacing: 14) {
             Picker("Playback for " + output.name, selection: followsService) {
                 Text("Follow service").tag(true)

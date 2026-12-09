@@ -14,6 +14,17 @@ struct DisplaySetupDesk: View {
                     .buttonStyle(DeskControl(floating: true))
             }
             DeskPageColumn(maxWidth: 760, spacing: 14) {
+                #if os(macOS)
+                HStack(spacing: 10) {
+                    Text("Not sure which screen is which? Identify shows each display's number and name on its screen.")
+                        .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Identify Displays") { run("identify_displays", [:]) }
+                        .buttonStyle(DeskControl())
+                        .help("Show each display's number and name on its screen for a few seconds (Option-Command-I)")
+                        .accessibilityIdentifier("identify-displays")
+                }
+                #endif
                 ForEach(Array(store.outputs.enumerated()), id: \.element.id) { index, output in
                     outputCard(output, number: index + 1)
                 }
@@ -39,7 +50,7 @@ struct DisplaySetupDesk: View {
         .overlay(alignment: .bottomLeading) { EmptyView() }
         .safeAreaInset(edge: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
-                DisplayRoleRow(output: output, run: run)
+                DisplayRoleRow(store: store, output: output, run: run)
                 ScreenPicker(output: output, run: run)
                 OutputExtras(store: store, output: output, run: run)
             }
@@ -77,7 +88,6 @@ struct DisplaySetupDesk: View {
                 Button { show(.renameOutput(output)) } label: { Image(systemName: "pencil") }
                     .buttonStyle(DeskIconButton()).deskIcon("Rename " + output.name)
                 Menu {
-                    Button("Configure Look…") { run("open_workspace_view", ["view": "looks", "look_output_id": output.id]) }
                     Button("Rename display") { show(.renameOutput(output)) }
                     if let preview = router.destinations.first(where: { $0.id == "preview" }),
                        let fullScreenID = preview.fullScreenID {
