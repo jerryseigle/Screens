@@ -37,7 +37,7 @@ struct LiveComposerDraft {
         let allowed: Set<String>
         switch channel {
         case .overlay: allowed = ["text", "image_id"]
-        case .message, .stage: allowed = ["text"]
+        case .message: allowed = ["text"]
         case .announcement: allowed = ["slide_id", "show_all_slides"]
         case .slide: allowed = ["slide_id"]
         case .media: allowed = ["media_id"]
@@ -82,7 +82,7 @@ struct LiveComposerDraft {
         case .overlay where !photoID.isEmpty:
             guard store.service.media.contains(where: { $0.id == photoID && $0.mimeType.hasPrefix("image/") }) else { return nil }
             return ("show_output_overlay_image", ["output_id": id, "media_id": photoID])
-        case .overlay, .message, .stage:
+        case .overlay, .message:
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return ("show_output_text", ["output_id": id, "text": text, "channel": channel.rawValue])
         case .slide, .announcement:

@@ -369,25 +369,7 @@ extension ShowCommands {
         }
     ]
 
-    static let stageCommands: [CommandDefinition] = [
-        CommandDefinition("list_stage_layouts", "List stage layouts: theme layouts in the Stage layouts gallery that show live information for the band or speaker. Each display can show one instead of the audience picture.", [],
-                          result: CommandField.structure([CommandField("layouts", "array", "Stage layouts with the displays using each.", items: ["type": "object"])]), readOnly: true) { state, _ in
-            let layouts = state.session.presentationThemes(in: ShowGalleries.stage.id)
-            return ["layouts": layouts.map { layout in
-                ["layout_id": layout.id, "name": layout.name, "output_ids": state.session.outputs.filter { $0.look?.stageLayoutID == layout.id }.map(\.id)]
-            }]
-        },
-        CommandDefinition("create_stage_layout", "Make a stage layout from a ready-made design, then refine it in the theme editor with open_theme_gallery. band shows the current and next words with the section and chords; speaker shows notes, the clock and a timer; lyrics shows big current and next words; multiview shows every display.",
-                          [CommandField("name", "string", "Layout name."), CommandField("design", "string", "Starting design.", choices: StageStarters.designs),
-                           CommandField("timer_id", "string", "Timer for the speaker design.", required: false)],
-                          result: CommandField.structure([CommandField("layout_id", "string", "The new layout.")]), draftEdit: true) { state, args in
-            state.session.ensureGallery(ShowGalleries.stage)
-            var layout = StageStarters.layout(args.string("design"), outputs: state.session.outputs.map(\.id), timerID: args.optionalString("timer_id"))
-            layout.name = args.string("name")
-            layout.galleryID = ShowGalleries.stage.id
-            try state.session.storePresentationTheme(layout)
-            return ["layout_id": layout.id]
-        },
+    static let lowerThirdCommands: [CommandDefinition] = [
         CommandDefinition("create_lower_third", "Make a lower-third design in the Lower thirds gallery: a bar that slides in with an accent and the words over it. With output_id, that display uses it for songs and Scripture (or the kinds given) with words only during songs, so a stream shows lyrics and verses as lower thirds while announcements keep their own design.",
                           [CommandField("name", "string", "Design name."), CommandField("style", "string", "bar: a full-width bar; card: a rounded card at the left; clean: words with a soft shadow and no bar.", choices: ["bar", "card", "clean"]),
                            CommandField("accent", "string", "Six-digit accent color.", required: false),
@@ -436,17 +418,6 @@ extension ShowCommands {
                 state.session.setLook(look, at: index)
             }
             return ["layout_id": id]
-        },
-        CommandDefinition("set_output_stage_layout", "Show a stage layout on a display instead of the audience picture, or go back to the audience picture with an empty layout_id. A Look can save the choice.",
-                          [PresentationCommands.outputID, CommandField("layout_id", "string", "Layout from list_stage_layouts, or empty.")],
-                          result: PresentationCommands.ack) { state, args in
-            let index = try state.session.outputIndex(args.string("output_id"))
-            let id = args.string("layout_id")
-            if !id.isEmpty { _ = try state.session.presentationTheme(id) }
-            var look = state.session.outputs[index].displayLook
-            look.stageLayoutID = id.isEmpty ? nil : id
-            state.session.setLook(look, at: index)
-            return ["ok": true]
         }
     ]
 
@@ -509,67 +480,4 @@ extension ShowCommands {
             return ["ok": true]
         }
     ]
-}
-
-
-/// Ready-made stage layouts, built from text boxes with live information and live fills.
-enum StageStarters {
-    static let designs = ["band", "speaker", "lyrics", "multiview"]
-
-    static func layout(_ design: String, outputs: [String], timerID: String?) -> PresentationTheme {
-        let id = UUID().uuidString
-        var number = 0
-        func box(_ link: LinkedText, x: Double, y: Double, width: Double, height: Double, size: Double, color: String = "#FFFFFF",
-                 weight: SlideFontWeight = .semibold, align: SlideTextAlignment = .left) -> SlideObject {
-            number += 1
-            var object = SlideObject(id: id + "-\(number)", text: "", x: x, y: y, color: color, fontSize: size, width: width, height: height, alignment: align, weight: weight)
-            var style = ObjectStyle(["linked_text": .text(link.rawValue), "scaling": .text(TextScaling.textDown.rawValue)])
-            if link == .timer, let timerID { style.set("linked_timer_id", .text(timerID)) }
-            object.style = style
-            return object
-        }
-        func fill(_ kind: ObjectFillKind, x: Double, y: Double, width: Double, height: Double, output: String? = nil) -> SlideObject {
-            number += 1
-            var object = SlideObject(id: id + "-\(number)", text: "", x: x, y: y, kind: .rectangle, width: width, height: height)
-            var style = ObjectStyle(["fill_style": .text(kind.rawValue), "corner_radius": .number(10)])
-            if let output { style.set("fill_output_id", .text(output)) }
-            object.style = style
-            return object
-        }
-        var layout: PresentationTheme
-        switch design {
-        case "speaker":
-            layout = PresentationTheme(id: id, name: "Speaker", elements: [
-                box(.time, x: 0.2, y: 0.1, width: 0.36, height: 0.14, size: 96, weight: .bold),
-                box(.timer, x: 0.8, y: 0.1, width: 0.36, height: 0.14, size: 96, color: "#FFD60A", weight: .bold, align: .right),
-                box(.stageNotes, x: 0.5, y: 0.52, width: 0.94, height: 0.58, size: 64),
-                box(.stageMessage, x: 0.5, y: 0.92, width: 0.94, height: 0.1, size: 54, color: "#FFD60A", weight: .bold, align: .center)
-            ])
-        case "lyrics":
-            layout = PresentationTheme(id: id, name: "Lyrics", elements: [
-                box(.currentText, x: 0.5, y: 0.36, width: 0.94, height: 0.56, size: 96, weight: .bold, align: .center),
-                box(.nextText, x: 0.5, y: 0.8, width: 0.94, height: 0.22, size: 54, color: "#8E8E93", align: .center),
-                box(.stageMessage, x: 0.5, y: 0.95, width: 0.94, height: 0.08, size: 44, color: "#FFD60A", weight: .bold, align: .center)
-            ])
-        case "multiview":
-            let count = max(1, min(4, outputs.count))
-            layout = PresentationTheme(id: id, name: "Multiview", elements: outputs.prefix(4).enumerated().map { index, output in
-                let column = Double(index % 2), row = Double(index / 2)
-                return fill(.screenPreview, x: 0.26 + column * 0.48, y: count <= 2 ? 0.5 : 0.27 + row * 0.47, width: 0.46, height: 0.44, output: output)
-            } + [box(.time, x: 0.5, y: 0.96, width: 0.3, height: 0.06, size: 40, align: .center)])
-        default:
-            layout = PresentationTheme(id: id, name: "Band", elements: [
-                fill(.currentSlide, x: 0.26, y: 0.3, width: 0.48, height: 0.48),
-                fill(.nextSlide, x: 0.76, y: 0.3, width: 0.44, height: 0.44),
-                box(.currentSection, x: 0.26, y: 0.6, width: 0.48, height: 0.07, size: 48, color: "#FF453A", weight: .bold),
-                box(.nextSection, x: 0.76, y: 0.6, width: 0.44, height: 0.07, size: 40, color: "#8E8E93"),
-                fill(.chordChart, x: 0.5, y: 0.82, width: 0.96, height: 0.28),
-                box(.time, x: 0.88, y: 0.05, width: 0.22, height: 0.07, size: 40, align: .right),
-                box(.songKey, x: 0.12, y: 0.05, width: 0.22, height: 0.07, size: 40, color: "#64D2FF")
-            ])
-        }
-        layout.backgroundColor = "#000000"
-        layout.backgroundOpacity = 1
-        return layout
-    }
 }

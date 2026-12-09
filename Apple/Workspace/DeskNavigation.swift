@@ -283,6 +283,10 @@ final class DeskNavigation: ObservableObject {
             if view == .themes, let store, store.selectedThemeGalleryID != store.editedThemeGalleryID {
                 try store.perform("open_theme_gallery")
             }
+            // Themes opens slide themes; stage layouts open with open_stage_designer.
+            if view == .themes, let store, store.editedThemeGalleryID == ShowGalleries.stage.id, let first = store.presentationThemeGalleries.first {
+                try store.perform("open_theme_gallery", ["gallery_id": first.id])
+            }
             #if os(macOS)
             // Setup moved into the Settings window, so these open its page there.
             if let page = SettingsPage.page(for: view) {
@@ -461,7 +465,7 @@ final class DeskNavigation: ObservableObject {
                                       "following_output_ids": following, "can_send_to_following": ready && !following.isEmpty]
             if let id = store.selectedOutput?.id { result["output_id"] = id }
             switch draft.channel {
-            case .message, .stage: result["text"] = draft.text
+            case .message: result["text"] = draft.text
             case .overlay:
                 result["text"] = draft.text
                 result["image_id"] = draft.photoID

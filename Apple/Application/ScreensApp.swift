@@ -102,6 +102,8 @@ struct ScreensApp: App {
             }
             CommandMenu("Displays") {
                 Button("Display looks…") { openView("looks") }
+                Button("Stage Layouts…") { execute("open_stage_designer", [:]) }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
                 Menu("Target display") {
                     ForEach(store.outputs) { output in
                         Button(output.name) { execute("select_output", ["output_id":output.id]) }

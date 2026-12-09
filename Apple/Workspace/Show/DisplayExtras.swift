@@ -1,7 +1,28 @@
 import SwiftUI
 
-/// A display's own settings in Display setup: a stage layout, test patterns, screen shaping, its own transitions,
-/// NDI and SDI output, and its size.
+/// A display's own settings in Display setup: test patterns, screen shaping, its own transitions, NDI and SDI output,
+/// and its size.
+/// What a display is used for: the audience, which sees the service, or the stage, where a stage layout shows the band
+/// or speaker live information and the stage message. Set once here; each stage screen's layout is chosen in the Stage tab.
+struct DisplayRoleRow: View {
+    let output: StudioOutput
+    let run: DeskRun
+
+    var body: some View {
+        SettingRow(title: "Used for", detail: output.isStageScreen
+                   ? "Shows a stage layout and the stage message to the band or speaker. Choose its layout in the Controls drawer's Stage tab."
+                   : "Shows the service to the audience.") {
+            Picker("Used for", selection: Binding(get: { output.isStageScreen ? "stage" : "audience" },
+                                                  set: { run("set_display_role", ["output_id": output.id, "role": $0]) })) {
+                Text("Audience").tag("audience")
+                Text("Stage screen").tag("stage")
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .accessibilityIdentifier("display-role-" + output.id)
+        }
+    }
+}
+
 struct OutputExtras: View {
     @ObservedObject var store: StudioStore
     let output: StudioOutput
@@ -14,8 +35,6 @@ struct OutputExtras: View {
         DisclosureGroup(isExpanded: Binding(get: { workspace.expandedDisplaySettings.contains(output.id) },
                                             set: { run("set_display_settings_expanded", ["output_id": output.id, "expanded": $0]) })) {
             VStack(alignment: .leading, spacing: 4) {
-                stage
-                DeskRule()
                 SettingRow(title: "Test pattern", detail: "Drawn over everything on this display. Clear All takes it down.") {
                     Picker("", selection: Binding(get: { store.showLive.testPatterns[output.id]?.kind.rawValue ?? "off" }, set: { run("set_test_pattern", ["output_id": output.id, "pattern": $0]) })) {
                         Text("Off").tag("off")
@@ -32,30 +51,6 @@ struct OutputExtras: View {
             .padding(.top, 8)
         } label: {
             Text("More display settings").font(Desk.font(size: 12, weight: .semibold))
-        }
-    }
-
-    private var stage: some View {
-        let layouts = store.presentationThemes(in: ShowGalleries.stage.id)
-        return SettingRow(title: "Stage layout", detail: "Show live information for the band or speaker instead of the audience picture.") {
-            HStack {
-                Picker("", selection: Binding(get: { output.look?.stageLayoutID ?? "" }, set: { run("set_output_stage_layout", ["output_id": output.id, "layout_id": $0]) })) {
-                    Text("Audience picture").tag("")
-                    ForEach(layouts) { Text($0.name).tag($0.id) }
-                }.frame(width: 170)
-                Menu("New") {
-                    ForEach(StageStarters.designs, id: \.self) { design in
-                        Button(design.capitalized) {
-                            if let result = try? store.perform("create_stage_layout", ["name": design.capitalized, "design": design]), let id = result["layout_id"] as? String {
-                                run("set_output_stage_layout", ["output_id": output.id, "layout_id": id])
-                            }
-                        }
-                    }
-                }.menuStyle(.borderlessButton).fixedSize()
-                if let id = output.look?.stageLayoutID {
-                    Button("Design…") { run("select_presentation_theme", ["theme_id": id]); run("open_workspace_view", ["view": "themes"]) }.buttonStyle(DeskControl())
-                }
-            }
         }
     }
 

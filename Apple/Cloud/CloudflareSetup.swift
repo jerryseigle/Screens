@@ -8,7 +8,7 @@ import AppKit
 /// The cloud services this version of Screens carries: the Worker bundle in Resources/Cloud, built from Cloud/.
 enum CloudServices {
     /// Keep equal to CLOUD_VERSION in Cloud/src/shared.ts.
-    static let bundledVersion = 2
+    static let bundledVersion = 3
     static let scriptName = "screens-cloud"
     /// The R2 bucket for photos and videos, bound to the Worker as MEDIA once the church turns on R2. Keep equal to
     /// MEDIA_BUCKET in Cloud/src/media.ts.

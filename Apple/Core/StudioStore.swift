@@ -216,7 +216,8 @@ final class StudioStore: ObservableObject {
 
     var service: ServicePlan { state.session.service }
     var presentationThemes: [PresentationTheme] { state.session.availablePresentationThemes }
-    var presentationThemeGalleries: [PresentationThemeGallery] { state.session.availableThemeGalleries }
+    /// The galleries of slide themes the operator browses. Stage layouts have their own designer, so they are left out.
+    var presentationThemeGalleries: [PresentationThemeGallery] { state.session.availableThemeGalleries.filter { $0.id != ShowGalleries.stage.id } }
     var selectedThemeGalleryID: String? { state.session.selectedThemeGalleryID }
     var editedThemeGalleryID: String? { state.session.editedThemeGalleryID }
     var recentPresentationThemes: [PresentationTheme] { state.session.recentPresentationThemes }

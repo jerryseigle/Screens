@@ -72,12 +72,10 @@ extension PresentationCommands {
             }
             return ["outputs": results]
         },
-        CommandDefinition("clear_output", "Immediately clear one display to black. The draft and other outputs stay unchanged.",
+        CommandDefinition("clear_output", "Immediately clear one display to black, as Clear All does. The draft and other outputs stay unchanged, and a stage message stays up until hide_stage_message.",
                           [outputID], result: wrap("output", outputSchema)) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
-            state.session.outputs[i].live = nil
-            state.session.outputs[i].channels = nil
-            state.session.outputs[i].announcementPlayback = nil
+            state.session.outputs[i].clearEveryLayer()
             state.session.live.testPatterns[state.session.outputs[i].id] = nil
             return ["output": try state.session.outputRecord(i)]
         },

@@ -44,6 +44,7 @@ enum ScreensSession {
         LiveInformation.register(in: store)
         PenTool.shared.register(in: store)
         ThemeSelection.shared.register(in: store)
+        StageDesigner.register(in: store)
         ShowServices.register(in: store)
         CloudCommands.register(in: store)
         return store

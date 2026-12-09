@@ -105,7 +105,7 @@ final class ControlInbox: ObservableObject {
 /// Plain words other equipment can send: "next", "go to chorus", "look Worship", "macro Walk in".
 /// Anything else can be sent in full as "command name {json}".
 enum TextCommands {
-    static let help = "next, prev, next item, prev item, clear, clear slide|media|overlays|messages|announcements|stage|audio, logo, go to <section>, slide <number>, look <name>, macro <name>, overlay <name>, message <name> Field=value, hide message, stage <text>, timer start|stop|reset <name>, music play <playlist>|stop|fade|next, test pattern <kind>|off, or a command name followed by its JSON inputs."
+    static let help = "next, prev, next item, prev item, clear, clear slide|media|video|overlays|messages|announcements|audio, logo, go to <section>, slide <number>, look <name>, macro <name>, overlay <name>, message <name> Field=value, hide message, stage <text>, hide stage, timer start|stop|reset <name>, music play <playlist>|stop|fade|next, test pattern <kind>|off, or a command name followed by its JSON inputs."
 
     @MainActor
     static func parse(_ text: String, setup: ShowSetup, session: StudioSession) throws -> (name: String, args: JSONRecord) {
@@ -124,6 +124,8 @@ enum TextCommands {
         case "clear", "clear all": return ("clear_service_layers", ["channels": LiveChannel.allCases.map(\.rawValue)])
         case "logo", "clear to logo", "clear logo": return ("clear_to_logo", [:])
         case "hide message", "clear message", "clear messages": return ("hide_message", [:])
+        // The stage message is not a layer, so these take it down rather than clearing a layer.
+        case "hide stage", "hide stage message", "clear stage", "clear stage message": return ("hide_stage_message", [:])
         case "music stop", "stop music": return ("stop_music", [:])
         case "music fade", "fade music": return ("fade_out_music", [:])
         case "music next", "next track": return ("next_music_track", [:])
@@ -133,7 +135,7 @@ enum TextCommands {
         if lower.hasPrefix("clear ") {
             let words = rest(after: "clear ").lowercased()
             let aliases = ["slide": "slide", "slides": "slide", "media": "media", "background": "media", "video": "video", "camera": "video", "cameras": "video", "video input": "video", "overlay": "overlay", "overlays": "overlay", "props": "overlay",
-                           "message": "message", "messages": "message", "announcement": "announcement", "announcements": "announcement", "stage": "stage", "audio": "audio"]
+                           "message": "message", "messages": "message", "announcement": "announcement", "announcements": "announcement", "audio": "audio"]
             guard let channel = aliases[words] else { throw StudioError("Clear what? Try clear slide, clear media or clear all.") }
             return ("clear_service_layers", ["channels": [channel]])
         }

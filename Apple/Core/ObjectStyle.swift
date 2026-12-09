@@ -62,6 +62,19 @@ enum ObjectFillKind: String, CaseIterable {
     case currentSlide = "current_slide", nextSlide = "next_slide", screenPreview = "screen_preview"
     case chordChart = "chord_chart", broadcastStatus = "broadcast_status"
     var showsSource: Bool { ![.none, .solid, .linear, .radial].contains(self) }
+    /// The name on screen, in the fill menu and the stage designer's Stage menu.
+    var title: String {
+        switch self {
+        case .videoInput: "Live video"
+        case .web: "Web page"
+        case .currentSlide: "Current slide picture"
+        case .nextSlide: "Next slide picture"
+        case .screenPreview: "Display preview"
+        case .chordChart: "Chord chart"
+        case .broadcastStatus: "Live status color"
+        default: rawValue.capitalized
+        }
+    }
     var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus].contains(self) }
 }
 enum OutlineStyle: String, CaseIterable { case solid, dashed, dotted }
@@ -79,6 +92,8 @@ enum VideoEnding: String, CaseIterable { case loop, stop }
 enum TextBaseline: String, CaseIterable { case normal, superscript, `subscript` }
 enum TextListStyle: String, CaseIterable { case none, bullet, number, letter, dash }
 enum TextScrollDirection: String, CaseIterable { case none, left, right, up, down }
+/// Information a text box can show in place of typed words. Clocks and live values are drawn by the display;
+/// the rest are filled in when the slide is taken. Stage layouts list the live values by group in their Stage menu.
 enum LinkedText: String, CaseIterable {
     case none, time, timeSeconds = "time_seconds", time24 = "time_24h", date, dateLong = "date_long", weekday
     case slideLabel = "slide_label", presentationTitle = "presentation_title", serviceTitle = "service_title", songCredits = "song_credits"
@@ -87,14 +102,82 @@ enum LinkedText: String, CaseIterable {
     case currentText = "current_text", nextText = "next_text", stageNotes = "stage_notes", currentSection = "current_section", nextSection = "next_section"
     case currentItem = "current_item", nextItem = "next_item", stageMessage = "stage_message", videoCountdown = "video_countdown"
     case videoElapsed = "video_elapsed", musicTrack = "music_track", musicRemaining = "music_remaining", songKey = "song_key", slideNumber = "slide_number"
+    case nextStageNotes = "next_stage_notes", currentSlideLabel = "current_slide_label", nextSlideLabel = "next_slide_label"
+    case slideCount = "slide_count", slidesRemaining = "slides_remaining", slideAdvance = "slide_advance"
+    case sectionProgress = "section_progress", arrangementName = "arrangement_name"
+    case currentServiceSection = "current_service_section", nextServiceSection = "next_service_section"
+    case syncSong = "sync_song", syncPlayhead = "sync_playhead", syncSectionCall = "sync_section_call"
+    case recordingTime = "recording_time", streamTime = "stream_time", timecode
+    case ticker, planningCenterItem = "planning_center_item", planningCenterItemTime = "planning_center_item_time"
 
     /// Values that change while a slide is on screen are drawn by the renderer. The rest are filled in when the slide is taken.
-    var isClock: Bool { [.time, .timeSeconds, .time24, .date, .dateLong, .weekday].contains(self) || isLive }
+    var isClock: Bool { [.time, .timeSeconds, .time24, .date, .dateLong, .weekday, .timecode].contains(self) || isLive }
     /// Values a display looks up from what is live right now.
-    var isLive: Bool {
-        [.timer, .currentText, .nextText, .stageNotes, .currentSection, .nextSection, .currentItem, .nextItem, .stageMessage,
-         .videoCountdown, .videoElapsed, .musicTrack, .musicRemaining, .songKey, .slideNumber].contains(self)
+    var isLive: Bool { ![.none, .time, .timeSeconds, .time24, .date, .dateLong, .weekday, .timecode, .slideLabel, .presentationTitle, .serviceTitle, .songCredits].contains(self) }
+
+    /// The name on screen, in the editors' Linked menu and the stage designer's Stage menu.
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .time: "Time"
+        case .timeSeconds: "Time with seconds"
+        case .time24: "24-hour time"
+        case .date: "Date"
+        case .dateLong: "Full date"
+        case .weekday: "Day of the week"
+        case .slideLabel: "Slide label"
+        case .presentationTitle: "Presentation title"
+        case .serviceTitle: "Service title"
+        case .songCredits: "Song credits"
+        case .timer: "Timer"
+        case .currentText: "Current slide words"
+        case .nextText: "Next slide words"
+        case .stageNotes: "Stage notes"
+        case .nextStageNotes: "Next slide's stage notes"
+        case .currentSection: "Current song section"
+        case .nextSection: "Next song section"
+        case .sectionProgress: "Section in arrangement"
+        case .arrangementName: "Arrangement"
+        case .currentItem: "Current presentation"
+        case .nextItem: "Next presentation"
+        case .currentServiceSection: "Current service section"
+        case .nextServiceSection: "Next service section"
+        case .stageMessage: "Stage message"
+        case .videoCountdown: "Video time left"
+        case .videoElapsed: "Video time played"
+        case .musicTrack: "Music track"
+        case .musicRemaining: "Music time left"
+        case .songKey: "Song key"
+        case .slideNumber: "Slide number"
+        case .currentSlideLabel: "Current slide label"
+        case .nextSlideLabel: "Next slide label"
+        case .slideCount: "Slide count"
+        case .slidesRemaining: "Slides left"
+        case .slideAdvance: "Next slide in"
+        case .syncSong: "Sync song"
+        case .syncPlayhead: "Sync playback position"
+        case .syncSectionCall: "Sync section call"
+        case .recordingTime: "Recording time"
+        case .streamTime: "Stream time"
+        case .timecode: "Timecode"
+        case .ticker: "Ticker"
+        case .planningCenterItem: "Planning Center Live item"
+        case .planningCenterItemTime: "Planning Center Live item time"
+        }
     }
+
+    /// Groups for the stage designer's Stage menu, in the order it lists them.
+    static let stageGroups: [(title: String, symbol: String, items: [LinkedText])] = [
+        ("Slides", "rectangle.on.rectangle", [.currentText, .nextText, .currentSlideLabel, .nextSlideLabel, .slideNumber, .slideCount, .slidesRemaining, .slideAdvance]),
+        ("Song", "music.note.list", [.currentSection, .nextSection, .sectionProgress, .arrangementName, .songKey]),
+        ("Notes", "note.text", [.stageNotes, .nextStageNotes]),
+        ("Service", "list.bullet.rectangle", [.currentItem, .nextItem, .currentServiceSection, .nextServiceSection, .serviceTitle]),
+        ("Clocks and timers", "clock", [.time, .timeSeconds, .time24, .timer, .timecode, .date]),
+        ("Video and music", "play.rectangle", [.videoCountdown, .videoElapsed, .musicTrack, .musicRemaining]),
+        ("Sync", "metronome", [.syncSong, .syncPlayhead, .syncSectionCall]),
+        ("Recording and streaming", "record.circle", [.recordingTime, .streamTime]),
+        ("Feeds", "dot.radiowaves.left.and.right", [.ticker, .planningCenterItem, .planningCenterItemTime])
+    ]
 }
 
 struct StyleOption {
@@ -240,9 +323,11 @@ enum ObjectStyleOptions {
         StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker.", defaultValue: .text("none")),
         StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120.", defaultValue: .number(120)),
         StyleOption(name: "linked_text", kind: .choice(choices(LinkedText.self)), section: .text,
-                    summary: "Show live information instead of the typed words: the time or date, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, the slide's stage notes, the current and next section and presentation, the stage message, the time left in the playing video or music, the song's key and the slide number.", defaultValue: .text("none")),
+                    summary: "Show live information instead of the typed words: the time, date or timecode, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, labels and stage notes, the slide number, count, slides left and time to the next timed slide, the current and next song section, the section's place in the arrangement and the arrangement's name, the song's key, the current and next presentation and service section, the stage message, the time left in the playing video or music, Sync's song, playback position and last section call, the recording and stream time, a ticker (set ticker_source) and Planning Center Live's current item and its time.", defaultValue: .text("none")),
         StyleOption(name: "linked_timer_id", kind: .text(maxLength: 200), section: .text,
                     summary: "Timer from list_timers that the text shows when linked_text is timer."),
+        StyleOption(name: "ticker_source", kind: .text(maxLength: 2000), section: .text,
+                    summary: "Where a ticker (linked_text ticker) gets its words: an RSS or Atom feed's web address, whose headlines it shows, or a text file's path on this Mac, one item per line. Pair it with scroll_direction left to scroll it."),
         StyleOption(name: "chord_style", kind: .choice(["letters", "nashville"]), section: .text,
                     summary: "How a chord chart fill writes chords: letters such as G and Em, or Nashville numbers such as 1 and 6m.", defaultValue: .text("letters")),
         // Media

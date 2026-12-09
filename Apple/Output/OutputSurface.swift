@@ -258,9 +258,19 @@ enum LiveText {
         let output = outputID.flatMap { id in store.outputs.first { $0.id == id } }
         let current = output?.visibleForeground ?? output?.live
         let item = current.flatMap { cue in session.service.items.first { $0.id == cue.itemID } }
+        // Where the live slide sits in its song, from the shared song position, so a repeated chorus is placed right.
+        let position = current.flatMap(session.songPosition(of:))
         func nextSlide() -> StudioSlide? {
             guard let id = try? session.nextServiceSlide(for: "next_slide") else { return nil }
             return session.service.items.flatMap(\.slides).first { $0.id == id }
+        }
+        func nextItem() -> ServiceItem? {
+            guard let item, let index = session.service.items.firstIndex(where: { $0.id == item.id }) else { return nil }
+            return session.service.items.dropFirst(index + 1).first { $0.placeholder != true }
+        }
+        func elapsed(since start: Date?) -> String {
+            guard let start else { return "" }
+            return TimerClock.text(date.timeIntervalSince(start), format: .automatic)
         }
         switch link {
         case .timer:
@@ -269,16 +279,39 @@ enum LiveText {
         case .currentText: return current?.slide.text ?? ""
         case .nextText: return nextSlide()?.text ?? ""
         case .stageNotes: return current?.slide.stageNotes ?? ""
+        case .nextStageNotes: return nextSlide()?.stageNotes ?? ""
+        case .currentSlideLabel: return current?.slide.label ?? ""
+        case .nextSlideLabel: return nextSlide()?.label ?? ""
         case .currentSection:
-            guard let item, let slide = current?.slide else { return current?.slide.label ?? "" }
-            return item.section(of: slide)?.name ?? slide.label
+            guard let slide = current?.slide else { return "" }
+            return position?.section?.name ?? item?.section(of: slide)?.name ?? slide.label
         case .nextSection:
+            if let name = position?.nextSectionName { return name }
+            // After the song's last section, the next presentation's first section.
             guard let next = nextSlide(), let owner = session.service.items.first(where: { $0.slides.contains { $0.id == next.id } }) else { return "" }
             return owner.section(of: next)?.name ?? next.label
+        case .sectionProgress:
+            guard let position, position.sectionCount > 1 else { return "" }
+            return "Section \(position.sectionNumber) of \(position.sectionCount)"
+        case .arrangementName: return item?.chosenArrangement?.name ?? ""
+        case .slideNumber:
+            guard let position else { return "" }
+            return "\(position.slideNumber) / \(position.slideCount)"
+        case .slideCount:
+            guard let position else { return "" }
+            return position.slideCount == 1 ? "1 slide" : "\(position.slideCount) slides"
+        case .slidesRemaining:
+            guard let position else { return "" }
+            return position.slidesRemaining == 0 ? "Last slide" : "\(position.slidesRemaining) left"
+        case .slideAdvance:
+            guard let outputID, let deadline = store.slideAdvanceDeadlines.first(where: { $0.outputIDs.contains(outputID) }) ?? store.slideAdvanceDeadlines.first else { return "" }
+            return TimerClock.text(max(0, deadline.date.timeIntervalSince(date)), format: .automatic)
         case .currentItem: return current?.itemTitle ?? ""
-        case .nextItem:
+        case .nextItem: return nextItem()?.title ?? ""
+        case .currentServiceSection: return item?.section ?? ""
+        case .nextServiceSection:
             guard let item, let index = session.service.items.firstIndex(where: { $0.id == item.id }) else { return "" }
-            return session.service.items.dropFirst(index + 1).first { $0.placeholder != true }?.title ?? ""
+            return session.service.items.dropFirst(index + 1).first { $0.section != item.section }?.section ?? ""
         case .stageMessage: return output?.channels?.stage ?? ""
         case .videoCountdown, .videoElapsed:
             guard let asset = output?.visibleMedia?.backgroundMedia, asset.isMovie, let takeID = output?.visibleMedia?.takeID,
@@ -291,11 +324,26 @@ enum LiveText {
         case .songKey:
             guard let key = item?.playingKey ?? item?.chartKey else { return "" }
             return "Key of " + key
-        case .slideNumber:
-            guard let item, let slide = current?.slide, let index = item.slides.firstIndex(where: { $0.id == slide.id }) else { return "" }
-            return "\(index + 1) / \(item.slides.count)"
+        case .syncSong: return BandFollowing.shared.song ?? ""
+        case .syncPlayhead: return BandFollowing.shared.currentPlayhead.map { TimerClock.text($0, format: .automatic) } ?? ""
+        case .syncSectionCall: return BandFollowing.shared.lastCall ?? ""
+        case .recordingTime:
+            let broadcast = BroadcastCoordinator.shared
+            return broadcast.recording ? "REC " + elapsed(since: broadcast.recordingStartedAt) : ""
+        case .streamTime:
+            let broadcast = BroadcastCoordinator.shared
+            return broadcast.streaming ? "LIVE " + elapsed(since: broadcast.streamStartedAt) : ""
+        case .ticker: return TickerFeeds.shared.words(for: object.style?.text("ticker_source") ?? "")
+        case .planningCenterItem: return PlanningCenterLive.shared.currentItem(serviceID: session.service.id)
+        case .planningCenterItemTime: return PlanningCenterLive.shared.itemTimeLeft(serviceID: session.service.id, at: date)
         default: return object.text
         }
+    }
+
+    /// Whether a flashing stage message is lit at this moment. A message that is not set to flash is always lit.
+    static func stageFlashLit(outputID: String, at date: Date) -> Bool {
+        guard ScreensSessionAccess.store?.outputs.first(where: { $0.id == outputID })?.channels?.stageFlash == true else { return true }
+        return Int(date.timeIntervalSinceReferenceDate * 2) % 2 == 0
     }
 }
 

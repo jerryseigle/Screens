@@ -204,13 +204,20 @@ private struct EditorStageNotes: View {
             }
             HStack {
                 Spacer()
+                // The words go up as a stage message, which only stage screens show.
+                let stageScreens = store.outputs.filter(\.isStageScreen)
                 Menu {
-                    ForEach(store.outputs) { output in
-                        Button(output.name) { run("show_output_text", ["output_id": output.id, "channel": "stage", "text": writing ?? saved]) }
+                    Button("All stage screens") { run("show_stage_message", ["text": writing ?? saved]) }
+                    if stageScreens.count > 1 {
+                        Divider()
+                        ForEach(stageScreens) { output in
+                            Button(output.name) { run("show_stage_message", ["output_id": output.id, "text": writing ?? saved]) }
+                        }
                     }
-                } label: { Label("Send to display", systemImage: "display") }
+                } label: { Label("Show on stage", systemImage: "person.wave.2") }
                 .fixedSize().font(.caption.weight(.semibold))
-                .disabled((writing ?? saved).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(stageScreens.isEmpty || (writing ?? saved).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(stageScreens.isEmpty ? "Make a display a stage screen in Settings › Displays to send notes to the stage." : "Show these words as a stage message")
             }
         }
         .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
@@ -222,9 +229,14 @@ extension SlideObject {
     var editorSymbol: String { elementKind.editorSymbol }
     func editorName(media: [MediaAsset]) -> String {
         switch elementKind {
-        case .text: return text.split(separator: "\n").first.map(String.init) ?? "Text"
+        case .text:
+            // A box showing live information is named for what it shows until it is given words of its own.
+            if text.isEmpty, let link = style?.text("linked_text").flatMap(LinkedText.init(rawValue:)), link != .none { return link.title }
+            return text.split(separator: "\n").first.map(String.init) ?? "Text"
         case .image, .video: return media.first { $0.id == mediaID }?.name ?? elementKind.displayName
-        default: return elementKind.displayName
+        default:
+            if let fill = style?.text("fill_style").flatMap(ObjectFillKind.init(rawValue:)), fill.showsSource, ![.media, .videoInput, .web].contains(fill) { return fill.title }
+            return elementKind.displayName
         }
     }
 }

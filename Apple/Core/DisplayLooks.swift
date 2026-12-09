@@ -19,7 +19,8 @@ struct OutputLook: Equatable, Codable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         followsService = try values.decodeIfPresent(Bool.self, forKey: .followsService) ?? true
-        visibleLayers = try values.decodeIfPresent(Set<LiveChannel>.self, forKey: .visibleLayers) ?? Set(LiveChannel.allCases)
+        // Read by name, so a layer that no longer exists (the old Stage layer) is skipped instead of failing the Look.
+        visibleLayers = try values.decodeIfPresent([String].self, forKey: .visibleLayers).map { Set($0.compactMap(LiveChannel.init(rawValue:))) } ?? Set(LiveChannel.allCases)
         // A Look saved before the Video layer existed shows cameras where it showed media, since cameras played there.
         if try values.decodeIfPresent(Bool.self, forKey: .hasVideoLayer) != true, visibleLayers.contains(.media) { visibleLayers.insert(.video) }
         themeID = try values.decodeIfPresent(String.self, forKey: .themeID)
@@ -112,7 +113,8 @@ extension StudioSession {
 
     /// Project the signal at the display edge. Filtering a layer never clears its source.
     func effectiveOutput(_ source: StudioOutput) -> StudioOutput {
-        guard let look = source.look else { return applyingScreenTransitions(source) }
+        // The stage message is private to the stage: only a display showing a stage layout draws it.
+        guard let look = source.look else { return applyingScreenTransitions(source.withoutStageMessage) }
         func styled(_ cue: LiveCue, as kind: ItemKind?) -> LiveCue {
             guard let id = look.effectiveThemeID(for: kind),
                   let theme = availablePresentationThemes.first(where: { $0.id == id }) else { return cue }
@@ -146,7 +148,7 @@ extension StudioSession {
         } else if let announcement = source.channels?.announcement {
             result.channels?.announcement = styled(announcement, as: .announcement)
         }
-        if !look.visibleLayers.contains(.stage) { result.channels?.stage = nil }
+        if look.stageLayoutID == nil { result = result.withoutStageMessage }
         if !look.visibleLayers.contains(.audio) { result.channels?.audio = nil }
         return applyingScreenTransitions(result)
     }

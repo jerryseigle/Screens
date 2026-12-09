@@ -318,33 +318,20 @@ extension ShowCommands {
             for index in indices { state.session.outputs[index].clear(.message) }
             return ["ok": true]
         },
-        CommandDefinition("show_stage_message", "Show a private message to the band or speaker on stage displays only, such as \"Wrap up\" or \"Skip verse 2\".",
-                          [CommandField("text", "string", "The message."), CommandField("output_id", "string", "One stage display. Omit for every display with a stage layout; without one, displays that show the Stage layer on their own, then a display named for the stage.", required: false),
+        CommandDefinition("show_stage_message", "Show a private message to the band or speaker on stage screens only, such as \"Wrap up\" or \"Skip verse 2\", as the Stage tab's Show button does. It stays up through Clear All and Clear to Logo until hide_stage_message takes it down. A stage screen is a display showing a stage layout (list_stage_screens).",
+                          [CommandField("text", "string", "The message."), CommandField("output_id", "string", "One stage screen. Omit for every stage screen.", required: false),
                            CommandField("flash", "boolean", "Flash the message to catch the eye.", required: false)],
-                          result: CommandField.structure([CommandField("output_ids", "array", "Displays showing it.", items: ["type": "string"])])) { state, args in
+                          result: CommandField.structure([CommandField("output_ids", "array", "Stage screens showing it.", items: ["type": "string"])])) { state, args in
             let text = args.string("text").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.count <= 500 else { throw StudioError("Write a stage message of 1 to 500 characters.") }
-            var indices: [Int]
-            if let id = args.optionalString("output_id"), !id.isEmpty { indices = [try state.session.outputIndex(id)] }
-            else {
-                indices = state.session.outputs.indices.filter { state.session.outputs[$0].look?.stageLayoutID != nil }
-                if indices.isEmpty { indices = state.session.outputs.indices.filter { state.session.outputs[$0].displayLook.visibleLayers.contains(.stage) && !state.session.outputs[$0].displayLook.followsService } }
-                // A church that has not set up a stage layout yet usually still has a display named for the stage.
-                if indices.isEmpty { indices = state.session.outputs.indices.filter { state.session.outputs[$0].name.localizedCaseInsensitiveContains("stage") && state.session.outputs[$0].displayLook.visibleLayers.contains(.stage) } }
-                if indices.isEmpty { throw StudioError("No display is set up for the stage. Give one a stage layout in Display setup, or choose a display with output_id.") }
-            }
-            for index in indices {
-                var channels = state.session.outputs[index].channels ?? OutputChannels()
-                channels.stage = text
-                channels.stageFlash = args.flag("flash") ? true : nil
-                state.session.outputs[index].channels = channels
-            }
+            let indices = try state.session.stageScreenIndices(args.optionalString("output_id"))
+            for index in indices { state.session.outputs[index].showStageMessage(text, flash: args.flag("flash")) }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         },
-        CommandDefinition("hide_stage_message", "Take the stage message down from one display, or from all of them.", [CommandField("output_id", "string", "One display. Omit for all.", required: false)],
+        CommandDefinition("hide_stage_message", "Take the stage message down from one display, or from every display, as the Stage tab's Hide button does.", [CommandField("output_id", "string", "One display. Omit for all.", required: false)],
                           result: PresentationCommands.ack) { state, args in
-            let indices = args.optionalString("output_id").map { [try? state.session.outputIndex($0)].compactMap { $0 } } ?? Array(state.session.outputs.indices)
-            for index in indices { state.session.outputs[index].clear(.stage) }
+            let indices = try args.optionalString("output_id").map { [try state.session.outputIndex($0)] } ?? Array(state.session.outputs.indices)
+            for index in indices { state.session.outputs[index].hideStageMessage() }
             return ["ok": true]
         }
     ]
@@ -446,7 +433,7 @@ extension ShowCommands {
             for index in indices { state.session.outputs[index].take(cue) }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         },
-        CommandDefinition("clear_service_layers", "Clear chosen layers on every display following the service, or on one display, such as clearing the slide and messages together. Clearing every layer also takes down test patterns.",
+        CommandDefinition("clear_service_layers", "Clear chosen layers on every display following the service, or on one display, such as clearing the slide and messages together. Clearing every layer also takes down test patterns. The stage message stays up.",
                           [CommandField("channels", "array", "Layers to clear.", items: ["type": "string", "enum": LiveChannel.allCases.map(\.rawValue)]), anyOutput],
                           result: CommandField.structure([CommandField("output_ids", "array", "Displays cleared.", items: ["type": "string"])])) { state, args in
             let channels = (args.strings("channels") ?? []).compactMap(LiveChannel.init(rawValue:))
@@ -461,15 +448,13 @@ extension ShowCommands {
             }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         },
-        CommandDefinition("clear_every_display", "Clear every display at once, including displays that do not follow the service: all layers (Clear All, F1), or only the layers given, such as just the slides (F2) or just the messages (F5).",
+        CommandDefinition("clear_every_display", "Clear every display at once, including displays that do not follow the service: all layers (Clear All, F1), or only the layers given, such as just the slides (F2) or just the messages (F5). The stage message stays up.",
                           [CommandField("channels", "array", "Layers to clear. Leave out to clear everything.", required: false, items: ["type": "string", "enum": LiveChannel.allCases.map(\.rawValue)])],
                           result: CommandField.structure([CommandField("output_ids", "array", "Displays cleared.", items: ["type": "string"])])) { state, args in
             let channels = (args.strings("channels") ?? []).compactMap(LiveChannel.init(rawValue:))
             for index in state.session.outputs.indices {
                 if channels.isEmpty {
-                    state.session.outputs[index].live = nil
-                    state.session.outputs[index].channels = nil
-                    state.session.outputs[index].announcementPlayback = nil
+                    state.session.outputs[index].clearEveryLayer()
                     state.session.live.testPatterns[state.session.outputs[index].id] = nil
                 } else {
                     for channel in channels { state.session.outputs[index].clear(channel) }
@@ -493,7 +478,7 @@ extension ShowCommands {
             state.session.showSetup.logo = asset
             return ["ok": true]
         },
-        CommandDefinition("clear_to_logo", "Clear every layer, including audio, and show the church logo on the Media layer.", [anyOutput],
+        CommandDefinition("clear_to_logo", "Clear every layer, including audio, and show the church logo on the Media layer. The stage message stays up.", [anyOutput],
                           result: CommandField.structure([CommandField("output_ids", "array", "Displays cleared to the logo.", items: ["type": "string"])])) { state, args in
             guard let logo = state.session.showSetup.logo ?? ShowSetup.defaultLogo else { throw StudioError("Choose a logo first with set_logo.") }
             let indices = try state.session.targetOutputs(args.optionalString("output_id"))

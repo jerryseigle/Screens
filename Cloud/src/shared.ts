@@ -3,7 +3,7 @@
 /// The version of the cloud services this source builds. Screens compares it with the running copy to offer
 /// Update cloud services. Raise it whenever the Worker changes, and keep it equal to CloudServices.bundledVersion
 /// in the Mac app.
-export const CLOUD_VERSION = 2;
+export const CLOUD_VERSION = 3;
 
 /// The newest Durable Object migration. Raise it, and add a step in the Mac app's upload, when a class is added.
 export const MIGRATION_TAG = "v1";

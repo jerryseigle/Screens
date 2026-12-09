@@ -156,8 +156,8 @@ struct LiveComposer: View {
                             .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
                     }
                 }.padding(.bottom, 2)
-                if [.message, .stage, .overlay].contains(channel) {
-                    Text(channel == .stage ? "Stage direction" : channel == .overlay ? "Corner text" : "Audience message")
+                if [.message, .overlay].contains(channel) {
+                    Text(channel == .overlay ? "Corner text" : "Audience message")
                         .font(Desk.font(size: 13, weight: .semibold))
                     TextEditor(text: binding("text", \.text)).font(.system(size: 15)).scrollContentBackground(.hidden)
                         .padding(10).frame(minHeight: 110)

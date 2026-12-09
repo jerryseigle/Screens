@@ -9,7 +9,12 @@ struct PresentationThemeGallery: Identifiable, Codable, Equatable {
 }
 
 extension StudioSession {
-    var availableThemeGalleries: [PresentationThemeGallery] { themeGalleryLibrary ?? [.general] }
+    /// Every gallery, including Stage layouts, which is always there so the stage designer can open before the first
+    /// stage layout is made.
+    var availableThemeGalleries: [PresentationThemeGallery] {
+        let galleries = themeGalleryLibrary ?? [.general]
+        return galleries.contains { $0.id == ShowGalleries.stage.id } ? galleries : galleries + [ShowGalleries.stage]
+    }
 
     func presentationThemes(in galleryID: String) -> [PresentationTheme] {
         availablePresentationThemes.filter { $0.resolvedGalleryID == galleryID }

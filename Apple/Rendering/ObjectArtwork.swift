@@ -21,12 +21,25 @@ struct LinkedTextSource: Equatable {
         case .date: return date.formatted(date: .abbreviated, time: .omitted)
         case .dateLong: return date.formatted(date: .complete, time: .omitted)
         case .weekday: return date.formatted(.dateTime.weekday(.wide))
+        case .timecode: return Self.timecode(at: date)
         default: return object.text.isEmpty ? link.placeholder : object.text
         }
+    }
+
+    /// The time of day as hours, minutes, seconds and frames at 30 frames a second, as a timecode display shows it.
+    static func timecode(at date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        let frame = Int(Double(parts.nanosecond ?? 0) / 1_000_000_000 * 30)
+        return String(format: "%02d:%02d:%02d:%02d", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0, frame)
     }
 }
 
 extension LinkedText {
+    /// Counts that change every second are redrawn four times a second, so they never skip a number.
+    var ticksQuickly: Bool {
+        [.timer, .videoCountdown, .videoElapsed, .musicRemaining, .slideAdvance, .syncPlayhead, .recordingTime, .streamTime, .planningCenterItemTime].contains(self)
+    }
+
     /// What the editor shows for live information before a display fills it in.
     var placeholder: String {
         switch self {
@@ -45,7 +58,25 @@ extension LinkedText {
         case .musicRemaining: "−2:10"
         case .songKey: "Key of G"
         case .slideNumber: "3 / 12"
-        default: rawValue
+        case .nextStageNotes: "Next slide's stage notes"
+        case .currentSlideLabel: "Slide label"
+        case .nextSlideLabel: "Next slide label"
+        case .slideCount: "12 slides"
+        case .slidesRemaining: "9 left"
+        case .slideAdvance: "0:08"
+        case .sectionProgress: "Section 3 of 7"
+        case .arrangementName: "Arrangement"
+        case .currentServiceSection: "Worship"
+        case .nextServiceSection: "Next: Word"
+        case .syncSong: "Sync song"
+        case .syncPlayhead: "1:23"
+        case .syncSectionCall: "Chorus"
+        case .recordingTime: "REC 0:42:10"
+        case .streamTime: "LIVE 0:42:10"
+        case .ticker: "Ticker headlines scroll here"
+        case .planningCenterItem: "Planning Center item"
+        case .planningCenterItemTime: "4:30"
+        default: title
         }
     }
 }
@@ -352,9 +383,12 @@ private struct StyledSlideText: View {
 
     var body: some View {
         if link.isLive, let outputID = liveInformation?.outputID, liveInformation?.nested != true || link == .timer {
-            TimelineView(.periodic(from: .now, by: link == .timer || link == .videoCountdown || link == .videoElapsed ? 0.25 : 0.5)) { context in
+            TimelineView(.periodic(from: .now, by: link.ticksQuickly ? 0.25 : 0.5)) { context in
                 box(words: LiveText.words(link, object: object, outputID: outputID, at: context.date))
+                    .opacity(link == .stageMessage && !LiveText.stageFlashLit(outputID: outputID, at: context.date) ? 0.3 : 1)
             }
+        } else if link == .timecode {
+            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { context in box(words: source.words(for: object, at: context.date)) }
         } else if link == .timer {
             TimelineView(.periodic(from: .now, by: 0.25)) { context in box(words: LiveText.words(link, object: object, outputID: nil, at: context.date)) }
         } else if link.isClock {

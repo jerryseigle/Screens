@@ -45,7 +45,6 @@ struct LiveProgramView: View {
                     VStack(spacing: width * 0.012) {
                         Spacer()
                         if let message = output.channels?.message, output.channels?.messageStyle == nil { banner(LiveTokens.resolve(message), width: width, color: .white) }
-                        if let stage = output.channels?.stage { banner(stage, width: width, color: .yellow) }
                     }.padding(width * 0.032)
                 }.frame(width: geometry.size.width, height: geometry.size.height)
             }

@@ -173,6 +173,13 @@ final class PlanningCenterConnection: ObservableObject {
         }
     }
 
+    /// Planning Center Live for a plan: where the church's live controller is in the plan, with every item, for stage
+    /// screens. Nil until the account is connected.
+    func liveRecord(serviceType: String, plan: String) async throws -> JSONRecord? {
+        guard let client else { return nil }
+        return try await client.record(path: "/services/v2/service_types/\(serviceType)/plans/\(plan)/live", include: "current_item_time,items")
+    }
+
     private func authorized() throws -> (PlanningCenterClient, UUID) {
         guard let client else { throw StudioError("Connect your Planning Center account in Connections first.") }
         return (client, generation)

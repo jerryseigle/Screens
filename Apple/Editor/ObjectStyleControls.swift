@@ -1,4 +1,8 @@
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 /// The fill, outline, shadow, typography and build controls shared by the slide editor and the theme editor.
 /// Each control sends the same option names the edit commands accept, so manual and chatbot edits match.
@@ -219,6 +223,7 @@ struct ObjectStyleControls: View {
                 apply(["linked_text": $0.rawValue])
             }
         }
+        LinkedSourceControls(style: style, apply: apply)
     }
 
     // MARK: Media
@@ -257,18 +262,7 @@ struct ObjectStyleControls: View {
         }
     }
 
-    private static func fillTitle(_ kind: ObjectFillKind) -> String {
-        switch kind {
-        case .videoInput: "Live video"
-        case .web: "Web page"
-        case .currentSlide: "Current slide"
-        case .nextSlide: "Next slide"
-        case .screenPreview: "Screen preview"
-        case .chordChart: "Chord chart"
-        case .broadcastStatus: "Broadcast status"
-        default: kind.rawValue.capitalized
-        }
-    }
+    private static func fillTitle(_ kind: ObjectFillKind) -> String { kind.title }
 
     // MARK: Build
 
@@ -352,36 +346,7 @@ struct ObjectStyleControls: View {
         }
     }
 
-    private static func linkTitle(_ value: LinkedText) -> String {
-        switch value {
-        case .none: "None"
-        case .time: "Time"
-        case .timeSeconds: "Time with seconds"
-        case .time24: "24-hour time"
-        case .date: "Date"
-        case .dateLong: "Full date"
-        case .weekday: "Day of the week"
-        case .slideLabel: "Slide label"
-        case .presentationTitle: "Presentation title"
-        case .serviceTitle: "Service title"
-        case .songCredits: "Song credits"
-        case .timer: "Timer"
-        case .currentText: "Current slide words"
-        case .nextText: "Next slide words"
-        case .stageNotes: "Stage notes"
-        case .currentSection: "Current section"
-        case .nextSection: "Next section"
-        case .currentItem: "Current presentation"
-        case .nextItem: "Next presentation"
-        case .stageMessage: "Stage message"
-        case .videoCountdown: "Video time left"
-        case .videoElapsed: "Video time played"
-        case .musicTrack: "Music track"
-        case .musicRemaining: "Music time left"
-        case .songKey: "Song key"
-        case .slideNumber: "Slide number"
-        }
-    }
+    private static func linkTitle(_ value: LinkedText) -> String { value.title }
 }
 
 /// A caption beside its controls. Controls that don't fit continue on the next line, so a narrow inspector never overflows.
@@ -564,6 +529,54 @@ struct VideoInputControls: View {
 }
 
 /// A web object's address, zoom and automatic reload, with a button that reloads it now.
+/// What a timer or ticker box reads from: the timer it counts, or the feed or text file it scrolls.
+struct LinkedSourceControls: View {
+    let style: ObjectStyle
+    let apply: (JSONRecord) -> Void
+
+    var body: some View {
+        switch style.choice("linked_text", LinkedText.none) {
+        case .timer:
+            let timers = ScreensSessionAccess.store?.showSetup.timers ?? []
+            StyleRow("Timer") {
+                Picker("Timer", selection: Binding(get: { style.text("linked_timer_id") ?? "" }, set: { apply(["linked_timer_id": $0]) })) {
+                    Text("Choose a timer").tag("")
+                    ForEach(timers) { Text($0.name).tag($0.id) }
+                }.labelsHidden().frame(maxWidth: 200).disabled(timers.isEmpty)
+                .help(timers.isEmpty ? "Make a timer in the Controls drawer's Timers tab first." : "The timer this box counts")
+            }
+        case .ticker:
+            let source = style.text("ticker_source") ?? ""
+            StyleRow("Feed") {
+                EditorWritingField(name: "Ticker feed", value: source, emptyHint: "RSS address or text file") { apply(["ticker_source": $0]) }
+                    .frame(minWidth: 180, maxWidth: 260)
+                #if os(macOS)
+                Button { chooseFile() } label: { Image(systemName: "doc.text") }
+                    .buttonStyle(DeskIconButton(size: 26)).deskIcon("Choose a text file to scroll, one item per line")
+                #endif
+            }
+            if style.choice("scroll_direction", TextScrollDirection.none) == .none {
+                StyleRow("") {
+                    Button("Scroll it") { apply(["scroll_direction": TextScrollDirection.left.rawValue]) }.buttonStyle(DeskControl())
+                        .help("Scroll the ticker from right to left")
+                }
+            }
+        default: EmptyView()
+        }
+    }
+
+    #if os(macOS)
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, .text]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a text file. Each line becomes one ticker item, and edits to the file show up on its own."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        apply(["ticker_source": url.path])
+    }
+    #endif
+}
+
 struct WebPageControls: View {
     let style: ObjectStyle
     let apply: (JSONRecord) -> Void

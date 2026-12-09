@@ -11,8 +11,10 @@ struct ThemeEditorWorkspace: View {
     @ObservedObject private var themeSelection = ThemeSelection.shared
 
     private var gallery: PresentationThemeGallery? {
-        store.presentationThemeGalleries.first { $0.id == store.editedThemeGalleryID }
+        store.session.availableThemeGalleries.first { $0.id == store.editedThemeGalleryID }
     }
+    /// The stage designer is this editor showing the Stage layouts gallery, with stage tools in place of theme ones.
+    private var stageMode: Bool { store.editedThemeGalleryID == ShowGalleries.stage.id }
 
     var body: some View {
         if part == .bar { bar } else { content }
@@ -20,10 +22,13 @@ struct ThemeEditorWorkspace: View {
 
     /// The layout being edited, its add tools, the live pill, and Undo, Redo and Done.
     private var bar: some View {
-        EditorBar(store: store, title: "Theme Editor",
-                  subtitle: [gallery?.name, store.selectedPresentationTheme?.name].compactMap { $0 }.joined(separator: " · "),
+        EditorBar(store: store, title: stageMode ? "Stage Designer" : "Theme Editor",
+                  subtitle: (stageMode ? [store.selectedPresentationTheme?.name] : [gallery?.name, store.selectedPresentationTheme?.name]).compactMap { $0 }.joined(separator: " · "),
                   run: run, doneIdentifier: "finish-theme-editor", done: done) {
-            if let theme = store.selectedPresentationTheme { addTools(theme) }
+            if let theme = store.selectedPresentationTheme {
+                if stageMode { StageElementsMenu(store: store, theme: theme, run: run).disabled(store.themeEditorPreview) }
+                addTools(theme)
+            }
         }
     }
 
@@ -66,6 +71,9 @@ struct ThemeEditorWorkspace: View {
 
     private func rail(_ gallery: PresentationThemeGallery, layouts: [PresentationTheme], theme: PresentationTheme?) -> some View {
         VStack(spacing: 0) {
+            if stageMode {
+                StageLayoutsHeader(store: store, run: run).frame(height: 36)
+            } else {
             HStack(spacing: 2) {
                 Menu {
                     ForEach(store.presentationThemeGalleries) { choice in
@@ -97,6 +105,7 @@ struct ThemeEditorWorkspace: View {
                     .accessibilityIdentifier("theme-editor-new-layout")
             }
             .padding(.leading, 11).padding(.trailing, 4).frame(height: 36)
+            }
             DeskRule()
             ScrollViewReader { proxy in
                 ScrollView {
@@ -126,6 +135,7 @@ struct ThemeEditorWorkspace: View {
                     Text("\(number).").monospacedDigit().foregroundStyle(chosen ? Desk.accent : Desk.quiet)
                     Text(layout.name).lineLimit(1).foregroundStyle(chosen ? Desk.primary : Desk.secondary)
                 }.font(Desk.font(size: 10.5, weight: chosen ? .semibold : .medium))
+                if stageMode { StageLayoutScreens(store: store, layout: layout) }
             }
             .padding(6).contentShape(Rectangle())
         }
@@ -137,6 +147,13 @@ struct ThemeEditorWorkspace: View {
     }
 
     @ViewBuilder private func layoutActions(_ layout: PresentationTheme, in gallery: PresentationThemeGallery) -> some View {
+        if stageMode {
+            Button("Duplicate") { run("create_stage_layout", ["design": "copy", "copy_layout_id": layout.id]) }
+            Divider()
+            Button("Delete Layout…", role: .destructive) {
+                run("request_operator_removal", ["kind": "theme_layout", "target_id": layout.id])
+            }
+        } else {
         Button("Duplicate") {
             run("create_presentation_theme", ["gallery_id": gallery.id, "copy_theme_id": layout.id,
                                               "name": store.unusedThemeName(layout.name + " copy")])
@@ -149,6 +166,7 @@ struct ThemeEditorWorkspace: View {
         Divider()
         Button("Delete Layout…", role: .destructive) {
             run("request_operator_removal", ["kind": "theme_layout", "target_id": layout.id])
+        }
         }
     }
 
@@ -199,7 +217,9 @@ struct ThemeEditorWorkspace: View {
         if let theme {
             VStack(spacing: 8) {
                 Group {
-                    if store.themeEditorPreview {
+                    if store.themeEditorPreview, stageMode {
+                        StageLayoutPreview(store: store, layout: theme)
+                    } else if store.themeEditorPreview {
                         GeometryReader { space in
                             let width = max(1, min(space.size.width - 32, (space.size.height - 36) * 16 / 9))
                             SlideCanvas(slide: theme.previewSlide(using: store.selectedSlide),
@@ -219,6 +239,8 @@ struct ThemeEditorWorkspace: View {
                 statusBar(theme)
             }
             .id(theme.id)
+        } else if stageMode {
+            StageStarterPicker(run: run)
         } else {
             DeskEmpty(icon: "square.stack.3d.up", title: "No layouts in \(gallery.name)",
                       action: "New Layout", tapped: { createLayout(in: gallery) })
@@ -331,13 +353,15 @@ struct ThemeEditorWorkspace: View {
     private func inspector(_ gallery: PresentationThemeGallery, theme: PresentationTheme?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                section("Gallery", trailing: { galleryMenu(gallery) }) {
-                    EditorWritingField(name: "Gallery name", value: gallery.name) {
-                        run("rename_theme_gallery", ["gallery_id": gallery.id, "name": $0])
-                    }.id(gallery.id)
+                if !stageMode {
+                    section("Gallery", trailing: { galleryMenu(gallery) }) {
+                        EditorWritingField(name: "Gallery name", value: gallery.name) {
+                            run("rename_theme_gallery", ["gallery_id": gallery.id, "name": $0])
+                        }.id(gallery.id)
+                    }
                 }
                 if let theme {
-                    DeskRule()
+                    if !stageMode { DeskRule() }
                     section("Layout", trailing: { layoutMenu(theme, in: gallery) }) {
                         EditorWritingField(name: "Layout name", value: theme.name) {
                             run("update_presentation_theme", ["theme_id": theme.id, "name": $0])
@@ -345,6 +369,9 @@ struct ThemeEditorWorkspace: View {
                         SlideBackgroundRow(color: theme.backgroundColor, opacity: theme.backgroundOpacity) { fields in
                             run("update_presentation_theme", fields.merging(["theme_id": theme.id]) { _, id in id })
                         }
+                        if stageMode {
+                            StageShownOn(store: store, layout: theme, run: run)
+                        } else {
                         mediaAction(theme)
                         VStack(alignment: .leading, spacing: 6) {
                             caption("Apply to")
@@ -360,6 +387,7 @@ struct ThemeEditorWorkspace: View {
                                     }
                                 }.disabled(store.selectedItem?.slides.isEmpty != false)
                             }.buttonStyle(DeskControl())
+                        }
                         }
                     }
                     if let element = store.selectedThemeElement {

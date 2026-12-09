@@ -10,8 +10,8 @@ interface Workspace { id: string; name: string }
 interface Display { id: string; key: string; name: string; system_name: string; width: number; height: number; connected: boolean }
 interface Computer { id: string; name: string; displays: Display[] }
 
-const LAYERS = ["slide", "media", "overlay", "message", "announcement", "stage", "audio"] as const;
-const LAYER_TITLES: Record<string, string> = { slide: "Slide", media: "Media", overlay: "Overlays", message: "Messages", announcement: "Announcements", stage: "Stage", audio: "Audio" };
+const LAYERS = ["slide", "media", "video", "overlay", "message", "announcement", "audio"] as const;
+const LAYER_TITLES: Record<string, string> = { slide: "Slide", media: "Media", video: "Video", overlay: "Overlays", message: "Messages", announcement: "Announcements", audio: "Audio" };
 const THEME_COLORS: Record<string, [string, string]> = {
   aurora: ["#1d2b64", "#5a3f8c"], gathering: ["#3a2a1c", "#7a4b2a"], ember: ["#3b0d0c", "#a33a1d"], ocean: ["#06223a", "#0f5f7a"],
   dusk: ["#2a1838", "#a0506a"], forest: ["#0c2416", "#2f6b46"], ink: ["#0b0b0f", "#26262e"],

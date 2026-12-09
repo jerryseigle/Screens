@@ -33,13 +33,14 @@ struct ShowSetup: Codable, Equatable {
     var backups = BackupSettings()
     var serviceFolders: [ShowGroup] = []
     var library = LibrarySettings()
+    var stage = StageSetup()
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
         case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
-        case serviceFolders, library
+        case serviceFolders, library, stage
     }
 
     /// A value a newer or older copy of Screens wrote that this one cannot read falls back to its default
@@ -70,6 +71,7 @@ struct ShowSetup: Codable, Equatable {
         backups = read(.backups, BackupSettings())
         serviceFolders = read(.serviceFolders, [])
         library = read(.library, LibrarySettings())
+        stage = read(.stage, StageSetup())
     }
 
     func validate() throws {
@@ -207,7 +209,7 @@ extension Array where Element: Identifiable, Element.ID == String {
 enum ShowCommands {
     static var all: [CommandDefinition] {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
-            + outputSettingsCommands + canvasCommands + stageCommands + songCommands + musicCommands + mediaLibraryCommands
+            + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
     }
 

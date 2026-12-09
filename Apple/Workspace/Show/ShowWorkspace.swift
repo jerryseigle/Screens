@@ -7,7 +7,7 @@ final class ShowWorkspace: ObservableObject {
     static let shared = ShowWorkspace()
 
     enum Tab: String, CaseIterable, Identifiable {
-        case macros, timers, messages, overlays, music, video
+        case macros, timers, messages, stage, overlays, music, video
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
         var symbol: String {
@@ -15,6 +15,7 @@ final class ShowWorkspace: ObservableObject {
             case .macros: "bolt.fill"
             case .timers: "timer"
             case .messages: "text.bubble"
+            case .stage: "person.wave.2"
             case .overlays: "square.2.layers.3d"
             case .music: "music.note"
             case .video: "video"
@@ -24,6 +25,8 @@ final class ShowWorkspace: ObservableObject {
 
     enum Editor: Equatable {
         case macro(String), timer(String), message(String), overlay(String), musicPlaylist(String), slideActions(String), mapping(String)
+        /// The Stage tab's quick phrases for the stage message.
+        case stagePhrases
         var kind: String {
             switch self {
             case .macro: "macro"
@@ -33,11 +36,13 @@ final class ShowWorkspace: ObservableObject {
             case .musicPlaylist: "music_playlist"
             case .slideActions: "slide_actions"
             case .mapping: "mapping"
+            case .stagePhrases: "stage_phrases"
             }
         }
         var id: String {
             switch self {
             case .macro(let id), .timer(let id), .message(let id), .overlay(let id), .musicPlaylist(let id), .slideActions(let id), .mapping(let id): id
+            case .stagePhrases: ""
             }
         }
     }
@@ -122,7 +127,7 @@ final class ShowWorkspace: ObservableObject {
         }
         store.registerNativeTool(name: "get_show_controls", description: "Read the show controls the operator sees: whether the controls drawer is open and on which tab, the editor open in it, Show mode, the Coming up list, the words typed into message blanks and whether the Video tab shows live pictures.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
-        store.registerNativeTool(name: "show_controls_drawer", description: "Open or close the controls drawer under the slides, and choose its tab: macros, timers, messages, overlays, music or video (the cameras and audio inputs set up in Settings › Inputs).",
+        store.registerNativeTool(name: "show_controls_drawer", description: "Open or close the controls drawer under the slides, and choose its tab: macros, timers, messages, stage (the stage message and each stage screen's layout), overlays, music or video (the cameras and audio inputs set up in Settings › Inputs).",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the drawer."),
                                                                  CommandField("tab", "string", "Tab to show.", required: false, choices: Tab.allCases.map(\.rawValue))]),
                                  outputSchema: state) { [self] args in
@@ -142,9 +147,9 @@ final class ShowWorkspace: ObservableObject {
             ScreensPreferences.current.set(videoLivePreview, forKey: "studio.show.video_live_preview")
             return snapshot()
         }
-        store.registerNativeTool(name: "open_show_editor", description: "Open the editor for a macro, timer, message, overlay, music playlist, a slide's actions or a control mapping, as clicking its edit button does. Changes are made with the matching update command.",
-                                 inputs: CommandField.structure([CommandField("kind", "string", "What to edit.", choices: ["macro", "timer", "message", "overlay", "music_playlist", "slide_actions", "mapping"]),
-                                                                 CommandField("id", "string", "Its ID.")]),
+        store.registerNativeTool(name: "open_show_editor", description: "Open the editor for a macro, timer, message, overlay, music playlist, a slide's actions, a control mapping or the Stage tab's quick phrases, as clicking its edit button does. Changes are made with the matching update command (set_stage_message_phrases for the phrases).",
+                                 inputs: CommandField.structure([CommandField("kind", "string", "What to edit.", choices: ["macro", "timer", "message", "overlay", "music_playlist", "slide_actions", "mapping", "stage_phrases"]),
+                                                                 CommandField("id", "string", "Its ID. Not needed for stage_phrases.", required: false)]),
                                  outputSchema: state) { [self, weak store] args in
             guard let store else { return snapshot() }
             guard allows(.macros, in: store) || args["kind"] as? String == "message" else { throw StudioError("Show mode keeps editing closed. Leave Show mode to edit.") }
@@ -155,6 +160,7 @@ final class ShowWorkspace: ObservableObject {
             case "message": editor = .message(id); tab = .messages
             case "overlay": editor = .overlay(id); tab = .overlays
             case "music_playlist": editor = .musicPlaylist(id); tab = .music
+            case "stage_phrases": editor = .stagePhrases; tab = .stage
             case "slide_actions": editor = .slideActions(id)
             default: editor = .mapping(id)
             }

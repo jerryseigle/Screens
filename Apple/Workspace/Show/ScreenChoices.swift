@@ -106,7 +106,7 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var canvasDisplayIDs: [String] = []
     @Published private(set) var exitPromptOpen = false
     @Published private(set) var learningMapping: String?
-    @Published private(set) var fields: [String: [String: String]] = ["library": ["palette": "midnight"], "control": ["test_command": "next"], "messages": ["quick_position": "bottom"]]
+    @Published private(set) var fields: [String: [String: String]] = ["library": ["palette": "midnight"], "control": ["test_command": "next"], "messages": ["quick_position": "bottom"], "stage": ["flash": "off"]]
     /// Lists a page shows after a button, such as PraiseCharts results or media problems.
     @Published private(set) var lists: [String: [JSONRecord]] = [:]
     /// The last result each page reported under its heading.
@@ -121,7 +121,9 @@ final class ScreenChoices: ObservableObject {
         "control": ["test_command": "A text command to try, such as next or macro Worship (run_text_command)."],
         "messages": ["quick_text": "Words typed into the Quick message box (show_quick_message shows them).",
                      "quick_position": "Where the quick message will sit: bottom, top, center or banner."],
-        "broadcast": ["destination_name": "Name for a new extra stream destination.", "destination_server": "Its RTMP or RTMPS server address."]
+        "broadcast": ["destination_name": "Name for a new extra stream destination.", "destination_server": "Its RTMP or RTMPS server address."],
+        "stage": ["message_text": "Words typed into the Stage tab's stage message box (show_stage_message shows them).",
+                  "flash": "on or off: whether Show makes the stage message flash."]
     ]
 
     func field(_ page: String, _ name: String) -> String { fields[page]?[name] ?? "" }
@@ -504,6 +506,7 @@ final class ScreenChoices: ObservableObject {
                 guard known[name] != nil else { throw StudioError("\(page) has no field called \(name). It has " + known.keys.sorted().joined(separator: ", ") + ".") }
                 guard let text = value as? String else { throw StudioError("Give \(name) as words.") }
                 if page == "messages", name == "quick_position", MessageTemplate.Position(rawValue: text) == nil { throw StudioError("Choose a position: bottom, top, center or banner.") }
+                if page == "stage", name == "flash", !["on", "off"].contains(text) { throw StudioError("Give flash as on or off.") }
                 if page == "library", name == "palette", GraphicDesign.Palette(rawValue: text) == nil { throw StudioError("Choose a palette: " + GraphicDesign.Palette.allCases.map(\.rawValue).joined(separator: ", ") + ".") }
                 fields[page, default: [:]][name] = text
             }

@@ -58,6 +58,9 @@ final class BroadcastCoordinator: ObservableObject {
     var draftKey: String { preparedKey ?? key }
     @Published private(set) var state: BroadcastState = .offline
     @Published private(set) var recording = false
+    /// When the recording and the stream started, for stage screens' recording and stream times.
+    private(set) var recordingStartedAt: Date?
+    private(set) var streamStartedAt: Date?
     @Published private(set) var configuring = false
     @Published private(set) var lastFile: URL?
     @Published private(set) var issue: String?
@@ -192,6 +195,7 @@ final class BroadcastCoordinator: ObservableObject {
                 microphone: settings.source != .none)
             lastFile = nil
             recording = true
+            recordingStartedAt = Date()
             runFeed()
             return ["recording": true, "file": destination.path]
         } catch {
@@ -203,6 +207,7 @@ final class BroadcastCoordinator: ObservableObject {
         guard let recordingWriter = writer else { throw StudioError("No recording is running.") }
         writer = nil
         recording = false
+        recordingStartedAt = nil
         configuring = true
         defer {
             configuring = false
@@ -227,6 +232,7 @@ final class BroadcastCoordinator: ObservableObject {
         try await prepare()
         let id = UUID()
         streamID = id
+        streamStartedAt = Date()
         attempts = 0
         state = .connecting
         networkTask = Task { [weak self] in await self?.publishLoop(id) }

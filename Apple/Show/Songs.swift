@@ -295,30 +295,6 @@ enum Chords {
     static func words(_ line: String) -> String { placed(line).words }
 }
 
-extension ServiceItem {
-    /// Slides in play order with the occurrence of each: the chosen arrangement, or the slides as written.
-    var playOrder: [(slideIndex: Int, occurrence: Int)] {
-        guard let id = arrangementID, let arrangement = arrangements?.first(where: { $0.id == id }), !arrangement.sectionIDs.isEmpty else {
-            return slides.indices.map { ($0, 1) }
-        }
-        var counts: [Int: Int] = [:]
-        var result: [(Int, Int)] = []
-        for section in arrangement.sectionIDs {
-            for index in slides.indices where slides[index].groupID == section {
-                counts[index, default: 0] += 1
-                result.append((index, counts[index]!))
-            }
-        }
-        // Slides outside any section still play, at the end, so nothing disappears.
-        for index in slides.indices where slides[index].groupID == nil || !(sections ?? []).contains(where: { $0.id == slides[index].groupID }) {
-            if counts[index] == nil { result.append((index, 1)) }
-        }
-        return result
-    }
-
-    func section(of slide: StudioSlide) -> SongSection? { sections?.first { $0.id == slide.groupID } }
-}
-
 extension StudioSession {
     /// Every slide of the service in play order, with occurrences for repeated sections.
     var servicePlayOrder: [(slideID: String, occurrence: Int)] {

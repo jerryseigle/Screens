@@ -39,6 +39,7 @@ struct DisplaySetupDesk: View {
         .overlay(alignment: .bottomLeading) { EmptyView() }
         .safeAreaInset(edge: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
+                DisplayRoleRow(output: output, run: run)
                 ScreenPicker(output: output, run: run)
                 OutputExtras(store: store, output: output, run: run)
             }

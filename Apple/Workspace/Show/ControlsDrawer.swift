@@ -3,7 +3,7 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The controls drawer under the slides: macro buttons, timers, messages, overlays, music and video inputs, each one
+/// The controls drawer under the slides: macro buttons, timers, messages, the stage message, overlays, music and video inputs, each one
 /// click from running during a service, with its editor a click away.
 struct ControlsDrawer: View {
     @ObservedObject var store: StudioStore
@@ -34,6 +34,7 @@ struct ControlsDrawer: View {
                 case .macros: MacrosTab(store: store, run: run)
                 case .timers: TimersTab(store: store, run: run)
                 case .messages: MessagesTab(store: store, run: run)
+                case .stage: StageTab(store: store, run: run)
                 case .overlays: OverlaysTab(store: store, run: run)
                 case .music: MusicTab(store: store, run: run)
                 case .video: VideoTab(store: store, run: run)

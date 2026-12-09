@@ -1,9 +1,11 @@
 import Foundation
 
+/// A layer of what a display shows, each with its own clear button. The stage message is not a layer: it is a private
+/// note to the stage that stays up through every clear until it is hidden.
 enum LiveChannel: String, CaseIterable, Identifiable, Codable {
     /// Bottom to top under the clear buttons: Video (cameras and capture cards) sits under Media, as ProPresenter's
     /// Video Input layer does.
-    case slide, media, video, overlay, message, announcement, stage, audio
+    case slide, media, video, overlay, message, announcement, audio
     var id: Self { self }
 
     var title: String {
@@ -14,7 +16,6 @@ enum LiveChannel: String, CaseIterable, Identifiable, Codable {
         case .overlay: return "Overlays"
         case .message: return "Messages"
         case .announcement: return "Announcements"
-        case .stage: return "Stage"
         case .audio: return "Audio"
         }
     }
@@ -26,7 +27,6 @@ enum LiveChannel: String, CaseIterable, Identifiable, Codable {
         case .overlay: return "square.2.layers.3d"
         case .message: return "text.bubble"
         case .announcement: return "megaphone"
-        case .stage: return "person.wave.2"
         case .audio: return "waveform"
         }
     }
@@ -41,6 +41,7 @@ struct OutputChannels: Codable, Equatable {
     var overlayImage: MediaAsset?
     var message: String?
     var announcement: LiveCue?
+    /// The stage message: a private note shown only on stage screens. Clearing layers leaves it up.
     var stage: String?
     var audio: String?
     /// Saved overlays on screen, bottom to top.
@@ -52,10 +53,18 @@ struct OutputChannels: Codable, Equatable {
     var messageAutoHide: Double?
     /// The stage message flashes to catch the eye.
     var stageFlash: Bool?
+    /// When the stage message went up, so a stage screen can say how long it has been showing.
+    var stageShownAt: Date?
     /// A camera, capture card, NDI source or app window on the Video layer, the lowest picture on the display.
     var video: LiveCue?
     /// The Video layer is fading out after being cleared.
     var clearingVideo: MediaClear?
+
+    /// What is left after every layer is cleared: only the stage message, which stays up until it is hidden.
+    var keepingStageMessage: OutputChannels? {
+        guard let stage else { return nil }
+        return OutputChannels(stage: stage, stageFlash: stageFlash, stageShownAt: stageShownAt)
+    }
 }
 
 struct MediaClear: Codable, Equatable {
@@ -100,7 +109,6 @@ extension StudioOutput {
         case .overlay: return channels?.overlayText != nil || channels?.overlayImage != nil || channels?.overlays?.isEmpty == false
         case .message: return channels?.message != nil
         case .announcement: return channels?.announcement != nil
-        case .stage: return channels?.stage != nil
         case .audio: return channels?.audio != nil
         }
     }
@@ -124,7 +132,7 @@ extension StudioOutput {
             result["video_source"] = source.fillID
             result["video_input_id"] = source.inputID
         }
-        result["stage"] = channels?.stage
+        result["stage_message"] = channels?.stage
         result["audio_id"] = channels?.audio
         return result
     }
@@ -163,11 +171,42 @@ extension StudioOutput {
         case .announcement:
             if announcementPlayback?.takeID == channels?.announcement?.takeID { announcementPlayback = nil }
             channels?.announcement = nil
-        case .stage:
-            channels?.stage = nil
-            channels?.stageFlash = nil
         case .audio: channels?.audio = nil
         }
+    }
+
+    /// Clear All: every layer goes, and the stage message stays up, since only Hide takes it down.
+    mutating func clearEveryLayer() {
+        live = nil
+        channels = channels?.keepingStageMessage
+        announcementPlayback = nil
+    }
+
+    var stageMessage: String? { channels?.stage }
+    /// A stage screen shows a stage layout instead of the audience picture, and is the only kind of display that
+    /// shows the stage message.
+    var isStageScreen: Bool { look?.stageLayoutID != nil }
+
+    var withoutStageMessage: StudioOutput {
+        var copy = self
+        copy.channels?.stage = nil
+        copy.channels?.stageFlash = nil
+        copy.channels?.stageShownAt = nil
+        return copy
+    }
+
+    mutating func showStageMessage(_ text: String, flash: Bool) {
+        var layers = channels ?? OutputChannels()
+        if layers.stage != text { layers.stageShownAt = Date() }
+        layers.stage = text
+        layers.stageFlash = flash ? true : nil
+        channels = layers
+    }
+
+    mutating func hideStageMessage() {
+        channels?.stage = nil
+        channels?.stageFlash = nil
+        channels?.stageShownAt = nil
     }
 
     mutating func playMedia(_ cue: LiveCue, sourceSlideID: String?) {
@@ -245,7 +284,7 @@ extension PresentationCommands {
         CommandField("media_theme", "string", "Built-in design currently playing on the Media layer.", required: false),
         CommandField("video_source", "string", "Camera, capture card, NDI source or window on the Video layer, from list_live_sources.", required: false),
         CommandField("video_input_id", "string", "The video input from get_inputs on the Video layer, when it came from one.", required: false),
-        CommandField("stage", "string", "Stage direction visible on this output.", required: false),
+        CommandField("stage_message", "string", "The stage message on this display. It is not a layer: clearing leaves it up, and hide_stage_message takes it down.", required: false),
         CommandField("audio_id", "string", "Playing audio clip.", required: false)
     ])
     static let channelCommands: [CommandDefinition] = [
@@ -266,6 +305,8 @@ extension PresentationCommands {
             ], result: ack
         ) { state, args in
             let index = try state.session.outputIndex(args.string("output_id"))
+            // Macros saved when the stage message had a layer button still take it down.
+            if args.string("channel") == "stage" { state.session.outputs[index].hideStageMessage(); return ["ok": true] }
             guard let channel = LiveChannel(rawValue: args.string("channel")) else {
                 throw StudioError("Select a valid channel.")
             }
@@ -273,9 +314,9 @@ extension PresentationCommands {
             return ["ok": true]
         },
         CommandDefinition(
-            "show_output_text", "Show overlay, message or stage text on the specified display. For private directions, select a performer-facing display.",
+            "show_output_text", "Show corner text (overlay) or an audience message on the specified display. For a private note to the stage, use show_stage_message.",
             [
-                outputID, CommandField("channel", "string", "Destination channel.", choices: ["overlay", "message", "stage"]),
+                outputID, CommandField("channel", "string", "Destination channel.", choices: ["overlay", "message"]),
                 CommandField("text", "string", "The text to show.")
             ], result: ack
         ) { state, args in
@@ -287,7 +328,6 @@ extension PresentationCommands {
             case "overlay":
                 channels.overlayImage = nil
                 channels.overlayText = text
-            case "stage": channels.stage = text
             default: channels.message = text
             }
             state.session.outputs[index].channels = channels

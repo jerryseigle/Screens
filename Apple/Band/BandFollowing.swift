@@ -140,7 +140,8 @@ final class BandFollowing: ObservableObject {
         return result
     }
 
-    private var currentPlayhead: Double? {
+    /// Seconds into the playback app's song right now, counting on between its reports while it plays.
+    var currentPlayhead: Double? {
         guard let playhead else { return nil }
         return playing ? playhead + Date().timeIntervalSince(playheadAt) : playhead
     }
