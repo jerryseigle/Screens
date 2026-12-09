@@ -133,6 +133,17 @@ struct LiveInformationFill: View {
 }
 
 extension LiveInformation {
+    /// The words a linked box shows on a display right now, worked out as the display draws them, or nil when the box
+    /// is not linked to anything that changes.
+    @MainActor static func liveWords(_ object: SlideObject, on slide: StudioSlide, output: StudioOutput) -> String? {
+        let link = object.styling.choice("linked_text", LinkedText.none)
+        if link.isLive { return LiveText.words(link, object: object, outputID: output.id, at: .now) }
+        if link == .timer { return LiveText.words(link, object: object, outputID: nil, at: .now) }
+        if link != .none { return LinkedTextSource(slideLabel: slide.label).words(for: object) }
+        if LiveTokens.hasLive(object.text) { return LiveTokens.resolve(object.text, at: .now) }
+        return nil
+    }
+
     @MainActor static func register(in store: StudioStore) {
         let fill = CommandField.structure([
             CommandField("kind", "string", "Live information source.", choices: ObjectFillKind.allCases.filter(\.isLiveInformation).map(\.rawValue)),
@@ -143,22 +154,29 @@ extension LiveInformation {
         ])
         let object = CommandField.structure([
             PresentationCommands.objectID, PresentationCommands.slideID,
-            CommandField("layer", "string", "Effective output layer.", choices: ["slide", "announcement"]),
+            CommandField("layer", "string", "Effective output layer, or stage for a stage screen's layout.", choices: ["slide", "announcement", "stage"]),
             CommandField("passes_visibility", "boolean", "The object's Hidden switch and visibility conditions allow it to draw. Opacity, animation and objects drawn above it can still affect its appearance."),
             CommandField("object", schema: PresentationCommands.textSchema),
-            CommandField("live_fill", schema: fill, required: false)
+            CommandField("live_fill", schema: fill, required: false),
+            CommandField("live_text", "string", "The words a box linked to live information shows right now, such as the next slide's words, the song section, a clock, a timer, notes or a ticker.", required: false)
         ])
-        let result = CommandField.structure([PresentationCommands.outputID, CommandField("objects", "array", "Effective slide and announcement objects in drawing order.", items: object)])
+        let result = CommandField.structure([PresentationCommands.outputID,
+                                             CommandField("stage_layout_id", "string", "The stage layout a stage screen shows instead of the service.", required: false),
+                                             CommandField("objects", "array", "Effective slide and announcement objects in drawing order, or a stage screen's layout objects.", items: object)])
         store.registerNativeTool(name: "get_output_objects",
-                                 description: "Inspect objects on a display's current slide and announcement after its Look and theme are applied. Read which objects pass their visibility rules and what their live information fills resolve to. Use get_output_state for other layers. Reading this does not start playback, a camera or a web page.",
+                                 description: "Inspect objects on a display's current slide and announcement after its Look and theme are applied, or on a stage screen the objects of its stage layout. Read which objects pass their visibility rules, what their live information fills resolve to and the words each linked box shows now (live_text), which is what the band or speaker sees. Use get_output_state for other layers. Reading this does not start playback, a camera or a web page.",
                                  inputs: CommandField.structure([PresentationCommands.outputID]), outputSchema: result, readOnly: true) { [weak store] args in
             guard let store, let output = store.outputs.first(where: { $0.id == args["output_id"] as? String }) else {
                 throw StudioError("Choose an output from list_outputs.")
             }
             let facts = visibilityFacts(for: output, broadcast: .shared, inputs: .shared)
             var records: [JSONRecord] = []
-            for (layer, cue) in [("slide", output.visibleForeground), ("announcement", output.channels?.announcement)] {
-                guard let slide = cue?.slide else { continue }
+            // A stage screen draws its stage layout instead of the service.
+            let stageLayout = output.look?.stageLayoutID.flatMap { id in store.presentationThemes.first { $0.id == id } }
+            let layers: [(String, StudioSlide?)] = stageLayout.map { [("stage", $0.editorSlide)] }
+                ?? [("slide", output.visibleForeground?.slide), ("announcement", output.channels?.announcement?.slide)]
+            for (layer, shown) in layers {
+                guard let slide = shown else { continue }
                 for object in slide.objects.sorted(by: { $0.z < $1.z }) {
                     var entry: JSONRecord = ["object_id": object.id, "slide_id": slide.id, "layer": layer,
                                              "object": try StudioJSON.dictionary(object),
@@ -169,10 +187,13 @@ extension LiveInformation {
                        let source = LiveFillSource(kind: kind, previewID: object.styling.text("fill_output_id"), output: output, store: store) {
                         entry["live_fill"] = source.record(for: kind)
                     }
+                    entry["live_text"] = liveWords(object, on: slide, output: output)
                     records.append(entry)
                 }
             }
-            return ["output_id": output.id, "objects": records]
+            var result: JSONRecord = ["output_id": output.id, "objects": records]
+            result["stage_layout_id"] = stageLayout?.id
+            return result
         }
     }
 }
