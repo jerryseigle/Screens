@@ -25,9 +25,6 @@ final class BandFollowing: ObservableObject {
     @Published private(set) var lastCall: String?
     @Published private(set) var heard: [String] = []
     @Published private(set) var listening: [String: String] = [:]
-    /// A song being timed. Its clock starts when one of its slides first goes live, so starting before the song
-    /// is up loses nothing.
-    @Published private(set) var recording: (itemID: String, start: Date?, cues: [SongTiming.Cue])?
     private var playheadAt = Date()
     private weak var store: StudioStore?
     private var guide: SpeechListener?
@@ -43,40 +40,16 @@ final class BandFollowing: ObservableObject {
         let status = CommandField.structure([
             CommandField("song", "string", "Song the playback app has cued.", required: false), CommandField("playhead", "number", "Seconds into it.", required: false),
             CommandField("playing", "boolean", "The playback app is playing."), CommandField("last_call", "string", "Last section call heard or received.", required: false),
-            CommandField("listening", "object", "Each way of following and its state."), CommandField("heard", "array", "Recent words heard.", items: ["type": "string"]),
-            CommandField("recording_timing", "boolean", "A song's timing is being recorded.")
+            CommandField("listening", "object", "Each way of following and its state."), CommandField("heard", "array", "Recent words heard.", items: ["type": "string"])
         ])
-        store.registerNativeTool(name: "get_band_status", description: "Read what the band-following inputs are doing: the playback app's song and playhead, the last section call, recent words heard on the guide or vocal, and whether timing is being recorded.",
+        store.registerNativeTool(name: "get_band_status", description: "Read what the band-following inputs are doing: the playback app's song and playhead, the last section call, and recent words heard on the guide or vocal.",
                                  inputs: CommandField.structure([]), outputSchema: status, readOnly: true) { [self] _ in statusRecord() }
         store.registerNativeTool(name: "call_section", description: "Act on a section call as if the guide track or a MIDI marker said it, such as Chorus or Verse 2: the current song's slides go to that section.",
                                  inputs: CommandField.structure([CommandField("section", "string", "Section name.")]), outputSchema: status) { [self] args in
             sectionCall(args["section"] as? String ?? "", source: "operator")
             return statusRecord()
         }
-        store.registerNativeTool(name: "record_song_timing", description: "Record a song's timing by playing it: start, then take each slide on time (Next or clicks), then stop to save when each slide came. The clock starts when the song's first slide goes live. Slides then follow a playback app's playhead.",
-                                 inputs: CommandField.structure([CommandField("action", "string", "start, stop (save) or cancel.", choices: ["start", "stop", "cancel"]),
-                                                                 CommandField("item_id", "string", "Song to time. Defaults to the selected presentation.", required: false)]),
-                                 outputSchema: status) { [self, weak store] args in
-            guard let store else { throw StudioError("Open Screens first.") }
-            switch args["action"] as? String {
-            case "start":
-                guard let id = (args["item_id"] as? String) ?? store.selectedItem?.id else { throw StudioError("Choose a song to time.") }
-                _ = try store.session.itemIndex(id)
-                recording = (id, nil, [])
-                observe(store.session)
-            case "stop":
-                guard let take = recording else { throw StudioError("No timing is being recorded.") }
-                recording = nil
-                guard let start = take.start, !take.cues.isEmpty else {
-                    let title = store.service.items.first { $0.id == take.itemID }?.title ?? "the song"
-                    throw StudioError("Nothing was recorded: no slide of \(title) went live while recording. Take the song live, then press Next in time with it, and stop when it ends.")
-                }
-                try store.perform("set_song_timing", ["item_id": take.itemID, "cues": take.cues.map(\.record), "source": "manual", "duration": Date().timeIntervalSince(start)])
-            default: recording = nil
-            }
-            return statusRecord()
-        }
-        store.registerNativeAsyncTool(name: "time_song_from_audio", description: "Time a song's slides from its recording: Screens listens to the file on this Mac, finds where each slide's words are sung, and saves the times. Works with an original recording or a vocal stem.",
+        store.registerNativeAsyncTool(name: "time_song_from_audio", description: "Time a song's slides from its recording: Screens listens to the file on this Mac, finds where each slide's words are sung, and saves the times as the Slides track of its timeline (get_timeline), replacing the slide cues there. Works with an original recording or a vocal stem.",
                                       inputs: CommandField.structure([CommandField("item_id", "string", "Song to time."), CommandField("audio_path", "string", "Full path of the recording.")]),
                                       outputSchema: CommandField.structure([CommandField("timed", "integer", "Slides timed."), CommandField("untimed", "array", "Slides whose words were not heard.", items: ["type": "string"])])) { [weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
@@ -85,7 +58,7 @@ final class BandFollowing: ObservableObject {
             let words = try await Transcriber.words(in: URL(fileURLWithPath: ((args["audio_path"] as? String ?? "") as NSString).expandingTildeInPath), language: store.showSetup.band.language, hints: item.slides.map(\.text))
             let (cues, missing) = Transcriber.align(item, words: words)
             guard !cues.isEmpty else { throw StudioError("None of the song's words were heard in that recording.") }
-            try store.perform("set_song_timing", ["item_id": item.id, "cues": cues.map(\.record), "source": "audio", "duration": words.last?.end ?? 0])
+            try store.perform("set_timeline_slide_cues", ["item_id": item.id, "cues": cues.map(\.record), "source": "audio"])
             return ["timed": cues.count, "untimed": missing]
         }
         store.registerNativeAsyncTool(name: "make_slides_from_audio", description: "Make a song's slides from its audio: the words heard in a vocal stem or recording, broken into lines where the singer breathes, two lines a slide, already timed. The words are as heard, so read them through; the church's CCLI license still covers showing the song.",
@@ -113,7 +86,7 @@ final class BandFollowing: ObservableObject {
             let title = args["title"] as? String ?? "New song"
             let item: JSONRecord = ["id": UUID().uuidString, "title": title, "section": store.service.items.last?.section ?? "Worship", "kind": "song", "slides": slides]
             try store.perform("add_presentation", ["item": item])
-            try store.perform("set_song_timing", ["item_id": item["id"] as! String, "cues": cues, "source": "audio"])
+            try store.perform("set_timeline_slide_cues", ["item_id": item["id"] as! String, "cues": cues, "source": "audio"])
             return ["item_id": item["id"] as! String, "slides": slides.count]
         }
         store.registerNativeAsyncTool(name: "request_speech_access", description: "Ask macOS to allow on-device speech recognition, which the guide track, vocal following and timing from audio use. The operator decides in the macOS prompt.",
@@ -133,7 +106,7 @@ final class BandFollowing: ObservableObject {
     }
 
     func statusRecord() -> JSONRecord {
-        var result: JSONRecord = ["playing": playing, "listening": listening, "heard": Array(heard.suffix(20)), "recording_timing": recording != nil]
+        var result: JSONRecord = ["playing": playing, "listening": listening, "heard": Array(heard.suffix(20))]
         result["song"] = song
         result["playhead"] = currentPlayhead
         result["last_call"] = lastCall
@@ -165,16 +138,6 @@ final class BandFollowing: ObservableObject {
     }
 
     /// Records the time of each slide taken while a song is being timed.
-    func observe(_ session: StudioSession) {
-        guard var take = recording, let position = session.servicePlayback, session.service.items.first(where: { $0.id == take.itemID })?.slides.contains(where: { $0.id == position.slideID }) == true else { return }
-        let occurrence = position.occurrence ?? 1
-        guard take.cues.last.map({ $0.slideID != position.slideID || $0.occurrence != occurrence }) ?? true else { return }
-        let start = take.start ?? Date()
-        take.start = start
-        take.cues.append(SongTiming.Cue(slideID: position.slideID, occurrence: occurrence, time: Date().timeIntervalSince(start)))
-        recording = take
-    }
-
     // MARK: Section calls
 
     static let sectionWords = ["Intro", "Verse", "Verse one", "Verse two", "Verse three", "Verse four", "Pre-chorus", "Chorus", "Bridge", "Tag", "Vamp",

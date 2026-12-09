@@ -538,15 +538,30 @@ Expected: the listener receives a packet containing `/screens/test`. You can tes
 
 Run `get_band_sync` and `get_band_status`. The guide track, the singer and MIDI markers need audio and MIDI gear: mark BLOCKED with "needs band audio/MIDI".
 
-### T-51 Song timing
+### T-51 Song timing on the Timeline
 
-1. `select_slide` on Amazing Grace, then `record_song_timing {"action": "start", "item_id": "amazing-grace"}`.
+1. `select_slide` on Amazing Grace, then `set_timeline_recording {"recording": true, "item_id": "amazing-grace"}` and `play_timeline {"item_id": "amazing-grace"}`.
 2. Step two slides with `step_service_playback`, about 2 seconds apart.
-3. `record_song_timing {"action": "stop"}`, then `get_song_timing {"item_id": "amazing-grace"}`.
+3. `stop_timeline`, then `get_timeline {"item_id": "amazing-grace"}`.
 
-Expected: times are saved for the slides.
+Expected: `slide_cues` lists the slides as Cue 1 and Cue 2 at the times they were taken, and `recording` is false.
 
-Afterwards, clear the timing with `set_song_timing {"item_id": "amazing-grace", "cues": []}`. Restoring the backup in C-1 also puts it back.
+Afterwards, clear the slide cues with `set_timeline_slide_cues {"item_id": "amazing-grace", "cues": []}`. Restoring the backup in C-1 also puts it back. (Results logged below from earlier runs used the older `record_song_timing`, `get_song_timing` and `set_song_timing`, which the Timeline's commands replaced on December 9, 2026.)
+
+### T-51b Timecode plays a timeline
+
+1. `set_timeline {"item_id": "amazing-grace", "timecode": true, "timecode_start": 3600}`, then `get_timeline {"item_id": "amazing-grace"}`.
+2. `set_timecode_settings {"enabled": true, "source": "midi", "format": "30"}`, then `get_timecode`.
+3. With a MIDI Time Code or LTC source (a playback app, or an LTC file played into an audio input with `"source": "audio"`), start timecode at 01:00:05:00.
+4. `get_timecode` and `get_timeline {"item_id": "amazing-grace"}` while it runs; then `stop_timeline` and `get_timecode` again.
+
+Expected:
+- Step 1 shows `timecode: true` and `timecode_start_text` `01:00:00:00`.
+- Step 2 shows `state` `stopped` (listening, nothing arriving) and the MIDI sources and sound inputs it can use.
+- Step 4: `state` is `playing`, `timecode` counts up, `following_item_id` is amazing-grace, and the playhead is about five seconds in. After `stop_timeline` the timeline stays stopped while timecode runs. Stopping the timecode source turns `state` back to `stopped`.
+- Settings › Inputs › Timecode shows the same state and time, and a stage box linked to Timecode shows the incoming timecode.
+
+Afterwards: `set_timecode_settings {"enabled": false}` and `set_timeline {"item_id": "amazing-grace", "timecode": false, "timecode_start": 0}`.
 
 ### T-52 Imports
 

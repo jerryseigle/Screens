@@ -210,6 +210,7 @@ final class ScreenChoices: ObservableObject {
         case "send_midi": ["kind": .string("note_on"), "channel": .number(1), "number": .number(60), "value": .number(127)]
         case "send_osc", "send_tcp", "send_udp": ["host": .string("127.0.0.1"), "port": .number(8000)]
         case "set_show_mode": ["active": .bool(true)]
+        case "set_timecode_settings": ["enabled": .bool(true)]
         default: [:]
         }
     }

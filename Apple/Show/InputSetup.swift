@@ -10,10 +10,12 @@ struct InputSetup: Codable, Equatable {
     /// Seconds input sound takes to fade in or out when it turns on or off.
     var fadeSeconds = 1.0
     var ndi = NDIDiscovery()
+    /// Outside timecode that drives timelines, set up in Settings › Inputs › Timecode.
+    var timecode = TimecodeSetup()
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case videoInputs, audioInputs, fadeSeconds, ndi }
+    private enum CodingKeys: String, CodingKey { case videoInputs, audioInputs, fadeSeconds, ndi, timecode }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -21,10 +23,11 @@ struct InputSetup: Codable, Equatable {
         audioInputs = values.value(.audioInputs, [])
         fadeSeconds = values.value(.fadeSeconds, 1.0)
         ndi = values.value(.ndi, NDIDiscovery())
+        timecode = values.value(.timecode, TimecodeSetup())
     }
 
     var record: JSONRecord {
-        ["video_inputs": videoInputs.map(\.record), "audio_inputs": audioInputs.map(\.record), "fade_seconds": fadeSeconds, "ndi": ndi.record]
+        ["video_inputs": videoInputs.map(\.record), "audio_inputs": audioInputs.map(\.record), "fade_seconds": fadeSeconds, "ndi": ndi.record, "timecode": timecode.record]
     }
 }
 

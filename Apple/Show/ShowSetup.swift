@@ -215,7 +215,7 @@ enum ShowCommands {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
-            + sectionsAndLabelsCommands + flowCommands
+            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

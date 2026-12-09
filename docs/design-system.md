@@ -41,7 +41,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools as two buttons: Live (streaming and recording), Ask AI, which is the first to go into the overflow menu. The clock. Operators can rearrange, remove and restore these with Customize Toolbar. | Setup, settings, rarely used actions. There is no More button on Mac. |
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
-| **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
+| **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Timeline (cues in time with the music, with its own play and record controls, shown with the Timeline button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
 | **Display panel** (right) | One preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
@@ -64,7 +64,7 @@ Rules:
 - Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (Media storage sits in the Cloudflare section and appears after setup), never at the bottom of the page.
 - Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
-- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery opens from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
+- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
 
@@ -77,7 +77,7 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | **Screens** | About, Settings… (Command-comma), Quit |
 | **File** | Open service, Export service, Import Lyrics, Open Workspace |
 | **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U) |
-| **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
+| **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Identify Displays (Option-Command-I), the target display, preview, close outputs |
 | **Window**, **Help** | Standard |
@@ -166,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion

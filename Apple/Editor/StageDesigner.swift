@@ -84,7 +84,7 @@ enum StageDesigner {
         return fields
     }
 
-    static let pictureFills: [ObjectFillKind] = [.currentSlide, .nextSlide, .chordChart, .broadcastStatus, .sectionColor, .labelColor]
+    static let pictureFills: [ObjectFillKind] = [.currentSlide, .nextSlide, .chordChart, .broadcastStatus, .sectionColor, .labelColor, .timecodeStatus]
 }
 
 /// The editor bar's Stage menu: live information by group, the stage message, and live pictures.

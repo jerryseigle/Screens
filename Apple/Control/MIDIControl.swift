@@ -95,8 +95,13 @@ final class MIDIControl: ObservableObject {
         guard input != 0 else { return }
         let control = store?.showSetup.control ?? ControlSetup()
         let band = store?.showSetup.band ?? BandSyncSetup()
-        let wanted = (control.midiEnabled || control.noteMap.enabled || band.midiSectionsEnabled)
+        var wanted = (control.midiEnabled || control.noteMap.enabled || band.midiSectionsEnabled)
             ? Set(sources.filter { control.midiSources.isEmpty || control.midiSources.contains($0.name) || $0.name == control.noteMap.source }.map(\.ref)) : []
+        // MIDI Time Code listens to its own source, whatever MIDI control is set to.
+        let timecode = store?.showSetup.inputs.timecode ?? TimecodeSetup()
+        if timecode.enabled, timecode.source == .midi {
+            wanted.formUnion(sources.filter { timecode.midiSource.isEmpty || $0.name == timecode.midiSource }.map(\.ref))
+        }
         for ref in connected.subtracting(wanted) { MIDIPortDisconnectSource(input, ref) }
         for ref in wanted.subtracting(connected) {
             let name = sources.first { $0.ref == ref }?.name ?? "MIDI"
@@ -105,18 +110,34 @@ final class MIDIControl: ObservableObject {
         connected = wanted
     }
 
-    struct Message { var status: UInt8; var data1: UInt8; var data2: UInt8 }
+    /// A MIDI message. A piece of a system exclusive message has status F0, its part (0 whole, 1 start, 2 middle,
+    /// 3 end) in data1 and its bytes in bytes.
+    struct Message { var status: UInt8; var data1: UInt8; var data2: UInt8; var bytes: [UInt8] = [] }
 
+    /// Reads MIDI 1.0 messages from Universal MIDI Packets, stepping over each packet by its size so the second word
+    /// of a system exclusive packet is never read as a message of its own.
     nonisolated static func decode(_ list: UnsafePointer<MIDIEventList>) -> [Message] {
         var result: [Message] = []
         for packet in list.unsafeSequence() {
-            let words = packet.words()
-            for word in words {
-                let type = word >> 28
-                if type == 0x2 {
+            let words = Array(packet.words())
+            var index = 0
+            while index < words.count {
+                let word = words[index]
+                let type = Int(word >> 28)
+                let size = [1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4][type]
+                defer { index += size }
+                switch type {
+                case 0x2:
                     result.append(Message(status: UInt8((word >> 16) & 0xFF), data1: UInt8((word >> 8) & 0x7F), data2: UInt8(word & 0x7F)))
-                } else if type == 0x1 {
-                    result.append(Message(status: UInt8((word >> 16) & 0xFF), data1: 0, data2: 0))
+                case 0x1:
+                    result.append(Message(status: UInt8((word >> 16) & 0xFF), data1: UInt8((word >> 8) & 0x7F), data2: UInt8(word & 0x7F)))
+                case 0x3 where index + 1 < words.count:
+                    let count = min(6, Int((word >> 16) & 0xF))
+                    let next = words[index + 1]
+                    let all = [UInt8((word >> 8) & 0x7F), UInt8(word & 0x7F),
+                               UInt8((next >> 24) & 0x7F), UInt8((next >> 16) & 0x7F), UInt8((next >> 8) & 0x7F), UInt8(next & 0x7F)]
+                    result.append(Message(status: 0xF0, data1: UInt8((word >> 20) & 0xF), data2: 0, bytes: Array(all.prefix(count))))
+                default: break
                 }
             }
         }
@@ -126,6 +147,8 @@ final class MIDIControl: ObservableObject {
     private func handle(_ message: Message, from source: String) {
         guard let store else { return }
         if message.status == 0xF8 { clockTick(); return }
+        if message.status == 0xF1 { TimecodeInput.shared.midiQuarterFrame(message.data1, from: source); return }
+        if message.status == 0xF0 { TimecodeInput.shared.midiSystemExclusive(message.bytes, status: message.data1, from: source); return }
         guard message.status >= 0x80, message.status < 0xF0 else { return }
         let kind = message.status & 0xF0
         let channel = Int(message.status & 0x0F) + 1

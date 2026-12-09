@@ -12,7 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
     /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
-    case ndiDiscovery = "ndi_discovery"
+    case ndiDiscovery = "ndi_discovery", timecode
 
     var id: String { rawValue }
 
@@ -37,6 +37,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .showMode: "Show Mode"
         case .library: "Library & Backups"
         case .ndiDiscovery: "NDI Input Discovery"
+        case .timecode: "Timecode"
         }
     }
 
@@ -61,6 +62,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .showMode: "lock.display"
         case .library: "externaldrive"
         case .ndiDiscovery: "magnifyingglass"
+        case .timecode: "clock.arrow.2.circlepath"
         }
     }
 
@@ -85,6 +87,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .showMode: Color(red: 0.17, green: 0.60, blue: 0.80)
         case .library: Color(red: 0.30, green: 0.58, blue: 0.95)
         case .ndiDiscovery: Color(red: 0.55, green: 0.56, blue: 0.60)
+        case .timecode: Color(red: 0.93, green: 0.66, blue: 0.13)
         }
     }
 
@@ -110,11 +113,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .showMode: "volunteer locked exit code multiview"
         case .library: "backups restore library folder changes undo crash media check collect"
         case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"
+        case .timecode: "timecode ltc smpte mtc midi time code frame rate offset timeline playback rig follow chase"
         }
     }
 
     /// The sidebar page a subpage belongs to, which stays highlighted while it is open.
-    var parent: SettingsPage? { self == .ndiDiscovery ? .inputs : nil }
+    var parent: SettingsPage? { self == .ndiDiscovery || self == .timecode ? .inputs : nil }
 
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
@@ -202,7 +206,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, sections and labels, displays, inputs (and its ndi_discovery page), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, sections and labels, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -389,6 +393,7 @@ struct SettingsWindowView: View {
             case .cloud: CloudSettingsPage(store: store, run: run)
             case .remoteControl: RemoteControlSettingsPage(store: store, run: run)
             case .ndiDiscovery: NDIDiscoverySettingsPage(store: store, run: run)
+            case .timecode: TimecodeSettingsPage(store: store, run: run)
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)
             case .showMode: ShowModeSettingsPage(store: store, run: run, showModeActive: show.showModeActive)

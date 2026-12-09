@@ -155,7 +155,7 @@ struct ScreensApp: App {
 
 /// View › Show Sidebar or Hide Sidebar, with the standard Mac shortcut. The toolbar has no sidebar button, so this
 /// is how the operator brings a closed sidebar back.
-/// View › Arrangements and Flow Editor: the same switches as the buttons in a presentation's heading.
+/// View › Arrangements, Timeline and Flow Editor: the same switches as the buttons in a presentation's heading.
 private struct SongToolMenuToggles: View {
     let execute: (String, JSONRecord) -> Void
     @ObservedObject private var layout = SlideViewSettings.shared
@@ -163,6 +163,8 @@ private struct SongToolMenuToggles: View {
     var body: some View {
         Toggle("Arrangements", isOn: Binding(get: { layout.showsArrangements }, set: { execute("set_slide_view", ["arrangements": $0]) }))
             .keyboardShortcut("a", modifiers: [.command, .shift])
+        Toggle("Timeline", isOn: Binding(get: { layout.showsTimeline }, set: { execute("set_slide_view", ["timeline": $0]) }))
+            .keyboardShortcut("t", modifiers: [.command, .option])
         Toggle("Flow Editor", isOn: Binding(get: { layout.showsFlowEditor }, set: { execute("set_slide_view", ["flow_editor": $0]) }))
             .keyboardShortcut("f", modifiers: [.command, .shift])
     }

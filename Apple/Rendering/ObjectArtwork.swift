@@ -26,8 +26,10 @@ struct LinkedTextSource: Equatable {
         }
     }
 
-    /// The time of day as hours, minutes, seconds and frames at 30 frames a second, as a timecode display shows it.
+    /// The incoming timecode while Screens listens for it (Settings › Inputs › Timecode), otherwise the time of day as
+    /// hours, minutes, seconds and frames at 30 frames a second, as a timecode display shows it.
     static func timecode(at date: Date) -> String {
+        if let incoming = TimecodeInput.displayText { return incoming }
         let parts = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
         let frame = Int(Double(parts.nanosecond ?? 0) / 1_000_000_000 * 30)
         return String(format: "%02d:%02d:%02d:%02d", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0, frame)
@@ -260,7 +262,7 @@ enum ObjectFill {
         let first = Color(slideHex: style.text("fill_color") ?? fallback ?? "#000000")
         let opacity = style.number("fill_opacity") ?? 1
         switch kind {
-        case .none, .media, .videoInput, .web, .currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor: return nil
+        case .none, .media, .videoInput, .web, .currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor, .timecodeStatus: return nil
         case .solid: return AnyShapeStyle(first.opacity(opacity))
         case .linear, .radial:
             let colors = [first, Color(slideHex: style.text("fill_color_2") ?? "#000000")].map { $0.opacity(opacity) }

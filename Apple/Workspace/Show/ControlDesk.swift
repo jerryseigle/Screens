@@ -252,12 +252,12 @@ struct BandDesk: View {
             }
             DeskSection(title: "Timing for " + (store.selectedItem?.title ?? "the selected song"), detail: message.isEmpty ? "Timed songs follow a playback app's playhead exactly." : message) {
                 HStack {
-                    if band.recording != nil {
-                        Button("Stop and save timing") { run("record_song_timing", ["action": "stop"]) }.buttonStyle(DeskControl(primary: true))
-                        Button("Cancel") { run("record_song_timing", ["action": "cancel"]) }.buttonStyle(DeskControl())
-                    } else {
-                        Button("Record timing") { run("record_song_timing", ["action": "start"]) }.buttonStyle(DeskControl()).disabled(store.selectedItem == nil)
-                    }
+                    // Slides are timed by recording on the Timeline above the slides, its one home.
+                    Button("Timeline…") {
+                        run("set_slide_view", ["timeline": true])
+                        run("open_workspace_view", ["view": DeskDestination.run.rawValue])
+                    }.buttonStyle(DeskControl()).disabled(store.selectedItem == nil)
+                        .help("Record and adjust when each slide comes on the Timeline above the slides")
                     Button("Time from a recording…") { chooseAudio { path in Task { await perform("time_song_from_audio", ["item_id": store.selectedItem?.id ?? "", "audio_path": path]) } } }
                         .buttonStyle(DeskControl()).disabled(store.selectedItem == nil)
                     Button("Make slides from a recording…") { chooseAudio { path in Task { await perform("make_slides_from_audio", ["audio_path": path, "title": URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]) } } }

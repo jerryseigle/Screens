@@ -63,6 +63,8 @@ enum ObjectFillKind: String, CaseIterable {
     case chordChart = "chord_chart", broadcastStatus = "broadcast_status"
     /// The color of the live slide's section or label, so a stage screen can color a bar by Chorus or Instrumental.
     case sectionColor = "section_color", labelColor = "label_color"
+    /// Green while outside timecode arrives, gray while it is stopped, orange when it cannot be heard.
+    case timecodeStatus = "timecode_status"
     var showsSource: Bool { ![.none, .solid, .linear, .radial].contains(self) }
     /// The name on screen, in the fill menu and the stage designer's Stage menu.
     var title: String {
@@ -76,10 +78,11 @@ enum ObjectFillKind: String, CaseIterable {
         case .broadcastStatus: "Live status color"
         case .sectionColor: "Section color"
         case .labelColor: "Label color"
+        case .timecodeStatus: "Timecode status color"
         default: rawValue.capitalized
         }
     }
-    var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor].contains(self) }
+    var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor, .timecodeStatus].contains(self) }
 }
 enum OutlineStyle: String, CaseIterable { case solid, dashed, dotted }
 enum TextCapitalization: String, CaseIterable { case none, allCaps = "all_caps", titleCase = "title_case", startCase = "start_case", lowercase }
@@ -267,7 +270,7 @@ enum ObjectStyleOptions {
     static let all: [StyleOption] = [
         // Shape
         StyleOption(name: "fill_style", kind: .choice(choices(ObjectFillKind.self)), section: .shape,
-                    summary: "Fill: none, a solid color, a linear or radial gradient, or a source clipped to the shape: media (a photo or video set by fill_media_id), video_input (a camera set by video_input_id) or web (a page set by web_url). Live information fills: current_slide shows what the display is showing, next_slide the next slide in the service, screen_preview another display (fill_output_id), chord_chart the current slide's chords, and broadcast_status is red while streaming or recording and gray otherwise. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
+                    summary: "Fill: none, a solid color, a linear or radial gradient, or a source clipped to the shape: media (a photo or video set by fill_media_id), video_input (a camera set by video_input_id) or web (a page set by web_url). Live information fills: current_slide shows what the display is showing, next_slide the next slide in the service, screen_preview another display (fill_output_id), chord_chart the current slide's chords, broadcast_status is red while streaming or recording and gray otherwise, section_color and label_color are the live slide's section or label color, and timecode_status is green while outside timecode arrives, gray while it is stopped, orange when it cannot be heard and dark gray when it is off. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
         StyleOption(name: "fill_output_id", kind: .text(maxLength: 200), section: .shape,
                     summary: "Display from list_outputs whose picture fills the shape when fill_style is screen_preview."),
         StyleOption(name: "fill_media_id", kind: .text(maxLength: 200), section: .shape,

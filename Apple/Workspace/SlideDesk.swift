@@ -26,6 +26,7 @@ struct SlideDesk: View {
                     let marks = SlideMarks(entries: entries, cues: cues, selectedSlideID: store.selectedSlide?.id)
                     itemHeading(item, tight: tight)
                     if layout.showsArrangements { ArrangementBar(store: store, item: item, cues: cues, run: run) }
+                    if showsTimeline { TimelineBar(store: store, item: item, run: run) }
                     gridHeading(item, entries: entries)
                     HStack(alignment: .top, spacing: 0) {
                         if flowWidth > 0 {
@@ -99,6 +100,11 @@ struct SlideDesk: View {
         }
     }
 
+    /// The Timeline shows above the slides in Run on a Mac-sized window, as the Flow Editor does.
+    private var showsTimeline: Bool {
+        layout.showsTimeline && !phoneLayout && DeskNavigation.shared.destination == .run
+    }
+
     /// The Flow Editor shows beside the slides in Run on a Mac-sized window, not in Show mode or on a phone.
     private var showsFlowEditor: Bool {
         layout.showsFlowEditor && !phoneLayout && DeskNavigation.shared.destination == .run
@@ -164,6 +170,15 @@ struct SlideDesk: View {
             .accessibilityLabel("Arrangements").accessibilityAddTraits(layout.showsArrangements ? .isSelected : [])
             .help(layout.showsArrangements ? "Hide the arrangement bar" : "Show the song's sections and arrangements above the slides")
             if !phoneLayout && DeskNavigation.shared.destination == .run {
+                Button { run("set_slide_view", ["timeline": !layout.showsTimeline]) } label: {
+                    Group {
+                        if tight { Image(systemName: "timeline.selection") }
+                        else { Label("Timeline", systemImage: "timeline.selection") }
+                    }.foregroundStyle(layout.showsTimeline ? Desk.accent : Desk.primary)
+                }
+                .buttonStyle(DeskControl(floating: true))
+                .accessibilityLabel("Timeline").accessibilityAddTraits(layout.showsTimeline ? .isSelected : [])
+                .help(layout.showsTimeline ? "Hide the Timeline" : "Show the presentation's cues in time with the music, to play and record them")
                 Button { run("set_slide_view", ["flow_editor": !layout.showsFlowEditor]) } label: {
                     Group {
                         if tight { Image(systemName: "text.justify.left") }

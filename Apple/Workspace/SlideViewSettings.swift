@@ -71,6 +71,8 @@ final class SlideViewSettings: ObservableObject {
     @Published private(set) var showsArrangements: Bool
     /// Whether the Flow Editor shows the presentation's words in a column beside the slides.
     @Published private(set) var showsFlowEditor: Bool
+    /// Whether the Timeline shows above the slides: the presentation's cues in time with the music.
+    @Published private(set) var showsTimeline: Bool
     private let defaults: UserDefaults
     var currentPhoneLayout = false
     private var availableWidth = 830.0
@@ -88,6 +90,7 @@ final class SlideViewSettings: ObservableObject {
         fixedWidth = defaults.object(forKey: "screens.slideGridFixedWidth") as? Double
         showsArrangements = defaults.bool(forKey: "screens.showsArrangementBar")
         showsFlowEditor = defaults.bool(forKey: "screens.showsFlowEditor")
+        showsTimeline = defaults.bool(forKey: "screens.showsTimeline")
     }
 
     var defaultZoom: Double { currentScale.defaultZoom }
@@ -116,7 +119,8 @@ final class SlideViewSettings: ObservableObject {
         let widthField = CommandField("width", "number", "Preferred thumbnail width in points for choosing the column count. Each full row fits the slide pane.", required: false, min: 105, max: 420)
         let arrangementsField = CommandField("arrangements", "boolean", "Show the arrangement bar above the slides: the song's sections and the arrangement that plays, as the Arrangements button does.", required: false)
         let flowField = CommandField("flow_editor", "boolean", "Show the Flow Editor beside the slides: every slide's words in one column, to edit and to split and join slides, as the Flow Editor button does.", required: false)
-        let inputs = CommandField.structure([layoutField, widthField, zoomField, arrangementsField, flowField])
+        let timelineField = CommandField("timeline", "boolean", "Show the Timeline above the slides: the presentation's slide, media, audio and action cues in time with the music, as the Timeline button does.", required: false)
+        let inputs = CommandField.structure([layoutField, widthField, zoomField, arrangementsField, flowField, timelineField])
         let result = CommandField.structure([layoutField, CommandField("width", "number", "Preferred thumbnail width in points."), zoomField,
                                              CommandField("columns", "integer", "Number of columns at this zoom in the most recently displayed Run grid."),
                                              CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points."),
@@ -124,6 +128,7 @@ final class SlideViewSettings: ObservableObject {
                                              CommandField("effective_layout", "string", "Grid or list after adapting the layout preference to the most recent Run workspace.", choices: ["grid", "list"]),
                                              CommandField("arrangements", "boolean", "Whether the arrangement bar shows above the slides."),
                                              CommandField("flow_editor", "boolean", "Whether the Flow Editor shows beside the slides."),
+                                             CommandField("timeline", "boolean", "Whether the Timeline shows above the slides."),
                                              CommandField("live_slide_id", "string", "Slide marked Live in Run for the current playback scope, when present.", required: false),
                                              CommandField("live_occurrence", "integer", "Which time the live slide comes in its song's arrangement, when present.", required: false),
                                              CommandField("next_occurrence", "integer", "Which time the next slide comes in its song's arrangement, when present.", required: false),
@@ -136,7 +141,7 @@ final class SlideViewSettings: ObservableObject {
             var fields: JSONRecord = ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
                                       "columns": row.columns, "tile_width": row.tileWidth, "column_spacing": row.gutter,
                                       "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue, "arrangements": showsArrangements,
-                                      "flow_editor": showsFlowEditor]
+                                      "flow_editor": showsFlowEditor, "timeline": showsTimeline]
             if let store {
                 let cues = CueHighlights(store: store, playback: playback)
                 fields["live_slide_id"] = cues.current
@@ -159,7 +164,7 @@ final class SlideViewSettings: ObservableObject {
             }
             return state()
         }
-        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout, resize its previews continuously, or show or hide the arrangement bar and the Flow Editor. Choose either zoom or width.",
+        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout, resize its previews continuously, or show or hide the arrangement bar, the Flow Editor and the Timeline. Choose either zoom or width.",
                                  inputs: inputs, outputSchema: result) { [self] args in
             guard args["zoom"] == nil || args["width"] == nil else { throw StudioError("Choose either a zoom position or a fixed thumbnail width.") }
             if let shown = args["arrangements"] as? Bool {
@@ -169,6 +174,10 @@ final class SlideViewSettings: ObservableObject {
             if let shown = args["flow_editor"] as? Bool {
                 showsFlowEditor = shown
                 defaults.set(shown, forKey: "screens.showsFlowEditor")
+            }
+            if let shown = args["timeline"] as? Bool {
+                showsTimeline = shown
+                defaults.set(shown, forKey: "screens.showsTimeline")
             }
             if let name = args["layout"] as? String, let choice = SlideLayout(rawValue: name) {
                 layout = choice

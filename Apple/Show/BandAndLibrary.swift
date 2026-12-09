@@ -39,28 +39,6 @@ struct BandSyncSetup: Codable, Equatable {
     }
 }
 
-/// When each slide comes in a song's recording, so slides land where the words are sung.
-struct SongTiming: Codable, Equatable {
-    struct Cue: Codable, Equatable {
-        var slideID: String
-        var occurrence: Int
-        var time: Double
-        var record: JSONRecord { ["slide_id": slideID, "occurrence": occurrence, "time": time] }
-    }
-    var cues: [Cue] = []
-    /// manual, audio (heard from the recording) or playback (from a playback app's song map).
-    var source = "manual"
-    var duration: Double?
-    var record: JSONRecord {
-        var result: JSONRecord = ["source": source, "cues": cues.map(\.record)]
-        result["duration"] = duration
-        return result
-    }
-
-    /// The slide that should be up at a moment of the song.
-    func cue(at time: Double) -> Cue? { cues.last { $0.time <= time + 0.05 } }
-}
-
 struct BackupSettings: Codable, Equatable {
     var enabled = true
     var keep = 30
@@ -119,42 +97,6 @@ extension ShowCommands {
             for key in changes.keys { guard let n = Int(key), (0...127).contains(n) else { throw StudioError("Use numbers 0 to 127.") } }
             if args.flag("replace") { state.session.showSetup.band.midiSections = changes }
             else { for (key, name) in changes { state.session.showSetup.band.midiSections[key] = name.isEmpty ? nil : name } }
-            return ["ok": true]
-        },
-        CommandDefinition("get_song_timing", "Read when each slide of a song comes in its recording.", [songItem],
-                          result: CommandField.structure([CommandField("timing", "object", "Timing.", required: false)]), readOnly: true) { state, args in
-            let item = state.session.service.items[try state.session.itemIndex(args.string("item_id"))]
-            return item.timing.map { ["timing": $0.record] } ?? [:]
-        },
-        CommandDefinition("set_song_timing", "Set when each slide comes in a song's recording, in seconds from the start. Slides then follow a playback app's playhead.",
-                          [songItem, CommandField("cues", "array", "Each slide's time.", items: CommandField.structure([
-                            CommandField("slide_id", "string", "Slide."), CommandField("occurrence", "integer", "Which time the slide comes, for repeated sections. Defaults to 1.", required: false, min: 1),
-                            CommandField("time", "number", "Seconds from the start.", min: 0)])),
-                           CommandField("source", "string", "manual, audio or playback.", required: false, choices: ["manual", "audio", "playback"]),
-                           CommandField("duration", "number", "Length of the recording.", required: false, min: 0)],
-                          result: PresentationCommands.ack, draftEdit: true) { state, args in
-            let index = try state.session.itemIndex(args.string("item_id"))
-            let slides = Set(state.session.service.items[index].slides.map(\.id))
-            let cues = try (args.raw["cues"] as? [JSONRecord] ?? []).map { record -> SongTiming.Cue in
-                let id = record["slide_id"] as? String ?? ""
-                guard slides.contains(id) else { throw StudioError("Each timing cue needs a slide of this song.") }
-                return SongTiming.Cue(slideID: id, occurrence: (record["occurrence"] as? NSNumber)?.intValue ?? 1, time: (record["time"] as? NSNumber)?.doubleValue ?? 0)
-            }.sorted { $0.time < $1.time }
-            state.session.service.items[index].timing = cues.isEmpty ? nil : SongTiming(cues: cues, source: args.string("source", default: "manual"), duration: args.optionalNumber("duration"))
-            return ["ok": true]
-        },
-        CommandDefinition("nudge_song_timing", "Move some or all of a song's slide times earlier or later.",
-                          [songItem, CommandField("seconds", "number", "Seconds later (positive) or earlier (negative).", min: -60, max: 60),
-                           CommandField("slide_ids", "array", "Only these slides. Omit for all.", required: false, items: ["type": "string"])],
-                          result: PresentationCommands.ack, draftEdit: true) { state, args in
-            let index = try state.session.itemIndex(args.string("item_id"))
-            guard var timing = state.session.service.items[index].timing else { throw StudioError("This song has no timing yet.") }
-            let only = args.strings("slide_ids").map(Set.init)
-            let shift = args.number("seconds", default: 0)
-            for cue in timing.cues.indices where only?.contains(timing.cues[cue].slideID) ?? true { timing.cues[cue].time = max(0, timing.cues[cue].time + shift) }
-            timing.cues.sort { $0.time < $1.time }
-            timing.source = "manual"
-            state.session.service.items[index].timing = timing
             return ["ok": true]
         }
     ]

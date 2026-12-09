@@ -47,6 +47,7 @@ struct InputsSettingsPage: View {
                 }
                 Section {
                     SettingsLinkRow(page: .ndiDiscovery, run: run)
+                    SettingsLinkRow(page: .timecode, run: run)
                 }
             }
             .formStyle(.grouped)

@@ -103,11 +103,43 @@ struct SlideActionMenu: View {
     let run: DeskRun
 
     var body: some View {
-        let setup = store.showSetup
         Menu {
+            ActionChoiceItems(store: store, run: run, add: add)
+            Divider()
+            // MIDI, lighting, OSC, web requests and waits need words and numbers, so they are made in the step editor.
+            Button("Edit actions…") { editActions() }
+        } label: {
+            MenuPictureLabel(slide.actions.map { "Add action (\($0.count) on this slide)" } ?? "Add action", systemImage: "bolt.horizontal")
+        }
+    }
+
+    /// Adds one step after the slide's other steps.
+    private func add(_ command: String, _ arguments: JSONRecord) {
+        let steps = (slide.actions ?? []).map(\.record) + [["command": command, "arguments": arguments]]
+        run("set_slide_actions", ["slide_id": slide.id, "actions": steps])
+    }
+
+    /// The slide's full list of steps, in the song and slide tools.
+    private func editActions() {
+        run("set_song_tools", ["slide_id": slide.id])
+        run("open_workspace_view", ["view": DeskDestination.song.rawValue])
+    }
+}
+
+/// The steps Add action offers, grouped as ProPresenter's are: clearing layers, a Look, a stage layout, a timer, an
+/// overlay, a message, music, an audio or video input, a macro, and recording or streaming. A slide's Add action
+/// menu and the Timeline's Actions track both use it; `add` receives the chosen command and its inputs.
+struct ActionChoiceItems: View {
+    @ObservedObject var store: StudioStore
+    let run: DeskRun
+    let add: (String, JSONRecord) -> Void
+
+    var body: some View {
+        let setup = store.showSetup
+        Group {
             Menu {
                 Button("All layers") { add("clear_service_layers", ["channels": LiveChannel.allCases.map(\.rawValue)]) }
-                Button("Clear to logo") { add("clear_to_logo") }
+                Button("Clear to logo") { add("clear_to_logo", [:]) }
                 Divider()
                 ForEach(LiveChannel.allCases) { channel in
                     Button(channel.title) { add("clear_service_layers", ["channels": [channel.rawValue]]) }
@@ -148,7 +180,7 @@ struct SlideActionMenu: View {
                 ForEach(setup.messages) { message in
                     Button(message.name) { add("show_message", ["message_id": message.id]) }
                 }
-                Button("Hide message") { add("hide_message") }
+                Button("Hide message") { add("hide_message", [:]) }
                 Divider()
                 Button("Messages…") { drawer("messages") }
             } label: { MenuPictureLabel("Message", systemImage: "text.bubble") }
@@ -157,8 +189,8 @@ struct SlideActionMenu: View {
                     Button(playlist.name) { add("play_music_playlist", ["playlist_id": playlist.id]) }
                 }
                 if !setup.musicPlaylists.isEmpty { Divider() }
-                Button("Fade out music") { add("fade_out_music") }
-                Button("Next track") { add("next_music_track") }
+                Button("Fade out music") { add("fade_out_music", [:]) }
+                Button("Next track") { add("next_music_track", [:]) }
                 Divider()
                 Button("Music…") { drawer("music") }
             } label: { MenuPictureLabel("Music", systemImage: "music.note") }
@@ -188,18 +220,13 @@ struct SlideActionMenu: View {
                 Button("Macros…") { drawer("macros") }
             } label: { MenuPictureLabel("Macro", systemImage: "bolt") }
             Menu {
-                Button("Start recording") { add("start_recording") }
-                Button("Stop recording") { add("stop_recording") }
-                Button("Start streaming") { add("start_stream") }
-                Button("Stop streaming") { add("stop_stream") }
+                Button("Start recording") { add("start_recording", [:]) }
+                Button("Stop recording") { add("stop_recording", [:]) }
+                Button("Start streaming") { add("start_stream", [:]) }
+                Button("Stop streaming") { add("stop_stream", [:]) }
                 Divider()
                 Button("Live…") { run("open_workspace_view", ["view": DeskDestination.broadcast.rawValue]) }
             } label: { MenuPictureLabel("Recording and streaming", systemImage: "record.circle") }
-            Divider()
-            // MIDI, lighting, OSC, web requests and waits need words and numbers, so they are made in the step editor.
-            Button("Edit actions…") { editActions() }
-        } label: {
-            MenuPictureLabel(slide.actions.map { "Add action (\($0.count) on this slide)" } ?? "Add action", systemImage: "bolt.horizontal")
         }
     }
 
@@ -227,19 +254,7 @@ struct SlideActionMenu: View {
         } label: { MenuPictureLabel("Stage layout", systemImage: "person.wave.2") }
     }
 
-    /// Adds one step after the slide's other steps.
-    private func add(_ command: String, _ arguments: JSONRecord = [:]) {
-        let steps = (slide.actions ?? []).map(\.record) + [["command": command, "arguments": arguments]]
-        run("set_slide_actions", ["slide_id": slide.id, "actions": steps])
-    }
-
     private func drawer(_ tab: String) { run("show_controls_drawer", ["visible": true, "tab": tab]) }
-
-    /// The slide's full list of steps, in the song and slide tools.
-    private func editActions() {
-        run("set_song_tools", ["slide_id": slide.id])
-        run("open_workspace_view", ["view": DeskDestination.song.rawValue])
-    }
 }
 
 /// Marks beside a slide's caption, in the slide grid and the Flow Editor: disabled, and stage only.

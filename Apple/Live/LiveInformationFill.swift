@@ -37,6 +37,7 @@ private enum LiveFillSource {
             let chords = current?.slide.chords ?? ""
             self = .chords(chords.isEmpty ? "" : Chords.chart(chords, semitones: shift, key: target, nashvilleKey: nashville ? (target ?? "C") : nil))
         case .broadcastStatus: self = .broadcast(BroadcastCoordinator.shared.activeForObjectFills)
+        case .timecodeStatus: self = .color(TimecodeInput.shared.state.statusColor)
         case .sectionColor, .labelColor:
             // The live slide's section or saved label, as its tile shows it; no color when it has none.
             let item = current.flatMap { cue in store.service.items.first { $0.id == cue.itemID } }
@@ -86,6 +87,8 @@ struct LiveInformationFill: View {
     var body: some View {
         if kind == .broadcastStatus {
             (broadcast.activeForObjectFills ? Desk.live : Color(white: 0.25))
+        } else if kind == .timecodeStatus {
+            TimecodeStatusColor()
         } else if let live, !live.nested {
             content(for: live)
                 .environment(\.liveInformation, LiveInformation(outputID: live.outputID, nested: true))
@@ -132,6 +135,7 @@ struct LiveInformationFill: View {
         case .chordChart: "music.note.list"
         case .sectionColor: "rectangle.3.group"
         case .labelColor: "tag"
+        case .timecodeStatus: "clock.arrow.2.circlepath"
         default: "dot.radiowaves.left.and.right"
         }
     }
@@ -144,6 +148,7 @@ struct LiveInformationFill: View {
         case .chordChart: "Chord chart"
         case .sectionColor: "Section color"
         case .labelColor: "Label color"
+        case .timecodeStatus: "Timecode status"
         default: "Broadcast status"
         }
     }
@@ -212,6 +217,24 @@ extension LiveInformation {
             var result: JSONRecord = ["output_id": output.id, "objects": records]
             result["stage_layout_id"] = stageLayout?.id
             return result
+        }
+    }
+}
+
+/// The Timecode status color fill. It watches timecode on its own, so only these shapes redraw as frames arrive.
+private struct TimecodeStatusColor: View {
+    @ObservedObject private var timecode = TimecodeInput.shared
+    var body: some View { Color(slideHex: timecode.state.statusColor) }
+}
+
+extension TimecodeInput.State {
+    /// The color a Timecode status fill shows: green while timecode arrives, gray while stopped, orange in error.
+    var statusColor: String {
+        switch self {
+        case .playing: "#4FD6A0"
+        case .stopped: "#8E8E93"
+        case .error: "#FF9F0A"
+        case .notEngaged: "#404040"
         }
     }
 }

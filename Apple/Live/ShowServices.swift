@@ -14,6 +14,8 @@ enum ShowServices {
         ScreensAudio.shared.register(in: store)
         InputAudio.shared.register(in: store)
         MusicPlayer.shared.register(in: store)
+        TimelinePlayer.shared.register(in: store)
+        TimecodeInput.shared.register(in: store)
         Outbound.register(in: store)
         ControlInbox.shared.register(in: store)
         MIDIControl.shared.register(in: store)
@@ -41,12 +43,12 @@ enum ShowServices {
             setup.map(\.outputSettings).removeDuplicates().sink { _ in NDIOutputs.shared.apply(store.showSetup); SDIOutputs.shared.apply(store.showSetup) },
             setup.map(\.proPresenter).removeDuplicates().sink { ProPresenterLinkService.shared.apply($0) },
             setup.map(\.band).removeDuplicates().sink { BandFollowing.shared.apply($0); MIDIControl.shared.refresh() },
+            setup.map(\.inputs.timecode).removeDuplicates().sink { TimecodeInput.shared.apply($0) },
             setup.map(\.audio).removeDuplicates().sink { audio in
                 ScreensAudio.shared.apply(audio)
                 MovieFrames.shared.refreshSound()
                 OutputAudio.shared.refreshLevels()
-            },
-            store.sessionChanges.sink { BandFollowing.shared.observe($0) }
+            }
         ]
         InputAudio.shared.start(store)
         LibraryManager.shared.start()

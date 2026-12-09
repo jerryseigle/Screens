@@ -217,6 +217,10 @@ struct StepComposer: View {
         case "show_overlay", "hide_overlay", "toggle_overlay": picker("overlay_id", "Overlay", setup.overlays.map { ($0.id, $0.name) })
         case "play_service_media": picker("media_id", "Media", store.service.media.map { ($0.id, $0.name) })
         case "play_music_playlist": picker("playlist_id", "Playlist", setup.musicPlaylists.map { ($0.id, $0.name) })
+        case "play_timeline", "rewind_timeline":
+            picker("item_id", "Presentation", store.service.items.map { ($0.id, $0.title) })
+        case "set_timecode_settings":
+            Toggle("Listen for timecode", isOn: Binding(get: { if case .bool(let on)? = values["enabled"] { on } else { true } }, set: { setValue("enabled", .bool($0)) }))
         case "set_show_mode":
             Toggle("Turn Show mode on", isOn: Binding(get: { if case .bool(let on)? = values["active"] { on } else { true } }, set: { setValue("active", .bool($0)) }))
         case "send_midi":

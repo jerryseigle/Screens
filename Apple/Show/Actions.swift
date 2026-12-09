@@ -96,6 +96,10 @@ enum ActionCatalog {
         Entry(command: "step_service_playback", title: "Next or previous slide", symbol: "forward.end", category: "Slides", subject: "action"),
         Entry(command: "take_service_slide", title: "Go to a slide", symbol: "rectangle.on.rectangle", category: "Slides", subject: "slide_id"),
         Entry(command: "go_to_section", title: "Go to a song section", symbol: "music.note.list", category: "Slides", subject: "section"),
+        Entry(command: "play_timeline", title: "Play a timeline", symbol: "play.rectangle", category: "Slides", subject: "item_id"),
+        Entry(command: "stop_timeline", title: "Stop the timeline", symbol: "stop.circle", category: "Slides", subject: nil),
+        Entry(command: "rewind_timeline", title: "Timeline to the beginning", symbol: "backward.end", category: "Slides", subject: "item_id"),
+        Entry(command: "set_timecode_settings", title: "Listen for timecode", symbol: "clock.arrow.2.circlepath", category: "Slides", subject: "enabled"),
         Entry(command: "clear_output", title: "Clear a display", symbol: "xmark.rectangle", category: "Layers", subject: "output_id"),
         Entry(command: "clear_output_channel", title: "Clear one layer", symbol: "square.slash", category: "Layers", subject: "channel"),
         Entry(command: "clear_service_layers", title: "Clear layers on every following display", symbol: "square.stack.3d.down.forward", category: "Layers", subject: "channels"),
@@ -159,6 +163,7 @@ enum ActionCatalog {
         case ("slide_id", .string(let id)):
             let slide = session?.service.items.flatMap(\.slides).first { $0.id == id }
             words = slide?.label ?? id
+        case ("item_id", .string(let id)): words = session?.service.items.first { $0.id == id }?.title ?? id
         case ("layout_id", .string(let id)): words = session?.availablePresentationThemes.first { $0.id == id }?.name ?? (id.isEmpty ? "none" : id)
         case ("action", .string(let step)): words = step.replacingOccurrences(of: "_", with: " ")
         case (_, .string(let text)): words = text
