@@ -318,19 +318,37 @@ extension ShowCommands {
         CommandField("color", "string", "Six-digit color. Omit for the usual color for its name.", required: false)
     ])
 
+    /// The master's places for a command result: each section where it is written, with its slides.
+    static func masterRecords(_ item: ServiceItem) -> [JSONRecord] {
+        item.masterPasses.compactMap { pass in
+            pass.sectionID.map { id in
+                ["section_id": id, "name": item.sections?.first { $0.id == id }?.name ?? "",
+                 "slide_ids": pass.entries.map { item.slides[$0.slideIndex].id }]
+            }
+        }
+    }
+
     static let songCommands: [CommandDefinition] = [
-        CommandDefinition("list_song_sections", "List a presentation's sections, its arrangements, the chosen arrangement and the play order it gives.", [songItem],
+        CommandDefinition("list_song_sections", "List a presentation's sections, the master (the sections in the order the slides are written, as the arrangement bar's Sections row shows them), its arrangements, the chosen arrangement and the play order it gives.", [songItem],
                           result: CommandField.structure([
                             CommandField("sections", "array", "Sections.", items: sectionsSchema),
+                            CommandField("master", "array", "The master's sections in order, once for each place a section is written, with their slides.", items: ["type": "object"]),
                             CommandField("arrangements", "array", "Arrangements.", items: ["type": "object"]),
                             CommandField("arrangement_id", "string", "Chosen arrangement.", required: false),
                             CommandField("play_order", "array", "Slides in play order.", items: ["type": "object"]),
-                            CommandField("slides", "array", "Each slide and its section.", items: ["type": "object"])
+                            CommandField("slides", "array", "Each slide with its label, its section_id, own_label (the label it shows after its section, such as Instrumental, when it has one) and label_color (that label's saved color).", items: ["type": "object"])
                           ]), readOnly: true) { state, args in
             let item = state.session.service.items[try state.session.itemIndex(args.string("item_id"))]
-            var result: JSONRecord = ["sections": (item.sections ?? []).map(\.record), "arrangements": (item.arrangements ?? []).map(\.record),
+            var result: JSONRecord = ["sections": (item.sections ?? []).map(\.record), "master": masterRecords(item), "arrangements": (item.arrangements ?? []).map(\.record),
                                       "play_order": item.playOrder.map { ["slide_id": item.slides[$0.slideIndex].id, "label": item.slides[$0.slideIndex].label, "occurrence": $0.occurrence] },
-                                      "slides": item.slides.map { slide in var r: JSONRecord = ["slide_id": slide.id, "label": slide.label]; r["section_id"] = slide.groupID; return r }]
+                                      "slides": item.slides.map { slide in
+                                          var r: JSONRecord = ["slide_id": slide.id, "label": slide.label]
+                                          r["section_id"] = slide.groupID
+                                          // The label it shows after its section, such as Instrumental, and that label's saved color.
+                                          r["own_label"] = item.ownLabel(of: slide)
+                                          r["label_color"] = item.ownLabel(of: slide).flatMap(state.session.labelColor(for:))
+                                          return r
+                                      }]
             result["arrangement_id"] = item.arrangementID
             return result
         },
@@ -342,7 +360,7 @@ extension ShowCommands {
             let sections = try records.map { record -> SongSection in
                 let name = (record["name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
                 try StudioValidation.name(name, "Section name")
-                let color = (record["color"] as? String) ?? SongSection.color(for: name)
+                let color = (record["color"] as? String) ?? state.session.sectionColor(for: name)
                 guard color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil else { throw StudioError("Use a six-digit color for \(name).") }
                 return SongSection(id: record["id"] as? String ?? UUID().uuidString, name: name, color: color.uppercased())
             }
@@ -369,7 +387,7 @@ extension ShowCommands {
             }
             return ["ok": true]
         },
-        CommandDefinition("group_song_by_labels", "Make sections from the slide labels, so a slide labeled Chorus and the slides after it until the next labeled section form the Chorus. Existing sections with the same names are reused.",
+        CommandDefinition("group_song_by_labels", "Make sections from the slide labels, in any kind of presentation, so a slide labeled Chorus or Point 1 and the slides after it until the next such label form that section. Song words (Verse, Chorus, Bridge and the like) and saved section names always start one; outside songs any other label does too, except the plain Slide and saved labels such as Instrumental, which are cues rather than sections. Existing sections with the same names are reused.",
                           [songItem], result: CommandField.structure([CommandField("sections", "array", "Sections.", items: sectionsSchema)]), draftEdit: true) { state, args in
             let index = try state.session.itemIndex(args.string("item_id"))
             var item = state.session.service.items[index]
@@ -377,11 +395,14 @@ extension ShowCommands {
             var current: String?
             for slide in item.slides.indices {
                 let label = item.slides[slide].label.trimmingCharacters(in: .whitespaces)
-                if SongSection.looksLikeSection(label) || current == nil {
-                    let name = label.replacingOccurrences(of: #"\s*\(\d+\)$"#, with: "", options: .regularExpression)
+                let name = label.replacingOccurrences(of: #"\s*\(\d+\)$"#, with: "", options: .regularExpression)
+                let saved = state.session.sectionsAndLabels
+                let startsSection = SongSection.looksLikeSection(name) || saved.section(named: name) != nil
+                    || (item.kind != .song && !name.matchesName(SectionsAndLabels.plainLabel) && saved.label(named: name) == nil)
+                if startsSection || current == nil {
                     if let existing = sections.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { current = existing.id }
                     else {
-                        let section = SongSection(name: name, color: SongSection.color(for: name))
+                        let section = SongSection(name: name, color: state.session.sectionColor(for: name))
                         sections.append(section)
                         current = section.id
                     }
@@ -392,35 +413,78 @@ extension ShowCommands {
             state.session.service.items[index] = item
             return ["sections": sections.map(\.record)]
         },
-        CommandDefinition("save_arrangement", "Create or change an arrangement: a running order of sections, which may repeat. Name sections by ID or by name.",
+        CommandDefinition("move_section", "Move a section and its slides to a new place in the master, the order the slides are written in and play when no arrangement is chosen, as dragging a section along the arrangement bar's Sections row does. Arrangements keep their own order.",
+                          [songItem, CommandField("section", "string", "Section name or ID, such as Chorus or Bridge."),
+                           CommandField("place", "integer", "Which time the section is written, counting from 1, when the master has it more than once. Defaults to 1.", required: false, min: 1),
+                           CommandField("to_index", "integer", "Final zero-based position among the master's sections, as list_song_sections lists them under master.", min: 0)],
+                          result: CommandField.structure([CommandField("master", "array", "The master's sections in their new order.", items: ["type": "object"])]), draftEdit: true) { state, args in
+            let index = try state.session.itemIndex(args.string("item_id"))
+            var item = state.session.service.items[index]
+            guard let section = state.session.sectionIndex(args.string("section"), in: item) else { throw StudioError("This presentation has no section called \(args.string("section")).") }
+            let master = item.masterPasses
+            let places = master.indices.filter { master[$0].sectionID == section }
+            let place = args.integer("place", default: 1)
+            guard places.indices.contains(place - 1) else {
+                throw StudioError(places.isEmpty ? "That section has no slides in the master." : "The master has that section \(places.count == 1 ? "once" : "\(places.count) times").")
+            }
+            try item.moveMasterPlace(places[place - 1], to: args.integer("to_index", default: 0))
+            state.session.service.items[index] = item
+            return ["master": masterRecords(item)]
+        },
+        CommandDefinition("save_arrangement", "Create or change an arrangement: a running order of sections, which may repeat. Name sections by ID or by name. The arrangement bar above the slides runs this for every drag, repeat and removal.",
                           [songItem, CommandField("arrangement_id", "string", "Arrangement to change. Omit to create one.", required: false),
-                           CommandField("name", "string", "Arrangement name, such as Sunday or Acoustic."),
-                           CommandField("sections", "array", "Sections in play order, by ID or name, repeats allowed.", items: ["type": "string"]),
+                           CommandField("name", "string", "Arrangement name, such as Sunday or Acoustic. Required for a new arrangement; omit to keep the current name.", required: false),
+                           CommandField("sections", "array", "Sections in play order, by ID or name, repeats allowed. Omit to keep the current order, or for a new arrangement to start with the master.", required: false, items: ["type": "string"]),
                            CommandField("choose", "boolean", "Make it the arrangement that plays.", required: false)],
                           result: CommandField.structure([CommandField("arrangement_id", "string", "Arrangement.")]), draftEdit: true) { state, args in
             let index = try state.session.itemIndex(args.string("item_id"))
             let item = state.session.service.items[index]
-            let order = try (args.strings("sections") ?? []).map { name -> String in
-                guard let id = state.session.sectionIndex(name, in: item) else { throw StudioError("This presentation has no section called \(name).") }
-                return id
-            }
-            try StudioValidation.name(args.string("name"), "Arrangement name")
             var arrangements = item.arrangements ?? []
-            let id = args.optionalString("arrangement_id") ?? UUID().uuidString
-            let arrangement = SongArrangement(id: id, name: args.string("name"), sectionIDs: order)
-            if let existing = arrangements.firstIndex(where: { $0.id == id }) { arrangements[existing] = arrangement } else { arrangements.append(arrangement) }
+            let existing = args.optionalString("arrangement_id").flatMap { id in arrangements.firstIndex { $0.id == id } }
+            if args.optionalString("arrangement_id") != nil, existing == nil { throw StudioError("Choose an arrangement of this presentation.") }
+            let order = try args.strings("sections").map { names in
+                try names.map { name -> String in
+                    guard let id = state.session.sectionIndex(name, in: item) else { throw StudioError("This presentation has no section called \(name).") }
+                    return id
+                }
+            } ?? existing.map { arrangements[$0].sectionIDs } ?? item.masterSectionOrder
+            let name = (args.optionalString("name") ?? existing.map { arrangements[$0].name } ?? "").trimmingCharacters(in: .whitespaces)
+            try StudioValidation.name(name, "Arrangement name")
+            let id = existing.map { arrangements[$0].id } ?? UUID().uuidString
+            if arrangements.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+                throw StudioError("This presentation already has an arrangement called \(name). Choose another name.")
+            }
+            let arrangement = SongArrangement(id: id, name: name, sectionIDs: order)
+            if let existing { arrangements[existing] = arrangement } else { arrangements.append(arrangement) }
             state.session.service.items[index].arrangements = arrangements
             if args.flag("choose") { state.session.service.items[index].arrangementID = id }
             return ["arrangement_id": id]
         },
-        CommandDefinition("delete_arrangement", "Delete an arrangement. If it was chosen, the slides play as written.",
+        CommandDefinition("duplicate_arrangement", "Copy an arrangement under a new name, as Duplicate does in the arrangement menu, and choose the copy.",
+                          [songItem, CommandField("arrangement_id", "string", "Arrangement to copy."),
+                           CommandField("name", "string", "Name for the copy. Defaults to the arrangement's name followed by copy.", required: false)],
+                          result: CommandField.structure([CommandField("arrangement_id", "string", "The copy.")]), draftEdit: true) { state, args in
+            let index = try state.session.itemIndex(args.string("item_id"))
+            let item = state.session.service.items[index]
+            guard let source = item.arrangements?.first(where: { $0.id == args.string("arrangement_id") }) else { throw StudioError("Choose an arrangement of this presentation.") }
+            let name = args.optionalString("name")?.trimmingCharacters(in: .whitespaces) ?? item.uniqueArrangementName("\(source.name) copy")
+            try StudioValidation.name(name, "Arrangement name")
+            guard !(item.arrangements ?? []).contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+                throw StudioError("This presentation already has an arrangement called \(name). Choose another name.")
+            }
+            let copy = SongArrangement(name: name, sectionIDs: source.sectionIDs)
+            state.session.service.items[index].arrangements = (item.arrangements ?? []) + [copy]
+            state.session.service.items[index].arrangementID = copy.id
+            return ["arrangement_id": copy.id]
+        },
+        CommandDefinition("delete_arrangement", "Delete an arrangement. If it was chosen, the master plays.",
                           [songItem, CommandField("arrangement_id", "string", "Arrangement.")], result: PresentationCommands.ack, draftEdit: true) { state, args in
             let index = try state.session.itemIndex(args.string("item_id"))
             state.session.service.items[index].arrangements?.removeAll { $0.id == args.string("arrangement_id") }
             if state.session.service.items[index].arrangementID == args.string("arrangement_id") { state.session.service.items[index].arrangementID = nil }
             return ["ok": true]
         },
-        CommandDefinition("choose_arrangement", "Choose the arrangement that plays, or play the slides as written with an empty ID.",
+        CommandDefinition("choose_arrangement", "Choose the arrangement that plays, or the master (the slides in the order they are written) with an empty ID. This is the arrangement bar's menu and a service item's Arrangement menu.",
                           [songItem, CommandField("arrangement_id", "string", "Arrangement, or empty.")], result: PresentationCommands.ack, draftEdit: true) { state, args in
             let index = try state.session.itemIndex(args.string("item_id"))
             let id = args.string("arrangement_id")
@@ -449,7 +513,7 @@ extension ShowCommands {
                 return ["slide_id": slideID]
             }
             // A section the chosen arrangement leaves out can still be called, such as an extra chorus: go to its
-            // first slide as written, and Next carries on from there.
+            // first slide in the master, and Next carries on from there.
             guard let written = item.slides.first(where: { $0.groupID == section }) else { throw StudioError("That section has no slides.") }
             _ = try state.session.takeServiceSlide(written.id)
             state.session.servicePlayback?.occurrence = 1

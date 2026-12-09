@@ -185,6 +185,10 @@ struct ServicePanel: View {
                     .font(Desk.font(size: 12, weight: .semibold)).frame(width: 16)
                 Text(item.title).font(Desk.font(size: 12.5, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Desk.primary : Desk.primary.opacity(0.88)).lineLimit(1)
+                if let arrangement = item.chosenArrangement {
+                    Text(arrangement.name).font(Desk.font(size: 11)).foregroundStyle(Desk.quiet).lineLimit(1)
+                        .help("Plays in the \(arrangement.name) arrangement")
+                }
                 Spacer(minLength: 0)
                 if live || next {
                     DeskPill(text: live ? "LIVE" : "NEXT", color: live ? Desk.live : Desk.next, filled: live,
@@ -201,6 +205,15 @@ struct ServicePanel: View {
                     let mode: AnnouncementMode = enabled ? .include : .exclude
                     run("edit_presentation", ["item_id": item.id, "announcement_mode": mode.rawValue])
                 }))
+                if let arrangements = item.arrangements, !arrangements.isEmpty {
+                    Menu("Arrangement") {
+                        Toggle("Master", isOn: Binding(get: { item.arrangementID == nil }, set: { if $0 { run("choose_arrangement", ["item_id": item.id, "arrangement_id": ""]) } }))
+                        ForEach(arrangements) { arrangement in
+                            Toggle(arrangement.name, isOn: Binding(get: { item.arrangementID == arrangement.id },
+                                                                   set: { if $0 { run("choose_arrangement", ["item_id": item.id, "arrangement_id": arrangement.id]) } }))
+                        }
+                    }
+                }
                 Button("Save to library") { run("save_library_presentation", ["item_id":item.id]) }
                 if let index = store.service.items.firstIndex(where: { $0.id == item.id }) {
                     Button("Move earlier") { run("move_presentation", ["item_id": item.id, "to_index": index - 1]) }.disabled(index == 0)

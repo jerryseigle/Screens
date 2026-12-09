@@ -67,6 +67,8 @@ final class SlideViewSettings: ObservableObject {
     @Published private(set) var layout: SlideLayout
     @Published private var zoom: Double?
     @Published private var fixedWidth: Double?
+    /// Whether the arrangement bar shows above the slides of a presentation.
+    @Published private(set) var showsArrangements: Bool
     private let defaults: UserDefaults
     var currentPhoneLayout = false
     private var availableWidth = 830.0
@@ -82,6 +84,7 @@ final class SlideViewSettings: ObservableObject {
         zoom = custom.map { min(1, max(0, $0)) }
             ?? (defaults.bool(forKey: WorkspacePreference.compactSlides.key) ? SlideGridScale.compactZoom : nil)
         fixedWidth = defaults.object(forKey: "screens.slideGridFixedWidth") as? Double
+        showsArrangements = defaults.bool(forKey: "screens.showsArrangementBar")
     }
 
     var defaultZoom: Double { currentScale.defaultZoom }
@@ -108,13 +111,17 @@ final class SlideViewSettings: ObservableObject {
                                        choices: SlideLayout.allCases.map(\.rawValue))
         let zoomField = CommandField("zoom", "number", "Relative grid zoom from 0 to 1. Each available column count gets equal slider travel. The largest previews are two across.", required: false, min: 0, max: 1)
         let widthField = CommandField("width", "number", "Preferred thumbnail width in points for choosing the column count. Each full row fits the slide pane.", required: false, min: 105, max: 420)
-        let inputs = CommandField.structure([layoutField, widthField, zoomField])
+        let arrangementsField = CommandField("arrangements", "boolean", "Show the arrangement bar above the slides: the song's sections and the arrangement that plays, as the Arrangements button does.", required: false)
+        let inputs = CommandField.structure([layoutField, widthField, zoomField, arrangementsField])
         let result = CommandField.structure([layoutField, CommandField("width", "number", "Preferred thumbnail width in points."), zoomField,
                                              CommandField("columns", "integer", "Number of columns at this zoom in the most recently displayed Run grid."),
                                              CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points."),
                                              CommandField("column_spacing", "number", "Horizontal gap between thumbnails in this grid, in points."),
                                              CommandField("effective_layout", "string", "Grid or list after adapting the layout preference to the most recent Run workspace.", choices: ["grid", "list"]),
+                                             CommandField("arrangements", "boolean", "Whether the arrangement bar shows above the slides."),
                                              CommandField("live_slide_id", "string", "Slide marked Live in Run for the current playback scope, when present.", required: false),
+                                             CommandField("live_occurrence", "integer", "Which time the live slide comes in its song's arrangement, when present.", required: false),
+                                             CommandField("next_occurrence", "integer", "Which time the next slide comes in its song's arrangement, when present.", required: false),
                                              CommandField("next_slide_id", "string", "Slide marked Next in Run, including an active auto-advance loop.", required: false),
                                              CommandField("live_item_id", "string", "Presentation marked Live in the service sidebar.", required: false),
                                              CommandField("next_item_id", "string", "Presentation marked Next in the service sidebar.", required: false)])
@@ -123,11 +130,13 @@ final class SlideViewSettings: ObservableObject {
             let row = currentScale.row(at: position)
             var fields: JSONRecord = ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
                                       "columns": row.columns, "tile_width": row.tileWidth, "column_spacing": row.gutter,
-                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue]
+                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue, "arrangements": showsArrangements]
             if let store {
                 let cues = CueHighlights(store: store, playback: playback)
                 fields["live_slide_id"] = cues.current
                 fields["next_slide_id"] = cues.next
+                if cues.current != nil { fields["live_occurrence"] = cues.currentOccurrence }
+                if cues.next != nil { fields["next_occurrence"] = cues.nextOccurrence }
                 fields["live_item_id"] = cues.currentItem
                 fields["next_item_id"] = cues.nextItem
             }
@@ -144,9 +153,13 @@ final class SlideViewSettings: ObservableObject {
             }
             return state()
         }
-        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout or resize its previews continuously. Choose either zoom or width.",
+        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout, resize its previews continuously, or show or hide the arrangement bar. Choose either zoom or width.",
                                  inputs: inputs, outputSchema: result) { [self] args in
             guard args["zoom"] == nil || args["width"] == nil else { throw StudioError("Choose either a zoom position or a fixed thumbnail width.") }
+            if let shown = args["arrangements"] as? Bool {
+                showsArrangements = shown
+                defaults.set(shown, forKey: "screens.showsArrangementBar")
+            }
             if let name = args["layout"] as? String, let choice = SlideLayout(rawValue: name) {
                 layout = choice
                 defaults.set(name, forKey: "screens.slideLayout")
@@ -165,9 +178,13 @@ final class SlideViewSettings: ObservableObject {
     }
 }
 
+/// The slides and presentations marked Live and Next in Run, with which time the live and next slides come in
+/// their song's arrangement, so the right copy of a repeated chorus is marked.
 struct CueHighlights {
     let current: String?
     let next: String?
+    let currentOccurrence: Int
+    let nextOccurrence: Int
     let currentItem: String?
     let nextItem: String?
 
@@ -177,10 +194,19 @@ struct CueHighlights {
         self.current = current
         currentItem = current.flatMap { id in store.service.items.first { $0.slides.contains { $0.id == id } }?.id }
         nextItem = currentItem.flatMap { store.service.playableItem(after: $0)?.id }
+        currentOccurrence = playback.scope == .service ? (store.session.servicePlayback?.occurrence ?? 1) : 1
         if let timed = Self.nextTimedSlide(in: store, scope: playback.scope) {
             next = timed
+            nextOccurrence = 1
             return
         }
+        // Following the service, Next is the slide the Next button will take, in the song's arrangement.
+        if playback.scope == .service, current != nil {
+            next = try? store.session.nextServiceSlide(for: "next_slide")
+            nextOccurrence = store.session.nextServiceOccurrence(for: "next_slide") ?? 1
+            return
+        }
+        nextOccurrence = 1
         let ordered = store.service.items.flatMap(\.slides)
         if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
             next = ordered[index + 1].id

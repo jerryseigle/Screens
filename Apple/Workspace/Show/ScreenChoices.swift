@@ -87,6 +87,31 @@ final class ScreenChoices: ObservableObject {
         }
     }
 
+    /// Settings › Sections & Labels: the tab shown and the saved section and label chosen in each tab's list.
+    struct SectionsLabelsPage: Equatable {
+        static let tabs = ["sections", "labels"]
+        var tab = "sections"
+        var sectionID: String?
+        var labelID: String?
+        var record: JSONRecord {
+            var result: JSONRecord = ["tab": tab]
+            result["section_id"] = sectionID
+            result["label_id"] = labelID
+            return result
+        }
+    }
+
+    /// The Edit… popover from a slide's Section or Label menu: the slide, which of the two it edits, and the name and
+    /// color chosen so far, before Save.
+    struct SectionLabelEditor: Equatable {
+        static let kinds = ["section", "label"]
+        var slideID: String
+        var kind: String
+        var name: String
+        var color: String
+        var record: JSONRecord { ["slide_id": slideID, "kind": kind, "name": name, "color": color] }
+    }
+
     /// Settings › Audio: which routing grids are expanded.
     struct AudioPage: Equatable {
         var mainRoutingOpen = false
@@ -98,6 +123,8 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var cloudPage = CloudPage()
     @Published private(set) var inputsPage = InputsPage()
     @Published private(set) var audioPage = AudioPage()
+    @Published private(set) var sectionsLabelsPage = SectionsLabelsPage()
+    @Published private(set) var sectionLabelEditor: SectionLabelEditor?
     @Published private(set) var composer: StepDraft?
     @Published private(set) var selectedMessageID: String?
     @Published private(set) var selectedPlaylistID: String?
@@ -224,6 +251,8 @@ final class ScreenChoices: ObservableObject {
             CommandField("notices", "object", "The last result each page reported, by page."),
             CommandField("inputs_page", "object", "Settings › Inputs: tab (video or audio), the video_input_id and audio_input_id chosen in each tab's list, preview (the chosen video input's picture shows) and routing_input_id, the input whose Routing sheet is open."),
             CommandField("audio_page", "object", "Settings › Audio: main_routing_open and broadcast_routing_open, whether each routing grid is expanded."),
+            CommandField("sections_labels_page", "object", "Settings › Sections & Labels: tab (sections or labels) and the section_id and label_id chosen in each tab's list."),
+            CommandField("section_label_editor", "object", "The Edit… popover open from a slide's Section or Label menu: slide_id, kind (section or label), and the name and color chosen before Save.", required: false),
             CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_open and media_files_open (Media storage and its Files in the cloud are expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
@@ -240,16 +269,18 @@ final class ScreenChoices: ObservableObject {
             result["cloud_page"] = cloudPage.record
             result["inputs_page"] = inputsPage.record
             result["audio_page"] = audioPage.record
+            result["sections_labels_page"] = sectionsLabelsPage.record
+            result["section_label_editor"] = sectionLabelEditor?.record
             return result
         }
-        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs and Audio that are not saved: the tabs and expanded sections of those Settings pages, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
+        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
-        store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name for a new arrangement.",
+        store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name typed for a new or renamed arrangement in the arrangement bar.",
                                  inputs: CommandField.structure([CommandField("slide_id", "string", "Slide of the selected presentation. Empty follows the selected slide.", required: false),
                                                                  CommandField("nashville", "boolean", "Show the chord preview as Nashville numbers.", required: false),
                                                                  CommandField("find_words", "string", "Words for the format buttons to find.", required: false),
-                                                                 CommandField("arrangement_name", "string", "Name for New arrangement.", required: false)]),
+                                                                 CommandField("arrangement_name", "string", "Name typed in the arrangement bar's New arrangement or Rename prompt.", required: false)]),
                                  outputSchema: state) { [self, weak store] args in
             guard let store else { return [:] }
             if let id = args["slide_id"] as? String {
@@ -377,6 +408,56 @@ final class ScreenChoices: ObservableObject {
             if let preview = args["preview"] as? Bool { page.preview = preview }
             if let id = args["routing_input_id"] as? String { page.routingInputID = id.isEmpty ? nil : id }
             inputsPage = page
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_sections_labels_page", description: "Change Settings › Sections & Labels without changing any saved section or label: switch between its Sections and Labels tabs, or choose the saved section or label shown under each tab's list. Only the inputs given change.",
+                                 inputs: CommandField.structure([
+                                    CommandField("tab", "string", "The tab to show.", required: false, choices: SectionsLabelsPage.tabs),
+                                    CommandField("section_id", "string", "The saved section to show, from get_sections_and_labels.", required: false),
+                                    CommandField("label_id", "string", "The saved label to show, from get_sections_and_labels.", required: false)
+                                 ]), outputSchema: state) { [self] args in
+            var page = sectionsLabelsPage
+            if let tab = args["tab"] as? String {
+                guard SectionsLabelsPage.tabs.contains(tab) else { throw StudioError("Choose the sections or labels tab.") }
+                page.tab = tab
+            }
+            if let id = args["section_id"] as? String { page.sectionID = id.isEmpty ? nil : id; page.tab = "sections" }
+            if let id = args["label_id"] as? String { page.labelID = id.isEmpty ? nil : id; page.tab = "labels" }
+            sectionsLabelsPage = page
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_section_label_editor", description: "Open, change or close the Edit… popover of a slide's Section or Label menu, on the slide's tile. Opening it fills in the slide's section or label and its color; a name that matches a saved section or label takes the saved color unless a color is given. Save in the popover runs start_section or update_section for a section, and set_slide_label for a label. An empty slide_id closes it.",
+                                 inputs: CommandField.structure([
+                                    CommandField("slide_id", "string", "Slide of the selected presentation, or empty to close the popover."),
+                                    CommandField("kind", "string", "Edit the slide's section or its label. Defaults to the one open, then section.", required: false, choices: SectionLabelEditor.kinds),
+                                    CommandField("name", "string", "The name typed.", required: false),
+                                    CommandField("color", "string", "The six-digit color chosen.", required: false)
+                                 ]), outputSchema: state) { [self, weak store] args in
+            guard let store else { return [:] }
+            let id = args["slide_id"] as? String ?? ""
+            guard !id.isEmpty else { sectionLabelEditor = nil; return snapshot() }
+            guard let item = store.service.items.first(where: { $0.slides.contains { $0.id == id } }),
+                  let slide = item.slides.first(where: { $0.id == id }) else { throw StudioError("Choose a slide from get_service.") }
+            let kind = args["kind"] as? String ?? sectionLabelEditor?.kind ?? "section"
+            guard SectionLabelEditor.kinds.contains(kind) else { throw StudioError("Edit the section or the label.") }
+            let saved = store.showSetup.sectionsAndLabels
+            var editor = sectionLabelEditor
+            if editor?.slideID != id || editor?.kind != kind {
+                editor = kind == "section"
+                    ? SectionLabelEditor(slideID: id, kind: kind, name: item.section(of: slide)?.name ?? "", color: item.section(of: slide)?.color ?? "#22C55E")
+                    : SectionLabelEditor(slideID: id, kind: kind, name: item.ownLabel(of: slide) ?? "",
+                                         color: item.ownLabel(of: slide).flatMap { saved.label(named: $0)?.color } ?? "#64748B")
+            }
+            if let name = args["name"] as? String {
+                editor?.name = name
+                let match = kind == "section" ? saved.section(named: name)?.color : saved.label(named: name)?.color
+                if args["color"] == nil, let match { editor?.color = match }
+            }
+            if let color = args["color"] as? String {
+                guard color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil else { throw StudioError("Use a six-digit color such as #3B82F6.") }
+                editor?.color = color.uppercased()
+            }
+            sectionLabelEditor = editor
             return snapshot()
         }
         store.registerNativeTool(name: "set_audio_page", description: "Expand or collapse the routing grids in Settings › Audio: the main output's and the NDI and SDI sound's. Only the inputs given change.",

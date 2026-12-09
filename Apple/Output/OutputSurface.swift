@@ -290,8 +290,11 @@ enum LiveText {
         case .presentationNotes: return item?.notes ?? ""
         case .currentSlideElement: return current.map { named(in: $0.slide) } ?? ""
         case .nextSlideElement: return nextSlide().map(named(in:)) ?? ""
-        case .currentSlideLabel: return current?.slide.label ?? ""
-        case .nextSlideLabel: return nextSlide()?.label ?? ""
+        // A slide's own label, such as Instrumental, or nothing when its label only repeats its section.
+        case .currentSlideLabel: return current.map { cue in item.map { $0.ownLabel(of: cue.slide) ?? "" } ?? cue.slide.label } ?? ""
+        case .nextSlideLabel:
+            guard let next = nextSlide() else { return "" }
+            return session.service.items.first { $0.slides.contains { $0.id == next.id } }.map { $0.ownLabel(of: next) ?? "" } ?? next.label
         case .currentSection:
             guard let slide = current?.slide else { return "" }
             return position?.section?.name ?? item?.section(of: slide)?.name ?? slide.label

@@ -174,9 +174,17 @@ struct EditorInspector: View {
 
     private var slideProperties: some View {
         VStack(alignment: .leading, spacing: 12) {
-            EditorWritingField(name: "Slide name", value: slide.label) { text in
+            EditorWritingField(name: "Label", value: slide.label) { text in
                 run("edit_slide", ["slide_id": slide.id, "label": text])
             }.id(slide.id)
+            if let item = store.service.items.first(where: { $0.slides.contains { $0.id == slide.id } }) {
+                HStack(spacing: 12) {
+                    SlideSectionMenu(store: store, item: item, slide: slide, offersEdit: false, showsCurrent: true, run: run)
+                    SlideLabelMenu(store: store, item: item, slide: slide, offersEdit: false, showsCurrent: true, run: run)
+                    Spacer()
+                }
+                .font(.callout).menuStyle(.borderlessButton)
+            }
             HStack(spacing: 12) {
                 SlideMediaMenu(store: store, slide: slide, run: run)
                 PhotoImportButton(store: store, slideID: slide.id, usage: "media")

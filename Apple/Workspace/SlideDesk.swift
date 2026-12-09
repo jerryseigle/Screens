@@ -20,25 +20,36 @@ struct SlideDesk: View {
             let cues = CueHighlights(store: store, playback: playback)
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
+                    let entries = item.arrangedSlides
+                    let marks = SlideMarks(entries: entries, cues: cues, selectedSlideID: store.selectedSlide?.id)
                     itemHeading(item, tight: tight)
-                    gridHeading(item)
+                    if layout.showsArrangements { ArrangementBar(store: store, item: item, cues: cues, run: run) }
+                    gridHeading(item, entries: entries)
                     Group {
                         if item.slides.isEmpty {
                             DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
                                       action: "Add slide", tapped: { show(.addSlide(item)) })
                                 .deskMediaDrop(store: store, target: .append(item.id))
                         } else if useList {
-                            phoneCues(item, tall: phoneLayout && geo.size.height > 445, cues: cues)
+                            phoneCues(item, entries: entries, tall: phoneLayout && geo.size.height > 445, marks: marks)
                         } else {
                             ScrollView {
                                 let row = scale.row(at: layout.sliderPosition(in: scale))
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
                                           alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
-                                    ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, slide in
-                                        tile(item: item, slide: slide, index: index, cues: cues)
-                                            .padding(.horizontal, row.gutter / 2)
-                                            .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal,
-                                                           columns: row.columns, preview: dropPreview)
+                                    ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
+                                        reorderable(tile(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged)
+                                            .padding(.horizontal, row.gutter / 2),
+                                                    item: item, entry: entry, axis: .horizontal, columns: row.columns, arranged: entries.isArranged)
+                                    }
+                                    let leftOut = entries.filter(\.leftOut)
+                                    if !leftOut.isEmpty {
+                                        Section {
+                                            ForEach(leftOut) { entry in
+                                                tile(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true)
+                                                    .padding(.horizontal, row.gutter / 2)
+                                            }
+                                        } header: { leftOutHeader(item).padding(.horizontal, row.gutter / 2) }
                                     }
                                 }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
                                 dropLane(item).padding(.horizontal, margin + row.inset)
@@ -129,6 +140,15 @@ struct SlideDesk: View {
                 }
             }
             Spacer(minLength: 4)
+            Button { run("set_slide_view", ["arrangements": !layout.showsArrangements]) } label: {
+                Group {
+                    if tight { Image(systemName: "rectangle.split.3x1") }
+                    else { Label("Arrangements", systemImage: "rectangle.split.3x1") }
+                }.foregroundStyle(layout.showsArrangements ? Desk.accent : Desk.primary)
+            }
+            .buttonStyle(DeskControl(floating: true))
+            .accessibilityLabel("Arrangements").accessibilityAddTraits(layout.showsArrangements ? .isSelected : [])
+            .help(layout.showsArrangements ? "Hide the arrangement bar" : "Show the song's sections and arrangements above the slides")
             Button { TransitionEditTarget.presentation(item.id).open(in: store) } label: {
                 if tight { Image(systemName: "circle.lefthalf.filled") }
                 else { Label("Transition", systemImage: "circle.lefthalf.filled") }
@@ -145,12 +165,15 @@ struct SlideDesk: View {
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
     }
 
-    private func gridHeading(_ item: ServiceItem) -> some View {
+    private func gridHeading(_ item: ServiceItem, entries: [ArrangedSlide]) -> some View {
         HStack(spacing: 4) {
             Text("Slides").font(Desk.font(size: 12, weight: .semibold)).foregroundStyle(Desk.secondary)
-            Text("\(item.slides.count)").font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
+            Text("\(entries.filter { !$0.leftOut }.count)").font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
                 .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
                 .padding(.leading, 3)
+            if let arrangement = item.chosenArrangement, entries.isArranged {
+                Text("in \(arrangement.name)").font(Desk.font(size: 11)).foregroundStyle(Desk.quiet).lineLimit(1).padding(.leading, 3)
+            }
             Spacer()
             SlideTimingMenu(item: item, slide: store.selectedSlide, run: run, enterCustom: enterCustomTiming)
             Button { show(.addSlide(item)) } label: {
@@ -173,7 +196,7 @@ struct SlideDesk: View {
         }.padding(.horizontal, 16).frame(height: 34)
     }
 
-    private func phoneCues(_ item: ServiceItem, tall: Bool, cues: CueHighlights) -> some View {
+    private func phoneCues(_ item: ServiceItem, entries: [ArrangedSlide], tall: Bool, marks: SlideMarks) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if tall, let slide = store.selectedSlide {
@@ -187,76 +210,83 @@ struct SlideDesk: View {
                     .padding(.bottom, 8)
                     .accessibilityLabel("Selected slide, \(slide.text)")
                 }
-                ForEach(Array(item.slides.enumerated()), id: \.element.id) { index, slide in
-                    let selected = store.selectedSlide?.id == slide.id
-                    let cue = cues.marker(for: slide.id)
-                    Button { take(slide) } label: {
-                        HStack(spacing: 10) {
-                            Text(String(format: "%02d", index + 1))
-                                .font(Desk.font(size: 12, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(selected ? Desk.accent : Desk.quiet)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 7) {
-                                    if item.playsAsAnnouncement(slide) {
-                                        Image(systemName: "megaphone").foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
-                                    }
-                                    Text(slide.label).font(Desk.font(size: 10, weight: .semibold))
-                                        .foregroundStyle(selected ? Desk.accent : Desk.secondary)
-                                    if let cue {
-                                        DeskPill(text: cue.title, color: cue.color, filled: cue.live, label: Desk.label(on: .live))
-                                    }
-                                    SlideTimingLabel(slide: slide)
-                                }
-                                Text(slide.text.isEmpty ? (slide.hasAssignedMedia ? "Media cue" : slide.label) : slide.text.replacingOccurrences(of: "\n", with: " "))
-                                    .font(Desk.font(size: 14, weight: selected ? .semibold : .regular)).lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 1)
-                            if selected { Image(systemName: "checkmark").font(Desk.font(size: 10, weight: .bold)).foregroundStyle(Desk.accent) }
-                        }.padding(.horizontal, 10).padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                        .background {
-                            Desk.rounded(9).fill(selected ? Desk.selected : .white.opacity(0.045))
-                                .operatorFeedback(for: selected)
-                        }
-                        .overlay {
-                            Desk.rounded(9).strokeBorder(cue?.color.opacity(0.7) ?? (selected ? Desk.accent.opacity(0.5) : .clear), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .deskSlideDrag(slide.id)
-                    .padding(.bottom, 4)
-                    .deskSlideDrop(store: store, item: item, index: index, axis: .vertical, preview: dropPreview)
-                    .accessibilityLabel("Slide \(index + 1), \(slide.label)")
-                    .accessibilityValue(cue?.title ?? (selected ? "Selected" : ""))
-                    .accessibilityHint(slide.text)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .contextMenu {
-                        Button("Edit slide") { show(.editSlide(slide)) }
-                        ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
-                        announcementToggle(item: item, slide: slide)
-                        Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
-                        slideTimingMenu(slide)
-                        Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
-                            .disabled(index == 0)
-                        Button("Move later") { run("move_slide", ["slide_id": slide.id, "to_index": index + 1]) }
-                            .disabled(index + 1 == item.slides.count)
-                    }
+                ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
+                    reorderable(listRow(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged),
+                                item: item, entry: entry, axis: .vertical, columns: nil, arranged: entries.isArranged)
+                }
+                let leftOut = entries.filter(\.leftOut)
+                if !leftOut.isEmpty {
+                    leftOutHeader(item)
+                    ForEach(leftOut) { entry in listRow(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true) }
                 }
                 dropLane(item)
             }.padding(.horizontal, 14).padding(.bottom, 6)
         }
     }
 
-    private func tile(item: ServiceItem, slide: StudioSlide, index: Int, cues: CueHighlights) -> some View {
-        let selected = store.selectedSlide?.id == slide.id
-        let cue = cues.marker(for: slide.id)
+    private func listRow(item: ServiceItem, entry: ArrangedSlide, number: Int, marks: SlideMarks, arranged: Bool) -> some View {
+        let slide = item.slides[entry.slideIndex]
+        let selected = marks.selected == entry.id
+        let cue = marks.marker(for: entry)
+        return Button { take(slide, entry: entry, arranged: arranged) } label: {
+            HStack(spacing: 10) {
+                Text(String(format: "%02d", number))
+                    .font(Desk.font(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(selected ? Desk.accent : Desk.quiet)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        if item.playsAsAnnouncement(slide) {
+                            Image(systemName: "megaphone").foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
+                        }
+                        if let section = item.section(of: slide) {
+                            Circle().fill(Color(slideHex: section.color)).frame(width: 6, height: 6).accessibilityHidden(true)
+                        }
+                        SlideCaption(item: item, slide: slide, labels: store.showSetup.sectionsAndLabels, size: 10, weight: .semibold,
+                                     color: selected ? Desk.accent : Desk.secondary)
+                        if let cue {
+                            DeskPill(text: cue.title, color: cue.color, filled: cue.live, label: Desk.label(on: .live))
+                        }
+                        SlideTimingLabel(slide: slide)
+                    }
+                    Text(slide.text.isEmpty ? (slide.hasAssignedMedia ? "Media cue" : slide.label) : slide.text.replacingOccurrences(of: "\n", with: " "))
+                        .font(Desk.font(size: 14, weight: selected ? .semibold : .regular)).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 1)
+                if selected { Image(systemName: "checkmark").font(Desk.font(size: 10, weight: .bold)).foregroundStyle(Desk.accent) }
+            }.padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
+            .background {
+                Desk.rounded(9).fill(selected ? Desk.selected : .white.opacity(0.045))
+                    .operatorFeedback(for: selected)
+            }
+            .overlay {
+                Desk.rounded(9).strokeBorder(cue?.color.opacity(0.7) ?? (selected ? Desk.accent.opacity(0.5) : .clear), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(entry.leftOut ? 0.6 : 1)
+        .deskSlideDrag(slide.id)
+        .padding(.bottom, 4)
+        .accessibilityLabel("Slide \(number), \(item.caption(of: slide))")
+        .accessibilityValue(cue?.title ?? (selected ? "Selected" : entry.leftOut ? "Not in this arrangement" : ""))
+        .accessibilityHint(slide.text)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu { slideMenu(item: item, slide: slide, arranged: arranged) }
+        .modifier(SectionLabelEditorAnchor(store: store, item: item, slideID: slide.id, first: entry.occurrence == 1, run: run))
+    }
+
+    private func tile(item: ServiceItem, entry: ArrangedSlide, number: Int, marks: SlideMarks, arranged: Bool) -> some View {
+        let slide = item.slides[entry.slideIndex]
+        let selected = marks.selected == entry.id
+        let cue = marks.marker(for: entry)
         let outline = cue?.color ?? (selected ? Desk.accent : nil)
+        let section = item.section(of: slide)
         return Button {
-            take(slide)
+            take(slide, entry: entry, arranged: arranged)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .topLeading) {
@@ -271,37 +301,70 @@ struct SlideDesk: View {
                     else if selected { badge("Selected", color: Desk.accent) }
                 }
                 HStack(spacing: 6) {
-                    Text(String(format: "%02d", index + 1))
+                    Text(String(format: "%02d", number))
                         .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(cue?.color ?? (selected ? Desk.accent : Desk.quiet))
-                    Circle().fill(itemTint(item.kind).opacity(0.85)).frame(width: 4, height: 4)
+                    Circle().fill(section.map { Color(slideHex: $0.color) } ?? itemTint(item.kind).opacity(0.85))
+                        .frame(width: section == nil ? 4 : 6, height: section == nil ? 4 : 6)
+                        .accessibilityHidden(true)
                     if item.playsAsAnnouncement(slide) {
                         Image(systemName: "megaphone").font(Desk.font(size: 10))
                             .foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
                     }
-                    Text(slide.label).font(Desk.font(size: 11, weight: .medium))
-                        .foregroundStyle(selected || cue != nil ? Desk.primary : Desk.secondary).lineLimit(1)
+                    SlideCaption(item: item, slide: slide, labels: store.showSetup.sectionsAndLabels, size: 11, weight: .medium,
+                                 color: selected || cue != nil ? Desk.primary : Desk.secondary)
                     Spacer(minLength: 0)
                     SlideTimingLabel(slide: slide)
                 }.padding(.horizontal, 3)
             }.contentShape(Rectangle())
         }
         .buttonStyle(DeskTileButton())
-        .accessibilityLabel("Slide \(index + 1), \(slide.label)")
-        .accessibilityValue(cue?.title ?? (selected ? "Selected" : ""))
+        .opacity(entry.leftOut ? 0.6 : 1)
+        .accessibilityLabel("Slide \(number), \(item.caption(of: slide))")
+        .accessibilityValue(cue?.title ?? (selected ? "Selected" : entry.leftOut ? "Not in this arrangement" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .deskSlideDrag(slide.id)
-        .contextMenu {
-            Button("Edit slide") { show(.editSlide(slide)) }
-            ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
-            announcementToggle(item: item, slide: slide)
-            Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
-            slideTimingMenu(slide)
+        .contextMenu { slideMenu(item: item, slide: slide, arranged: arranged) }
+        .modifier(SectionLabelEditorAnchor(store: store, item: item, slideID: slide.id, first: entry.occurrence == 1, run: run))
+    }
+
+    @ViewBuilder
+    private func slideMenu(item: ServiceItem, slide: StudioSlide, arranged: Bool) -> some View {
+        Button("Edit slide") { show(.editSlide(slide)) }
+        SlideSectionMenu(store: store, item: item, slide: slide, run: run)
+        SlideLabelMenu(store: store, item: item, slide: slide, run: run)
+        ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
+        announcementToggle(item: item, slide: slide)
+        Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
+        slideTimingMenu(slide)
+        // In an arrangement the grid shows the play order, so slides move in the arrangement bar instead.
+        if !arranged, let index = item.slides.firstIndex(where: { $0.id == slide.id }) {
             Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
                 .disabled(index == 0)
             Button("Move later") { run("move_slide", ["slide_id": slide.id, "to_index": index + 1]) }
                 .disabled(index + 1 == item.slides.count)
         }
+    }
+
+    /// Slides can be dragged to a new place only in the master; in an arrangement the bar sets the order.
+    @ViewBuilder
+    private func reorderable<Content: View>(_ content: Content, item: ServiceItem, entry: ArrangedSlide, axis: Axis, columns: Int?,
+                                            arranged: Bool) -> some View {
+        if arranged {
+            content
+        } else {
+            content.deskSlideDrop(store: store, item: item, index: entry.slideIndex, axis: axis, columns: columns, preview: dropPreview)
+        }
+    }
+
+    private func leftOutHeader(_ item: ServiceItem) -> some View {
+        HStack(spacing: 8) {
+            SectionCaption(label: "Not in \(item.chosenArrangement?.name ?? "this arrangement")")
+            Text("Click one to call it anyway; Next carries on from there.").font(Desk.font(size: 11)).foregroundStyle(Desk.quiet)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14).padding(.bottom, 6)
     }
 
     private func slideTimingMenu(_ slide: StudioSlide) -> some View {
@@ -318,9 +381,12 @@ struct SlideDesk: View {
         }))
     }
 
-    private func take(_ slide: StudioSlide) {
+    private func take(_ slide: StudioSlide, entry: ArrangedSlide, arranged: Bool) {
         if playback.scope == .service {
-            run("take_service_slide", ["slide_id": slide.id])
+            var args: JSONRecord = ["slide_id": slide.id]
+            // A repeated chorus says which time it is, so Next carries on from that place in the arrangement.
+            if arranged, !entry.leftOut { args["occurrence"] = entry.occurrence }
+            run("take_service_slide", args)
         } else if let output = store.selectedOutput {
             run("show_slide", ["output_id": output.id, "slide_id": slide.id])
         }
@@ -378,10 +444,30 @@ struct SlideDesk: View {
 
 }
 
-private extension CueHighlights {
-    func marker(for id: String) -> (title: String, color: Color, live: Bool)? {
-        if id == current { return ("Live", Desk.live, true) }
-        if id == next { return ("Next", Desk.next, false) }
+/// Which entry in the grid's order carries Live, Next and Selected, so only one copy of a repeated chorus is marked.
+private struct SlideMarks {
+    let live: String?
+    let next: String?
+    let selected: String?
+
+    init(entries: [ArrangedSlide], cues: CueHighlights, selectedSlideID: String?) {
+        func find(_ slideID: String?, _ occurrence: Int) -> String? {
+            guard let slideID else { return nil }
+            return (entries.first { $0.slideID == slideID && $0.occurrence == occurrence } ?? entries.first { $0.slideID == slideID })?.id
+        }
+        live = find(cues.current, cues.currentOccurrence)
+        next = find(cues.next, cues.nextOccurrence)
+        selected = selectedSlideID != nil && selectedSlideID == cues.current ? live : find(selectedSlideID, 1)
+    }
+
+    func marker(for entry: ArrangedSlide) -> (title: String, color: Color, live: Bool)? {
+        if entry.id == live { return ("Live", Desk.live, true) }
+        if entry.id == next { return ("Next", Desk.next, false) }
         return nil
     }
+}
+
+private extension Array where Element == ArrangedSlide {
+    /// True when an arrangement sets the order, rather than the master.
+    var isArranged: Bool { contains { $0.passIndex != nil } }
 }

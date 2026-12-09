@@ -31,7 +31,7 @@ struct SongDesk: View {
 
     private func sections(_ item: ServiceItem) -> some View {
         let list = item.sections ?? []
-        return DeskSection(title: "Sections", detail: "Verse, Chorus, Bridge: name the parts of the song so it can jump to them and play them in any order") {
+        return DeskSection(title: "Sections", detail: "Verse 1, Chorus or Point 1: name the parts of a presentation so it can jump to them and play them in any order") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(list) { section in
                     HStack {
@@ -77,53 +77,19 @@ struct SongDesk: View {
 
     // MARK: Arrangements
 
+    /// Arrangements are made in the arrangement bar above the slides; this page says which one plays and opens it.
     private func arrangements(_ item: ServiceItem) -> some View {
-        let sections = item.sections ?? []
-        return DeskSection(title: "Arrangements", detail: "Running orders built from the sections; sections can repeat") {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingRow(title: "Plays") {
-                    Picker("", selection: Binding(get: { item.arrangementID ?? "" }, set: { run("choose_arrangement", ["item_id": item.id, "arrangement_id": $0]) })) {
-                        Text("Slides as written").tag("")
-                        ForEach(item.arrangements ?? []) { Text($0.name).tag($0.id) }
-                    }.frame(width: 200)
-                }
-                ForEach(item.arrangements ?? []) { arrangement in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            CommitField(prompt: "Name", value: arrangement.name, width: 160) { saveArrangement(item, arrangement, name: $0, order: arrangement.sectionIDs) }
-                            Spacer()
-                            Button { run("delete_arrangement", ["item_id": item.id, "arrangement_id": arrangement.id]) } label: { Image(systemName: "trash") }.buttonStyle(DeskIconButton(tint: Desk.live)).deskIcon("Delete arrangement")
-                        }
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 4) {
-                                ForEach(Array(arrangement.sectionIDs.enumerated()), id: \.offset) { index, id in
-                                    let section = sections.first { $0.id == id }
-                                    Button { saveArrangement(item, arrangement, name: arrangement.name, order: arrangement.sectionIDs.enumerated().filter { $0.offset != index }.map(\.element)) } label: {
-                                        Text(section?.name ?? "?").font(Desk.font(size: 11, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 4)
-                                            .background(Color(slideHex: section?.color ?? "#555555").opacity(0.75), in: Capsule()).foregroundStyle(.white)
-                                    }.buttonStyle(.plain).help("Remove from the arrangement")
-                                }
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            Text("Add").font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
-                            ForEach(sections) { section in
-                                Button(section.name) { saveArrangement(item, arrangement, name: arrangement.name, order: arrangement.sectionIDs + [section.id]) }.buttonStyle(DeskControl())
-                            }
-                        }
-                    }.padding(10).background(.white.opacity(0.04), in: Desk.rounded(10))
-                }
-                HStack {
-                    CommitField(prompt: "Arrangement name", value: tools.arrangementName, width: 160) { run("set_song_tools", ["arrangement_name": $0]) }
-                    Button { run("save_arrangement", ["item_id": item.id, "name": tools.arrangementName, "sections": sections.map(\.id), "choose": true]) } label: { Label("New arrangement", systemImage: "plus") }
-                        .buttonStyle(DeskControl()).disabled(sections.isEmpty)
-                }
+        let names = (item.chosenArrangement?.sectionIDs ?? []).compactMap { id in item.sections?.first { $0.id == id }?.name }
+        let count = item.arrangements?.count ?? 0
+        return DeskSection(title: "Arrangements", detail: "Running orders built from the sections, made in the arrangement bar above the slides") {
+            SettingRow(title: item.chosenArrangement.map { "Plays \($0.name)" } ?? "Plays the master",
+                       detail: names.isEmpty ? "\(count == 0 ? "No" : "\(count)") arrangement\(count == 1 ? "" : "s") yet." : names.joined(separator: ", ")) {
+                Button("Show arrangement bar") {
+                    run("set_slide_view", ["arrangements": true])
+                    done()
+                }.buttonStyle(DeskControl())
             }.deskCard()
         }
-    }
-
-    private func saveArrangement(_ item: ServiceItem, _ arrangement: SongArrangement, name: String, order: [String]) {
-        run("save_arrangement", ["item_id": item.id, "arrangement_id": arrangement.id, "name": name, "sections": order])
     }
 
     // MARK: Key and chords

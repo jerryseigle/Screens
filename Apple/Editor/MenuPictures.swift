@@ -54,6 +54,13 @@ enum MenuPicture {
         }
     }
 
+    /// A dot of a section's or label's color.
+    static func swatch(_ hex: String) -> Image {
+        cached("swatch-\(hex)", template: false) {
+            Circle().fill(Color(slideHex: hex)).frame(width: 11, height: 11).frame(width: 16, height: 16)
+        }
+    }
+
     private static func thumbnailFrame(@ViewBuilder _ content: () -> some View) -> some View {
         content()
             .frame(width: 28, height: 16)

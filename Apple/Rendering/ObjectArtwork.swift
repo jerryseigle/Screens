@@ -260,7 +260,7 @@ enum ObjectFill {
         let first = Color(slideHex: style.text("fill_color") ?? fallback ?? "#000000")
         let opacity = style.number("fill_opacity") ?? 1
         switch kind {
-        case .none, .media, .videoInput, .web, .currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus: return nil
+        case .none, .media, .videoInput, .web, .currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor: return nil
         case .solid: return AnyShapeStyle(first.opacity(opacity))
         case .linear, .radial:
             let colors = [first, Color(slideHex: style.text("fill_color_2") ?? "#000000")].map { $0.opacity(opacity) }

@@ -61,6 +61,8 @@ enum ObjectFillKind: String, CaseIterable {
     /// and Capture Status Color fills. Displays fill them in; the editor shows what they will be.
     case currentSlide = "current_slide", nextSlide = "next_slide", screenPreview = "screen_preview"
     case chordChart = "chord_chart", broadcastStatus = "broadcast_status"
+    /// The color of the live slide's section or label, so a stage screen can color a bar by Chorus or Instrumental.
+    case sectionColor = "section_color", labelColor = "label_color"
     var showsSource: Bool { ![.none, .solid, .linear, .radial].contains(self) }
     /// The name on screen, in the fill menu and the stage designer's Stage menu.
     var title: String {
@@ -72,10 +74,12 @@ enum ObjectFillKind: String, CaseIterable {
         case .screenPreview: "Display preview"
         case .chordChart: "Chord chart"
         case .broadcastStatus: "Live status color"
+        case .sectionColor: "Section color"
+        case .labelColor: "Label color"
         default: rawValue.capitalized
         }
     }
-    var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus].contains(self) }
+    var isLiveInformation: Bool { [.currentSlide, .nextSlide, .screenPreview, .chordChart, .broadcastStatus, .sectionColor, .labelColor].contains(self) }
 }
 enum OutlineStyle: String, CaseIterable { case solid, dashed, dotted }
 enum TextCapitalization: String, CaseIterable { case none, allCaps = "all_caps", titleCase = "title_case", startCase = "start_case", lowercase }
@@ -135,8 +139,8 @@ enum LinkedText: String, CaseIterable {
         case .nextText: "Next slide words"
         case .stageNotes: "Stage notes"
         case .nextStageNotes: "Next slide's stage notes"
-        case .currentSection: "Current song section"
-        case .nextSection: "Next song section"
+        case .currentSection: "Current section"
+        case .nextSection: "Next section"
         case .sectionProgress: "Section in arrangement"
         case .arrangementName: "Arrangement"
         case .currentItem: "Current presentation"

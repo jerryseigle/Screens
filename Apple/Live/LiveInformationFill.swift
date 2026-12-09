@@ -18,7 +18,7 @@ extension BroadcastCoordinator {
 
 /// The same resolved source is drawn on the display and described to automation.
 private enum LiveFillSource {
-    case current(LiveCue?), next(StudioSlide?), preview(StudioOutput?), chords(String), broadcast(Bool)
+    case current(LiveCue?), next(StudioSlide?), preview(StudioOutput?), chords(String), broadcast(Bool), color(String?)
 
     @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore, nashville: Bool = false) {
         let current = output?.visibleForeground ?? output?.live
@@ -37,6 +37,16 @@ private enum LiveFillSource {
             let chords = current?.slide.chords ?? ""
             self = .chords(chords.isEmpty ? "" : Chords.chart(chords, semitones: shift, key: target, nashvilleKey: nashville ? (target ?? "C") : nil))
         case .broadcastStatus: self = .broadcast(BroadcastCoordinator.shared.activeForObjectFills)
+        case .sectionColor, .labelColor:
+            // The live slide's section or saved label, as its tile shows it; no color when it has none.
+            let item = current.flatMap { cue in store.service.items.first { $0.id == cue.itemID } }
+            let slide = current.map { cue in item?.slides.first { $0.id == cue.slide.id } ?? cue.slide }
+            if kind == .sectionColor {
+                self = .color(slide.flatMap { slide in item?.section(of: slide)?.color })
+            } else {
+                let label = slide.flatMap { slide in item.map { $0.ownLabel(of: slide) } ?? slide.label }
+                self = .color(label.flatMap { store.showSetup.sectionsAndLabels.label(named: $0)?.color })
+            }
         default: return nil
         }
     }
@@ -49,6 +59,7 @@ private enum LiveFillSource {
         case .preview(let output): record["output_id"] = output?.id
         case .chords(let chords): record["text"] = chords
         case .broadcast(let active): record["active"] = active
+        case .color(let hex): record["color"] = hex
         }
         return record
     }
@@ -63,7 +74,7 @@ extension EnvironmentValues {
 }
 
 /// A shape filled with live information: the slide a display is showing, the next slide, another display,
-/// the current slide's chords, or a color that turns red while the broadcast runs. The editor shows a labeled placeholder.
+/// the current slide's chords, the color of its section or label, or a color that turns red while the broadcast runs. The editor shows a labeled placeholder.
 struct LiveInformationFill: View {
     let kind: ObjectFillKind
     let outputID: String?
@@ -101,6 +112,8 @@ struct LiveInformationFill: View {
             if let other = target {
                 OutputSurface(output: other, animate: false)
             } else { ObjectPlaceholder(symbol: symbol, title: "Choose another display") }
+        case .color(let hex):
+            if let hex { Color(slideHex: hex) } else { Color.clear }
         case .chords(let chords):
             Text(chords.isEmpty ? " " : chords)
                 .font(.system(size: 200, weight: .semibold, design: .monospaced)).minimumScaleFactor(0.05)
@@ -117,6 +130,8 @@ struct LiveInformationFill: View {
         case .nextSlide: "forward.frame"
         case .screenPreview: "display"
         case .chordChart: "music.note.list"
+        case .sectionColor: "rectangle.3.group"
+        case .labelColor: "tag"
         default: "dot.radiowaves.left.and.right"
         }
     }
@@ -127,6 +142,8 @@ struct LiveInformationFill: View {
         case .nextSlide: "Next slide"
         case .screenPreview: "Screen preview: " + (store.outputs.first { $0.id == outputID }?.name ?? "choose a display")
         case .chordChart: "Chord chart"
+        case .sectionColor: "Section color"
+        case .labelColor: "Label color"
         default: "Broadcast status"
         }
     }
@@ -150,7 +167,8 @@ extension LiveInformation {
             CommandField("slide_id", "string", "Current or next source slide, if available.", required: false),
             CommandField("output_id", "string", "Resolved display for a screen preview, if available.", required: false),
             CommandField("text", "string", "Current chord chart.", required: false),
-            CommandField("active", "boolean", "Whether a recording or stream is active.", required: false)
+            CommandField("active", "boolean", "Whether a recording or stream is active.", required: false),
+            CommandField("color", "string", "The live slide's section or label color, if it has one.", required: false)
         ])
         let object = CommandField.structure([
             PresentationCommands.objectID, PresentationCommands.slideID,

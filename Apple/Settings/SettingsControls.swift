@@ -98,3 +98,46 @@ struct SettingsLinkRow: View {
         .accessibilityHint("Opens its page")
     }
 }
+
+/// A list in a well, with Add and Remove under it as in a System Settings list, such as the inputs in Settings › Inputs
+/// and the saved sections in Settings › Sections & Labels.
+struct SettingsListBox<Rows: View, Add: View>: View {
+    let empty: String
+    let removeTitle: String
+    let canRemove: Bool
+    let remove: () -> Void
+    @ViewBuilder let rows: Rows
+    @ViewBuilder let add: Add
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 2) {
+                    rows
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 104, maxHeight: 168)
+            .overlay {
+                if !canRemove {
+                    Text(empty).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                }
+            }
+            .background(Color.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            HStack(spacing: 14) {
+                add
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.visible)
+                    .fixedSize()
+                Button(action: remove) { Label(removeTitle, systemImage: "minus") }
+                    .buttonStyle(.borderless)
+                    .disabled(!canRemove)
+                Spacer()
+            }
+            .labelStyle(.titleAndIcon)
+            .font(.callout)
+            .padding(.top, 8)
+        }
+    }
+}

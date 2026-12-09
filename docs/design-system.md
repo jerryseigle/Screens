@@ -41,7 +41,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools as two buttons: Live (streaming and recording), Ask AI, which is the first to go into the overflow menu. The clock. Operators can rearrange, remove and restore these with Customize Toolbar. | Setup, settings, rarely used actions. There is no More button on Mac. |
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
-| **Slide workspace** (center) | Slides of the selected presentation, the slide-size slider, transitions for the selection. | Panels of settings. |
+| **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the slide-size slider, transitions for the selection. | Panels of settings. |
 | **Display panel** (right) | One preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
@@ -54,7 +54,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 | Group | Pages |
 |---|---|
 | (top) | The Screens row, which opens About |
-| 1 | General, Appearance |
+| 1 | General, Appearance, Sections & Labels |
 | 2 | Displays, Inputs, Audio, Network, Devices |
 | 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
 | 4 | AI, Show Mode, Library & Backups |
@@ -166,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `gearshape` settings, `sparkles` AI.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `gearshape` settings, `sparkles` AI.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion

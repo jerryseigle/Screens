@@ -79,10 +79,11 @@ struct ScreensApp: App {
                 Button("Previous Item") { execute("step_workspace_playback", ["action": "previous_item"]) }
                     .keyboardShortcut(.upArrow, modifiers: .command)
                 Divider()
+                // Saved sections with a shortcut, set in Settings › Sections & Labels, such as Control-C for Chorus.
                 Menu("Go to Section") {
-                    ForEach(Self.sectionKeys, id: \.name) { section in
+                    ForEach(store.showSetup.sectionsAndLabels.sections.filter { $0.hotKey?.count == 1 }) { section in
                         Button(section.name) { execute("go_to_section", ["section": section.name]) }
-                            .keyboardShortcut(section.key, modifiers: .control)
+                            .keyboardShortcut(KeyEquivalent(section.hotKey?.first ?? " "), modifiers: .control)
                     }
                 }
                 Divider()
@@ -136,10 +137,6 @@ struct ScreensApp: App {
     private func openView(_ name: String) { execute("open_workspace_view", ["view":name]) }
 
     /// Song sections an operator calls from the keyboard: Control and the section's first letter.
-    private static let sectionKeys: [(name: String, key: KeyEquivalent)] = [
-        ("Chorus", "c"), ("Verse", "v"), ("Bridge", "b"), ("Pre-Chorus", "p"), ("Tag", "t"), ("Ending", "e"), ("Intro", "i")
-    ]
-
     /// F1, F2 and so on, which an operator can press from anywhere.
     private static func functionKey(_ number: Int) -> KeyEquivalent {
         KeyEquivalent(Character(UnicodeScalar(0xF703 + number)!))

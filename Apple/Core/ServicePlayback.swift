@@ -62,8 +62,7 @@ extension StudioSession {
         let occurrence = servicePlayback?.occurrence ?? 1
         guard let position, let i = order.firstIndex(where: { $0.slideID == position && $0.occurrence == occurrence })
                 ?? order.firstIndex(where: { $0.slideID == position }) else {
-            // A live slide outside the chosen arrangement (a section called on purpose) steps through the slides
-            // as written.
+            // A live slide outside the chosen arrangement (a section called on purpose) steps through the master.
             let written = service.items.flatMap { $0.slides.map(\.id) }
             if let position, let w = written.firstIndex(of: position) {
                 let target = w + (action == "next_slide" ? 1 : -1)
@@ -93,9 +92,19 @@ extension PresentationCommands {
     private static let followerIDs = CommandField("output_ids", "array", "IDs of the configured displays following service playback.", items: ["type": "string"])
     private static let serviceTakeResult = CommandField.structure([slideID, followerIDs])
     static let servicePlaybackCommands: [CommandDefinition] = [
-        CommandDefinition("take_service_slide", "Take a service slide together on every following display. Each display uses its own Look. Preserves independent displays and the operator’s selected display.",
-                          [slideID], result: serviceTakeResult) { state, args in
-            try state.session.takeServiceSlide(args.string("slide_id"))
+        CommandDefinition("take_service_slide", "Take a service slide together on every following display. Each display uses its own Look. Preserves independent displays and the operator’s selected display. When the song's arrangement repeats a section, occurrence says which time, as clicking that copy in the slide grid does, so Next carries on from there.",
+                          [slideID, CommandField("occurrence", "integer", "Which time the slide comes in its song's arrangement, such as 2 for the second chorus. Defaults to the first.", required: false, min: 1)],
+                          result: serviceTakeResult) { state, args in
+            let slideID = args.string("slide_id")
+            let occurrence = args.integer("occurrence", default: 1)
+            if occurrence > 1 {
+                let location = try state.session.slideLocation(slideID)
+                let times = state.session.service.items[location.item].playOrder.filter { $0.slideIndex == location.slide }.count
+                guard occurrence <= times else { throw StudioError("That slide comes \(times == 1 ? "once" : "\(times) times") in this arrangement.") }
+            }
+            let result = try state.session.takeServiceSlide(slideID)
+            state.session.servicePlayback?.occurrence = occurrence
+            return result
         },
         CommandDefinition("step_service_playback", "Navigate from the shared live service cue, even if the selected display has received a direct send. Move all following displays in a single action.",
                           [CommandField("action", "string", "Service transport action.", choices: ["next_slide", "previous_slide", "next_item", "previous_item", "restart_item"])],

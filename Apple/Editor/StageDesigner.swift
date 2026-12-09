@@ -78,11 +78,13 @@ enum StageDesigner {
         var fields: JSONRecord = ["kind": SlideElementKind.rectangle.rawValue, "fill_style": fill.rawValue, "corner_radius": 10,
                                   "x": 0.5, "y": 0.45, "width": 0.4, "height": 0.4]
         if fill == .chordChart { fields["width"] = 0.9; fields["height"] = 0.3 }
+        // A section or label color reads best as a bar across the top of the screen.
+        if fill == .sectionColor || fill == .labelColor { fields.merge(["y": 0.03, "width": 1, "height": 0.06, "corner_radius": 0]) { _, new in new } }
         fields["fill_output_id"] = outputID
         return fields
     }
 
-    static let pictureFills: [ObjectFillKind] = [.currentSlide, .nextSlide, .chordChart, .broadcastStatus]
+    static let pictureFills: [ObjectFillKind] = [.currentSlide, .nextSlide, .chordChart, .broadcastStatus, .sectionColor, .labelColor]
 }
 
 /// The editor bar's Stage menu: live information by group, the stage message, and live pictures.

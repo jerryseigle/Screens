@@ -73,6 +73,11 @@
 			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
 		</dict>
 		<dict>
+			<key>UTTypeIdentifier</key><string>com.churchsimply.screens.section-reference</string>
+			<key>UTTypeDescription</key><string>Screens song section reference</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+		</dict>
+		<dict>
 			<key>UTTypeIdentifier</key><string>com.churchsimply.screens.slide-object</string>
 			<key>UTTypeDescription</key><string>Screens slide object reference</string>
 			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
