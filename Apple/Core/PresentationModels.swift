@@ -67,7 +67,7 @@ enum SlideFontWeight: String, Codable, CaseIterable {
     case regular, medium, semibold, bold, heavy
 }
 
-/// Positions are fractions of a 1920 × 1080 canvas, measured from its upper-left corner.
+/// Positions are fractions of the canvas (1920 × 1080, or a stage layout's own size), measured from its upper-left corner.
 /// The position marks the object center. Higher z values draw above lower values.
 struct SlideObject: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
@@ -98,6 +98,9 @@ struct SlideObject: Identifiable, Codable, Equatable {
     var pathPoints: [PathPoint]?
     /// Show the object only when these conditions are met.
     var visibility: ObjectVisibility?
+    /// A name the operator gives the object, such as Translation. A stage layout box can show the words of the live
+    /// slide's object with this name.
+    var name: String?
     /// Formatting on parts of the words: bold, italic, colors, sizes and fonts.
     var spans: [TextSpan]?
 
@@ -118,6 +121,7 @@ struct SlideObject: Identifiable, Codable, Equatable {
         case fontSize = "font_size"
         case pathPoints = "path_points"
         case visibility, spans
+        case name = "object_name"
     }
 }
 
@@ -174,6 +178,8 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     var timing: SongTiming?
     /// A place kept in the service order for something to fill later.
     var placeholder: Bool?
+    /// Notes for the whole presentation, such as "Pastor prays after the last chorus". Stage layouts can show them.
+    var notes: String?
 
     var playsAsAnnouncement: Bool { announcementMode == .include }
 
@@ -209,6 +215,7 @@ extension ServiceItem {
         playingKey = try? fields.decodeIfPresent(String.self, forKey: .playingKey)
         timing = try? fields.decodeIfPresent(SongTiming.self, forKey: .timing)
         placeholder = try? fields.decodeIfPresent(Bool.self, forKey: .placeholder)
+        notes = try? fields.decodeIfPresent(String.self, forKey: .notes)
         var previousTheme: SlideTheme?
         for index in slides.indices {
             let theme = slides[index].theme

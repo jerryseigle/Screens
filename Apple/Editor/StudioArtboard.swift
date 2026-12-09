@@ -47,7 +47,8 @@ struct StudioArtboard: View {
             let ruler: CGFloat = canvas.showsRulers ? 18 : 0
             let area = CGSize(width: max(1, viewport.size.width - ruler), height: max(1, viewport.size.height - ruler))
             let margin: CGFloat = area.width > 520 ? 32 : 16
-            let fitted = max(1, min(area.width - margin * 2, (area.height - 36) * 16 / 9))
+            // A stage layout can be another shape than 16:9, so the artboard fits the drawing's own size.
+            let fitted = max(1, min(area.width - margin * 2, (area.height - 36) * CanvasAlignment.canvas.aspect))
             // Points per canvas pixel. A pinch in progress scales whatever zoom is set.
             let baseScale = canvas.zoom.map { $0 / 100 } ?? (fitted / CanvasAlignment.width)
             let scale = baseScale * pinch
@@ -102,7 +103,7 @@ struct StudioArtboard: View {
 
     private func stageView(_ stage: CGSize) -> some View {
         ZStack {
-            SlideCanvas(slide: slide, media: media, backgroundOnly: true, showTransparency: !slide.hasAssignedMedia)
+            SlideCanvas(slide: slide, canvas: CanvasAlignment.canvas, media: media, backgroundOnly: true, showTransparency: !slide.hasAssignedMedia)
                 .onTapGesture { selection = nil; multiSelection?.wrappedValue = [] }
                 .gesture(marqueeGesture(stage), including: multiSelection == nil ? .subviews : .all)
             if let color = slide.backgroundColor {
@@ -110,7 +111,7 @@ struct StudioArtboard: View {
             }
             if canvas.showsGrid { EditorCanvasGrid(stage: stage, gridSize: canvas.gridSize) }
             if animationPreview != nil {
-                SlideCanvas(slide: slide, media: media, animate: true, hideBackdrop: true)
+                SlideCanvas(slide: slide, canvas: CanvasAlignment.canvas, media: media, animate: true, hideBackdrop: true)
                     .id(animationPreview).allowsHitTesting(false)
             } else {
                 ForEach(slide.objects.filter { $0.hidden != true }.sorted { $0.z < $1.z }) { object in
@@ -129,6 +130,7 @@ struct StudioArtboard: View {
             if pen.active { PenCanvasLayer(stage: stage) }
         }
         .frame(width: stage.width, height: stage.height)
+        .environment(\.canvasDesignSize, CanvasAlignment.canvas)
         .coordinateSpace(name: "editable-slide")
         .clipped()
         .overlay { Rectangle().strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }

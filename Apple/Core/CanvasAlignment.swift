@@ -1,11 +1,57 @@
 import Foundation
 
+/// The size in pixels a drawing is laid out at. Slides, themes and overlays use the standard 1920 × 1080. A stage layout
+/// can take the shape of its stage screen, such as 16:10 or portrait. Positions stay fractions of the size, and font
+/// sizes, outlines and corners are pixels at this size.
+struct CanvasSize: Codable, Equatable, Hashable {
+    var width: Double
+    var height: Double
+
+    static let standard = CanvasSize(width: 1920, height: 1080)
+    static let range = 320.0...7680.0
+
+    /// The usual shapes of a screen, offered by the stage designer's Layout size menu.
+    static let presets: [CanvasSize] = [
+        CanvasSize(width: 1920, height: 1080), CanvasSize(width: 3840, height: 2160), CanvasSize(width: 1920, height: 1200),
+        CanvasSize(width: 1440, height: 1080), CanvasSize(width: 2560, height: 1080), CanvasSize(width: 3840, height: 1080),
+        CanvasSize(width: 1080, height: 1080), CanvasSize(width: 1080, height: 1920)
+    ]
+
+    var aspect: Double { width / max(1, height) }
+    var isStandard: Bool { self == .standard }
+
+    /// The common name of the shape, such as 16:9, when it has one.
+    var ratioName: String? {
+        let names: [(Double, String)] = [(16.0 / 9, "16:9"), (16.0 / 10, "16:10"), (4.0 / 3, "4:3"), (64.0 / 27, "21:9"),
+                                         (32.0 / 9, "32:9"), (1, "Square"), (9.0 / 16, "Portrait 9:16"), (5.0 / 4, "5:4")]
+        return names.first { abs($0.0 - aspect) < 0.01 }?.1
+    }
+
+    /// "1920 × 1200 (16:10)"
+    var title: String { "\(Int(width)) × \(Int(height))" + (ratioName.map { " (\($0))" } ?? "") }
+
+    var record: JSONRecord { ["width": width, "height": height, "ratio": ratioName ?? "custom", "title": title] }
+
+    /// Whole pixels within the range a screen can have.
+    func clamped() -> CanvasSize {
+        CanvasSize(width: min(Self.range.upperBound, max(Self.range.lowerBound, width.rounded())),
+                   height: min(Self.range.upperBound, max(Self.range.lowerBound, height.rounded())))
+    }
+}
+
 /// Geometry for moving and resizing objects on the slide and theme canvases.
-/// Distances are canvas pixels on the 1920 × 1080 slide, so a guide pulls from the same distance at any editor size,
-/// and a chatbot's drag lands exactly where the same drag with the pointer would.
+/// Distances are canvas pixels on the drawing being edited (1920 × 1080 for slides), so a guide pulls from the same
+/// distance at any editor size, and a chatbot's drag lands exactly where the same drag with the pointer would.
 enum CanvasAlignment {
-    static let width = 1920.0
-    static let height = 1080.0
+    static var width: Double { canvas.width }
+    static var height: Double { canvas.height }
+    /// The size of the drawing being edited: a command's own theme layout while it runs, otherwise the drawing open in
+    /// the slide or theme editor. Only stage layouts differ from the standard size.
+    static var canvas: CanvasSize { pinned ?? editedCanvas() }
+    /// Set while a command works on a theme layout chosen by ID. The store puts it back when the command finishes.
+    static var pinned: CanvasSize?
+    /// Installed by the app: the size of the drawing open in the slide or theme editor.
+    static var editedCanvas: () -> CanvasSize = { .standard }
     /// How close an edge or center must come to a guide before it snaps.
     static let reach = 16.0
     /// Lines closer than this count as lined up and are drawn.
@@ -52,7 +98,7 @@ struct CanvasBox: Equatable {
     var midX: Double { (minX + maxX) / 2 }
     var midY: Double { (minY + maxY) / 2 }
 
-    static let slide = CanvasBox(minX: 0, minY: 0, maxX: CanvasAlignment.width, maxY: CanvasAlignment.height)
+    static var slide: CanvasBox { CanvasBox(minX: 0, minY: 0, maxX: CanvasAlignment.width, maxY: CanvasAlignment.height) }
 
     func offset(_ dx: Double, _ dy: Double) -> CanvasBox {
         CanvasBox(minX: minX + dx, minY: minY + dy, maxX: maxX + dx, maxY: maxY + dy)

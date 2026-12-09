@@ -301,7 +301,7 @@ struct ThemeEditorWorkspace: View {
         }))
     }
 
-    /// The selected object's place on a 1920 × 1080 canvas, and the switch between layout and preview.
+    /// The selected object's place in canvas pixels (1920 × 1080, or a stage layout's own size), and the switch between layout and preview.
     private func statusBar(_ theme: PresentationTheme) -> some View {
         let element = store.selectedThemeElement
         func reading(_ name: String, _ value: Double?) -> some View {
@@ -314,14 +314,14 @@ struct ThemeEditorWorkspace: View {
         return HStack(spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    reading("X", element.map { $0.x * 1920 })
-                    reading("Y", element.map { $0.y * 1080 })
-                    reading("W", element.map { $0.boxWidth * 1920 })
-                    reading("H", element.map { $0.boxHeight * 1080 })
+                    reading("X", element.map { $0.x * theme.canvasSize.width })
+                    reading("Y", element.map { $0.y * theme.canvasSize.height })
+                    reading("W", element.map { $0.boxWidth * theme.canvasSize.width })
+                    reading("H", element.map { $0.boxHeight * theme.canvasSize.height })
                 }
                 HStack(spacing: 12) {
-                    reading("X", element.map { $0.x * 1920 })
-                    reading("Y", element.map { $0.y * 1080 })
+                    reading("X", element.map { $0.x * theme.canvasSize.width })
+                    reading("Y", element.map { $0.y * theme.canvasSize.height })
                 }
                 EmptyView()
             }
@@ -370,6 +370,7 @@ struct ThemeEditorWorkspace: View {
                             run("update_presentation_theme", fields.merging(["theme_id": theme.id]) { _, id in id })
                         }
                         if stageMode {
+                            StageLayoutSizeRow(store: store, layout: theme, run: run)
                             StageShownOn(store: store, layout: theme, run: run)
                         } else {
                         mediaAction(theme)
@@ -412,13 +413,14 @@ struct ThemeEditorWorkspace: View {
                     ForEach(video ? availableVideos(theme) : availableImages(theme)) { asset in Text(asset.name).tag(asset.id) }
                 }.labelsHidden()
             }
+            let canvas = theme.canvasSize
             row("Position") {
-                NumberBox(caption: "X", value: element.x * 1920, title: "Horizontal position") { change(["x": $0 / 1920]) }
-                NumberBox(caption: "Y", value: element.y * 1080, title: "Vertical position") { change(["y": $0 / 1080]) }
+                NumberBox(caption: "X", value: element.x * canvas.width, title: "Horizontal position") { change(["x": $0 / canvas.width]) }
+                NumberBox(caption: "Y", value: element.y * canvas.height, title: "Vertical position") { change(["y": $0 / canvas.height]) }
             }
             row("Size") {
-                NumberBox(caption: "W", value: element.boxWidth * 1920, title: "Object width") { change(["width": $0 / 1920]) }
-                NumberBox(caption: "H", value: element.boxHeight * 1080, title: "Object height") { change(["height": $0 / 1080]) }
+                NumberBox(caption: "W", value: element.boxWidth * canvas.width, title: "Object width") { change(["width": $0 / canvas.width]) }
+                NumberBox(caption: "H", value: element.boxHeight * canvas.height, title: "Object height") { change(["height": $0 / canvas.height]) }
             }
             row("Rotation") {
                 NumberBox(caption: "°", value: element.angle ?? 0, title: "Rotation") { change(["angle": $0]) }

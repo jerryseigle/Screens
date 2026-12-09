@@ -1,8 +1,22 @@
 import SwiftUI
 
-/// All slides use a 1920 × 1080 design space, including thumbnails and audience output.
+/// The size a drawing's objects are laid out at, for the objects inside it. Slides are 1920 × 1080; a stage layout sets its own.
+private struct CanvasDesignSizeKey: EnvironmentKey {
+    static let defaultValue = CanvasSize.standard
+}
+
+extension EnvironmentValues {
+    var canvasDesignSize: CanvasSize {
+        get { self[CanvasDesignSizeKey.self] }
+        set { self[CanvasDesignSizeKey.self] = newValue }
+    }
+}
+
+/// Slides use a 1920 × 1080 design space, including thumbnails and audience output. A stage layout passes its own size,
+/// and a slide drawn inside it, such as a current slide picture, goes back to the standard size.
 struct SlideCanvas: View {
     let slide: StudioSlide
+    var canvas = CanvasSize.standard
     @Environment(\.visibilityFacts) private var visibilityFacts
     @Environment(\.liveBackdrop) private var liveBackdrop
     var media: MediaAsset? = nil
@@ -23,7 +37,7 @@ struct SlideCanvas: View {
     }
 
     var body: some View {
-        Color.clear.aspectRatio(16.0 / 9, contentMode: .fit)
+        Color.clear.aspectRatio(canvas.aspect, contentMode: .fit)
             .overlay {
                 GeometryReader { frame in
                     ZStack {
@@ -54,6 +68,7 @@ struct SlideCanvas: View {
                         }
                     }
                     .clipped()
+                    .environment(\.canvasDesignSize, canvas)
                 }
             }
             .transformEnvironment(\.linkedTextSource) { $0.slideLabel = slide.label }

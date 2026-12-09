@@ -16,6 +16,10 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     var mediaAction: String?
     /// Guide lines placed in the theme editor.
     var guides: [PlacedGuide]?
+    /// The size a stage layout is laid out at, for a stage screen that is not 16:9. Slide themes are always 1920 × 1080.
+    var canvas: CanvasSize?
+
+    var canvasSize: CanvasSize { canvas ?? .standard }
 
     var mediaActionDesign: SlideTheme? {
         guard let action = mediaAction, action.hasPrefix("theme:") else { return nil }
@@ -68,7 +72,8 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
     func validate() throws {
         try StudioValidation.name(id, "Theme ID")
         try StudioValidation.name(name, "Theme name")
-        try PlacedGuide.validate(guides ?? [])
+        try PlacedGuide.validate(guides ?? [], canvas: canvasSize)
+        if let canvas, canvas.clamped() != canvas { throw StudioError("Give a layout size in whole pixels from 320 to 7680.") }
         var ids = Set<String>()
         let imageIDs = Set(media.map(\.id))
         let actionID = mediaActionAssetID

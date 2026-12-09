@@ -209,8 +209,10 @@ final class EditorCanvasOptions: ObservableObject {
             case (nil, let id?):
                 guard let theme = store.presentationThemes.first(where: { $0.id == id }) else { throw StudioError("Choose a theme layout.") }
                 slide = theme.editorSlide
+                CanvasAlignment.pinned = theme.canvasSize
             default: throw StudioError("Choose exactly one slide or theme layout.")
             }
+            if slideID != nil { CanvasAlignment.pinned = .standard }
             return (slide, slideID, themeID)
         }
 
@@ -260,7 +262,7 @@ final class EditorCanvasOptions: ObservableObject {
                     "width": fitted.boxWidth, "height": fitted.boxHeight]
         }
 
-        store.registerNativeTool(name: "select_editor_region", description: "Select every visible object touched by a rectangular marquee on the selected draft slide or a theme layout. Coordinates are canvas pixels on the 1920 by 1080 artboard. The first matching object becomes the primary selection.",
+        store.registerNativeTool(name: "select_editor_region", description: "Select every visible object touched by a rectangular marquee on the selected draft slide or a theme layout. Coordinates are canvas pixels on the artboard: 1920 by 1080 for slides, or a stage layout's own size. The first matching object becomes the primary selection.",
                                  inputs: CommandField.structure(Array(targetFields.prefix(2)) + [
                                     CommandField("x", "number", "Left edge in canvas pixels."), CommandField("y", "number", "Top edge in canvas pixels."),
                                     CommandField("width", "number", "Rectangle width in canvas pixels.", min: 0), CommandField("height", "number", "Rectangle height in canvas pixels.", min: 0),
@@ -438,7 +440,7 @@ struct EditorCanvasGrid: View {
 
     var body: some View {
         Canvas { context, size in
-            let step = max(4, size.width * gridSize / 1920)
+            let step = max(4, size.width * gridSize / CanvasAlignment.width)
             var path = Path()
             var x = step
             while x < size.width { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height)); x += step }

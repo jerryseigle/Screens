@@ -12,7 +12,11 @@ extension PresentationCommands {
         presentationThemeID, themeName, galleryID, CommandField("elements", "array", "Ordered text slots and artwork.", items: textSchema),
         CommandField("media", "array", "Photo and video assets used by this theme.", items: assetSummary),
         CommandField("guides", "array", "Canvas guides on this layout.", items: guideRecord),
-        themeBackgroundColor, themeBackgroundOpacity, themeMediaAction
+        themeBackgroundColor, themeBackgroundOpacity, themeMediaAction,
+        CommandField("canvas_size", schema: CommandField.structure([
+            CommandField("width", "number", "Width in pixels."), CommandField("height", "number", "Height in pixels."),
+            CommandField("ratio", "string", "Its usual name, such as 16:9, or custom."), CommandField("title", "string", "As the stage designer shows it.")
+        ]), required: false)
     ])
     private static let themeElementInputs = textFields + elementEditFields
     private static let themeElementResult = CommandField.structure([presentationThemeID, themeElementID])
@@ -71,6 +75,8 @@ extension PresentationCommands {
             result["background_color"] = theme.backgroundColor
             result["background_opacity"] = theme.backgroundOpacity
             result["media_action"] = theme.mediaAction
+            // Stage layouts can be another shape than 16:9 (set_stage_layout_size).
+            result["canvas_size"] = theme.canvasSize.record
             return result
         },
         CommandDefinition("select_presentation_theme", "Select a layout in its gallery and optionally an object in the theme editor.", [

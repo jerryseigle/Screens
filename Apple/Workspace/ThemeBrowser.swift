@@ -16,7 +16,8 @@ struct ThemeLayoutArtwork: View {
         let sample = store.selectedSlide
         Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
-                SlideCanvas(slide: theme.previewSlide(using: sample), media: sample.flatMap { store.media(for: $0) },
+                // A stage layout of another shape is drawn at its own size and fits inside the tile.
+                SlideCanvas(slide: theme.previewSlide(using: sample), canvas: theme.canvasSize, media: sample.flatMap { store.media(for: $0) },
                             showTransparency: true)
                     .environment(\.slideObjectMedia, theme.media + store.service.media)
                     .environment(\.playsDeskMedia, false)

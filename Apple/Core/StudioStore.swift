@@ -415,6 +415,9 @@ final class StudioStore: ObservableObject {
     @discardableResult
     func perform(_ name: String, _ args: [String: Any] = [:]) throws -> [String: Any] {
         if let native = nativeTools[name] {
+            // An editor command may size its geometry to the theme layout it names; that ends with the command.
+            let canvas = CanvasAlignment.pinned
+            defer { CanvasAlignment.pinned = canvas }
             try CommandValidation.validate(args, schema: native.inputs, key: name)
             guard case let .immediate(handle) = native.handler else {
                 throw StudioError("Use asynchronous dispatch for \(name).")

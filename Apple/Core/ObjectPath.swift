@@ -77,7 +77,7 @@ extension SlideObject {
     /// as ProPresenter does after a point moves. Rotation is respected.
     mutating func fitBoxToPath() {
         guard elementKind == .path, let points = pathPoints, !points.isEmpty else { return }
-        let width = boxWidth * 1920, height = boxHeight * 1080
+        let width = boxWidth * CanvasAlignment.width, height = boxHeight * CanvasAlignment.height
         var xs: [Double] = [], ys: [Double] = []
         for point in points {
             xs.append(point.x); ys.append(point.y)
@@ -86,17 +86,17 @@ extension SlideObject {
         }
         let minX = xs.min()! * width, maxX = xs.max()! * width
         let minY = ys.min()! * height, maxY = ys.max()! * height
-        let newWidth = min(2, max(0.01, (maxX - minX) / 1920)) * 1920
-        let newHeight = min(2, max(0.01, (maxY - minY) / 1080)) * 1080
+        let newWidth = min(2, max(0.01, (maxX - minX) / CanvasAlignment.width)) * CanvasAlignment.width
+        let newHeight = min(2, max(0.01, (maxY - minY) / CanvasAlignment.height)) * CanvasAlignment.height
         let localX = (minX + maxX) / 2 - width / 2, localY = (minY + maxY) / 2 - height / 2
         let angle = (self.angle ?? 0) * .pi / 180
         let c = cos(angle), s = sin(angle)
         let oldX = x, oldY = y
-        x = min(1, max(0, oldX + (localX * c - localY * s) / 1920))
-        y = min(1, max(0, oldY + (localX * s + localY * c) / 1080))
+        x = min(1, max(0, oldX + (localX * c - localY * s) / CanvasAlignment.width))
+        y = min(1, max(0, oldY + (localX * s + localY * c) / CanvasAlignment.height))
         // Use the actual center and dimensions. A straight line still has a minimum-size box,
         // and a curve handle can pull the desired box center beyond the slide edge.
-        let dx = (x - oldX) * 1920, dy = (y - oldY) * 1080
+        let dx = (x - oldX) * CanvasAlignment.width, dy = (y - oldY) * CanvasAlignment.height
         let shiftX = dx * c + dy * s, shiftY = -dx * s + dy * c
         func fitX(_ value: Double) -> Double { 0.5 + ((value - 0.5) * width - shiftX) / newWidth }
         func fitY(_ value: Double) -> Double { 0.5 + ((value - 0.5) * height - shiftY) / newHeight }
@@ -105,8 +105,8 @@ extension SlideObject {
                       inX: point.inX.map(fitX), inY: point.inY.map(fitY),
                       outX: point.outX.map(fitX), outY: point.outY.map(fitY))
         }
-        self.width = newWidth / 1920
-        self.height = newHeight / 1080
+        self.width = newWidth / CanvasAlignment.width
+        self.height = newHeight / CanvasAlignment.height
     }
 
     /// A path drawn open is only its outline, like a line.

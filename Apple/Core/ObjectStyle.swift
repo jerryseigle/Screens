@@ -109,6 +109,7 @@ enum LinkedText: String, CaseIterable {
     case syncSong = "sync_song", syncPlayhead = "sync_playhead", syncSectionCall = "sync_section_call"
     case recordingTime = "recording_time", streamTime = "stream_time", timecode
     case ticker, planningCenterItem = "planning_center_item", planningCenterItemTime = "planning_center_item_time"
+    case presentationNotes = "presentation_notes", currentSlideElement = "current_slide_element", nextSlideElement = "next_slide_element"
 
     /// Values that change while a slide is on screen are drawn by the renderer. The rest are filled in when the slide is taken.
     var isClock: Bool { [.time, .timeSeconds, .time24, .date, .dateLong, .weekday, .timecode].contains(self) || isLive }
@@ -163,14 +164,17 @@ enum LinkedText: String, CaseIterable {
         case .ticker: "Ticker"
         case .planningCenterItem: "Planning Center Live item"
         case .planningCenterItemTime: "Planning Center Live item time"
+        case .presentationNotes: "Presentation notes"
+        case .currentSlideElement: "Current slide box by name"
+        case .nextSlideElement: "Next slide box by name"
         }
     }
 
     /// Groups for the stage designer's Stage menu, in the order it lists them.
     static let stageGroups: [(title: String, symbol: String, items: [LinkedText])] = [
-        ("Slides", "rectangle.on.rectangle", [.currentText, .nextText, .currentSlideLabel, .nextSlideLabel, .slideNumber, .slideCount, .slidesRemaining, .slideAdvance]),
+        ("Slides", "rectangle.on.rectangle", [.currentText, .nextText, .currentSlideElement, .nextSlideElement, .currentSlideLabel, .nextSlideLabel, .slideNumber, .slideCount, .slidesRemaining, .slideAdvance]),
         ("Song", "music.note.list", [.currentSection, .nextSection, .sectionProgress, .arrangementName, .songKey]),
-        ("Notes", "note.text", [.stageNotes, .nextStageNotes]),
+        ("Notes", "note.text", [.stageNotes, .nextStageNotes, .presentationNotes]),
         ("Service", "list.bullet.rectangle", [.currentItem, .nextItem, .currentServiceSection, .nextServiceSection, .serviceTitle]),
         ("Clocks and timers", "clock", [.time, .timeSeconds, .time24, .timer, .timecode, .date]),
         ("Video and music", "play.rectangle", [.videoCountdown, .videoElapsed, .musicTrack, .musicRemaining]),
@@ -268,7 +272,7 @@ enum ObjectStyleOptions {
         StyleOption(name: "fill_color_2", kind: .color, section: .shape, summary: "Second gradient color.", defaultValue: .text("#000000")),
         StyleOption(name: "fill_angle", kind: angle, section: .shape, summary: "Linear gradient direction in degrees. 0 runs left to right and 90 top to bottom.", defaultValue: .number(0)),
         StyleOption(name: "fill_opacity", kind: fraction, section: .shape, summary: "Fill opacity from 0 to 1. Defaults to 1.", defaultValue: .number(1)),
-        StyleOption(name: "stroke_width", kind: pixels(100), section: .shape, summary: "Outline width in pixels on the 1920 × 1080 canvas. 0 removes the outline."),
+        StyleOption(name: "stroke_width", kind: pixels(100), section: .shape, summary: "Outline width in pixels on the canvas (1920 × 1080, or a stage layout's own size). 0 removes the outline."),
         StyleOption(name: "stroke_color", kind: .color, section: .shape, summary: "Outline color. Defaults to white."),
         StyleOption(name: "stroke_style", kind: .choice(choices(OutlineStyle.self)), section: .shape, summary: "Outline pattern.", defaultValue: .text("solid")),
         StyleOption(name: "shadow_enabled", kind: .flag, section: .shape, summary: "Draw a shadow behind the object's shape or box.", defaultValue: .flag(false)),
@@ -323,9 +327,11 @@ enum ObjectStyleOptions {
         StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker.", defaultValue: .text("none")),
         StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120.", defaultValue: .number(120)),
         StyleOption(name: "linked_text", kind: .choice(choices(LinkedText.self)), section: .text,
-                    summary: "Show live information instead of the typed words: the time, date or timecode, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, labels and stage notes, the slide number, count, slides left and time to the next timed slide, the current and next song section, the section's place in the arrangement and the arrangement's name, the song's key, the current and next presentation and service section, the stage message, the time left in the playing video or music, Sync's song, playback position and last section call, the recording and stream time, a ticker (set ticker_source) and Planning Center Live's current item and its time.", defaultValue: .text("none")),
+                    summary: "Show live information instead of the typed words: the time, date or timecode, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, labels and stage notes, the words of the current or next slide's object named in linked_element_name, the presentation notes, the slide number, count, slides left and time to the next timed slide, the current and next song section, the section's place in the arrangement and the arrangement's name, the song's key, the current and next presentation and service section, the stage message, the time left in the playing video or music, Sync's song, playback position and last section call, the recording and stream time, a ticker (set ticker_source) and Planning Center Live's current item and its time.", defaultValue: .text("none")),
         StyleOption(name: "linked_timer_id", kind: .text(maxLength: 200), section: .text,
                     summary: "Timer from list_timers that the text shows when linked_text is timer."),
+        StyleOption(name: "linked_element_name", kind: .text(maxLength: 80), section: .text,
+                    summary: "The name of the slide object whose words a box shows when linked_text is current_slide_element or next_slide_element, such as Translation. Name slide objects with object_name."),
         StyleOption(name: "ticker_source", kind: .text(maxLength: 2000), section: .text,
                     summary: "Where a ticker (linked_text ticker) gets its words: an RSS or Atom feed's web address, whose headlines it shows, or a text file's path on this Mac, one item per line. Pair it with scroll_direction left to scroll it."),
         StyleOption(name: "chord_style", kind: .choice(["letters", "nashville"]), section: .text,

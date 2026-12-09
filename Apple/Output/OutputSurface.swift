@@ -31,7 +31,8 @@ struct OutputSurface: View {
                 TestPatternView(pattern: pattern, name: output.name, number: (store.outputs.firstIndex { $0.id == output.id } ?? 0) + 1)
             }
         }
-        .aspectRatio(16.0 / 9, contentMode: .fit)
+        // A stage layout keeps its own shape, such as 16:10 or portrait, and fits the screen it is shown on.
+        .aspectRatio(stageLayout?.canvasSize.aspect ?? 16.0 / 9, contentMode: .fit)
         .modifier(ScreenShaping(shape: settings.shape))
     }
 }
@@ -96,7 +97,7 @@ struct StageLayoutView: View {
         let hasMessageBox = layout.elements.contains { $0.style?.text("linked_text") == LinkedText.stageMessage.rawValue }
         ZStack {
             Color(slideHex: layout.backgroundColor ?? "#000000").opacity(layout.backgroundColor == nil ? 1 : (layout.backgroundOpacity ?? 1))
-            SlideCanvas(slide: slide, animate: false, hideBackdrop: true)
+            SlideCanvas(slide: slide, canvas: layout.canvasSize, animate: false, hideBackdrop: true)
                 .environment(\.slideObjectMedia, layout.media)
             if !hasMessageBox, let message = output.channels?.stage {
                 GeometryReader { geometry in
@@ -268,6 +269,12 @@ enum LiveText {
             guard let item, let index = session.service.items.firstIndex(where: { $0.id == item.id }) else { return nil }
             return session.service.items.dropFirst(index + 1).first { $0.placeholder != true }
         }
+        // A slide object named like the box's linked_element_name, as ProPresenter's Match Element Name does.
+        func named(in slide: StudioSlide) -> String {
+            let name = (object.style?.text("linked_element_name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return "" }
+            return slide.objects.first { $0.name?.caseInsensitiveCompare(name) == .orderedSame && $0.hidden != true }?.text ?? ""
+        }
         func elapsed(since start: Date?) -> String {
             guard let start else { return "" }
             return TimerClock.text(date.timeIntervalSince(start), format: .automatic)
@@ -280,6 +287,9 @@ enum LiveText {
         case .nextText: return nextSlide()?.text ?? ""
         case .stageNotes: return current?.slide.stageNotes ?? ""
         case .nextStageNotes: return nextSlide()?.stageNotes ?? ""
+        case .presentationNotes: return item?.notes ?? ""
+        case .currentSlideElement: return current.map { named(in: $0.slide) } ?? ""
+        case .nextSlideElement: return nextSlide().map(named(in:)) ?? ""
         case .currentSlideLabel: return current?.slide.label ?? ""
         case .nextSlideLabel: return nextSlide()?.label ?? ""
         case .currentSection:

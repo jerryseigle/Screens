@@ -101,7 +101,8 @@ extension ShowCommands {
                           result: CommandField.structure([CommandField("layouts", "array", "Stage layouts with the displays using each.", items: ["type": "object"]),
                                                           CommandField("designs", "array", "Starting designs for a new layout.", items: ["type": "object"])]), readOnly: true) { state, _ in
             ["layouts": state.session.stageLayouts.map { layout in
-                ["layout_id": layout.id, "name": layout.name, "output_ids": state.session.outputs.filter { $0.look?.stageLayoutID == layout.id }.map(\.id)]
+                ["layout_id": layout.id, "name": layout.name, "size": layout.canvasSize.record,
+                 "output_ids": state.session.outputs.filter { $0.look?.stageLayoutID == layout.id }.map(\.id)]
              },
              "designs": StageStarters.designs.map { ["design": $0, "name": StageStarters.title($0), "summary": StageStarters.summary($0)] }]
         },
@@ -141,6 +142,28 @@ extension ShowCommands {
             let id = args.string("layout_id")
             try state.session.setStageLayout(id.isEmpty ? nil : id, at: index)
             return ["ok": true]
+        },
+        CommandDefinition("set_stage_layout_size", "Set the size a stage layout is laid out at, as the stage designer's Layout size menu does, so it fills a stage screen that is not 16:9, such as 1920 × 1200 or a portrait 1080 × 1920. Objects keep their places as fractions of the layout, and font sizes stay in pixels. list_stage_layout_sizes gives the usual sizes and each display's own.",
+                          [CommandField("layout_id", "string", "Layout from list_stage_layouts."),
+                           CommandField("width", "integer", "Width in pixels.", min: CanvasSize.range.lowerBound, max: CanvasSize.range.upperBound),
+                           CommandField("height", "integer", "Height in pixels.", min: CanvasSize.range.lowerBound, max: CanvasSize.range.upperBound)],
+                          result: CommandField.structure([CommandField("size", schema: CommandField.structure([
+                            CommandField("width", "number", "Width in pixels."), CommandField("height", "number", "Height in pixels."),
+                            CommandField("ratio", "string", "Its usual name, such as 16:10, or custom."), CommandField("title", "string", "As the menu shows it.")]))]),
+                          draftEdit: true) { state, args in
+            let id = args.string("layout_id")
+            guard state.session.stageLayouts.contains(where: { $0.id == id }) else { throw StudioError("Choose a layout from list_stage_layouts.") }
+            var layout = try state.session.presentationTheme(id)
+            let size = CanvasSize(width: Double(args.integer("width", default: 1920)), height: Double(args.integer("height", default: 1080))).clamped()
+            // Guides placed past the new edges come back inside it.
+            layout.guides = layout.guides?.map { guide in
+                var guide = guide
+                guide.position = min(guide.position, guide.orientation == .vertical ? size.width : size.height)
+                return guide
+            }
+            layout.canvas = size.isStandard ? nil : size
+            try state.session.storePresentationTheme(layout)
+            return ["size": size.record]
         },
         CommandDefinition("set_stage_message_phrases", "Set the quick phrases the Stage tab offers for the stage message, such as Wrap it up, in order. An empty list goes back to the standard phrases.",
                           [CommandField("phrases", "array", "Up to 16 short phrases.", items: ["type": "string"])],

@@ -561,6 +561,21 @@ struct LinkedSourceControls: View {
                         .help("Scroll the ticker from right to left")
                 }
             }
+        case .currentSlideElement, .nextSlideElement:
+            // Names given to slide objects in this service, so the box can be pointed at one without typing.
+            let names = Array(Set((ScreensSessionAccess.store?.service.items ?? []).flatMap(\.slides).flatMap(\.objects).compactMap(\.name))).sorted()
+            let name = style.text("linked_element_name") ?? ""
+            StyleRow("Box name") {
+                EditorWritingField(name: "Slide box name", value: name, emptyHint: "Such as Translation") { apply(["linked_element_name": $0]) }
+                    .frame(minWidth: 140, maxWidth: 200)
+                Menu {
+                    ForEach(names, id: \.self) { choice in
+                        Toggle(choice, isOn: Binding(get: { choice == name }, set: { if $0 { apply(["linked_element_name": choice]) } }))
+                    }
+                } label: { Image(systemName: "list.bullet") }
+                .menuStyle(.borderlessButton).fixedSize().disabled(names.isEmpty)
+                .help(names.isEmpty ? "Name a slide's text box in the slide editor's Name field first." : "Choose a name used on this service's slides")
+            }
         default: EmptyView()
         }
     }

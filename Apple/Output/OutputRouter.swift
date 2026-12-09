@@ -256,6 +256,18 @@ final class OutputRouter: NSObject, ObservableObject {
         displayID(screen).map(destinationID)
     }
 
+    /// The pixel size of the physical screen an output is open on, for a stage layout that matches its screen.
+    func screenPixelSize(forOutput outputID: String) -> CanvasSize? {
+        guard let route = routes[outputID] else { return nil }
+        let screen = NSScreen.screens.first { Self.screenID($0) == route }
+            ?? (destinations.first { $0.fullScreenID == route } != nil ? operatorScreen : nil)
+        guard let screen, let display = Self.displayID(screen) else { return nil }
+        let mode = CGDisplayCopyDisplayMode(display)
+        let width = Double(mode?.pixelWidth ?? Int(screen.frame.width * screen.backingScaleFactor))
+        let height = Double(mode?.pixelHeight ?? Int(screen.frame.height * screen.backingScaleFactor))
+        return CanvasSize(width: width, height: height).clamped()
+    }
+
     private var operatorScreen: NSScreen? {
         let window = OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first
         return window?.screen ?? NSScreen.screens.first

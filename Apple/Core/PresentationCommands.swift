@@ -16,7 +16,7 @@ enum PresentationCommands {
         CommandField("y", "number", "Vertical center of the text box, 0 top to 1 bottom.", required: false, min: 0, max: 1),
         CommandField("z", "integer", "Drawing order. Higher numbers appear on top.", required: false, min: -10000, max: 10000),
         CommandField("color", "string", "Six-digit RGB color starting with #.", required: false),
-        CommandField("font_size", "number", "Font size in points on a 1920 × 1080 canvas.", required: false, min: 8, max: 400),
+        CommandField("font_size", "number", "Font size in pixels on the canvas: 1920 × 1080 for slides and themes, or a stage layout's own size.", required: false, min: 8, max: 400),
         CommandField("typeface", "string", "Font family. Defaults to sans.", required: false, choices: SlideTypeface.allCases.map(\.rawValue)),
         CommandField("animation", "string", "Text entrance effect.", required: false, choices: TextAnimation.allCases.map(\.rawValue)),
         CommandField("duration", "number", "Entrance duration in seconds.", required: false, min: 0, max: 30)
@@ -66,6 +66,7 @@ enum PresentationCommands {
         CommandField("chartKey", "string", "Key the chords are written in.", required: false),
         CommandField("playingKey", "string", "Key the band plays.", required: false),
         CommandField("timing", "object", "When each slide comes in the song's recording.", required: false),
+        CommandField("notes", "string", "Presentation notes for the whole presentation, which stage layouts can show. Set them with edit_presentation.", required: false),
         transitionOverridesField, announcementMode("announcementMode"),
         CommandField("songCredits", schema: CommandField.structure([
             CommandField("authors", "array", "Writers credited by the song provider.", items: ["type": "string"]),

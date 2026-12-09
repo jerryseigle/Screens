@@ -39,7 +39,8 @@ extension PresentationCommands {
         },
         CommandDefinition("edit_presentation", "Edit a draft presentation or mark it for Announcements while keeping its content type.", [
             itemID, CommandField("title", "string", "New presentation title.", required: false),
-            CommandField("section", "string", "Service section.", required: false), kind(), announcementMode("announcement_mode")
+            CommandField("section", "string", "Service section.", required: false), kind(), announcementMode("announcement_mode"),
+            CommandField("notes", "string", "Presentation notes, as the slide editor's Notes tab shows them: notes for the whole presentation that stage layouts can show. Empty clears them.", required: false)
         ], result: ack, draftEdit: true) { state, args in
             let i = try state.session.itemIndex(args.string("item_id"))
             var item = state.session.service.items[i]
@@ -47,6 +48,10 @@ extension PresentationCommands {
             item.section = args.string("section", default: item.section)
             item.kind = ItemKind(rawValue: args.string("kind")) ?? item.kind
             if let mode = AnnouncementMode(rawValue: args.string("announcement_mode")) { item.announcementMode = mode }
+            if let notes = args.raw["notes"] as? String {
+                guard notes.count <= 4000 else { throw StudioError("Keep presentation notes under 4000 characters.") }
+                item.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes
+            }
             state.session.service.items[i] = item
             return ["ok": true]
         },

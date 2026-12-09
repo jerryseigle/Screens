@@ -48,8 +48,19 @@ struct EditorInspector: View {
                     } else { slideProperties }
                 }
             case .notes, .chords:
-                EditorStageNotes(store: store, slide: slide, chord: page == .chords, run: run)
-                    .id(slide.id + page.rawValue)
+                ScrollView {
+                    EditorStageNotes(store: store, slide: slide, chord: page == .chords, run: run)
+                        .id(slide.id + page.rawValue)
+                    if page == .notes, let item = store.service.items.first(where: { $0.slides.contains { $0.id == slide.id } }) {
+                        EditorWritingField(name: "Presentation notes", value: item.notes ?? "", multiline: true,
+                                           emptyHint: "Notes for this whole presentation, such as who prays after it…") { text in
+                            run("edit_presentation", ["item_id": item.id, "notes": text])
+                        }
+                        .id(item.id + "-notes")
+                        .help("Stage layouts with a Presentation notes box show these while any slide of this presentation is live")
+                        .padding(.horizontal, 14).padding(.bottom, 8)
+                    }
+                }
 
             }
         }
@@ -337,6 +348,14 @@ struct EditorObjectFormat: View {
                     ForEach(media.filter { $0.isMovie == video }) { asset in Text(asset.name).tag(asset.id) }
                 }.fixedSize()
             }
+            if !editingTheme {
+                // A stage layout box linked to a slide box by name shows this object's words.
+                EditorWritingField(name: "Name", value: object.name ?? "", emptyHint: "Name it for stage screens, such as Translation") {
+                    apply(["object_name": $0])
+                }
+                .id(object.id + "-name")
+                .help("Stage layouts can show the words of the slide box with this name")
+            }
             geometry
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { paint; entrance }
@@ -360,13 +379,13 @@ struct EditorObjectFormat: View {
         }
     }
     @ViewBuilder private var position: some View {
-        number("X", object.x * 1920, "Horizontal position") { apply(["x": $0 / 1920]) }
-        number("Y", object.y * 1080, "Vertical position") { apply(["y": $0 / 1080]) }
+        number("X", object.x * CanvasAlignment.width, "Horizontal position") { apply(["x": $0 / CanvasAlignment.width]) }
+        number("Y", object.y * CanvasAlignment.height, "Vertical position") { apply(["y": $0 / CanvasAlignment.height]) }
     }
     @ViewBuilder private var dimensions: some View {
-        number("W", object.boxWidth * 1920, "Object width") { apply(["width": $0 / 1920]) }
+        number("W", object.boxWidth * CanvasAlignment.width, "Object width") { apply(["width": $0 / CanvasAlignment.width]) }
         if editingTheme || object.elementKind != .text || object.height != nil {
-            number("H", object.boxHeight * 1080, "Object height") { apply(["height": $0 / 1080]) }
+            number("H", object.boxHeight * CanvasAlignment.height, "Object height") { apply(["height": $0 / CanvasAlignment.height]) }
         }
     }
     private var rotation: some View {

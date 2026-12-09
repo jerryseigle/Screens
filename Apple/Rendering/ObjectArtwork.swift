@@ -76,6 +76,8 @@ extension LinkedText {
         case .ticker: "Ticker headlines scroll here"
         case .planningCenterItem: "Planning Center item"
         case .planningCenterItemTime: "4:30"
+        case .presentationNotes: "Presentation notes"
+        case .currentSlideElement, .nextSlideElement: "Words from a named slide box"
         default: title
         }
     }
@@ -95,15 +97,17 @@ struct SlideObjectArtwork: View {
     let size: CGSize
     var fitsLyricPreview = false
     @Environment(\.slideObjectMedia) private var media
+    @Environment(\.canvasDesignSize) private var design
 
     private var style: ObjectStyle { object.styling }
-    private var scale: CGFloat { size.width / 1920 }
+    private var scale: CGFloat { size.width / design.width }
 
     /// Ask the same text layout that draws the slide for its size in canvas pixels.
     /// Reading the layout size does not allocate or draw a slide-sized image.
     @MainActor static func naturalTextHeight(of object: SlideObject, words: String) -> CGFloat {
-        let size = CGSize(width: CanvasAlignment.width, height: CanvasAlignment.height)
-        let text = StyledSlideText(object: object, size: size, fitsLyricPreview: false)
+        let canvas = CanvasAlignment.canvas
+        let size = CGSize(width: canvas.width, height: canvas.height)
+        let text = StyledSlideText(object: object, size: size, fitsLyricPreview: false, measuring: canvas)
         let renderer = ImageRenderer(content: text.box(words: words))
         var height: CGFloat = 0
         renderer.render { size, _ in height = size.height }
@@ -135,7 +139,7 @@ struct SlideObjectArtwork: View {
                     .overlay { ObjectOutline(shape: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)), style: style, scale: scale, line: false) }
             }
         case .web:
-            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * 1920, height: object.boxHeight * 1080),
+            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * design.width, height: object.boxHeight * design.height),
                        zoom: style.number("web_zoom") ?? 1, refresh: style.number("web_refresh") ?? 0)
                 .frame(width: width, height: height)
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -287,6 +291,7 @@ enum ObjectFill {
 struct SourceFill: View {
     let object: SlideObject
     @Environment(\.slideObjectMedia) private var media
+    @Environment(\.canvasDesignSize) private var design
 
     var body: some View {
         picture.opacity(object.styling.number("fill_opacity") ?? 1)
@@ -305,7 +310,7 @@ struct SourceFill: View {
         case .videoInput:
             VideoInputPicture(inputID: style.text("video_input_id"), scaling: scaling, mirrored: style.flag("video_input_mirror"))
         case .web:
-            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * 1920, height: object.boxHeight * 1080),
+            WebPicture(address: style.text("web_url"), canvasSize: CGSize(width: object.boxWidth * design.width, height: object.boxHeight * design.height),
                        zoom: style.number("web_zoom") ?? 1, refresh: style.number("web_refresh") ?? 0)
         case let kind where kind.isLiveInformation:
             LiveInformationFill(kind: kind, outputID: style.text("fill_output_id"), nashville: style.text("chord_style") == "nashville")
@@ -374,11 +379,14 @@ private struct StyledSlideText: View {
     let object: SlideObject
     let size: CGSize
     let fitsLyricPreview: Bool
+    /// The drawing's size when text is measured outside a view, where the environment is not set.
+    var measuring: CanvasSize?
     @Environment(\.linkedTextSource) private var source
     @Environment(\.liveInformation) private var liveInformation
+    @Environment(\.canvasDesignSize) private var design
 
     private var style: ObjectStyle { object.styling }
-    private var scale: CGFloat { size.width / 1920 }
+    private var scale: CGFloat { size.width / (measuring ?? design).width }
     private var link: LinkedText { style.choice("linked_text", LinkedText.none) }
 
     var body: some View {

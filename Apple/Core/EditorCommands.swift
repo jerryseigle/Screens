@@ -12,7 +12,8 @@ extension PresentationCommands {
         PathPoint.field,
         CommandField("visibility", schema: ObjectVisibility.schema, required: false),
         CommandField("font_family", "string", "Installed font family name from list_font_families. An empty string restores the built-in typeface.", required: false),
-        CommandField("hidden", "boolean", "Hide the object on this draft and on future takes.", required: false)
+        CommandField("hidden", "boolean", "Hide the object on this draft and on future takes.", required: false),
+        CommandField("object_name", "string", "A name for the object, such as Translation, shown in the editor's Name field. A stage layout box linked to the current or next slide box by name shows the words of the slide's object with this name. Empty clears it.", required: false)
     ] + ObjectStyleOptions.fields
 
     static let elementEditFields = elementFields + [
@@ -180,6 +181,11 @@ extension SlideObject {
         if let value = args.raw["alignment"] as? String { alignment = SlideTextAlignment(rawValue: value) }
         if let value = args.raw["weight"] as? String { weight = SlideFontWeight(rawValue: value) }
         if let value = args.raw["hidden"] as? Bool { hidden = value }
+        if let value = args.raw["object_name"] as? String {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count <= 80 else { throw StudioError("Give the object a name of up to 80 characters.") }
+            name = trimmed.isEmpty ? nil : trimmed
+        }
         if let value = args.raw["media_id"] as? String {
             guard elementKind.showsMedia else { throw StudioError("Choose an image or video object before assigning media.") }
             mediaID = value
