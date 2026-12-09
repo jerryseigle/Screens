@@ -563,6 +563,52 @@ Expected:
 
 Afterwards: `set_timecode_settings {"enabled": false}` and `set_timeline {"item_id": "amazing-grace", "timecode": false, "timecode_start": 0}`.
 
+### T-51c Slide hot keys
+
+1. In Run, right-click slide 2 of Amazing Grace › Hot key…. Press G, then Save. Do the same on slide 3 and choose G again.
+2. `get_service`, then click away from any text field and press G.
+3. `edit_slide {"slide_id": "<slide 4>", "hot_key": "G"}`, then the same with `"replace": true`.
+4. Type a G into the search field of the service panel.
+
+Expected:
+- Step 1: the keyboard shows G marked with 2 on slide 3's popover and says saving moves it; after Save, slide 3's tile has a G key and slide 2's does not.
+- Step 2: `hotKey` is G on slide 3, and pressing G shows slide 3 on every display following the service, as a click does.
+- Step 3: the first call is refused and names slide 3; the second moves G to slide 4.
+- Step 4: the letter goes into the search field and no slide changes.
+
+Afterwards: `edit_slide {"slide_id": "<slide 4>", "hot_key": ""}`.
+
+### T-51d Key Mappings
+
+1. Settings › Key Mappings. Click Show Mode's key and press Control-Option-M.
+2. Click a macro's Add key and press Control-Option-M. Choose Replace.
+3. In the main window, press Control-Option-M.
+4. For the same macro, try G, then Command-Q.
+5. Gear › Export Key Mappings…, then Reset Key Mappings…, then Import Key Mappings… with the exported file.
+
+Expected:
+- Step 1: View › Show Mode shows ⌃⌥M, and the row says "Default shortcut: ⇧⌘M" with a button to put it back.
+- Step 2: "Conflicting key" names Show Mode; after Replace, Show Mode has no key and the macro has ⌃⌥M.
+- Step 3: the macro runs, and its tile in the Controls drawer shows ⌃⌥M.
+- Step 4: both are refused, with a sentence beside the macro saying why.
+- Step 5: Reset puts Show Mode back to ⇧⌘M and removes the macro's key; Import brings both back.
+
+Afterwards: Reset Key Mappings….
+
+### T-51e Section keys pressed alone
+
+1. Settings › Sections & Labels › Chorus. Set Press to The letter alone, in Run.
+2. Take a song with a Chorus live. In Run, with no field being typed in, press C.
+3. Give a slide of that song the hot key C with Hot key…, then press C again.
+4. Open Presentation › Go to Section and Settings › Key Mappings.
+5. Set Chorus's Press back to With Control.
+
+Expected:
+- Step 2: every following display goes to the Chorus.
+- Step 3: the slide's own letter wins and that slide shows; the Hot key… keyboard says Chorus (C) also uses the letter.
+- Step 4: the menu lists Chorus with "(C in Run)" and no Control key; Key Mappings shows Chorus as C.
+- Step 5: Control-C goes to the Chorus again and the menu shows ⌃C.
+
 ### T-52 Imports
 
 1. `import_chordpro_text {"text": "{title: Test song}\n{c: Verse 1}\n[G]Amazing [C]grace", "destination": "service"}`.
@@ -583,6 +629,14 @@ Needs PraiseCharts developer access. Mark BLOCKED with "needs Jerry".
 ### T-54 Planning Center songs
 
 Needs a Planning Center account. Mark BLOCKED with "needs Jerry".
+
+1. In Planning Center, change one song's order for this plan only (for example Verse 1, Chorus, Chorus, Bridge). Give another song an order using short labels (V1, C, V2, C x2) and a label its lyrics do not have (Tag).
+2. Import the plan, then Library › Fill Planning Center songs. Include one song that is already in the Screens library.
+3. Change the order in Planning Center again, then Arrange Planning Center songs.
+
+Expected:
+- Step 2: each song's arrangement bar shows Planning Center's order chosen, including the library song; the changed song's arrangement is named "… for this service" and follows the plan's order; C x2 plays the chorus twice; the message names Tag as not found.
+- Step 3: the arrangements follow the new order, the slides are unchanged, and one Undo takes each back.
 
 ### T-55 Graphics
 

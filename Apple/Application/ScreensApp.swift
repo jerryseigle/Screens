@@ -7,6 +7,8 @@ import AppKit
 struct ScreensApp: App {
     @StateObject private var store = ScreensSession.store
     @ObservedObject private var router = OutputRouter.shared
+    /// The menus' keys follow Settings › Key Mappings.
+    @ObservedObject private var keys = KeyMappings.shared
 
     init() {
         // The crash guardian is the same program started with --output-guardian; it never shows the app.
@@ -39,11 +41,11 @@ struct ScreensApp: App {
             }
             // View holds where the operator works, as the toolbar's modes do, then the window's panels.
             CommandGroup(before: .sidebar) {
-                Button("Run") { openView("run") }.keyboardShortcut("1", modifiers: [.command])
-                Button("Edit") { openView("edit") }.keyboardShortcut("2", modifiers: [.command])
-                Button("Bible") { openView("bible") }.keyboardShortcut("b", modifiers: [.command,.shift])
-                Button("Media Browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }
-                Button("Themes…") { execute("show_theme_browser", ["visible": true]) }
+                Button("Run") { openView("run") }.mappedShortcut("view.run")
+                Button("Edit") { openView("edit") }.mappedShortcut("view.edit")
+                Button("Bible") { openView("bible") }.mappedShortcut("view.bible")
+                Button("Media Browser") { execute("show_media_browser", ["visible": !DeskNavigation.shared.mediaOpen]) }.mappedShortcut("view.media_browser")
+                Button("Themes…") { execute("show_theme_browser", ["visible": true]) }.mappedShortcut("view.themes")
                 Divider()
             }
             CommandGroup(after: .sidebar) {
@@ -51,21 +53,21 @@ struct ScreensApp: App {
                 Divider()
                 SongToolMenuToggles(execute: execute)
                 Divider()
-                Button("Show Mode") { execute("enter_show_mode", [:]) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Show Mode") { execute("enter_show_mode", [:]) }.mappedShortcut("view.show_mode")
                 Divider()
-                Button("Customize Toolbar…") { execute("show_toolbar_customization", ["visible": true]) }
+                Button("Customize Toolbar…") { execute("show_toolbar_customization", ["visible": true]) }.mappedShortcut("view.customize_toolbar")
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { execute("open_settings", [:]) }.keyboardShortcut(",")
+                Button("Settings…") { execute("open_settings", [:]) }.mappedShortcut("screens.settings")
             }
             EditorSlideCommands(store: store)
             CommandGroup(after: .newItem) {
                 Button(WorkspaceMenuAction.openFile.title) { WorkspaceMenuAction.openFile.perform(in: store) }
-                    .keyboardShortcut("o")
+                    .mappedShortcut("file.open_service")
                 Button(WorkspaceMenuAction.exportFile.title) { WorkspaceMenuAction.exportFile.perform(in: store) }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .mappedShortcut("file.export_service")
                 Divider()
-                Button("Import Lyrics…") { openView("lyrics") }
+                Button("Import Lyrics…") { openView("lyrics") }.mappedShortcut("file.import_lyrics")
                 Divider()
                 OpenWorkspaceMenu(execute: execute)
             }
@@ -73,43 +75,46 @@ struct ScreensApp: App {
             // the tools that act on the presentation itself.
             CommandMenu("Presentation") {
                 Button("Next Slide") { execute("step_workspace_playback", ["action": "next_slide"]) }
-                    .keyboardShortcut(.rightArrow, modifiers: .option)
+                    .mappedShortcut("presentation.next_slide")
                 Button("Previous Slide") { execute("step_workspace_playback", ["action": "previous_slide"]) }
-                    .keyboardShortcut(.leftArrow, modifiers: .option)
+                    .mappedShortcut("presentation.previous_slide")
                 Divider()
                 Button("Next Item") { execute("step_workspace_playback", ["action": "next_item"]) }
-                    .keyboardShortcut(.downArrow, modifiers: .command)
+                    .mappedShortcut("presentation.next_item")
                 Button("Previous Item") { execute("step_workspace_playback", ["action": "previous_item"]) }
-                    .keyboardShortcut(.upArrow, modifiers: .command)
+                    .mappedShortcut("presentation.previous_item")
                 Divider()
-                // Saved sections with a shortcut, set in Settings › Sections & Labels, such as Control-C for Chorus.
+                // Saved sections with a key, set in Settings › Sections & Labels, such as Control-C for Chorus. A
+                // letter pressed alone answers only in Run (SlideHotKeys), so the menu names it rather than taking it.
                 Menu("Go to Section") {
                     ForEach(store.showSetup.sectionsAndLabels.sections.filter { $0.hotKey?.count == 1 }) { section in
-                        Button(section.name) { execute("go_to_section", ["section": section.name]) }
-                            .keyboardShortcut(KeyEquivalent(section.hotKey?.first ?? " "), modifiers: .control)
+                        Button(section.pressedAlone ? "\(section.name)  (\(section.keyName ?? "") in Run)" : section.name) {
+                            execute("go_to_section", ["section": section.name])
+                        }
+                        .keyboardShortcut(section.pressedAlone ? nil : KeyboardShortcut(KeyEquivalent(section.hotKey?.first ?? " "), modifiers: .control))
                     }
                 }
                 Divider()
-                Button("Clear All") { execute("clear_every_display", [:]) }.keyboardShortcut(Self.functionKey(1), modifiers: [])
-                Button("Clear Slides") { execute("clear_every_display", ["channels": ["slide"]]) }.keyboardShortcut(Self.functionKey(2), modifiers: [])
-                Button("Clear Media") { execute("clear_every_display", ["channels": ["media"]]) }.keyboardShortcut(Self.functionKey(3), modifiers: [])
-                Button("Clear Overlays") { execute("clear_every_display", ["channels": ["overlay"]]) }.keyboardShortcut(Self.functionKey(4), modifiers: [])
-                Button("Clear Messages") { execute("clear_every_display", ["channels": ["message"]]) }.keyboardShortcut(Self.functionKey(5), modifiers: [])
-                Button("Clear to Logo") { execute("clear_to_logo", [:]) }.keyboardShortcut(Self.functionKey(6), modifiers: [])
+                Button("Clear All") { execute("clear_every_display", [:]) }.mappedShortcut("presentation.clear_all")
+                Button("Clear Slides") { execute("clear_every_display", ["channels": ["slide"]]) }.mappedShortcut("presentation.clear_slides")
+                Button("Clear Media") { execute("clear_every_display", ["channels": ["media"]]) }.mappedShortcut("presentation.clear_media")
+                Button("Clear Overlays") { execute("clear_every_display", ["channels": ["overlay"]]) }.mappedShortcut("presentation.clear_overlays")
+                Button("Clear Messages") { execute("clear_every_display", ["channels": ["message"]]) }.mappedShortcut("presentation.clear_messages")
+                Button("Clear to Logo") { execute("clear_to_logo", [:]) }.mappedShortcut("presentation.clear_to_logo")
                 Divider()
                 Button("Clear Selected Display") {
                     if let output = store.selectedOutput { execute("clear_output", ["output_id": output.id]) }
-                }.disabled(store.selectedOutput?.hasContent != true)
+                }.mappedShortcut("presentation.clear_selected_display").disabled(store.selectedOutput?.hasContent != true)
                 Divider()
-                Button("Transitions…") { openView("transitions") }
-                Button("Song and Slide Tools…") { openView("song") }.keyboardShortcut("t", modifiers: [.command, .shift])
+                Button("Transitions…") { openView("transitions") }.mappedShortcut("presentation.transitions")
+                Button("Song and Slide Tools…") { openView("song") }.mappedShortcut("presentation.song_tools")
             }
             CommandMenu("Displays") {
-                Button("Edit Looks…") { openView("looks") }
+                Button("Edit Looks…") { openView("looks") }.mappedShortcut("displays.edit_looks")
                 Button("Stage Layouts…") { execute("open_stage_designer", [:]) }
-                    .keyboardShortcut("l", modifiers: [.command, .option])
+                    .mappedShortcut("displays.stage_layouts")
                 Button("Identify Displays") { execute("identify_displays", [:]) }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .mappedShortcut("displays.identify")
                 Divider()
                 Menu("Target display") {
                     ForEach(store.outputs) { output in
@@ -118,14 +123,14 @@ struct ScreensApp: App {
                 }
                 Button("Preview selected display") {
                     if let id = store.selectedOutput?.id { execute("open_output", ["output_id":id, "destination_id":"preview"]) }
-                }.disabled(store.selectedOutput == nil)
+                }.mappedShortcut("displays.preview_selected").disabled(store.selectedOutput == nil)
                 Button("Close Physical Outputs") { execute("close_physical_outputs", [:]) }
-                    .keyboardShortcut("d", modifiers: [.command, .control, .shift])
+                    .mappedShortcut("displays.close_outputs")
                     .disabled(!router.routes.values.contains(where: { $0 != "preview" }))
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo edit") { run("undo") }.keyboardShortcut("z").disabled(!store.canUndo)
-                Button("Redo edit") { run("redo") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo)
+                Button("Undo edit") { run("undo") }.mappedShortcut("edit.undo").disabled(!store.canUndo)
+                Button("Redo edit") { run("redo") }.mappedShortcut("edit.redo").disabled(!store.canRedo)
             }
         }
 
@@ -139,11 +144,6 @@ struct ScreensApp: App {
 
     private func openView(_ name: String) { execute("open_workspace_view", ["view":name]) }
 
-    /// Song sections an operator calls from the keyboard: Control and the section's first letter.
-    /// F1, F2 and so on, which an operator can press from anywhere.
-    private static func functionKey(_ number: Int) -> KeyEquivalent {
-        KeyEquivalent(Character(UnicodeScalar(0xF703 + number)!))
-    }
     private func execute(_ name: String, _ args: JSONRecord) {
         do { try store.perform(name, args) } catch { ServiceFiles.shared.issue = error.localizedDescription }
     }
@@ -159,25 +159,27 @@ struct ScreensApp: App {
 private struct SongToolMenuToggles: View {
     let execute: (String, JSONRecord) -> Void
     @ObservedObject private var layout = SlideViewSettings.shared
+    @ObservedObject private var keys = KeyMappings.shared
 
     var body: some View {
         Toggle("Arrangements", isOn: Binding(get: { layout.showsArrangements }, set: { execute("set_slide_view", ["arrangements": $0]) }))
-            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .mappedShortcut("view.arrangements")
         Toggle("Timeline", isOn: Binding(get: { layout.showsTimeline }, set: { execute("set_slide_view", ["timeline": $0]) }))
-            .keyboardShortcut("t", modifiers: [.command, .option])
+            .mappedShortcut("view.timeline")
         Toggle("Flow Editor", isOn: Binding(get: { layout.showsFlowEditor }, set: { execute("set_slide_view", ["flow_editor": $0]) }))
-            .keyboardShortcut("f", modifiers: [.command, .shift])
+            .mappedShortcut("view.flow_editor")
     }
 }
 
 private struct SidebarMenuButton: View {
     let execute: (String, JSONRecord) -> Void
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var keys = KeyMappings.shared
 
     var body: some View {
         let open = navigation.serviceSidebarOpen(in: OperatorInterface.activeLayout)
         Button(open ? "Hide Sidebar" : "Show Sidebar") { execute("show_service_sidebar", ["visible": !open]) }
-            .keyboardShortcut("s", modifiers: [.command, .control])
+            .mappedShortcut("view.sidebar")
     }
 }
 #else

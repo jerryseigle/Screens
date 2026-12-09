@@ -7,7 +7,7 @@ import AppKit
 /// searchable sidebar of grouped pages with colored icons, the page on the right, back and forward beside the title.
 /// The main window keeps the live controls. Every page reuses the same controls and commands as before.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case about, general, appearance, sectionsLabels = "sections_labels"
+    case about, general, appearance, sectionsLabels = "sections_labels", keyMappings = "key_mappings"
     case displays, inputs, audio, network, devices
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
@@ -22,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "General"
         case .appearance: "Appearance"
         case .sectionsLabels: "Sections & Labels"
+        case .keyMappings: "Key Mappings"
         case .displays: "Displays"
         case .inputs: "Inputs"
         case .audio: "Audio"
@@ -47,6 +48,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .appearance: "paintpalette"
         case .sectionsLabels: "rectangle.3.group"
+        case .keyMappings: "keyboard"
         case .displays: "rectangle.on.rectangle"
         case .inputs: "camera.on.rectangle"
         case .audio: "waveform"
@@ -72,6 +74,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .about, .general: Color(red: 0.55, green: 0.56, blue: 0.60)
         case .appearance: Color(red: 0.25, green: 0.47, blue: 0.96)
         case .sectionsLabels: Color(red: 0.91, green: 0.33, blue: 0.50)
+        case .keyMappings: Color(red: 0.45, green: 0.47, blue: 0.53)
         case .displays: Color(red: 0.96, green: 0.36, blue: 0.29)
         case .inputs: Color(red: 0.93, green: 0.66, blue: 0.13)
         case .audio: Color(red: 0.96, green: 0.42, blue: 0.24)
@@ -98,6 +101,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "service times crash protection guardian"
         case .appearance: "glass solid colors corners spacing glow typeface theme operator"
         case .sectionsLabels: "groups slide labels song parts verse chorus bridge tag point colors hot keys shortcuts go to section instrumental spoken word blank repeat"
+        case .keyMappings: "keyboard shortcuts hot keys hotkeys keys key equivalents menu commands macros overlays props clear function keys f1 export import reset conflicts customized"
         case .displays: "outputs screens projectors monitors canvas ndi sdi decklink test pattern screen shape edge blend"
         case .inputs: "cameras capture cards video inputs ndi sources discovery groups audio inputs mixer interface microphone feed auto on off fade sound channels"
         case .audio: "sound output device levels music video clips main duck routing channels delay mute solo test tone listen headphones monitor ndi sdi"
@@ -122,7 +126,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
-        [.general, .appearance, .sectionsLabels],
+        [.general, .appearance, .sectionsLabels, .keyMappings],
         [.displays, .inputs, .audio, .network, .devices],
         [.media, .imports, .integrations, .cloud, .remoteControl, .sync],
         [.ai, .showMode, .library]
@@ -206,7 +210,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, sections and labels, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -382,6 +386,7 @@ struct SettingsWindowView: View {
             case .general: GeneralSettingsPage(store: store, run: run)
             case .appearance: AppearanceDesk(store: store, done: {})
             case .sectionsLabels: SectionsLabelsSettingsPage(store: store, run: run)
+            case .keyMappings: KeyMappingsSettingsPage(store: store, run: run)
             case .displays: DisplaySetupDesk(store: store, run: run, show: { run("open_workspace_form", $0.commandFields) }, done: {})
             case .inputs: InputsSettingsPage(store: store, run: run)
             case .audio: AudioSettingsPage(store: store, run: run)

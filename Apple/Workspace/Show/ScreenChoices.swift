@@ -112,6 +112,41 @@ final class ScreenChoices: ObservableObject {
         var record: JSONRecord { ["slide_id": slideID, "kind": kind, "name": name, "color": color] }
     }
 
+    /// Settings › Key Mappings: the tab, search and switches that narrow the list, the mapping waiting for a key, a
+    /// key that clashes waiting for Replace, whether Reset is being confirmed, and a problem with the key last typed.
+    struct KeyMappingsPage: Equatable {
+        static let filters = ["all", "menu", "show", "unused"]
+        var filter = "all"
+        var query = ""
+        var customized = false
+        var conflicts = false
+        var recordingID: String?
+        var pendingReplace: (id: String, key: String, usedBy: String)?
+        var confirmingReset = false
+        var issue: (id: String, text: String)?
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.filter == b.filter && a.query == b.query && a.customized == b.customized && a.conflicts == b.conflicts
+                && a.recordingID == b.recordingID && a.pendingReplace?.id == b.pendingReplace?.id && a.pendingReplace?.key == b.pendingReplace?.key
+                && a.confirmingReset == b.confirmingReset && a.issue?.id == b.issue?.id && a.issue?.text == b.issue?.text
+        }
+
+        var record: JSONRecord {
+            var result: JSONRecord = ["filter": filter, "query": query, "customized": customized, "conflicts": conflicts, "confirming_reset": confirmingReset]
+            result["recording_id"] = recordingID
+            result["pending_replace"] = pendingReplace.map { ["id": $0.id, "key": $0.key, "used_by": $0.usedBy] }
+            result["issue"] = issue.map { ["id": $0.id, "text": $0.text] }
+            return result
+        }
+    }
+
+    /// The Hot key… popover from a slide's menu: the slide and the letter chosen so far, before Save.
+    struct SlideHotKeyEditor: Equatable {
+        var slideID: String
+        var key: String
+        var record: JSONRecord { ["slide_id": slideID, "key": key] }
+    }
+
     /// Settings › Audio: which routing grids are expanded.
     struct AudioPage: Equatable {
         var mainRoutingOpen = false
@@ -125,6 +160,8 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var audioPage = AudioPage()
     @Published private(set) var sectionsLabelsPage = SectionsLabelsPage()
     @Published private(set) var sectionLabelEditor: SectionLabelEditor?
+    @Published private(set) var slideHotKeyEditor: SlideHotKeyEditor?
+    @Published private(set) var keyMappingsPage = KeyMappingsPage()
     @Published private(set) var composer: StepDraft?
     @Published private(set) var selectedMessageID: String?
     @Published private(set) var selectedPlaylistID: String?
@@ -253,6 +290,8 @@ final class ScreenChoices: ObservableObject {
             CommandField("inputs_page", "object", "Settings › Inputs: tab (video or audio), the video_input_id and audio_input_id chosen in each tab's list, preview (the chosen video input's picture shows) and routing_input_id, the input whose Routing sheet is open."),
             CommandField("audio_page", "object", "Settings › Audio: main_routing_open and broadcast_routing_open, whether each routing grid is expanded."),
             CommandField("sections_labels_page", "object", "Settings › Sections & Labels: tab (sections or labels) and the section_id and label_id chosen in each tab's list."),
+            CommandField("key_mappings_page", "object", "Settings › Key Mappings: filter (all, menu, show or unused), query, customized, conflicts, recording_id (the mapping waiting for a key), pending_replace (id, key and used_by, waiting for Replace), confirming_reset and issue (id and text of a key refused)."),
+            CommandField("slide_hot_key_editor", "object", "The Hot key… popover open from a slide's menu: slide_id and the letter chosen before Save (empty for none).", required: false),
             CommandField("section_label_editor", "object", "The Edit… popover open from a slide's Section or Label menu: slide_id, kind (section or label), and the name and color chosen before Save.", required: false),
             CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_open and media_files_open (Media storage and its Files in the cloud are expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
@@ -272,9 +311,11 @@ final class ScreenChoices: ObservableObject {
             result["audio_page"] = audioPage.record
             result["sections_labels_page"] = sectionsLabelsPage.record
             result["section_label_editor"] = sectionLabelEditor?.record
+            result["slide_hot_key_editor"] = slideHotKeyEditor?.record
+            result["key_mappings_page"] = keyMappingsPage.record
             return result
         }
-        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
+        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the Hot key… popover of a slide's menu, Settings › Key Mappings' tab, search and switches, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
         store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name typed for a new or renamed arrangement in the arrangement bar.",
@@ -459,6 +500,64 @@ final class ScreenChoices: ObservableObject {
                 editor?.color = color.uppercased()
             }
             sectionLabelEditor = editor
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_key_mappings_page", description: "Change Settings › Key Mappings without changing any key: its All, Menu, Show and Unused tabs, the search, the Customized and Conflicts switches, which mapping waits for a key to be typed (recording_id, as clicking its key does; empty stops), the Replace question for a key another mapping uses (pending_replace; empty closes it; Replace runs set_key_mapping with replace true), the Reset Key Mappings… question (confirming_reset; Reset runs reset_key_mappings) and the problem shown beside a mapping (issue_id and issue_text; empty clears it). Only the inputs given change.",
+                                 inputs: CommandField.structure([
+                                    CommandField("filter", "string", "The tab to show.", required: false, choices: KeyMappingsPage.filters),
+                                    CommandField("query", "string", "Words to search for in the commands and their keys.", required: false),
+                                    CommandField("customized", "boolean", "Show only mappings changed or given a key.", required: false),
+                                    CommandField("conflicts", "boolean", "Show only mappings that share a key.", required: false),
+                                    CommandField("recording_id", "string", "The mapping waiting for a key, or empty.", required: false),
+                                    CommandField("pending_replace_id", "string", "The mapping that would take the key, or empty to close the question.", required: false),
+                                    CommandField("pending_replace_key", "string", "The key, such as Command-Shift-M.", required: false),
+                                    CommandField("confirming_reset", "boolean", "Ask whether to reset every key.", required: false),
+                                    CommandField("issue_id", "string", "The mapping a problem is shown beside, or empty to clear it.", required: false),
+                                    CommandField("issue_text", "string", "The problem, in a sentence.", required: false)
+                                 ]), outputSchema: state) { [self, weak store] args in
+            guard let store else { return [:] }
+            var page = keyMappingsPage
+            if let filter = args["filter"] as? String {
+                guard KeyMappingsPage.filters.contains(filter) else { throw StudioError("Choose all, menu, show or unused.") }
+                page.filter = filter
+            }
+            if let query = args["query"] as? String { page.query = query }
+            if let on = args["customized"] as? Bool { page.customized = on }
+            if let on = args["conflicts"] as? Bool { page.conflicts = on }
+            let entries = KeyMappings.shared.entries(in: store)
+            if let id = args["recording_id"] as? String {
+                guard id.isEmpty || entries.contains(where: { $0.id == id }) else { throw StudioError("Choose a mapping from get_key_mappings.") }
+                page.recordingID = id.isEmpty ? nil : id
+                if !id.isEmpty { page.issue = nil }
+            }
+            if let id = args["pending_replace_id"] as? String {
+                if id.isEmpty {
+                    page.pendingReplace = nil
+                } else {
+                    guard let combo = try KeyCombo.parse(args["pending_replace_key"] as? String ?? ""), entries.contains(where: { $0.id == id }) else {
+                        throw StudioError("Give the mapping and the key it would take.")
+                    }
+                    let owners = entries.filter { $0.id != id && ($0.key == combo || ($0.kind == .section && $0.key?.key == combo.key && combo.control)) }
+                    page.pendingReplace = (id, combo.name, owners.map(\.title).joined(separator: " and "))
+                }
+            }
+            if let on = args["confirming_reset"] as? Bool { page.confirmingReset = on }
+            if let id = args["issue_id"] as? String { page.issue = id.isEmpty ? nil : (id, args["issue_text"] as? String ?? "") }
+            keyMappingsPage = page
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_slide_hot_key_editor", description: "Open, change or close the Hot key… popover of a slide's menu, on the slide's tile: a keyboard of the letters A to Z showing the slide's letter and the letters other slides of the presentation use. Opening it fills in the slide's letter. Save in the popover runs edit_slide hot_key with replace true, so a letter another slide had moves to this one; Clear runs edit_slide hot_key with an empty letter. An empty slide_id closes it.",
+                                 inputs: CommandField.structure([
+                                    CommandField("slide_id", "string", "Slide of the service, or empty to close the popover."),
+                                    CommandField("key", "string", "The letter chosen, A to Z, or empty for none.", required: false)
+                                 ]), outputSchema: state) { [self, weak store] args in
+            guard let store else { return [:] }
+            let id = args["slide_id"] as? String ?? ""
+            guard !id.isEmpty else { slideHotKeyEditor = nil; return snapshot() }
+            guard let slide = store.service.items.lazy.flatMap(\.slides).first(where: { $0.id == id }) else { throw StudioError("Choose a slide from get_service.") }
+            var editor = slideHotKeyEditor?.slideID == id ? slideHotKeyEditor! : SlideHotKeyEditor(slideID: id, key: slide.hotKey ?? "")
+            if let key = args["key"] as? String { editor.key = try SlideHotKey.normalized(key) ?? "" }
+            slideHotKeyEditor = editor
             return snapshot()
         }
         store.registerNativeTool(name: "set_audio_page", description: "Expand or collapse the routing grids in Settings › Audio: the main output's and the NDI and SDI sound's. Only the inputs given change.",

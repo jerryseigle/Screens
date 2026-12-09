@@ -54,7 +54,8 @@ enum PresentationCommands {
         CommandField("groupID", "string", "Song section this slide belongs to, from list_song_sections.", required: false),
         CommandField("builds", "array", "Objects revealed one Next press at a time.", required: false, items: SlideBuild.schema),
         CommandField("disabled", "boolean", "A disabled slide never goes live, and Next and auto-advance pass over it.", required: false),
-        CommandField("destination", "string", "Where the slide goes when taken for the service: all following displays, or stage screens only. Omitted means all.", required: false, choices: SlideDestination.allCases.map(\.rawValue))
+        CommandField("destination", "string", "Where the slide goes when taken for the service: all following displays, or stage screens only. Omitted means all.", required: false, choices: SlideDestination.allCases.map(\.rawValue)),
+        CommandField("hotKey", "string", "The letter, A to Z, that shows this slide when pressed in Run (press_slide_hot_key). Set with edit_slide hot_key.", required: false)
     ])
     static let itemSchema = CommandField.structure([
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),

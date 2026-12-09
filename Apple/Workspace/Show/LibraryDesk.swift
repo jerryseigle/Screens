@@ -74,6 +74,8 @@ struct LibraryDesk: View {
                     Button("Pictures or PDF as slides…") { choose(folders: true) { paths in Task { await perform("import_pictures_as_slides", ["paths": paths]) } } }.buttonStyle(DeskControl())
                     Button("Sermon notes as slides…") { choose(folders: false) { paths in Task { await perform("import_document_as_slides", ["source": paths.first ?? ""]) } } }.buttonStyle(DeskControl())
                     Button("Fill Planning Center songs") { Task { await perform("fill_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
+                    Button("Arrange Planning Center songs") { Task { await perform("arrange_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
+                        .help("Give songs already in this service Planning Center's song order, without changing their slides.")
                 }
                 DeskRule()
                 SettingRow(title: "PraiseCharts", detail: PraiseChartsConnection.shared.signedIn ? "Signed in." : "Sign in to search your PraiseCharts library and bring songs in with their chords.") {
@@ -219,6 +221,15 @@ struct LibraryDesk: View {
 
     // MARK: Helpers
 
+    /// Names sections of Planning Center's song order that match no section of the song, so the operator can check them.
+    private static func unmatchedNote(_ result: JSONRecord) -> String {
+        let songs = (result["unmatched"] as? [JSONRecord] ?? []).compactMap { song -> String? in
+            guard let title = song["title"] as? String, let labels = song["labels"] as? [String] else { return nil }
+            return "\(title) (\(labels.joined(separator: ", ")))"
+        }
+        return songs.isEmpty ? "" : " Not found in the song: \(songs.joined(separator: "; "))."
+    }
+
     private func perform(_ name: String, _ args: JSONRecord) async {
         choices.report("library", "Working…")
         do {
@@ -229,8 +240,9 @@ struct LibraryDesk: View {
             else if result["media_id"] != nil { message = "Added to the media bin." }
             else if let copied = result["copied"] { message = "Copied \(copied) files." }
             else if let filled = result["filled"] as? [String] { message = "Filled \(filled.count) songs." }
+            else if let arranged = result["arranged"] as? [String] { message = "Gave \(arranged.count) songs Planning Center's order." }
             else { message = "Done." }
-            choices.report("library", message)
+            choices.report("library", message + Self.unmatchedNote(result))
         } catch { choices.report("library", error.localizedDescription) }
     }
 

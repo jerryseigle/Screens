@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A slide's menu, the same in the slide grid's right-click menu and beside each slide in the Flow Editor. It reaches
 /// what Screens already does to a slide: editing, themes, transitions, auto-advance, the steps it runs when it goes
-/// live, its media, its section and label, its text style, and copying, pasting and removing it. Every item runs an
+/// live, its hot key, its media, its section and label, its text style, and copying, pasting and removing it. Every item runs an
 /// existing command, so a chatbot does the same with the commands named beside each one.
 struct SlideMenuItems: View {
     @ObservedObject var store: StudioStore
@@ -28,6 +28,7 @@ struct SlideMenuItems: View {
         Menu("Auto-advance") {
             SlideTimingOptions(target: .slide(slide.id), seconds: slide.autoAdvanceSeconds ?? 0, run: run, enterCustom: enterCustomTiming)
         }
+        Button(slide.hotKey.map { "Hot key: \($0)…" } ?? "Hot key…") { run("set_slide_hot_key_editor", ["slide_id": slide.id]) }
         Divider()
         SlideActionMenu(store: store, slide: slide, run: run)
         mediaMenu
@@ -261,8 +262,11 @@ struct ActionChoiceItems: View {
 struct SlideStateMarks: View {
     let slide: StudioSlide
     var size: CGFloat = 10
+    /// The slide grid's tiles draw the hot key on the picture instead.
+    var showsHotKey = true
 
     var body: some View {
+        if showsHotKey, let key = slide.hotKey { HotKeyCap(letter: key, size: size) }
         if slide.isDisabled {
             Image(systemName: "eye.slash").font(Desk.font(size: size)).foregroundStyle(Desk.quiet)
                 .help("Disabled: this slide never goes live, and Next passes over it.").accessibilityLabel("Disabled")

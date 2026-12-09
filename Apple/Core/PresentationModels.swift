@@ -154,6 +154,8 @@ struct StudioSlide: Identifiable, Codable, Equatable {
     var disabled: Bool?
     /// Where the slide goes when it is taken for the service. Nil goes to every following display.
     var destination: SlideDestination?
+    /// A letter, A to Z, pressed in Run to show this slide, as ProPresenter's slide Hot Key does. Unique in its presentation.
+    var hotKey: String?
 
     var hasAssignedMedia: Bool { backgroundMediaID != nil || triggersTheme != false }
     var text: String { objects.filter { $0.elementKind == .text && $0.hidden != true }.map(\.text).joined(separator: "\n") }

@@ -1,17 +1,30 @@
 import Foundation
 
 /// A section name a church keeps for every presentation, such as Verse 1, Chorus or Point 1, with its color and an
-/// optional Control-key shortcut that goes to it while the presentation is live. A slide's Section menu offers these.
+/// optional key that goes to it while the presentation is live. A slide's Section menu offers these.
 struct SavedSection: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var name: String
     var color: String
-    /// One letter or digit pressed with Control to go to this section, such as c for Chorus.
+    /// One letter or digit that goes to this section, such as c for Chorus.
     var hotKey: String?
+    /// The letter is pressed alone in Run, as a slide's hot key is, rather than with Control. Only letters can be
+    /// pressed alone; a slide's own letter comes first in its presentation.
+    var plainKey: Bool?
+
+    var pressedAlone: Bool { plainKey == true }
+
+    /// The key in the words commands use: "Control-C", or "C" when it is pressed alone.
+    var keyName: String? {
+        guard let hotKey, !hotKey.isEmpty else { return nil }
+        return (pressedAlone ? "" : "Control-") + hotKey.uppercased()
+    }
 
     var record: JSONRecord {
         var record: JSONRecord = ["section_id": id, "name": name, "color": color]
         record["hot_key"] = hotKey
+        record["hot_key_style"] = hotKey == nil ? nil : pressedAlone ? "plain" : "control"
+        record["key"] = keyName
         return record
     }
 }
@@ -199,15 +212,28 @@ extension ShowCommands {
         return name
     }
 
-    private static func hotKey(_ value: String?, among sections: [SavedSection], except id: String?) throws -> String?? {
-        guard let value else { return .none }
-        let key = value.trimmingCharacters(in: .whitespaces).lowercased()
-        if key.isEmpty { return .some(nil) }
-        guard key.count == 1, key.range(of: "^[a-z0-9]$", options: .regularExpression) != nil else { throw StudioError("Choose one letter or digit for the shortcut.") }
-        if let other = sections.first(where: { $0.id != id && $0.hotKey == key }) {
-            throw StudioError("Control-\(key.uppercased()) already goes to \(other.name). Choose another key or clear that one first.")
+    /// A section's key from hot_key and hot_key_style, or nil when neither was given. The style kept is the
+    /// section's own unless a new one is given; a new key with no style is pressed with Control.
+    private static func hotKey(_ value: String?, style: String?, current: SavedSection?, among sections: [SavedSection]) throws -> (key: String?, plain: Bool)? {
+        guard value != nil || style != nil else { return nil }
+        let key = (value ?? current?.hotKey ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        if key.isEmpty {
+            guard value != nil else { throw StudioError("Give the section a hot_key before choosing how it is pressed.") }
+            return (nil, false)
         }
-        return .some(key)
+        let plain: Bool
+        switch style {
+        case nil: plain = current?.pressedAlone ?? false
+        case "plain": plain = true
+        case "control": plain = false
+        default: throw StudioError("Choose plain (the letter alone, in Run) or control (Control with the key) for hot_key_style.")
+        }
+        guard key.count == 1, key.range(of: "^[a-z0-9]$", options: .regularExpression) != nil else { throw StudioError("Choose one letter or digit for the shortcut.") }
+        if plain, key.range(of: "^[a-z]$", options: .regularExpression) == nil { throw StudioError("Only a letter can be pressed alone. Use Control with \(key) instead.") }
+        if let other = sections.first(where: { $0.id != current?.id && $0.hotKey == key && $0.pressedAlone == plain }) {
+            throw StudioError("\(other.keyName ?? key.uppercased()) already goes to \(other.name). Choose another key or clear that one first.")
+        }
+        return (key, plain)
     }
 
     private static func uniqueName(_ base: String, in names: [String]) -> String {
@@ -218,34 +244,37 @@ extension ShowCommands {
     }
 
     static let sectionsAndLabelsResult = CommandField.structure([
-        CommandField("sections", "array", "Saved sections in order, each with section_id, name, color and hot_key (a letter or digit pressed with Control to go to it).", items: ["type": "object"]),
+        CommandField("sections", "array", "Saved sections in order, each with section_id, name, color, hot_key (the letter or digit that goes to it), hot_key_style (control: pressed with Control, as Presentation › Go to Section shows; plain: the letter alone in Run, as a slide's hot key) and key (such as Control-C, or C).", items: ["type": "object"]),
         CommandField("labels", "array", "Saved slide labels in order, each with label_id, name and color.", items: ["type": "object"])
     ])
 
     static let sectionsAndLabelsCommands: [CommandDefinition] = [
-        CommandDefinition("get_sections_and_labels", "Read the saved sections and slide labels: the names and colors a slide's Section and Label menus offer in every presentation, as Settings › Sections & Labels lists them, with each section's Control-key shortcut.",
+        CommandDefinition("get_sections_and_labels", "Read the saved sections and slide labels: the names and colors a slide's Section and Label menus offer in every presentation, as Settings › Sections & Labels lists them, with each section's key (Control with a letter or digit, or a letter pressed alone in Run).",
                           [], result: sectionsAndLabelsResult, readOnly: true) { state, _ in
             state.session.sectionsAndLabels.record
         },
         CommandDefinition("create_saved_section", "Add a saved section, as Add does in Settings › Sections & Labels. A slide's Section menu offers it in every presentation.",
                           [CommandField("name", "string", "Section name, such as Verse 7 or Point 1. Defaults to a unique New section.", required: false),
                            CommandField("color", "string", "Six-digit color such as #3B82F6. Defaults to the usual color for the name.", required: false),
-                           CommandField("hot_key", "string", "A letter or digit pressed with Control to go to the section while it is live. Empty for none.", required: false)],
+                           CommandField("hot_key", "string", "A letter or digit that goes to the section while it is live. Empty for none.", required: false),
+                           CommandField("hot_key_style", "string", "control (the default): pressed with Control, such as Control-C. plain: the letter alone in Run; a slide's own hot key comes first in its presentation.", required: false, choices: ["control", "plain"])],
                           result: CommandField.structure([CommandField("section_id", "string", "The new saved section.")]), draftEdit: true) { state, args in
             var setup = state.session.sectionsAndLabels
             let name = try savedName(args.optionalString("name"), "Section name") ?? uniqueName("New section", in: setup.sections.map(\.name))
             guard setup.section(named: name) == nil else { throw StudioError("There is already a saved section called \(name).") }
-            let key = try hotKey(args.optionalString("hot_key"), among: setup.sections, except: nil) ?? nil
-            let section = SavedSection(name: name, color: try hexColor(args.optionalString("color"), name) ?? SongSection.color(for: name), hotKey: key)
+            let key = try hotKey(args.optionalString("hot_key"), style: args.optionalString("hot_key_style"), current: nil, among: setup.sections)
+            let section = SavedSection(name: name, color: try hexColor(args.optionalString("color"), name) ?? SongSection.color(for: name),
+                                       hotKey: key?.key, plainKey: key?.plain == true ? true : nil)
             setup.sections.append(section)
             state.session.sectionsAndLabels = setup
             return ["section_id": section.id]
         },
-        CommandDefinition("update_saved_section", "Change a saved section's name, color or Control-key shortcut, as Settings › Sections & Labels does. A new name or color also changes the sections of that name in this service, and slide labels that only repeated the old name.",
+        CommandDefinition("update_saved_section", "Change a saved section's name, color or key, as Settings › Sections & Labels does. A new name or color also changes the sections of that name in this service, and slide labels that only repeated the old name.",
                           [CommandField("section_id", "string", "Saved section from get_sections_and_labels."),
                            CommandField("name", "string", "New name.", required: false),
                            CommandField("color", "string", "Six-digit color such as #3B82F6.", required: false),
-                           CommandField("hot_key", "string", "A letter or digit pressed with Control to go to the section. Empty removes it.", required: false)],
+                           CommandField("hot_key", "string", "A letter or digit that goes to the section. Empty removes it.", required: false),
+                           CommandField("hot_key_style", "string", "control: pressed with Control, such as Control-C. plain: the letter alone in Run; a slide's own hot key comes first in its presentation. Leave it out to keep the section's style.", required: false, choices: ["control", "plain"])],
                           result: PresentationCommands.ack, draftEdit: true) { state, args in
             var setup = state.session.sectionsAndLabels
             let id = args.string("section_id")
@@ -254,7 +283,10 @@ extension ShowCommands {
             let name = try savedName(args.optionalString("name"), "Section name")
             if let name, setup.sections.contains(where: { $0.id != id && $0.name.matchesName(name) }) { throw StudioError("There is already a saved section called \(name).") }
             let color = try hexColor(args.optionalString("color"), name ?? oldName)
-            if let key = try hotKey(args.optionalString("hot_key"), among: setup.sections, except: id) { setup.sections[index].hotKey = key }
+            if let key = try hotKey(args.optionalString("hot_key"), style: args.optionalString("hot_key_style"), current: setup.sections[index], among: setup.sections) {
+                setup.sections[index].hotKey = key.key
+                setup.sections[index].plainKey = key.plain ? true : nil
+            }
             if let name { setup.sections[index].name = name }
             if let color { setup.sections[index].color = color }
             state.session.sectionsAndLabels = setup

@@ -51,6 +51,7 @@ struct ControlsDrawer: View {
 
 struct MacrosTab: View {
     @ObservedObject var store: StudioStore
+    @ObservedObject private var keys = KeyMappings.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
     @ObservedObject private var automation = ShowAutomation.shared
     let run: DeskRun
@@ -88,6 +89,7 @@ struct MacrosTab: View {
                 HStack {
                     Image(systemName: macro.symbol ?? "bolt.fill").font(Desk.font(size: 14, weight: .semibold))
                     Spacer()
+                    if let mapped = keys.key(for: "macro.\(macro.id)") { MappedKeyLabel(key: mapped) }
                     if let key = macro.key { Text("\(key)").font(Desk.font(size: 10, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1).background(.black.opacity(0.25), in: Capsule()) }
                 }
                 Text(macro.name).font(Desk.font(size: 12.5, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
@@ -702,6 +704,7 @@ struct MessageEditor: View {
 
 struct OverlaysTab: View {
     @ObservedObject var store: StudioStore
+    @ObservedObject private var keys = KeyMappings.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
     let run: DeskRun
 
@@ -732,6 +735,7 @@ struct OverlaysTab: View {
                 HStack {
                     Text(overlay.name).font(Desk.font(size: 12, weight: .semibold)).lineLimit(1)
                     Spacer()
+                    if let mapped = keys.key(for: "overlay.\(overlay.id)") { MappedKeyLabel(key: mapped) }
                     if up { DeskPill(text: "On", color: Desk.live) }
                     if let seconds = overlay.autoClearSeconds { Text("\(Int(seconds))s").font(Desk.font(size: 10)).foregroundStyle(Desk.secondary) }
                 }

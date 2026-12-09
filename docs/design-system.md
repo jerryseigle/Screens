@@ -54,7 +54,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 | Group | Pages |
 |---|---|
 | (top) | The Screens row, which opens About |
-| 1 | General, Appearance, Sections & Labels |
+| 1 | General, Appearance, Sections & Labels, Key Mappings |
 | 2 | Displays, Inputs, Audio, Network, Devices |
 | 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
 | 4 | AI, Show Mode, Library & Backups |
@@ -166,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -275,7 +275,8 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 
 ### Keyboard
 - Every repeated live action has a shortcut, listed in the Presentation menu.
-- Shortcuts that would clash with typing use a modifier (Control plus a letter for song sections).
+- Shortcuts that would clash with typing use a modifier (Control plus a letter for song sections by default). The exceptions are a slide's hot key and a section set to its letter alone, plain letters as in ProPresenter, which work only in Run and never while a field being typed in has the keyboard. A slide's own letter comes before a section's.
+- Every key is listed and can be changed in Settings › Key Mappings. Menu items take their key with `mappedShortcut(id)` and a new menu command with a key is added to `KeyMappings.menuCommands`, never given a fixed `keyboardShortcut`. Macros and overlays get keys there too. Keys other than a slide's letter need Command, Control or Option, or a function key.
 - In a field where the operator types, text keys win: Shift-Return splits a slide in the Flow Editor because Command-Return is Next, and Option or Command with an arrow moves the cursor there rather than the live slide.
 - Every drag has a button or menu alternative.
 

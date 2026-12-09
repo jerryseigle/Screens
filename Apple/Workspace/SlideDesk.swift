@@ -318,6 +318,7 @@ struct SlideDesk: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu { slideMenu(item: item, slide: slide, arranged: arranged) }
         .modifier(SectionLabelEditorAnchor(store: store, item: item, slideID: slide.id, first: entry.occurrence == 1, run: run))
+        .modifier(SlideHotKeyEditorAnchor(store: store, itemID: item.id, slideID: slide.id, first: entry.occurrence == 1, run: run))
     }
 
     private func tile(item: ServiceItem, entry: ArrangedSlide, number: Int, marks: SlideMarks, arranged: Bool) -> some View {
@@ -341,6 +342,9 @@ struct SlideDesk: View {
                     if let cue { badge(cue.title, color: cue.color, filled: cue.live) }
                     else if selected { badge("Selected", color: Desk.accent) }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if let key = slide.hotKey { HotKeyCap(letter: key, size: 11).padding(7) }
+                }
                 HStack(spacing: 6) {
                     Text(String(format: "%02d", number))
                         .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit()
@@ -352,7 +356,7 @@ struct SlideDesk: View {
                         Image(systemName: "megaphone").font(Desk.font(size: 10))
                             .foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
                     }
-                    SlideStateMarks(slide: slide)
+                    SlideStateMarks(slide: slide, showsHotKey: false)
                     SlideCaption(item: item, slide: slide, labels: store.showSetup.sectionsAndLabels, size: 11, weight: .medium,
                                  color: selected || cue != nil ? Desk.primary : Desk.secondary)
                     Spacer(minLength: 0)
@@ -368,6 +372,7 @@ struct SlideDesk: View {
         .deskSlideDrag(slide.id)
         .contextMenu { slideMenu(item: item, slide: slide, arranged: arranged) }
         .modifier(SectionLabelEditorAnchor(store: store, item: item, slideID: slide.id, first: entry.occurrence == 1, run: run))
+        .modifier(SlideHotKeyEditorAnchor(store: store, itemID: item.id, slideID: slide.id, first: entry.occurrence == 1, run: run))
     }
 
     @ViewBuilder

@@ -108,6 +108,9 @@ struct OperatorCoverageChecks {
         try await verifyWorkspaceCommands(store: store, call: call)
         try await verifyTimelineCommands(store: store, call: call)
         try await verifyTimecode(store: store, call: call)
+        try await verifySlideHotKeys(store: store, call: call)
+        try verifyPlanningCenterSequences(store: store)
+        try await verifyKeyMappings(store: store, call: call)
         try await verifyServiceCommands(store: store, call: call)
         print("Verified MCP dispatch and invalid-input rejection for \(names.count) tools, successful structured results for \(reads) read-only tools, and exact chat-app selection.")
     }
@@ -189,6 +192,143 @@ extension OperatorCoverageChecks {
 
 extension OperatorCoverageChecks {
     /// Builds, moves and clears a timeline through the same commands the Timeline's controls run.
+    /// Key Mappings: menu keys start from their defaults, a macro gets a key, unsafe, reserved and taken keys are
+    /// refused, replace moves a key, reset puts it back, the page's filters narrow the list, and export and import
+    /// carry the keys to another computer.
+    @MainActor static func verifyKeyMappings(store: StudioStore, call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        func mappings(_ args: JSONRecord = [:]) async throws -> [JSONRecord] { try await call("get_key_mappings", args)["mappings"] as? [JSONRecord] ?? [] }
+        func entry(_ id: String) async throws -> JSONRecord? { try await mappings().first { $0["id"] as? String == id } }
+        let start = try await call("get_key_mappings", [:])
+        guard start["conflict_count"] as? Int == 0, try await entry("presentation.clear_all")?["key"] as? String == "F1",
+              try await entry("view.show_mode")?["symbols"] as? String == "⇧⌘M" else { throw StudioError("Key Mappings did not start from the defaults: \(start["conflict_count"] ?? "")") }
+        let macroID = try await call("create_macro", ["name": "Key test"])["macro_id"] as? String ?? ""
+        let id = "macro.\(macroID)"
+        for refused in ["G", "Command-Q", "Command-Shift-M"] {
+            var failed = false
+            do { _ = try await call("set_key_mapping", ["id": id, "key": refused]) } catch { failed = true }
+            guard failed else { throw StudioError("\(refused) was accepted for a macro.") }
+        }
+        _ = try await call("set_key_mapping", ["id": id, "key": "Control-Option-7"])
+        guard try await entry(id)?["key"] as? String == "Control-Option-7", KeyMappings.shared.key(for: id)?.symbols == "⌃⌥7" else { throw StudioError("The macro's key was not saved.") }
+        _ = try await call("set_key_mapping", ["id": id, "key": "⇧⌘M", "replace": true])
+        guard try await entry(id)?["key"] as? String == "Shift-Command-M", try await entry("view.show_mode")?["key"] == nil,
+              KeyMappings.shared.shortcut("view.show_mode") == nil else { throw StudioError("Replace did not move Show Mode's key to the macro.") }
+        _ = try await call("set_key_mapping", ["id": "view.show_mode", "reset": true])
+        let clashing = try await call("get_key_mappings", ["conflicts": true])
+        guard clashing["conflict_count"] as? Int == 2, (clashing["mappings"] as? [JSONRecord])?.count == 2 else { throw StudioError("A shared key was not listed under Conflicts.") }
+        _ = try await call("set_key_mapping", ["id": id, "key": "F9"])
+        let unused = try await mappings(["filter": "unused"]).map { $0["id"] as? String ?? "" }
+        let show = try await mappings(["filter": "show", "query": "clear"]).map { $0["id"] as? String ?? "" }
+        guard unused.contains("view.media_browser"), !unused.contains(id), show.contains("presentation.clear_all"), !show.contains("view.run") else {
+            throw StudioError("The Unused and Show filters listed the wrong mappings.")
+        }
+        _ = try await call("set_key_mapping", ["id": "presentation.next_slide", "key": "Option-Shift-Right"])
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("screens-key-mappings-\(UUID().uuidString).json").path
+        guard try await call("export_key_mappings", ["path": path])["count"] as? Int == 2 else { throw StudioError("Export did not save both keys.") }
+        _ = try await call("reset_key_mappings", [:])
+        let afterReset = try await call("get_key_mappings", ["customized": true])
+        guard afterReset["customized_count"] as? Int == 0 else {
+            throw StudioError("Reset left changed keys: \((afterReset["mappings"] as? [JSONRecord] ?? []).map { "\($0["id"] ?? "") \($0["key"] ?? "none")" }).")
+        }
+        let imported = try await call("import_key_mappings", ["path": path])
+        guard imported["imported"] as? Int == 2, try await entry("presentation.next_slide")?["key"] as? String == "Option-Shift-Right",
+              try await entry(id)?["key"] as? String == "F9" else { throw StudioError("Import did not bring the keys back: \(imported).") }
+        try? FileManager.default.removeItem(atPath: path)
+        let page = try await call("set_key_mappings_page", ["filter": "menu", "query": "clear", "recording_id": id])["key_mappings_page"] as? JSONRecord
+        guard page?["filter"] as? String == "menu", page?["recording_id"] as? String == id else { throw StudioError("The Key Mappings page did not follow its command.") }
+        _ = try await call("set_key_mappings_page", ["filter": "all", "query": "", "recording_id": ""])
+        _ = try await call("reset_key_mappings", [:])
+        _ = try await call("delete_macro", ["macro_id": macroID])
+
+        // A section's key is Control with a letter or digit, or a letter pressed alone in Run.
+        func chorus() async throws -> JSONRecord? {
+            (try await call("get_sections_and_labels", [:])["sections"] as? [JSONRecord])?.first { $0["section_id"] as? String == "section-chorus" }
+        }
+        guard try await chorus()?["key"] as? String == "Control-C", try await entry("section.section-chorus")?["key"] as? String == "Control-C" else {
+            throw StudioError("Chorus did not start on Control-C.")
+        }
+        _ = try await call("set_key_mapping", ["id": "section.section-chorus", "key": "Q"])
+        guard try await chorus()?["hot_key_style"] as? String == "plain", try await chorus()?["key"] as? String == "Q",
+              try await entry("section.section-chorus")?["symbols"] as? String == "Q" else { throw StudioError("A plain letter was not saved as the section's key.") }
+        for refused in ["Shift-Q", "Command-Q", "7"] {
+            var failed = false
+            do { _ = try await call("set_key_mapping", ["id": "section.section-chorus", "key": refused]) } catch { failed = true }
+            guard failed else { throw StudioError("\(refused) was accepted for a section.") }
+        }
+        // No slide has Q, so pressing it goes to the section rather than reporting no slide.
+        var pressed: JSONRecord?
+        var pressError = ""
+        do { pressed = try await call("press_slide_hot_key", ["key": "Q"]) } catch { pressError = error.localizedDescription }
+        guard pressed?["section"] as? String == "Chorus" || (pressed == nil && !pressError.contains("no section has the hot key")) else {
+            throw StudioError("Pressing Q did not go to Chorus: \(pressed ?? [:]) \(pressError)")
+        }
+        _ = try await call("update_saved_section", ["section_id": "section-chorus", "hot_key": "7", "hot_key_style": "control"])
+        var digitAlone = false
+        do { _ = try await call("update_saved_section", ["section_id": "section-chorus", "hot_key_style": "plain"]) } catch { digitAlone = true }
+        guard digitAlone, try await chorus()?["key"] as? String == "Control-7" else { throw StudioError("A digit was allowed alone.") }
+        _ = try await call("update_saved_section", ["section_id": "section-chorus", "hot_key": "c", "hot_key_style": "control"])
+        guard try await chorus()?["key"] as? String == "Control-C" else { throw StudioError("Chorus did not go back to Control-C.") }
+        print("Verified Key Mappings defaults, macro keys, refused and replaced keys, conflicts, filters, reset, export, import and section keys pressed alone or with Control through MCP.")
+    }
+
+    /// Planning Center's song order matches sections by meaning (V1, Verse, Chorus 1, PC, Chorus x2), prefers the
+    /// order changed for one plan, reports labels that match nothing, and becomes the chosen arrangement.
+    @MainActor static func verifyPlanningCenterSequences(store: StudioStore) throws {
+        let sections = ["Verse 1", "Verse 2", "Chorus", "Pre-Chorus", "Bridge"]
+        let (order, unmatched) = PlanningCenterSequence.order(["V1", "PC", "Chorus 1", "Verse 2", "C x2", "B", "Tag", "Verse"], sections: sections)
+        guard order == [0, 3, 2, 1, 2, 2, 4, 0], unmatched == ["Tag"] else { throw StudioError("Planning Center labels matched wrongly: \(order) \(unmatched).") }
+        let plan = PlanningCenterSequence.labels(item: ["custom_arrangement_sequence": ["Chorus", "Verse 1"]], arrangement: ["sequence": ["Verse 1", "Chorus"]])
+        let saved = PlanningCenterSequence.labels(item: ["custom_arrangement_sequence": [String]()], arrangement: ["sequence_short": ["V1", "C"]])
+        guard plan.labels == ["Chorus", "Verse 1"], plan.customized, saved.labels == ["V1", "C"], !saved.customized else {
+            throw StudioError("The plan's own song order did not win over the arrangement's.")
+        }
+        guard var song = store.service.items.first else { throw StudioError("No presentation to arrange.") }
+        song.sections = [SongSection(name: "Verse 1", color: "#3B82F6"), SongSection(name: "Chorus", color: "#EF4444")]
+        let names = (song.sections ?? []).map(\.name)
+        let first = song.applyPlanningSequence([names[1], names[0], names[1], "Nothing 9"], name: "Sunday")
+        let again = song.applyPlanningSequence([names[0]], name: "Sunday")
+        guard first.applied, first.unmatched == ["Nothing 9"], again.applied, song.arrangements?.filter({ $0.name == "Sunday" }).count == 1,
+              song.chosenArrangement?.sectionIDs == [song.sections![0].id] else { throw StudioError("Planning Center's order did not become the chosen arrangement.") }
+        print("Verified matching Planning Center song orders to sections, the plan's own order winning, and the arrangement it makes.")
+    }
+
+    /// A slide's hot key is saved, refused when another slide has it unless replaced, pressed to show the slide, and
+    /// chosen in the Hot key… popover through the same commands.
+    @MainActor static func verifySlideHotKeys(store: StudioStore, call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        let item = store.service.items.first { $0.slides.filter { !$0.isDisabled }.count >= 2 }!
+        let first = item.slides.filter { !$0.isDisabled }[0], second = item.slides.filter { !$0.isDisabled }[1]
+        _ = try await call("select_slide", ["slide_id": first.id])
+        _ = try await call("edit_slide", ["slide_id": first.id, "hot_key": "g"])
+        var refused = false
+        do { _ = try await call("edit_slide", ["slide_id": second.id, "hot_key": "G"]) } catch { refused = true }
+        var badLetter = false
+        do { _ = try await call("edit_slide", ["slide_id": second.id, "hot_key": "7"]) } catch { badLetter = true }
+        guard refused, badLetter, store.service.items.first(where: { $0.id == item.id })?.slide(withHotKey: "G")?.id == first.id else {
+            throw StudioError("A taken or invalid hot key was accepted.")
+        }
+        let opened = try await call("set_slide_hot_key_editor", ["slide_id": second.id])["slide_hot_key_editor"] as? JSONRecord
+        let chosen = try await call("set_slide_hot_key_editor", ["slide_id": second.id, "key": "g"])["slide_hot_key_editor"] as? JSONRecord
+        guard opened?["key"] as? String == "", chosen?["key"] as? String == "G" else { throw StudioError("The Hot key… popover did not follow its command.") }
+        _ = try await call("edit_slide", ["slide_id": second.id, "hot_key": "G", "replace": true])
+        _ = try await call("set_slide_hot_key_editor", ["slide_id": ""])
+        let moved = store.service.items.first { $0.id == item.id }!
+        guard moved.slide(withHotKey: "G")?.id == second.id, moved.slides.first(where: { $0.id == first.id })?.hotKey == nil else {
+            throw StudioError("Replacing a hot key did not move it.")
+        }
+        let service = try await call("get_service", [:])["service"] as? JSONRecord
+        let slides = ((service?["items"] as? [JSONRecord])?.first { $0["id"] as? String == item.id }?["slides"] as? [JSONRecord]) ?? []
+        guard slides.contains(where: { $0["id"] as? String == second.id && $0["hotKey"] as? String == "G" }) else { throw StudioError("get_service did not show the hot key.") }
+        let pressed = try await call("press_slide_hot_key", ["key": "g"])
+        guard pressed["slide_id"] as? String == second.id, pressed["shown"] as? Bool == true,
+              store.session.servicePlayback?.slideID == second.id else { throw StudioError("Pressing a hot key did not show its slide: \(pressed).") }
+        var missing = false
+        do { _ = try await call("press_slide_hot_key", ["key": "Q"]) } catch { missing = true }
+        guard missing else { throw StudioError("A hot key no slide has was accepted.") }
+        _ = try await call("edit_slide", ["slide_id": second.id, "hot_key": ""])
+        guard store.service.items.first(where: { $0.id == item.id })?.slides.allSatisfy({ $0.hotKey == nil }) == true else { throw StudioError("Clearing the hot key left it.") }
+        print("Verified setting, refusing, replacing, reading, pressing and clearing slide hot keys through MCP.")
+    }
+
     /// LTC written into sound and MIDI Time Code are read back exactly, and incoming timecode plays the timeline that
     /// follows it from the right moment, through the same commands the Timecode settings and the Timeline use.
     @MainActor static func verifyTimecode(store: StudioStore, call: (String, JSONRecord) async throws -> JSONRecord) async throws {

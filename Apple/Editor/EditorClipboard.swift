@@ -140,6 +140,7 @@ struct EditorSlideCommands: Commands {
     @ObservedObject private var editorSelection = EditorWorkspaceState.shared
 
     @ObservedObject private var flow = FlowEditorState.shared
+    @ObservedObject private var keys = KeyMappings.shared
 
     /// Whether words are selected in the slide editor's Text field or in the Flow Editor, for the text styles in the
     /// Edit menu.
@@ -155,19 +156,19 @@ struct EditorSlideCommands: Commands {
             // Text styles live in Edit rather than a Format menu of their own: Screens formats little outside the
             // slide editor, which has its own format bar.
             Divider()
-            Button("Bold") { execute("format_selected_words", ["style": "bold"]) }.keyboardShortcut("b", modifiers: .command).disabled(!wordsSelected)
-            Button("Italic") { execute("format_selected_words", ["style": "italic"]) }.keyboardShortcut("i", modifiers: .command).disabled(!wordsSelected)
-            Button("Underline") { execute("format_selected_words", ["style": "underline"]) }.keyboardShortcut("u", modifiers: .command).disabled(!wordsSelected)
-            Button("Strikethrough") { execute("format_selected_words", ["style": "strikethrough"]) }.keyboardShortcut("x", modifiers: [.command, .shift]).disabled(!wordsSelected)
+            Button("Bold") { execute("format_selected_words", ["style": "bold"]) }.mappedShortcut("edit.bold").disabled(!wordsSelected)
+            Button("Italic") { execute("format_selected_words", ["style": "italic"]) }.mappedShortcut("edit.italic").disabled(!wordsSelected)
+            Button("Underline") { execute("format_selected_words", ["style": "underline"]) }.mappedShortcut("edit.underline").disabled(!wordsSelected)
+            Button("Strikethrough") { execute("format_selected_words", ["style": "strikethrough"]) }.mappedShortcut("edit.strikethrough").disabled(!wordsSelected)
             Button("Clear Formatting") {
                 if let words = editorSelection.selectedWords(in: store) {
                     execute("clear_text_formatting", ["object_id": words.object.id, "start": words.start, "length": words.length])
                 }
-            }.disabled(!wordsSelected)
+            }.mappedShortcut("edit.clear_formatting").disabled(!wordsSelected)
             if navigation.destination == .edit || navigation.destination == .themes {
                 Divider()
                 Toggle(CanvasMenuTitle.grid.rawValue, isOn: Binding(get: { canvas.showsGrid }, set: { execute("set_editor_canvas", ["show_grid": $0]) }))
-                    .keyboardShortcut("'", modifiers: .command)
+                    .mappedShortcut("edit.show_grid")
                 Toggle(CanvasMenuTitle.snap.rawValue, isOn: Binding(get: { canvas.snaps }, set: { execute("set_editor_canvas", ["snap": $0]) }))
                 Toggle(CanvasMenuTitle.guides.rawValue, isOn: Binding(get: { canvas.showsGuides }, set: { execute("set_editor_canvas", ["show_guides": $0]) }))
                 Toggle(CanvasMenuTitle.centers.rawValue, isOn: Binding(get: { canvas.centerGuides }, set: { execute("set_editor_canvas", ["center_guides": $0]) }))
@@ -184,27 +185,27 @@ struct EditorSlideCommands: Commands {
                     Toggle(CanvasMenuTitle.slideGuides.rawValue, isOn: Binding(get: { canvas.showsSlideGuides }, set: { execute("set_editor_canvas", ["show_slide_guides": $0]) }))
                 }
                 Toggle(CanvasMenuTitle.rulers.rawValue, isOn: Binding(get: { canvas.showsRulers }, set: { execute("set_editor_canvas", ["show_rulers": $0]) }))
-                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .mappedShortcut("edit.show_rulers")
                 Divider()
-                Button(CanvasMenuTitle.zoomIn.rawValue) { execute("set_editor_canvas", ["zoom_step": "in"]) }.keyboardShortcut("=", modifiers: .command)
-                Button(CanvasMenuTitle.zoomOut.rawValue) { execute("set_editor_canvas", ["zoom_step": "out"]) }.keyboardShortcut("-", modifiers: .command)
-                Button(CanvasMenuTitle.actualSize.rawValue) { execute("set_editor_canvas", ["zoom": 100]) }.keyboardShortcut("0", modifiers: .command)
-                Button(CanvasMenuTitle.fitSlide.rawValue) { execute("set_editor_canvas", ["zoom_fit": true]) }.keyboardShortcut("0", modifiers: [.command, .option])
+                Button(CanvasMenuTitle.zoomIn.rawValue) { execute("set_editor_canvas", ["zoom_step": "in"]) }.mappedShortcut("edit.zoom_in")
+                Button(CanvasMenuTitle.zoomOut.rawValue) { execute("set_editor_canvas", ["zoom_step": "out"]) }.mappedShortcut("edit.zoom_out")
+                Button(CanvasMenuTitle.actualSize.rawValue) { execute("set_editor_canvas", ["zoom": 100]) }.mappedShortcut("edit.actual_size")
+                Button(CanvasMenuTitle.fitSlide.rawValue) { execute("set_editor_canvas", ["zoom_fit": true]) }.mappedShortcut("edit.fit_slide")
                 Divider()
                 arrangeMenu
             }
             if navigation.destination == .edit {
                 Divider()
                 Button("Copy Slide") { execute("copy_slide_to_clipboard", targetSlide) }
-                    .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(store.selectedSlide == nil)
+                    .mappedShortcut("edit.copy_slide").disabled(store.selectedSlide == nil)
                 Button("Paste Slide") {
                     guard let item = store.selectedItem else { return }
                     var target: JSONRecord = ["item_id": item.id]
                     target["after_slide_id"] = store.selectedSlide?.id
                     execute("paste_slide_from_clipboard", target)
-                }.keyboardShortcut("v", modifiers: [.command, .shift]).disabled(store.selectedItem == nil)
+                }.mappedShortcut("edit.paste_slide").disabled(store.selectedItem == nil)
                 Button("Duplicate Slide") { execute("duplicate_slide", targetSlide) }
-                    .keyboardShortcut("d", modifiers: [.command, .shift]).disabled(store.selectedSlide == nil)
+                    .mappedShortcut("edit.duplicate_slide").disabled(store.selectedSlide == nil)
             }
         }
     }
@@ -227,10 +228,10 @@ struct EditorSlideCommands: Commands {
         let slide = navigation.destination == .themes ? store.selectedPresentationTheme?.editorSlide : store.selectedSlide
         return Menu(CanvasMenuTitle.arrange.rawValue) {
             Group {
-                Button(CanvasMenuTitle.front.rawValue) { order("front") }.keyboardShortcut("]", modifiers: [.command, .shift])
-                Button(CanvasMenuTitle.forward.rawValue) { order("forward") }.keyboardShortcut("]", modifiers: .command)
-                Button(CanvasMenuTitle.backward.rawValue) { order("backward") }.keyboardShortcut("[", modifiers: .command)
-                Button(CanvasMenuTitle.back.rawValue) { order("back") }.keyboardShortcut("[", modifiers: [.command, .shift])
+                Button(CanvasMenuTitle.front.rawValue) { order("front") }.mappedShortcut("edit.bring_to_front")
+                Button(CanvasMenuTitle.forward.rawValue) { order("forward") }.mappedShortcut("edit.bring_forward")
+                Button(CanvasMenuTitle.backward.rawValue) { order("backward") }.mappedShortcut("edit.send_backward")
+                Button(CanvasMenuTitle.back.rawValue) { order("back") }.mappedShortcut("edit.send_to_back")
                 Divider()
                 Menu(CanvasMenuTitle.alignObjects.rawValue) {
                     Button(CanvasMenuTitle.alignLeft.rawValue) { align(.left, together: .alignLeft) }
@@ -245,7 +246,7 @@ struct EditorSlideCommands: Commands {
                 Button(CanvasMenuTitle.flipHorizontal.rawValue) { flip("flip_horizontal") }
                 Button(CanvasMenuTitle.flipVertical.rawValue) { flip("flip_vertical") }
                 Button(chosen?.object.isLocked == true ? CanvasMenuTitle.unlock.rawValue : CanvasMenuTitle.lock.rawValue) { flip("locked") }
-                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .mappedShortcut("edit.lock")
             }.disabled(chosen == nil)
             Button(CanvasMenuTitle.unlockAll.rawValue) {
                 guard let slide else { return }

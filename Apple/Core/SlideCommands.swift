@@ -15,14 +15,19 @@ extension PresentationCommands {
             state.session.selectedItemID = state.session.service.items[i].id
             return selectedResult(state.session)
         },
-        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media, background color, individual announcement designation, whether it is disabled, or its destination, as the slide menu's Disable slide and Slide destination do.", [
+        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media, background color, individual announcement designation, whether it is disabled, its destination or its hot key, as the slide menu's Disable slide, Slide destination and Hot key… do.", [
             slideID, CommandField("label", "string", "Slide cue label.", required: false), theme(), announcementMode("announcement_mode"),
             CommandField("disabled", "boolean", "Disable the slide so it never goes live and Next and auto-advance pass over it, or false to enable it again.", required: false),
             CommandField("destination", "string", "all sends the slide to every display following the service. stage sends it only to stage screens, and the audience keeps the slide it has.", required: false, choices: SlideDestination.allCases.map(\.rawValue)),
             CommandField("background_color", "string", "Color drawn above Media and behind the slide's objects. Six-digit RGB starting with #. An empty string removes it.", required: false),
-            CommandField("background_opacity", "number", "Opacity of the background color from 0 to 1.", required: false, min: 0, max: 1)
+            CommandField("background_opacity", "number", "Opacity of the background color from 0 to 1.", required: false, min: 0, max: 1),
+            CommandField("hot_key", "string", "A letter, A to Z, that shows the slide when pressed in Run, as the slide menu's Hot key… sets it. Empty removes it. Each letter belongs to one slide of a presentation.", required: false),
+            CommandField("replace", "boolean", "With hot_key: when another slide of the presentation has that letter, move it to this slide instead of refusing.", required: false)
         ], result: ack, draftEdit: true) { state, args in
             let p = try state.session.slideLocation(args.string("slide_id"))
+            if let key = args.raw["hot_key"] as? String {
+                try state.session.service.items[p.item].setHotKey(key, forSlideAt: p.slide, replace: args.flag("replace"))
+            }
             var slide = state.session.service.items[p.item].slides[p.slide]
             slide.label = args.string("label", default: slide.label)
             if let color = args.raw["background_color"] as? String { slide.backgroundColor = color.isEmpty ? nil : color }

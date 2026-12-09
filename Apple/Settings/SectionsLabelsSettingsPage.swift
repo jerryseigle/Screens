@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings › Sections & Labels: the saved sections (Verse 1, Chorus, Point 1) and slide labels (Instrumental,
-/// Spoken Word) that every slide's Section and Label menus offer, each with its color, and the Control-key shortcut
+/// Spoken Word) that every slide's Section and Label menus offer, each with its color, and the key
 /// that goes to a section while its presentation is live. Sections and Labels tabs, a list with Add and Remove, then
 /// the chosen one's name, color and shortcut. Every control runs a command from SectionsAndLabels or ScreenChoices.
 struct SectionsLabelsSettingsPage: View {
@@ -39,7 +39,7 @@ struct SectionsLabelsSettingsPage: View {
             SettingsListBox(empty: "Add a section such as Verse 1 or Point 1.", removeTitle: "Remove", canRemove: section != nil,
                             remove: { if let section { run("delete_saved_section", ["section_id": section.id]) } }) {
                 ForEach(saved.sections) { item in
-                    SavedNameRow(name: item.name, color: item.color, detail: item.hotKey.map { "Control-" + $0.uppercased() },
+                    SavedNameRow(name: item.name, color: item.color, detail: item.keyName,
                                  selected: item.id == section?.id) {
                         run("set_sections_labels_page", ["section_id": item.id])
                     }
@@ -64,19 +64,34 @@ struct SectionsLabelsSettingsPage: View {
                 }
                 Picker("Shortcut", selection: Binding(get: { section.hotKey ?? "" }, set: { run("update_saved_section", ["section_id": section.id, "hot_key": $0]) })) {
                     Text("None").tag("")
-                    ForEach(freeKeys(for: section), id: \.self) { Text("Control-" + $0.uppercased()).tag($0) }
+                    ForEach(freeKeys(for: section), id: \.self) { Text(section.pressedAlone ? $0.uppercased() : "Control-" + $0.uppercased()).tag($0) }
+                }
+                if section.hotKey != nil {
+                    Picker("Press", selection: Binding(get: { section.pressedAlone ? "plain" : "control" },
+                                                       set: { run("update_saved_section", ["section_id": section.id, "hot_key_style": $0]) })) {
+                        Text("With Control").tag("control")
+                        Text("The letter alone, in Run").tag("plain").disabled(!(section.hotKey ?? "").allSatisfy(\.isLetter))
+                    }
                 }
             } footer: {
-                Text("The shortcut goes to this section while its presentation is live, as Presentation › Go to Section does. A new name or color also changes this section in the open service.")
+                Text(section.pressedAlone
+                     ? "Pressing the letter in Run goes to this section of the live song, unless a slide of the presentation has that letter as its hot key. A new name or color also changes this section in the open service."
+                     : "The shortcut goes to this section while its presentation is live, as Presentation › Go to Section does. A new name or color also changes this section in the open service.")
             }
             .id(section.id)
         }
+        Section {
+            SettingsLinkRow(page: .keyMappings, run: run)
+        } footer: {
+            Text("Key Mappings lists every key Screens answers to: sections, menu commands, macros and overlays.")
+        }
     }
 
-    /// Letters and digits no other saved section uses, plus this section's own.
+    /// Keys no other saved section pressed the same way uses, plus this section's own. Only letters can be pressed alone.
     private func freeKeys(for section: SavedSection) -> [String] {
-        let taken = Set(saved.sections.filter { $0.id != section.id }.compactMap(\.hotKey))
-        return (Array("abcdefghijklmnopqrstuvwxyz0123456789").map(String.init)).filter { !taken.contains($0) }
+        let taken = Set(saved.sections.filter { $0.id != section.id && $0.pressedAlone == section.pressedAlone }.compactMap(\.hotKey))
+        let keys = section.pressedAlone ? "abcdefghijklmnopqrstuvwxyz" : "abcdefghijklmnopqrstuvwxyz0123456789"
+        return Array(keys).map(String.init).filter { !taken.contains($0) }
     }
 
     // MARK: Labels
