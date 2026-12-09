@@ -42,7 +42,7 @@ enum PlaybackScope: String, CaseIterable {
 extension ServicePlan {
     func playableItem(after id: String) -> ServiceItem? {
         guard let position = items.firstIndex(where: { $0.id == id }) else { return nil }
-        return items.dropFirst(position + 1).first { !$0.slides.isEmpty }
+        return items.dropFirst(position + 1).first { $0.firstPlayableSlide != nil }
     }
 }
 
@@ -112,10 +112,10 @@ final class PlaybackButtonSettings: ObservableObject {
             guard let itemID else { throw StudioError("Choose a service item.") }
             let item: ServiceItem? = switch action {
             case .nextItem: store.service.playableItem(after: itemID)
-            case .previousItem: store.service.items.prefix(while: { $0.id != itemID }).last { !$0.slides.isEmpty }
+            case .previousItem: store.service.items.prefix(while: { $0.id != itemID }).last { $0.firstPlayableSlide != nil }
             default: store.service.items.first { $0.id == itemID }
             }
-            guard let slide = item?.slides.first else { throw StudioError("There is no slide for this action.") }
+            guard let slide = item?.firstPlayableSlide else { throw StudioError("There is no slide for this action.") }
             try store.perform("show_slide", ["output_id": output.id, "slide_id": slide.id])
         }
     }

@@ -139,8 +139,12 @@ struct EditorSlideCommands: Commands {
     @ObservedObject private var canvas = EditorCanvasOptions.shared
     @ObservedObject private var editorSelection = EditorWorkspaceState.shared
 
-    /// Whether words are selected in the slide editor's Text field, for the text styles in the Edit menu.
+    @ObservedObject private var flow = FlowEditorState.shared
+
+    /// Whether words are selected in the slide editor's Text field or in the Flow Editor, for the text styles in the
+    /// Edit menu.
     private var wordsSelected: Bool {
+        if flow.selectedWords(in: store) != nil { return true }
         guard navigation.destination == .edit, let slide = store.selectedSlide else { return false }
         let current = editorSelection.selection(in: store)
         return current.textLength > 0 && slide.objects.contains { $0.id == current.objectID && $0.elementKind == .text }
@@ -156,8 +160,9 @@ struct EditorSlideCommands: Commands {
             Button("Underline") { execute("format_selected_words", ["style": "underline"]) }.keyboardShortcut("u", modifiers: .command).disabled(!wordsSelected)
             Button("Strikethrough") { execute("format_selected_words", ["style": "strikethrough"]) }.keyboardShortcut("x", modifiers: [.command, .shift]).disabled(!wordsSelected)
             Button("Clear Formatting") {
-                let current = editorSelection.selection(in: store)
-                if let id = current.objectID { execute("clear_text_formatting", ["object_id": id, "start": current.textStart, "length": current.textLength]) }
+                if let words = editorSelection.selectedWords(in: store) {
+                    execute("clear_text_formatting", ["object_id": words.object.id, "start": words.start, "length": words.length])
+                }
             }.disabled(!wordsSelected)
             if navigation.destination == .edit || navigation.destination == .themes {
                 Divider()

@@ -150,6 +150,10 @@ struct StudioSlide: Identifiable, Codable, Equatable {
     var groupID: String?
     /// Objects that wait for Next presses before they appear, in order. Next shows the next build before moving on.
     var builds: [SlideBuild]?
+    /// A disabled slide stays in its presentation but never goes live; Next and auto-advance pass over it.
+    var disabled: Bool?
+    /// Where the slide goes when it is taken for the service. Nil goes to every following display.
+    var destination: SlideDestination?
 
     var hasAssignedMedia: Bool { backgroundMediaID != nil || triggersTheme != false }
     var text: String { objects.filter { $0.elementKind == .text && $0.hidden != true }.map(\.text).joined(separator: "\n") }

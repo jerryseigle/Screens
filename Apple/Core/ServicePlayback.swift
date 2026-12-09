@@ -15,7 +15,7 @@ extension StudioSession {
         return position.slideID
     }
 
-    private var serviceFollowerIndices: [Int] {
+    var serviceFollowerIndices: [Int] {
         outputs.indices.filter { outputs[$0].displayLook.followsService }
     }
 
@@ -32,29 +32,44 @@ extension StudioSession {
         let location = try slideLocation(slideID)
         let item = service.items[location.item]
         let slide = item.slides[location.slide]
+        try requirePlayable(slide)
+        // A stage-only slide goes to the stage screens; the audience keeps its slide, and Next carries on from here.
+        let targets = followers.filter { slide.goes(to: outputs[$0]) }
         var cue = snapshot(item: item, slide: slide, backgroundOnly: false)
         cue.followsServiceTiming = true
         if forceSlide { cue.hasExplicitDestination = true }
         let asAnnouncement = !forceSlide && item.playsAsAnnouncement(slide)
-        for index in followers { outputs[index].take(cue, asAnnouncement: asAnnouncement) }
+        for index in targets { outputs[index].take(cue, asAnnouncement: asAnnouncement) }
         servicePlayback = ServicePlaybackPosition(serviceID: service.id, slideID: slideID, takeID: cue.takeID)
         selectedItemID = item.id
         selectedSlideID = slideID
-        return ["slide_id": slideID, "output_ids": followers.map { outputs[$0].id }]
+        return ["slide_id": slideID, "output_ids": targets.map { outputs[$0].id }]
+    }
+
+    /// The next index from start in a direction that skip does not pass over, or nil at the end.
+    private func stepIndex(from start: Int, by step: Int, count: Int, skip: (Int) -> Bool) -> Int? {
+        var index = start + step
+        while index >= 0 && index < count {
+            if !skip(index) { return index }
+            index += step
+        }
+        return nil
     }
 
     func nextServiceSlide(for action: String) throws -> String {
         let position = currentServicePlaybackSlideID
         let reference = position ?? selectedSlideID
+        // Disabled slides stay in the service but never go live, so every step passes over them.
+        let skipped = disabledSlideIDs
         if action == "next_item" || action == "previous_item" || action == "restart_item" {
             let current = reference.flatMap { try? slideLocation($0).item }
                 ?? service.items.firstIndex { $0.id == selectedItemID }
             guard let current else { throw StudioError("Select a presentation with slides first.") }
             let target: ServiceItem?
-            if action == "next_item" { target = service.items.dropFirst(current + 1).first { !$0.slides.isEmpty } }
-            else if action == "previous_item" { target = service.items.prefix(current).last { !$0.slides.isEmpty } }
+            if action == "next_item" { target = service.items.dropFirst(current + 1).first { $0.firstPlayableSlide != nil } }
+            else if action == "previous_item" { target = service.items.prefix(current).last { $0.firstPlayableSlide != nil } }
             else { target = service.items[current] }
-            guard let slide = target?.slides.first else { throw StudioError("There is no slide for this service action.") }
+            guard let slide = target?.firstPlayableSlide else { throw StudioError("There is no slide for this service action.") }
             return slide.id
         }
         // Songs play in their chosen arrangement, so a repeated chorus comes back in its place.
@@ -65,16 +80,17 @@ extension StudioSession {
             // A live slide outside the chosen arrangement (a section called on purpose) steps through the master.
             let written = service.items.flatMap { $0.slides.map(\.id) }
             if let position, let w = written.firstIndex(of: position) {
-                let target = w + (action == "next_slide" ? 1 : -1)
-                guard written.indices.contains(target) else { throw StudioError("The service has no slide in that direction.") }
+                guard let target = stepIndex(from: w, by: action == "next_slide" ? 1 : -1, count: written.count, skip: { skipped.contains(written[$0]) })
+                else { throw StudioError("The service has no slide in that direction.") }
                 return written[target]
             }
-            guard let slideID = selectedSlideID ?? order.first?.slideID else { throw StudioError("Add a slide before presenting.") }
+            let selected = selectedSlideID.flatMap { skipped.contains($0) ? nil : $0 }
+            guard let slideID = selected ?? order.first(where: { !skipped.contains($0.slideID) })?.slideID else { throw StudioError("Add a slide before presenting.") }
             return slideID
         }
-        let step = action == "next_slide" ? 1 : -1
-        guard order.indices.contains(i + step) else { throw StudioError("The service has no slide in that direction.") }
-        return order[i + step].slideID
+        guard let target = stepIndex(from: i, by: action == "next_slide" ? 1 : -1, count: order.count, skip: { skipped.contains(order[$0].slideID) })
+        else { throw StudioError("The service has no slide in that direction.") }
+        return order[target].slideID
     }
 
     /// The occurrence the next step lands on, so the position follows the arrangement.
@@ -83,8 +99,8 @@ extension StudioSession {
         let order = servicePlayOrder
         let occurrence = servicePlayback?.occurrence ?? 1
         guard let i = order.firstIndex(where: { $0.slideID == position && $0.occurrence == occurrence }) ?? order.firstIndex(where: { $0.slideID == position }) else { return 1 }
-        let target = i + (action == "next_slide" ? 1 : -1)
-        return order.indices.contains(target) ? order[target].occurrence : nil
+        let skipped = disabledSlideIDs
+        return stepIndex(from: i, by: action == "next_slide" ? 1 : -1, count: order.count, skip: { skipped.contains(order[$0].slideID) }).map { order[$0].occurrence }
     }
 }
 

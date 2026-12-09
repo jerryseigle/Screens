@@ -15,8 +15,10 @@ extension PresentationCommands {
             state.session.selectedItemID = state.session.service.items[i].id
             return selectedResult(state.session)
         },
-        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media, background color or individual announcement designation.", [
+        CommandDefinition("edit_slide", "Edit a draft slide’s label, assigned Media, background color, individual announcement designation, whether it is disabled, or its destination, as the slide menu's Disable slide and Slide destination do.", [
             slideID, CommandField("label", "string", "Slide cue label.", required: false), theme(), announcementMode("announcement_mode"),
+            CommandField("disabled", "boolean", "Disable the slide so it never goes live and Next and auto-advance pass over it, or false to enable it again.", required: false),
+            CommandField("destination", "string", "all sends the slide to every display following the service. stage sends it only to stage screens, and the audience keeps the slide it has.", required: false, choices: SlideDestination.allCases.map(\.rawValue)),
             CommandField("background_color", "string", "Color drawn above Media and behind the slide's objects. Six-digit RGB starting with #. An empty string removes it.", required: false),
             CommandField("background_opacity", "number", "Opacity of the background color from 0 to 1.", required: false, min: 0, max: 1)
         ], result: ack, draftEdit: true) { state, args in
@@ -28,6 +30,8 @@ extension PresentationCommands {
             if slide.backgroundColor == nil { slide.backgroundOpacity = nil }
             try StudioValidation.background(color: slide.backgroundColor, opacity: slide.backgroundOpacity)
             if let mode = AnnouncementMode(rawValue: args.string("announcement_mode")) { slide.announcementMode = mode }
+            if args.raw["disabled"] != nil { slide.disabled = args.flag("disabled") ? true : nil }
+            if let destination = SlideDestination(rawValue: args.string("destination")) { slide.destination = destination == .all ? nil : destination }
             slide.theme = SlideTheme(rawValue: args.string("theme")) ?? slide.theme
             if args.raw["theme"] != nil {
                 slide.backgroundMediaID = nil

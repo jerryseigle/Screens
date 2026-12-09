@@ -144,20 +144,20 @@ final class EditorWorkspaceState: ObservableObject {
             self.current = next
             return self.record(next, in: store)
         }
-        store.registerNativeTool(name: "format_selected_words", description: "Turn bold, italic, underline or strikethrough on or off for the words selected in the slide editor's Text field (set_slide_editor text_start and text_length), as the format bar, Edit › Bold, Italic, Underline and Strikethrough, and Command-B, I and U do. Leave out on to switch it: on, unless every selected character already has it.",
+        store.registerNativeTool(name: "format_selected_words", description: "Turn bold, italic, underline or strikethrough on or off for the selected words, as the format bar, Edit › Bold, Italic, Underline and Strikethrough, and Command-B, I and U do: the words selected in the slide editor's Text field (set_slide_editor text_start and text_length), or in the Flow Editor while it is open in Run (set_flow_editor). Leave out on to switch it: on, unless every selected character already has it.",
                                  inputs: CommandField.structure([CommandField("style", "string", "The style.", choices: ["bold", "italic", "underline", "strikethrough"]),
                                                                  CommandField("on", "boolean", "Turn it on or off. Leave out to switch it.", required: false)]),
                                  outputSchema: CommandField.structure([CommandField("on", "boolean", "Whether the style is now on for the selected words."),
                                                                        CommandField("spans", "array", "Formatting on the text box.", items: ["type": "object"])])) { [weak store] args in
-            guard let store, let slide = store.selectedSlide else { throw StudioError("Select a slide to edit.") }
-            let current = self.selection(in: store)
-            guard current.textLength > 0, let object = slide.objects.first(where: { $0.id == current.objectID && $0.elementKind == .text }) else {
-                throw StudioError("Select words in the Text field first, or choose them with set_slide_editor text_start and text_length.")
+            guard let store else { throw StudioError("Select a slide to edit.") }
+            guard let words = self.selectedWords(in: store) else {
+                throw StudioError("Select words in the Text field or the Flow Editor first, or choose them with set_slide_editor or set_flow_editor text_start and text_length.")
             }
+            let (object, start, length) = words
             let style = args["style"] as? String ?? "bold"
-            let parts = TextSpan.look(of: object.spans ?? [], start: current.textStart, length: current.textLength, count: object.text.count)
+            let parts = TextSpan.look(of: object.spans ?? [], start: start, length: length, count: object.text.count)
             let on = args["on"] as? Bool ?? !object.hasStyle(style, throughout: parts)
-            let result = try store.perform("format_text", ["object_id": object.id, "start": current.textStart, "length": current.textLength, style: on])
+            let result = try store.perform("format_text", ["object_id": object.id, "start": start, "length": length, style: on])
             return ["on": on, "spans": result["spans"] ?? []]
         }
         store.registerNativeTool(name: "dismiss_editor_message", description: "Dismiss the message shown at the bottom of the slide editor.",
@@ -185,6 +185,19 @@ final class EditorWorkspaceState: ObservableObject {
             }
             return result
         }
+    }
+
+    /// The words the Edit menu's text styles act on: those selected in the slide editor's Text field, or in the
+    /// Flow Editor while it is open beside the slides.
+    func selectedWords(in store: StudioStore) -> (object: SlideObject, start: Int, length: Int)? {
+        FlowEditorState.shared.saveTyping()
+        if let flow = FlowEditorState.shared.selectedWords(in: store), let location = try? store.session.objectLocation(flow.objectID) {
+            return (store.session.service.items[location.item].slides[location.slide].objects[location.object], flow.start, flow.length)
+        }
+        guard let slide = store.selectedSlide else { return nil }
+        let current = selection(in: store)
+        guard current.textLength > 0, let object = slide.objects.first(where: { $0.id == current.objectID && $0.elementKind == .text }) else { return nil }
+        return (object, current.textStart, current.textLength)
     }
 
     private func record(_ selection: Selection, in store: StudioStore) -> JSONRecord {

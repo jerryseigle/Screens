@@ -152,6 +152,54 @@ struct EditorRichTextField: View {
 }
 
 #if os(macOS)
+/// Formatted words for the text views that edit them, in the slide editor and the Flow Editor: the words drawn with
+/// their spans, and conversions between the characters spans count and the UTF-16 units text views count.
+enum RichWords {
+    static func base(size: CGFloat = 13) -> [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.white.withAlphaComponent(0.92)] }
+
+    /// The words with their resolved formatting, at the field's own size.
+    static func attributed(_ text: String, spans: [TextSpan], size: CGFloat = 13) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: base(size: size))
+        for run in TextSpan.resolved(spans, count: text.count) {
+            let range = utf16Range(text, start: run.start, length: run.length)
+            var font = NSFont.systemFont(ofSize: size * CGFloat(min(2, max(0.6, run.scale ?? 1))))
+            if let family = run.fontFamily, let chosen = NSFont(name: family, size: font.pointSize) ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: font.pointSize) { font = chosen }
+            var traits: NSFontTraitMask = []
+            if run.bold == true { traits.insert(.boldFontMask) }
+            if run.italic == true { traits.insert(.italicFontMask) }
+            if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
+            result.addAttribute(.font, value: font, range: range)
+            if let color = run.color { result.addAttribute(.foregroundColor, value: NSColor(Color(slideHex: color)), range: range) }
+            if let highlight = run.highlight { result.addAttribute(.backgroundColor, value: NSColor(Color(slideHex: highlight)).withAlphaComponent(0.55), range: range) }
+            if run.underline == true { result.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+            if run.strikethrough == true { result.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+        }
+        return result
+    }
+
+    /// Spans count characters as a person sees them; the text view counts UTF-16 units.
+    static func utf16Range(_ text: String, start: Int, length: Int) -> NSRange {
+        let count = text.count
+        let lower = text.index(text.startIndex, offsetBy: max(0, min(start, count)))
+        let upper = text.index(lower, offsetBy: max(0, min(length, count - max(0, min(start, count)))))
+        return NSRange(lower..<upper, in: text)
+    }
+
+    static func characters(_ text: String, range: NSRange) -> (start: Int, length: Int) {
+        let words = text as NSString
+        let location = min(range.location, words.length)
+        // A cursor with nothing selected stays a cursor: widening it to the character beside it would make typing
+        // replace that character.
+        if range.length == 0 {
+            let start = location < words.length ? words.rangeOfComposedCharacterSequence(at: location).location : location
+            return (text.distance(from: text.startIndex, to: String.Index(utf16Offset: start, in: text)), 0)
+        }
+        let whole = words.rangeOfComposedCharacterSequences(for: NSRange(location: location, length: min(range.length, words.length - location)))
+        guard let bounds = Range(whole, in: text) else { return (0, 0) }
+        return (text.distance(from: text.startIndex, to: bounds.lowerBound), text.distance(from: bounds.lowerBound, to: bounds.upperBound))
+    }
+}
+
 /// The text view itself. Typing saves plain words after a short pause, as the other fields do; formatting lives
 /// in spans that follow the words, so pasting brings in words only.
 private struct RichWordsView: NSViewRepresentable {
@@ -199,65 +247,21 @@ private struct RichWordsView: NSViewRepresentable {
         if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans {
             let keep = view.selectedRange()
             coordinator.applying = true
-            view.textStorage?.setAttributedString(Self.attributed(text, spans: spans))
-            view.typingAttributes = Self.base
+            view.textStorage?.setAttributedString(RichWords.attributed(text, spans: spans))
+            view.typingAttributes = RichWords.base()
             view.setSelectedRange(NSRange(location: min(keep.location, (text as NSString).length), length: 0))
             coordinator.applying = false
             coordinator.shown = text
             coordinator.shownSpans = spans
         }
         if !coordinator.dirty {
-            let wanted = Self.utf16Range(text, start: selection.start, length: selection.length)
+            let wanted = RichWords.utf16Range(text, start: selection.start, length: selection.length)
             if view.selectedRange() != wanted {
                 coordinator.applying = true
                 view.setSelectedRange(wanted)
                 coordinator.applying = false
             }
         }
-    }
-
-    static var base: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white.withAlphaComponent(0.92)] }
-
-    /// The words with their resolved formatting, at the field's own size.
-    static func attributed(_ text: String, spans: [TextSpan]) -> NSAttributedString {
-        let result = NSMutableAttributedString(string: text, attributes: base)
-        for run in TextSpan.resolved(spans, count: text.count) {
-            let range = utf16Range(text, start: run.start, length: run.length)
-            var font = NSFont.systemFont(ofSize: 13 * CGFloat(min(2, max(0.6, run.scale ?? 1))))
-            if let family = run.fontFamily, let chosen = NSFont(name: family, size: font.pointSize) ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: font.pointSize) { font = chosen }
-            var traits: NSFontTraitMask = []
-            if run.bold == true { traits.insert(.boldFontMask) }
-            if run.italic == true { traits.insert(.italicFontMask) }
-            if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
-            result.addAttribute(.font, value: font, range: range)
-            if let color = run.color { result.addAttribute(.foregroundColor, value: NSColor(Color(slideHex: color)), range: range) }
-            if let highlight = run.highlight { result.addAttribute(.backgroundColor, value: NSColor(Color(slideHex: highlight)).withAlphaComponent(0.55), range: range) }
-            if run.underline == true { result.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
-            if run.strikethrough == true { result.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
-        }
-        return result
-    }
-
-    /// Spans count characters as a person sees them; the text view counts UTF-16 units.
-    static func utf16Range(_ text: String, start: Int, length: Int) -> NSRange {
-        let count = text.count
-        let lower = text.index(text.startIndex, offsetBy: max(0, min(start, count)))
-        let upper = text.index(lower, offsetBy: max(0, min(length, count - max(0, min(start, count)))))
-        return NSRange(lower..<upper, in: text)
-    }
-
-    static func characters(_ text: String, range: NSRange) -> (start: Int, length: Int) {
-        let words = text as NSString
-        let location = min(range.location, words.length)
-        // A cursor with nothing selected stays a cursor: widening it to the character beside it would make typing
-        // replace that character.
-        if range.length == 0 {
-            let start = location < words.length ? words.rangeOfComposedCharacterSequence(at: location).location : location
-            return (text.distance(from: text.startIndex, to: String.Index(utf16Offset: start, in: text)), 0)
-        }
-        let whole = words.rangeOfComposedCharacterSequences(for: NSRange(location: location, length: min(range.length, words.length - location)))
-        guard let bounds = Range(whole, in: text) else { return (0, 0) }
-        return (text.distance(from: text.startIndex, to: bounds.lowerBound), text.distance(from: bounds.lowerBound, to: bounds.upperBound))
     }
 
     @MainActor
@@ -305,7 +309,7 @@ private struct RichWordsView: NSViewRepresentable {
         private func reportSelection() {
             guard let view, let parent else { return }
             let words = view.string
-            let range = RichWordsView.characters(words, range: view.selectedRange())
+            let range = RichWords.characters(words, range: view.selectedRange())
             parent.select(range.start, range.length)
         }
 

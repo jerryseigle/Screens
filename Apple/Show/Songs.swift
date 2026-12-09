@@ -504,8 +504,9 @@ extension ShowCommands {
             guard let section = state.session.sectionIndex(args.string("section"), in: item) else { throw StudioError("This presentation has no section called \(args.string("section")).") }
             let order = item.playOrder
             let current = order.firstIndex { item.slides[$0.slideIndex].id == liveSlide && $0.occurrence == (state.session.servicePlayback?.occurrence ?? 1) }
-            let target = order.indices.first { ($0 > (current ?? -1)) && item.slides[order[$0].slideIndex].groupID == section }
-                ?? order.indices.first { item.slides[order[$0].slideIndex].groupID == section }
+            // Disabled slides never go live, so the section starts at its first slide that can.
+            let starts: (Int) -> Bool = { item.slides[order[$0].slideIndex].groupID == section && !item.slides[order[$0].slideIndex].isDisabled }
+            let target = order.indices.first { $0 > (current ?? -1) && starts($0) } ?? order.indices.first(where: starts)
             if let target {
                 let slideID = item.slides[order[target].slideIndex].id
                 _ = try state.session.takeServiceSlide(slideID)
@@ -514,7 +515,9 @@ extension ShowCommands {
             }
             // A section the chosen arrangement leaves out can still be called, such as an extra chorus: go to its
             // first slide in the master, and Next carries on from there.
-            guard let written = item.slides.first(where: { $0.groupID == section }) else { throw StudioError("That section has no slides.") }
+            guard let written = item.slides.first(where: { $0.groupID == section && !$0.isDisabled }) else {
+                throw StudioError(item.slides.contains { $0.groupID == section } ? "Every slide in that section is disabled." : "That section has no slides.")
+            }
             _ = try state.session.takeServiceSlide(written.id)
             state.session.servicePlayback?.occurrence = 1
             return ["slide_id": written.id]

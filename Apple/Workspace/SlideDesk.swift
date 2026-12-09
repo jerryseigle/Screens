@@ -16,7 +16,9 @@ struct SlideDesk: View {
         GeometryReader { geo in
             let tight = geo.size.width < 500
             let margin = OperatorAppearance.shared.number(.gridMargin)
-            let scale = layout.scale(for: max(1, geo.size.width - 2 * margin))
+            // The Flow Editor takes a column on the left, and the slides fit the room that is left.
+            let flowWidth: CGFloat = showsFlowEditor && store.selectedItem != nil ? min(400, max(260, geo.size.width * 0.38)) : 0
+            let scale = layout.scale(for: max(1, geo.size.width - flowWidth - 2 * margin))
             let cues = CueHighlights(store: store, playback: playback)
             VStack(alignment: .leading, spacing: 0) {
                 if let item = store.selectedItem {
@@ -25,40 +27,47 @@ struct SlideDesk: View {
                     itemHeading(item, tight: tight)
                     if layout.showsArrangements { ArrangementBar(store: store, item: item, cues: cues, run: run) }
                     gridHeading(item, entries: entries)
-                    Group {
-                        if item.slides.isEmpty {
-                            DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
-                                      action: "Add slide", tapped: { show(.addSlide(item)) })
-                                .deskMediaDrop(store: store, target: .append(item.id))
-                        } else if useList {
-                            phoneCues(item, entries: entries, tall: phoneLayout && geo.size.height > 445, marks: marks)
-                        } else {
-                            ScrollView {
-                                let row = scale.row(at: layout.sliderPosition(in: scale))
-                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
-                                          alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
-                                    ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
-                                        reorderable(tile(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged)
-                                            .padding(.horizontal, row.gutter / 2),
-                                                    item: item, entry: entry, axis: .horizontal, columns: row.columns, arranged: entries.isArranged)
-                                    }
-                                    let leftOut = entries.filter(\.leftOut)
-                                    if !leftOut.isEmpty {
-                                        Section {
-                                            ForEach(leftOut) { entry in
-                                                tile(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true)
-                                                    .padding(.horizontal, row.gutter / 2)
-                                            }
-                                        } header: { leftOutHeader(item).padding(.horizontal, row.gutter / 2) }
-                                    }
-                                }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
-                                dropLane(item).padding(.horizontal, margin + row.inset)
-                            }
-                            .accessibilityIdentifier("run-slide-grid")
+                    HStack(alignment: .top, spacing: 0) {
+                        if flowWidth > 0 {
+                            FlowEditorColumn(store: store, item: item, run: run, show: show, enterCustomTiming: enterCustomTiming)
+                                .frame(width: flowWidth - margin)
+                                .padding(.leading, margin).padding(.bottom, 8)
                         }
+                        Group {
+                            if item.slides.isEmpty {
+                                DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
+                                          action: "Add slide", tapped: { show(.addSlide(item)) })
+                                    .deskMediaDrop(store: store, target: .append(item.id))
+                            } else if useList {
+                                phoneCues(item, entries: entries, tall: phoneLayout && geo.size.height > 445, marks: marks)
+                            } else {
+                                ScrollView {
+                                    let row = scale.row(at: layout.sliderPosition(in: scale))
+                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
+                                              alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
+                                        ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
+                                            reorderable(tile(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged)
+                                                .padding(.horizontal, row.gutter / 2),
+                                                        item: item, entry: entry, axis: .horizontal, columns: row.columns, arranged: entries.isArranged)
+                                        }
+                                        let leftOut = entries.filter(\.leftOut)
+                                        if !leftOut.isEmpty {
+                                            Section {
+                                                ForEach(leftOut) { entry in
+                                                    tile(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true)
+                                                        .padding(.horizontal, row.gutter / 2)
+                                                }
+                                            } header: { leftOutHeader(item).padding(.horizontal, row.gutter / 2) }
+                                        }
+                                    }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
+                                    dropLane(item).padding(.horizontal, margin + row.inset)
+                                }
+                                .accessibilityIdentifier("run-slide-grid")
+                            }
+                        }
+                        // Slides scroll beneath the floating transition and zoom controls.
+                        .safeAreaInset(edge: .bottom, spacing: 0) { footer(scale: scale) }
                     }
-                    // Slides scroll beneath the floating transition and zoom controls.
-                    .safeAreaInset(edge: .bottom, spacing: 0) { footer(scale: scale) }
                 } else {
                     DeskEmpty(icon: "rectangle.stack", title: "Select a service item",
                               action: "Add service item", tapped: { show(.addItem) })
@@ -88,6 +97,11 @@ struct SlideDesk: View {
             case .presentation: Text("Set how many seconds each slide in this presentation stays on screen (0.1–3,600).")
             }
         }
+    }
+
+    /// The Flow Editor shows beside the slides in Run on a Mac-sized window, not in Show mode or on a phone.
+    private var showsFlowEditor: Bool {
+        layout.showsFlowEditor && !phoneLayout && DeskNavigation.shared.destination == .run
     }
 
     private var validCustomSeconds: Double? {
@@ -149,6 +163,17 @@ struct SlideDesk: View {
             .buttonStyle(DeskControl(floating: true))
             .accessibilityLabel("Arrangements").accessibilityAddTraits(layout.showsArrangements ? .isSelected : [])
             .help(layout.showsArrangements ? "Hide the arrangement bar" : "Show the song's sections and arrangements above the slides")
+            if !phoneLayout && DeskNavigation.shared.destination == .run {
+                Button { run("set_slide_view", ["flow_editor": !layout.showsFlowEditor]) } label: {
+                    Group {
+                        if tight { Image(systemName: "text.justify.left") }
+                        else { Label("Flow Editor", systemImage: "text.justify.left") }
+                    }.foregroundStyle(layout.showsFlowEditor ? Desk.accent : Desk.primary)
+                }
+                .buttonStyle(DeskControl(floating: true))
+                .accessibilityLabel("Flow Editor").accessibilityAddTraits(layout.showsFlowEditor ? .isSelected : [])
+                .help(layout.showsFlowEditor ? "Hide the Flow Editor" : "Show every slide's words in one column, to edit them and split and join slides")
+            }
             Button { TransitionEditTarget.presentation(item.id).open(in: store) } label: {
                 if tight { Image(systemName: "circle.lefthalf.filled") }
                 else { Label("Transition", systemImage: "circle.lefthalf.filled") }
@@ -239,6 +264,7 @@ struct SlideDesk: View {
                         if item.playsAsAnnouncement(slide) {
                             Image(systemName: "megaphone").foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
                         }
+                        SlideStateMarks(slide: slide)
                         if let section = item.section(of: slide) {
                             Circle().fill(Color(slideHex: section.color)).frame(width: 6, height: 6).accessibilityHidden(true)
                         }
@@ -268,7 +294,7 @@ struct SlideDesk: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(entry.leftOut ? 0.6 : 1)
+        .opacity(slide.isDisabled ? 0.45 : entry.leftOut ? 0.6 : 1)
         .deskSlideDrag(slide.id)
         .padding(.bottom, 4)
         .accessibilityLabel("Slide \(number), \(item.caption(of: slide))")
@@ -311,6 +337,7 @@ struct SlideDesk: View {
                         Image(systemName: "megaphone").font(Desk.font(size: 10))
                             .foregroundStyle(Desk.secondary).accessibilityLabel("Announcement")
                     }
+                    SlideStateMarks(slide: slide)
                     SlideCaption(item: item, slide: slide, labels: store.showSetup.sectionsAndLabels, size: 11, weight: .medium,
                                  color: selected || cue != nil ? Desk.primary : Desk.secondary)
                     Spacer(minLength: 0)
@@ -319,7 +346,7 @@ struct SlideDesk: View {
             }.contentShape(Rectangle())
         }
         .buttonStyle(DeskTileButton())
-        .opacity(entry.leftOut ? 0.6 : 1)
+        .opacity(slide.isDisabled ? 0.45 : entry.leftOut ? 0.6 : 1)
         .accessibilityLabel("Slide \(number), \(item.caption(of: slide))")
         .accessibilityValue(cue?.title ?? (selected ? "Selected" : entry.leftOut ? "Not in this arrangement" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -330,20 +357,7 @@ struct SlideDesk: View {
 
     @ViewBuilder
     private func slideMenu(item: ServiceItem, slide: StudioSlide, arranged: Bool) -> some View {
-        Button("Edit slide") { show(.editSlide(slide)) }
-        SlideSectionMenu(store: store, item: item, slide: slide, run: run)
-        SlideLabelMenu(store: store, item: item, slide: slide, run: run)
-        ApplyThemeMenu(store: store, target: ["slide_id": slide.id], run: run)
-        announcementToggle(item: item, slide: slide)
-        Button("Slide transitions…") { TransitionEditTarget.slide(item.id, slide.id).open(in: store) }
-        slideTimingMenu(slide)
-        // In an arrangement the grid shows the play order, so slides move in the arrangement bar instead.
-        if !arranged, let index = item.slides.firstIndex(where: { $0.id == slide.id }) {
-            Button("Move earlier") { run("move_slide", ["slide_id": slide.id, "to_index": index - 1]) }
-                .disabled(index == 0)
-            Button("Move later") { run("move_slide", ["slide_id": slide.id, "to_index": index + 1]) }
-                .disabled(index + 1 == item.slides.count)
-        }
+        SlideMenuItems(store: store, item: item, slide: slide, arranged: arranged, run: run, show: show, enterCustomTiming: enterCustomTiming)
     }
 
     /// Slides can be dragged to a new place only in the master; in an arrangement the bar sets the order.
@@ -367,22 +381,11 @@ struct SlideDesk: View {
         .padding(.top, 14).padding(.bottom, 6)
     }
 
-    private func slideTimingMenu(_ slide: StudioSlide) -> some View {
-        Menu("Auto-advance") {
-            SlideTimingOptions(target: .slide(slide.id), seconds: slide.autoAdvanceSeconds ?? 0,
-                              run: run, enterCustom: enterCustomTiming)
-        }
-    }
-
-    private func announcementToggle(item: ServiceItem, slide: StudioSlide) -> some View {
-        Toggle("Play as Announcement", isOn: Binding(get: { item.playsAsAnnouncement(slide) }, set: { enabled in
-            let mode = AnnouncementMode(included: enabled, inheriting: item.playsAsAnnouncement)
-            run("edit_slide", ["slide_id": slide.id, "announcement_mode": mode.rawValue])
-        }))
-    }
-
     private func take(_ slide: StudioSlide, entry: ArrangedSlide, arranged: Bool) {
-        if playback.scope == .service {
+        // A disabled slide never goes live, so clicking it only selects it.
+        if slide.isDisabled {
+            run("select_slide", ["slide_id": slide.id])
+        } else if playback.scope == .service {
             var args: JSONRecord = ["slide_id": slide.id]
             // A repeated chorus says which time it is, so Next carries on from that place in the arrangement.
             if arranged, !entry.leftOut { args["occurrence"] = entry.occurrence }

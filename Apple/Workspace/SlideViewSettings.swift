@@ -69,6 +69,8 @@ final class SlideViewSettings: ObservableObject {
     @Published private var fixedWidth: Double?
     /// Whether the arrangement bar shows above the slides of a presentation.
     @Published private(set) var showsArrangements: Bool
+    /// Whether the Flow Editor shows the presentation's words in a column beside the slides.
+    @Published private(set) var showsFlowEditor: Bool
     private let defaults: UserDefaults
     var currentPhoneLayout = false
     private var availableWidth = 830.0
@@ -85,6 +87,7 @@ final class SlideViewSettings: ObservableObject {
             ?? (defaults.bool(forKey: WorkspacePreference.compactSlides.key) ? SlideGridScale.compactZoom : nil)
         fixedWidth = defaults.object(forKey: "screens.slideGridFixedWidth") as? Double
         showsArrangements = defaults.bool(forKey: "screens.showsArrangementBar")
+        showsFlowEditor = defaults.bool(forKey: "screens.showsFlowEditor")
     }
 
     var defaultZoom: Double { currentScale.defaultZoom }
@@ -112,13 +115,15 @@ final class SlideViewSettings: ObservableObject {
         let zoomField = CommandField("zoom", "number", "Relative grid zoom from 0 to 1. Each available column count gets equal slider travel. The largest previews are two across.", required: false, min: 0, max: 1)
         let widthField = CommandField("width", "number", "Preferred thumbnail width in points for choosing the column count. Each full row fits the slide pane.", required: false, min: 105, max: 420)
         let arrangementsField = CommandField("arrangements", "boolean", "Show the arrangement bar above the slides: the song's sections and the arrangement that plays, as the Arrangements button does.", required: false)
-        let inputs = CommandField.structure([layoutField, widthField, zoomField, arrangementsField])
+        let flowField = CommandField("flow_editor", "boolean", "Show the Flow Editor beside the slides: every slide's words in one column, to edit and to split and join slides, as the Flow Editor button does.", required: false)
+        let inputs = CommandField.structure([layoutField, widthField, zoomField, arrangementsField, flowField])
         let result = CommandField.structure([layoutField, CommandField("width", "number", "Preferred thumbnail width in points."), zoomField,
                                              CommandField("columns", "integer", "Number of columns at this zoom in the most recently displayed Run grid."),
                                              CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points."),
                                              CommandField("column_spacing", "number", "Horizontal gap between thumbnails in this grid, in points."),
                                              CommandField("effective_layout", "string", "Grid or list after adapting the layout preference to the most recent Run workspace.", choices: ["grid", "list"]),
                                              CommandField("arrangements", "boolean", "Whether the arrangement bar shows above the slides."),
+                                             CommandField("flow_editor", "boolean", "Whether the Flow Editor shows beside the slides."),
                                              CommandField("live_slide_id", "string", "Slide marked Live in Run for the current playback scope, when present.", required: false),
                                              CommandField("live_occurrence", "integer", "Which time the live slide comes in its song's arrangement, when present.", required: false),
                                              CommandField("next_occurrence", "integer", "Which time the next slide comes in its song's arrangement, when present.", required: false),
@@ -130,7 +135,8 @@ final class SlideViewSettings: ObservableObject {
             let row = currentScale.row(at: position)
             var fields: JSONRecord = ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
                                       "columns": row.columns, "tile_width": row.tileWidth, "column_spacing": row.gutter,
-                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue, "arrangements": showsArrangements]
+                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue, "arrangements": showsArrangements,
+                                      "flow_editor": showsFlowEditor]
             if let store {
                 let cues = CueHighlights(store: store, playback: playback)
                 fields["live_slide_id"] = cues.current
@@ -153,12 +159,16 @@ final class SlideViewSettings: ObservableObject {
             }
             return state()
         }
-        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout, resize its previews continuously, or show or hide the arrangement bar. Choose either zoom or width.",
+        store.registerNativeTool(name: "set_slide_view", description: "Change the operator's slide layout, resize its previews continuously, or show or hide the arrangement bar and the Flow Editor. Choose either zoom or width.",
                                  inputs: inputs, outputSchema: result) { [self] args in
             guard args["zoom"] == nil || args["width"] == nil else { throw StudioError("Choose either a zoom position or a fixed thumbnail width.") }
             if let shown = args["arrangements"] as? Bool {
                 showsArrangements = shown
                 defaults.set(shown, forKey: "screens.showsArrangementBar")
+            }
+            if let shown = args["flow_editor"] as? Bool {
+                showsFlowEditor = shown
+                defaults.set(shown, forKey: "screens.showsFlowEditor")
             }
             if let name = args["layout"] as? String, let choice = SlideLayout(rawValue: name) {
                 layout = choice
@@ -208,8 +218,9 @@ struct CueHighlights {
         }
         nextOccurrence = 1
         let ordered = store.service.items.flatMap(\.slides)
-        if let current, let index = ordered.firstIndex(where: { $0.id == current }), ordered.indices.contains(index + 1) {
-            next = ordered[index + 1].id
+        if let current, let index = ordered.firstIndex(where: { $0.id == current }),
+           let following = ordered[(index + 1)...].first(where: { !$0.isDisabled }) {
+            next = following.id
         } else {
             next = nil
         }

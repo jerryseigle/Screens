@@ -35,6 +35,7 @@ enum ScreensSession {
         MediaBrowserState.shared.register(in: store)
         DeskNavigation.shared.register(in: store)
         SlideViewSettings.shared.register(in: store)
+        FlowEditorState.shared.register(in: store)
         PlaybackButtonSettings.shared.register(in: store)
         TransitionSettings.shared.register(in: store)
         TransitionWorkspace.shared.register(in: store)

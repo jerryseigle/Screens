@@ -52,7 +52,9 @@ enum PresentationCommands {
         CommandField("backgroundOpacity", "number", "Opacity of the slide background color.", required: false, min: 0, max: 1),
         CommandField("actions", "array", "Steps the slide runs each time it goes live.", required: false, items: ShowAction.schema),
         CommandField("groupID", "string", "Song section this slide belongs to, from list_song_sections.", required: false),
-        CommandField("builds", "array", "Objects revealed one Next press at a time.", required: false, items: SlideBuild.schema)
+        CommandField("builds", "array", "Objects revealed one Next press at a time.", required: false, items: SlideBuild.schema),
+        CommandField("disabled", "boolean", "A disabled slide never goes live, and Next and auto-advance pass over it.", required: false),
+        CommandField("destination", "string", "Where the slide goes when taken for the service: all following displays, or stage screens only. Omitted means all.", required: false, choices: SlideDestination.allCases.map(\.rawValue))
     ])
     static let itemSchema = CommandField.structure([
         CommandField("id", "string", "Stable presentation ID."), CommandField("title", "string", "Presentation name."),

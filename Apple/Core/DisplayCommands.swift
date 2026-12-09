@@ -90,15 +90,19 @@ extension PresentationCommands {
             let id = args.string("output_id")
             let i = try state.session.outputIndex(id)
             let live = state.session.outputs[i].live
+            let output = state.session.outputs[i]
             let ordered = state.session.service.items.flatMap(\.slides)
+            // Pass over disabled slides, and stage-only slides on a display that is not a stage screen.
+            let skips: (StudioSlide) -> Bool = { $0.isDisabled || !$0.goes(to: output) }
             let target: String
-            if let current = state.session.outputs[i].playbackSlideID(in: state.session.service),
+            if let current = output.playbackSlideID(in: state.session.service),
                let currentIndex = ordered.firstIndex(where: { $0.id == current }) {
-                let index = currentIndex + step
+                var index = currentIndex + step
+                while ordered.indices.contains(index), skips(ordered[index]) { index += step }
                 guard ordered.indices.contains(index) else { throw StudioError("There is no \(direction) slide in this service.") }
                 target = ordered[index].id
             } else if let selected = state.session.selectedSlideID { target = selected }
-            else if let first = ordered.first { target = first.id }
+            else if let first = ordered.first(where: { !skips($0) }) { target = first.id }
             else { throw StudioError("Add a slide before presenting.") }
             let mediaOnly = state.session.outputs[i].announcementPlayback == nil && live?.backgroundOnly == true && live?.restoreTextOnStep != true
             _ = try state.session.take(slideID: target, outputID: id, backgroundOnly: mediaOnly)
@@ -114,6 +118,7 @@ extension StudioSession {
         let p = try slideLocation(slideID)
         let item = service.items[p.item]
         let slide = item.slides[p.slide]
+        try requirePlayable(slide)
         var cue = snapshot(item: item, slide: slide, backgroundOnly: backgroundOnly)
         if forceSlide { cue.hasExplicitDestination = true }
         outputs[i].take(cue, asAnnouncement: !forceSlide && !backgroundOnly && item.playsAsAnnouncement(slide))

@@ -34,8 +34,8 @@ extension StudioSession {
                 // A marked announcement sequence can run alongside the song on the same display.
                 // Explicitly sending a deck as announcements uses every slide in that deck.
                 let eligible: (Int) -> Bool = { i in
-                    cue.hasExplicitDestination == true || cue.backgroundOnly ||
-                        item.playsAsAnnouncement(item.slides[i]) == (channel == .announcement)
+                    !item.slides[i].isDisabled && (cue.hasExplicitDestination == true || cue.backgroundOnly ||
+                        item.playsAsAnnouncement(item.slides[i]) == (channel == .announcement))
                 }
                 let next = item.slides.indices.dropFirst(current + 1).first(where: eligible)
                     ?? (item.loopsSlides ? item.slides.indices.prefix(current).first(where: eligible) : nil)
@@ -53,7 +53,13 @@ extension StudioSession {
         cue.followsServiceTiming = plan.cue.followsServiceTiming
         cue.hasExplicitDestination = plan.cue.hasExplicitDestination
         let position = ServicePlaybackPosition(serviceID: service.id, slideID: slide.id, takeID: cue.takeID)
-        for index in plan.outputs {
+        // A stage-only slide reaches only the stage screens. After one, the service's own position brings every
+        // following display the next slide is meant for, as Next does, so the audience catches up.
+        var targets = plan.outputs.filter { slide.goes(to: outputs[$0]) }
+        if key.channel == .slide, plan.cue.slide.isStageOnly, plan.cue.followsServiceTiming == true, servicePlayback?.takeID == key.takeID {
+            targets = Array(Set(targets).union(serviceFollowerIndices.filter { slide.goes(to: outputs[$0]) })).sorted()
+        }
+        for index in targets {
             let ownsAnnouncementPosition = outputs[index].announcementPlayback?.takeID == key.takeID
             switch key.channel {
             case .announcement:
