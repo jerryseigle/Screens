@@ -24,6 +24,13 @@ struct CloudSettings: Codable, Equatable {
     var address: String?
     var accountID: String?
     var accountName: String?
+    /// The Cloudflare account the cloud services at `address` live in, recorded by Set Up. Signing in again can choose
+    /// a different account, so Screens checks this before it changes the cloud services.
+    var servicesAccountID: String?
+    var servicesAccountName: String?
+    /// The workspace being moved to a different Cloudflare account, made again there once Set Up finishes. It stays
+    /// set if setup stops partway, so signing in again finishes the move.
+    var movingWorkspaceName: String?
     var deployedVersion: Int?
     /// How this computer manages the services: "oauth" or "api_token". Nil when signed out of Cloudflare.
     var signIn: String?
@@ -102,6 +109,9 @@ final class ScreensCloud: ObservableObject {
     @Published var setupFailedStep: CloudSetupStep?
     /// Whether the chosen account already holds the cloud services, from check_cloud_setup. Nil until checked.
     @Published var servicesInAccount: Bool?
+    /// True when this computer is set up but the chosen Cloudflare account doesn't hold its cloud services, from
+    /// check_cloud_setup. Nil until checked.
+    @Published var servicesInOtherAccount: Bool?
 
     /// Where each setup step stands: "done", "working", "failed" or "waiting".
     func setupState(_ step: CloudSetupStep) -> String {
@@ -245,14 +255,25 @@ final class ScreensCloud: ObservableObject {
     }
 
     /// Forgets the cloud setup on this computer. The library stays as it is, as this Mac's own library.
-    func leave() async {
-        // Go back to this Mac's own library first, while the open workspace can still sync its last edits.
-        if settings.workspaceID != nil { try? await WorkspaceSync.shared.switchTo(workspaceID: nil, startingWith: .thisLibrary) }
+    /// Leaves the church's cloud setup. Normally this goes back to this Mac's own library. When moving to another
+    /// Cloudflare account, `keepingOpenWorkspace` sends the open workspace's last edits and keeps its services on
+    /// screen instead, so they can be made into the workspace in the new account.
+    func leave(keepingOpenWorkspace: Bool = false) async {
+        if settings.workspaceID != nil {
+            if keepingOpenWorkspace {
+                if !settings.syncPaused { await WorkspaceSync.shared.sync() }
+            } else {
+                // Go back to this Mac's own library first, while the open workspace can still sync its last edits.
+                try? await WorkspaceSync.shared.switchTo(workspaceID: nil, startingWith: .thisLibrary)
+            }
+        }
         if let id = settings.deviceID { _ = try? await call("DELETE", "/api/devices/\(id)") }
         WorkspaceSync.shared.close()
         Keychain.set(Self.deviceTokenKey, nil)
         cachedToken = nil
         settings.address = nil
+        settings.servicesAccountID = nil
+        settings.servicesAccountName = nil
         settings.deviceID = nil
         settings.owner = false
         settings.workspaceID = nil
@@ -363,6 +384,8 @@ final class ScreensCloud: ObservableObject {
         record["setup_steps"] = CloudSetupStep.allCases.map { ["step": $0.rawValue, "title": $0.title, "state": setupState($0)] }
         record["setup_failed_step"] = setupFailedStep?.rawValue
         record["services_in_account"] = servicesInAccount
+        record["services_in_other_account"] = servicesInOtherAccount
+        record["moving_workspace"] = settings.movingWorkspaceName
         record["granted_scopes"] = settings.grantedScopes
         record["problem"] = problem
         record["problem_title"] = problemTitle

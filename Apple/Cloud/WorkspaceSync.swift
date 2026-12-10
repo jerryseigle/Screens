@@ -48,7 +48,8 @@ final class WorkspaceSync: ObservableObject {
     private var cloud: ScreensCloud { ScreensCloud.shared }
 
     static var folder: URL { StudioStore.defaultStorageURL.deletingLastPathComponent().appendingPathComponent("Cloud", isDirectory: true) }
-    private static var thisMacLibrary: URL { folder.appendingPathComponent("this-mac-library.json") }
+    /// This Mac's own library, kept aside while a workspace is open.
+    static var thisMacLibrary: URL { folder.appendingPathComponent("this-mac-library.json") }
     private func cacheURL(_ id: String) -> URL { Self.folder.appendingPathComponent("workspace-\(id).json") }
 
     func start(store: StudioStore) {

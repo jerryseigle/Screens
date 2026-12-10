@@ -12,6 +12,10 @@ Screens Cloud keeps a church's workspaces in step across its computers and brows
 
 **Update** appears beside the version when the app carries a newer cloud service. Signing out of Cloudflare does not stop syncing; only the Cloudflare account is forgotten.
 
+**Moving to another Cloudflare account.** When an owner Mac signs in with a different Cloudflare account (or chooses one), Screens moves Screens Cloud there with no Leave step: it sends the open workspace's last edits, sets up the cloud services in the new account and makes the workspace again there from what is on screen, under the same name (or "… from" the Mac's name if that account already has one). This Mac's own library is kept. Other workspaces stay in the old account, which keeps running until the church removes it, and other devices join again with a new code. If setup stops partway, signing in again finishes the move (`moving_workspace` in `get_cloud_status`). A Mac that joined with a code never moves the setup; Settings › Cloud tells it the services are in another account.
+
+**A new account's workers.dev address.** A Cloudflare account that has never used Workers has no `workers.dev` address, which Cloudflare reports as error 10063 (with status 403, so it is not a missing permission). Set Up makes one. Cloudflare takes a few minutes to publish a new address, and a Mac that asks for it too early remembers it as missing for up to half an hour, so Set Up asks Cloudflare's public DNS over HTTPS until the address exists before this Mac looks it up, and turns the address on again every half minute while it waits.
+
 ## What syncs
 
 | Synced in a workspace | Kept on each computer |

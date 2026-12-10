@@ -211,6 +211,7 @@ final class CloudflareSetup: NSObject {
     func chooseAccount(_ id: String) async throws {
         guard let account = try await accounts().first(where: { $0.id == id }) else { throw StudioError("Choose an account from list_cloudflare_accounts.") }
         cloud.update { $0.accountID = account.id; $0.accountName = account.name }
+        try await setUpIfReady()
     }
 
     private func chooseAccountIfOnlyOne() async throws {
@@ -223,15 +224,96 @@ final class CloudflareSetup: NSObject {
     // MARK: Setting up the cloud services
 
     /// Runs Set Up straight after signing in, when one account is chosen and this computer is not set up yet, so
-    /// a church never has to find a second button. With several accounts it waits for the operator to choose.
+    /// a church never has to find a second button. With several accounts it waits for the operator to choose. When
+    /// this computer is already set up with cloud services in a different account, it moves to the chosen account.
     func setUpIfReady() async throws {
-        guard cloud.settings.accountID != nil, !cloud.isJoined else { return }
-        try await setUp()
+        guard cloud.settings.accountID != nil else { return }
+        guard cloud.isJoined else {
+            try await setUp()
+            try await finishMove()
+            return
+        }
+        if try await chosenAccountHoldsServices() {
+            cloud.servicesInOtherAccount = false
+        } else if cloud.settings.owner {
+            try await moveToChosenAccount()
+        } else {
+            // A computer that joined with a code doesn't manage the church's cloud setup, so it never moves it.
+            cloud.servicesInOtherAccount = true
+        }
     }
+
+    /// Moves this computer's cloud setup to the account just chosen, so signing in with another Cloudflare account is
+    /// all it takes. The open workspace's last edits are sent and its services stay on screen, Set Up runs in the new
+    /// account, and the workspace is made again there from them under the same name. Other workspaces stay in the old
+    /// account, which keeps running until the church removes it, and other devices join again with a new code.
+    private func moveToChosenAccount() async throws {
+        let workspaceName = cloud.settings.workspaceID == nil ? nil : (cloud.openWorkspace?.name ?? "Church")
+        cloud.progress = "Moving Screens Cloud to this Cloudflare account…"
+        cloud.update { $0.movingWorkspaceName = workspaceName }
+        await cloud.leave(keepingOpenWorkspace: true)
+        try await setUp()
+        try await finishMove()
+    }
+
+    /// Makes the moved workspace again in the new account from the services on screen. Making a workspace normally
+    /// keeps what is on screen as this Mac's own library, which here is the church's workspace, so this Mac's own
+    /// library is put back afterwards. A workspace of the same name already in that account is left alone.
+    private func finishMove() async throws {
+        guard cloud.isJoined, let name = cloud.settings.movingWorkspaceName else { return }
+        cloud.progress = "Bringing the \(name) workspace over…"
+        defer { cloud.progress = nil }
+        try? await cloud.refreshWorkspaces()
+        let taken = Set(cloud.workspaces.map { $0.name.lowercased() })
+        let unique = taken.contains(name.lowercased()) ? "\(name) from \(cloud.settings.computerName)" : name
+        let ownLibrary = try? Data(contentsOf: WorkspaceSync.thisMacLibrary)
+        _ = try await cloud.createWorkspace(name: unique, copyLibrary: true)
+        if let ownLibrary { try? ownLibrary.write(to: WorkspaceSync.thisMacLibrary, options: .atomic) }
+        cloud.update { $0.movingWorkspaceName = nil }
+    }
+
+    /// Whether the chosen account holds the cloud services this computer uses. Set Up records the account; for a setup
+    /// made before it did, the account's workers.dev address must match the cloud address, and is then recorded.
+    private func chosenAccountHoldsServices() async throws -> Bool {
+        guard let account = cloud.settings.accountID, let address = cloud.settings.address else { return false }
+        if let known = cloud.settings.servicesAccountID { return known == account }
+        let subdomain: String
+        do {
+            guard let name = (try await cf("GET", "/accounts/\(account)/workers/subdomain") as? JSONRecord)?["subdomain"] as? String, !name.isEmpty else { return false }
+            subdomain = name
+        } catch let error as CloudflareError where error.meansNoAddress {
+            return false
+        }
+        guard address == "https://\(CloudServices.scriptName).\(subdomain).workers.dev" else { return false }
+        cloud.update { $0.servicesAccountID = account; $0.servicesAccountName = $0.accountName }
+        return true
+    }
+
+    /// What to tell the operator when the chosen Cloudflare account isn't the one holding this computer's cloud services.
+    private var servicesElsewhereMessage: String {
+        let signedIn = cloud.settings.accountName.map { "“\($0)”" } ?? "this Cloudflare account"
+        let holder = cloud.settings.servicesAccountName.map { " (“\($0)”)" } ?? ""
+        let address = cloud.settings.address.map { " at \($0)" } ?? ""
+        let next = cloud.settings.owner
+            ? "Sign in to Cloudflare again to move Screens Cloud to this account, or sign in with the account it's in now."
+            : "This Mac joined with a code, so it doesn't move Screens Cloud. Sign in with the account it's in now."
+        return "You're signed in to \(signedIn), but this Mac's cloud services\(address) are in a different Cloudflare account\(holder). \(next) Syncing keeps working in the meantime."
+    }
+
+    /// Stops a change to the cloud services when the chosen account doesn't hold them, so Screens never changes or
+    /// creates cloud services in the wrong account.
+    private func requireServicesInChosenAccount() async throws {
+        if try await !chosenAccountHoldsServices() { throw StudioError(servicesElsewhereMessage) }
+    }
+
 
     /// Checks whether the chosen account already holds the cloud services, for the status in Settings › Cloud.
     func checkSetup() async {
-        guard cloud.isSignedInToCloudflare, !cloud.isJoined, let account = cloud.settings.accountID else { return }
+        guard cloud.isSignedInToCloudflare, let account = cloud.settings.accountID else { return }
+        if cloud.isJoined {
+            cloud.servicesInOtherAccount = (try? await chosenAccountHoldsServices()).map { !$0 }
+            return
+        }
         cloud.servicesInAccount = try? await scriptExists(account)
     }
 
@@ -256,7 +338,7 @@ final class CloudflareSetup: NSObject {
             cloud.servicesInAccount = exists
             begin(.address, "Getting your cloud address…")
             let subdomain = try await workersSubdomain(account)
-            let address = "https://\(CloudServices.scriptName).\(subdomain).workers.dev"
+            let address = "https://\(CloudServices.scriptName).\(subdomain.name).workers.dev"
             let setupKey = Self.randomString()
             if exists {
                 begin(.services, "Picking up the cloud services already in this account…")
@@ -271,9 +353,10 @@ final class CloudflareSetup: NSObject {
                 try await upload(account, newScript: true, fromTag: nil, setupKey: setupKey)
             }
             cloud.progress = "Turning on the cloud address…"
-            try await cf("POST", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/subdomain", json: ["enabled": true, "previews_enabled": false])
-            begin(.publish, "This can take a minute the first time.")
-            let version = try await waitUntilReachable(address)
+            try await enableAddress(account)
+            begin(.publish, subdomain.new ? "Cloudflare is making your new workers.dev address. The first time can take a few minutes."
+                                          : "This can take a minute the first time.")
+            let version = try await waitUntilReachable(address, account: account, newAddress: subdomain.new)
             begin(.join, "Connecting this computer…")
             var request = URLRequest(url: URL(string: address + "/api/owners")!, timeoutInterval: 30)
             request.httpMethod = "POST"
@@ -286,7 +369,8 @@ final class CloudflareSetup: NSObject {
                 do {
                     let result = try await ScreensCloud.send(request) as? JSONRecord ?? [:]
                     try cloud.finishJoining(address: address, result: result, owner: true)
-                    cloud.update { $0.deployedVersion = version }
+                    cloud.update { $0.deployedVersion = version; $0.servicesAccountID = account; $0.servicesAccountName = $0.accountName }
+                    cloud.servicesInOtherAccount = false
                     return
                 } catch {
                     lastError = error
@@ -307,6 +391,7 @@ final class CloudflareSetup: NSObject {
         }
         cloud.progress = "Updating the cloud services…"
         defer { cloud.progress = nil }
+        try await requireServicesInChosenAccount()
         let running = try? await runningVersion(address)
         try await upload(account, newScript: false, fromTag: running?.tag ?? CloudServices.migrations.last?.tag, setupKey: nil)
         let version = try await waitUntilReachable(address, atLeast: CloudServices.bundledVersion)
@@ -319,15 +404,22 @@ final class CloudflareSetup: NSObject {
         cloud.update { $0.deployedVersion = running.version }
     }
 
-    private func workersSubdomain(_ account: String) async throws -> String {
+    /// The account's workers.dev name, and whether Screens just made it. A new account has none yet: Cloudflare
+    /// answers 404 or error 10063 (which comes as 403, so it is not a missing permission), and Screens makes one.
+    private func workersSubdomain(_ account: String) async throws -> (name: String, new: Bool) {
         do {
-            if let name = (try await cf("GET", "/accounts/\(account)/workers/subdomain") as? JSONRecord)?["subdomain"] as? String, !name.isEmpty { return name }
-        } catch let error as CloudflareError where error.status == 404 || error.codes.contains(10007) {
+            if let name = (try await cf("GET", "/accounts/\(account)/workers/subdomain") as? JSONRecord)?["subdomain"] as? String, !name.isEmpty { return (name, false) }
+        } catch let error as CloudflareError where error.meansNoAddress {
             // A new account has no workers.dev address yet. Screens makes one.
         }
         let name = "screens-" + String(Self.randomString().lowercased().filter { $0.isLetter || $0.isNumber }.prefix(8))
         let result = try await cf("PUT", "/accounts/\(account)/workers/subdomain", json: ["subdomain": name]) as? JSONRecord
-        return result?["subdomain"] as? String ?? name
+        return (result?["subdomain"] as? String ?? name, true)
+    }
+
+    /// Turns on the cloud services' workers.dev address.
+    private func enableAddress(_ account: String) async throws {
+        try await cf("POST", "/accounts/\(account)/workers/scripts/\(CloudServices.scriptName)/subdomain", json: ["enabled": true, "previews_enabled": false])
     }
 
     private func scriptExists(_ account: String) async throws -> Bool {
@@ -402,6 +494,7 @@ final class CloudflareSetup: NSObject {
         }
         cloud.progress = "Checking Cloudflare R2…"
         defer { cloud.progress = nil }
+        try await requireServicesInChosenAccount()
         let exists: Bool
         do {
             exists = try await mediaBucketExists(account)
@@ -438,12 +531,75 @@ final class CloudflareSetup: NSObject {
         return ((result["version"] as? NSNumber)?.intValue ?? 0, result["migration_tag"] as? String ?? "")
     }
 
-    private func waitUntilReachable(_ address: String, atLeast version: Int = 1) async throws -> Int {
-        for _ in 0..<60 {
-            if let running = try? await runningVersion(address), running.version >= version { return running.version }
+    /// Waits until the cloud services answer at their address with at least the given version.
+    ///
+    /// A new workers.dev address takes Cloudflare a few minutes to publish, and a Mac that asks for it too early
+    /// remembers that it doesn't exist for as long as half an hour, which is why setup used to time out here. So for a
+    /// new address Screens first asks Cloudflare's public DNS until the address exists, and only then asks this Mac.
+    /// Every half minute it also makes sure the address is still turned on, in case Cloudflare dropped a request made
+    /// while the services were still being saved.
+    private func waitUntilReachable(_ address: String, account: String? = nil, newAddress: Bool = false, atLeast version: Int = 1) async throws -> Int {
+        let host = URL(string: address)?.host ?? ""
+        if newAddress {
+            var published = false
+            for attempt in 0..<120 where !published {
+                published = await Self.publicDNSHasAddress(host)
+                if !published {
+                    if let account, attempt % 10 == 9 { try? await enableAddress(account) }
+                    try await Task.sleep(nanoseconds: 5_000_000_000)
+                }
+            }
+            guard published else {
+                throw StudioError("Cloudflare is still making the address \(address). A new workers.dev address can take up to ten minutes the first time. Wait a few minutes, then choose Set up again. Nothing will be made twice.")
+            }
+        }
+        var hostFound = false
+        for attempt in 0..<(newAddress ? 100 : 60) {
+            switch await Self.probe(address) {
+            case .running(let running) where running >= version: return running
+            case .noHost: break
+            default: hostFound = true
+            }
+            if let account, attempt % 10 == 9 { try? await enableAddress(account) }
             try await Task.sleep(nanoseconds: 3_000_000_000)
         }
+        if !hostFound {
+            throw StudioError("This Mac can't find \(host) yet, though Cloudflare has made it. Macs remember for a while that an address didn't exist. Wait a few minutes, or turn Wi-Fi off and on again, then choose Set up again. Nothing will be made twice.")
+        }
         throw StudioError("Cloudflare has not finished publishing the cloud services yet. Wait a few minutes, then choose Set up again. Nothing will be made twice.")
+    }
+
+    private enum Reachability { case running(Int), noHost, notAnswering }
+
+    /// Asks the cloud services which version is running, telling apart an address this Mac can't find from services
+    /// that don't answer yet.
+    private static func probe(_ address: String) async -> Reachability {
+        guard let url = URL(string: address + "/api/version") else { return .noHost }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpMethod = "GET"
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let record = (try? JSONSerialization.jsonObject(with: data)) as? JSONRecord else { return .notAnswering }
+            return .running((record["version"] as? NSNumber)?.intValue ?? 0)
+        } catch let error as URLError where error.code == .cannotFindHost || error.code == .dnsLookupFailed {
+            return .noHost
+        } catch {
+            return .notAnswering
+        }
+    }
+
+    /// Whether Cloudflare's public DNS already knows the address, asked over HTTPS so this Mac's own DNS never
+    /// remembers it as missing.
+    private static func publicDNSHasAddress(_ host: String) async -> Bool {
+        var components = URLComponents(string: "https://cloudflare-dns.com/dns-query")!
+        components.queryItems = [URLQueryItem(name: "name", value: host), URLQueryItem(name: "type", value: "A")]
+        guard let url = components.url else { return false }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/dns-json", forHTTPHeaderField: "accept")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let record = (try? JSONSerialization.jsonObject(with: data)) as? JSONRecord else { return false }
+        return (record["Status"] as? NSNumber)?.intValue == 0 && !((record["Answer"] as? [Any]) ?? []).isEmpty
     }
 
     static func randomString() -> String {
@@ -483,8 +639,11 @@ struct CloudflareError: LocalizedError {
     var codes: [Int]
     var message: String
     var status: Int
-    /// Cloudflare refused the request because the sign-in lacks a permission.
-    var refused: Bool { status == 403 || codes.contains(10000) }
+    /// Cloudflare refused the request because the sign-in lacks a permission. Error 10063 (no workers.dev address) also
+    /// comes as 403 but is about the account, not the permission.
+    var refused: Bool { (status == 403 || codes.contains(10000)) && !codes.contains(10063) }
+    /// The account has no workers.dev address yet, or the thing asked for isn't there.
+    var meansNoAddress: Bool { status == 404 || codes.contains(10007) || codes.contains(10063) }
     /// Cloudflare's own words and error code, as " (Cloudflare said: “…”, error 10000)", or nothing.
     var quoted: String {
         let code = codes.first.map { "error \($0)" } ?? (status > 0 ? "status \(status)" : "")
@@ -493,6 +652,7 @@ struct CloudflareError: LocalizedError {
     }
     var errorDescription: String? {
         if refused { return "Cloudflare did not allow this\(quoted). Sign in again and allow Screens to edit Workers, or use a token made with the Edit Cloudflare Workers template." }
+        if codes.contains(10063) { return "This Cloudflare account doesn't have a workers.dev address yet\(quoted). If Screens Cloud was set up with a different Cloudflare account, sign out of Cloudflare and sign in with that one." }
         return message.isEmpty ? "Cloudflare answered with an error (\(status)). Try again in a moment." : "Cloudflare said: \(message)"
     }
 }

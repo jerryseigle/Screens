@@ -21,7 +21,7 @@ enum CloudCommands {
         func status() -> JSONRecord { cloud.statusRecord }
         CloudMedia.register(in: store)
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the setup checklist (setup_steps, each done, working, failed or waiting, and setup_finished), the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control (whether Screens Web may run this Mac), any problem, and media (the same as get_cloud_media_status).",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: the Cloudflare sign-in and account, the setup checklist (setup_steps, each done, working, failed or waiting, and setup_finished), the cloud services' address and version, whether an update is available, this computer's name, the open workspace, sync state, unsent changes, remote control (whether Screens Web may run this Mac), any problem, services_in_other_account when the signed-in account doesn't hold this computer's cloud services, moving_workspace while a workspace is being moved to another Cloudflare account, and media (the same as get_cloud_media_status).",
                                  inputs: none, readOnly: true) { _ in status() }
         store.registerNativeTool(name: "dismiss_cloud_problem", description: "Close the alert Settings › Cloud shows when a cloud action fails, as its OK button does. get_cloud_status reports the alert as problem_title and problem.",
                                  inputs: none, outputSchema: ack) { _ in
@@ -31,7 +31,7 @@ enum CloudCommands {
 
         // MARK: Cloudflare and the cloud services
 
-        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. When the sign-in has one account and this computer is not set up yet, it goes straight on to set_up_cloud_services; with several accounts, choose one with set_cloudflare_account, then run set_up_cloud_services.",
+        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. When the sign-in has one account and this computer is not set up yet, it goes straight on to set_up_cloud_services; with several accounts, choose one with set_cloudflare_account, then run set_up_cloud_services. When this computer is already set up with cloud services in a different Cloudflare account, it moves to the new account: Set Up runs there and the open workspace is made again there from this computer's library.",
                                       inputs: none) { _ in
             try await setup.signInWithOAuth()
             try await setup.setUpIfReady()
@@ -53,7 +53,7 @@ enum CloudCommands {
             let accounts = cloud.isSignedInToCloudflare ? try await setup.accounts() : []
             return ["accounts": accounts.map { ["account_id": $0.id, "name": $0.name, "chosen": $0.id == cloud.settings.accountID] }]
         }
-        store.registerNativeAsyncTool(name: "set_cloudflare_account", description: "Choose the Cloudflare account that holds the cloud services, when the sign-in can see more than one.",
+        store.registerNativeAsyncTool(name: "set_cloudflare_account", description: "Choose the Cloudflare account that holds the cloud services, when the sign-in can see more than one. Like signing in, it sets up the cloud services there, or moves this computer's setup there when it is in a different account.",
                                       inputs: CommandField.structure([CommandField("account_id", "string", "An account ID from list_cloudflare_accounts.")]), outputSchema: ack) { args in
             try await setup.chooseAccount(args["account_id"] as? String ?? "")
             return ["ok": true]
@@ -63,7 +63,7 @@ enum CloudCommands {
             try await setup.setUp()
             return status()
         }
-        store.registerNativeAsyncTool(name: "check_cloud_setup", description: "Check whether the chosen Cloudflare account already holds the cloud services, as Settings › Cloud does when it opens, and return get_cloud_status with services_in_account and setup_steps.",
+        store.registerNativeAsyncTool(name: "check_cloud_setup", description: "Check whether the chosen Cloudflare account already holds the cloud services, as Settings › Cloud does when it opens, and return get_cloud_status with services_in_account and setup_steps. On a computer already set up, it instead reports services_in_other_account: true when the chosen account doesn't hold this computer's cloud services.",
                                       inputs: none, readOnly: true) { _ in
             await setup.checkSetup()
             return status()

@@ -100,7 +100,7 @@ struct CloudSettingsPage: View {
         }
         .task {
             await loadAccounts()
-            if cloud.isSignedInToCloudflare && !cloud.isJoined { run("check_cloud_setup", [:]) }
+            if cloud.isSignedInToCloudflare { run("check_cloud_setup", [:]) }
         }
         .alert(page.prompt == "new_workspace" ? "New workspace" : "Rename workspace", isPresented: promptBinding("new_workspace", "rename_workspace")) {
             TextField("Name", text: Binding(get: { page.promptName }, set: { setPage(["prompt_name": $0]) }))
@@ -213,6 +213,16 @@ struct CloudSettingsPage: View {
                     }
                 } else if let name = cloud.settings.accountName {
                     LabeledContent("Account", value: name)
+                }
+                if cloud.isJoined && cloud.servicesInOtherAccount == true {
+                    Label {
+                        Text(cloud.settings.owner
+                             ? "This Mac's cloud services are in a different Cloudflare account. Sign in to Cloudflare again to move Screens Cloud to this account, or sign in with the account it's in now."
+                             : "This Mac's cloud services are in a different Cloudflare account. This Mac joined with a code, so sign in with the account Screens Cloud is in.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
                 }
             } else {
                 LabeledContent {
