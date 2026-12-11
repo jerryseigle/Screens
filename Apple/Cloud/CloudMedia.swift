@@ -8,8 +8,11 @@ import AppKit
 enum CloudMediaStorage: String {
     /// Not checked, or this computer isn't signed in to Cloudflare.
     case unknown
-    /// R2 isn't turned on in the account yet. The church adds it in Cloudflare.
+    /// R2 is off and a card is on file with Cloudflare, so Activate Storage can turn it on.
     case needsR2 = "needs_r2"
+    /// R2 is off and Cloudflare needs a card on file first, or Screens can't tell. Activate Storage opens
+    /// Cloudflare's page; Screens watches and finishes by itself.
+    case needsCard = "needs_card"
     /// The Cloudflare sign-in doesn't include the R2 permission. Signing in again asks for it.
     case needsPermission = "needs_permission"
     /// R2 is on and Screens can make its bucket.
@@ -90,6 +93,13 @@ final class CloudMedia: ObservableObject {
     /// Whether the cloud services have media storage connected. Nil until checked.
     @Published private(set) var enabled: Bool?
     @Published private(set) var storage: CloudMediaStorage = .unknown
+    /// Whether the account has a card or PayPal on file with Cloudflare. Nil until a sign-in with billing reads it.
+    @Published private(set) var cardOnFile: Bool?
+    /// What Screens is watching for after Activate Storage: a card on the billing page, or R2 turned on from
+    /// Cloudflare's R2 page when Cloudflare won't let Screens read billing. Screens finishes by itself when it comes.
+    enum Waiting: String { case card, r2 }
+    @Published private(set) var waitingFor: Waiting?
+    private var watch: Task<Void, Never>?
     @Published private(set) var files: [CloudMediaFile] = []
     @Published private(set) var totalBytes: Int64 = 0
     @Published private(set) var transfer: Transfer?
@@ -97,7 +107,7 @@ final class CloudMedia: ObservableObject {
     @Published private(set) var waitingDownloads = 0
     @Published private(set) var message: String?
     @Published private(set) var lastChecked: Date?
-    /// Turn On Media Sync is running.
+    /// Activate Storage is running.
     @Published private(set) var turningOn = false
     /// Photos and videos the open workspace's library uses, read when the list of stored files is read, so the page
     /// can mark unused files without reading the whole library for every row.
@@ -146,8 +156,14 @@ final class CloudMedia: ObservableObject {
     }
 
     var dashboardURL: URL? {
-        guard let account = cloud.settings.accountID else { return URL(string: "https://dash.cloudflare.com/?to=/:account/r2/plans") }
-        return URL(string: "https://dash.cloudflare.com/\(account)/r2/plans")
+        guard let account = cloud.settings.accountID else { return URL(string: "https://dash.cloudflare.com/?to=/:account/r2/overview") }
+        return URL(string: "https://dash.cloudflare.com/\(account)/r2/overview")
+    }
+
+    /// The account's own billing page, where Cloudflare opens Add Payment Method when no card is on file.
+    var billingURL: URL? {
+        guard let account = cloud.settings.accountID else { return URL(string: "https://dash.cloudflare.com/?to=/:account/billing") }
+        return URL(string: "https://dash.cloudflare.com/\(account)/billing")
     }
 
     /// Everything Settings › Cloud shows about media, for get_cloud_media_status and get_cloud_status.
@@ -160,7 +176,7 @@ final class CloudMedia: ObservableObject {
             "waiting_uploads": waitingUploads,
             "waiting_downloads": waitingDownloads,
             "turning_on": turningOn,
-            "can_turn_on": cloud.isSignedInToCloudflare && cloud.settings.owner,
+            "can_turn_on": cloud.settings.owner,
             "price_per_extra_gb_month": Self.pricePerGB,
         ]
         record["enabled"] = enabled
@@ -168,6 +184,9 @@ final class CloudMedia: ObservableObject {
         record["message"] = message
         record["last_checked"] = lastChecked.map { ISO8601DateFormatter().string(from: $0) }
         record["cloudflare_r2_page"] = dashboardURL?.absoluteString
+        record["cloudflare_billing_page"] = billingURL?.absoluteString
+        record["card_on_file"] = cardOnFile
+        record["waiting_for"] = waitingFor?.rawValue
         if let transfer {
             record["transfer"] = ["media_id": transfer.mediaID, "name": transfer.name, "direction": transfer.upload ? "upload" : "download",
                                   "sent_bytes": transfer.sent, "total_bytes": transfer.total]
@@ -191,8 +210,22 @@ final class CloudMedia: ObservableObject {
     func refresh() async throws {
         guard cloud.isJoined else { enabled = nil; files = []; totalBytes = 0; return }
         try await refreshListing()
-        if enabled != true, cloud.isSignedInToCloudflare { storage = await CloudflareSetup.shared.checkMediaStorage() }
-        else if enabled == true { storage = .ready }
+        CloudflareSetup.shared.noteIfSignInEnded()
+        if enabled != true, !(cloud.isSignedInToCloudflare && !cloud.cloudflareSignInEnded) {
+            // Without a current Cloudflare sign-in Screens can't ask whether R2 is on, and never asks to sign in just
+            // to look. Activate Storage signs in and finds out.
+            storage = .needsCard
+        } else if enabled != true {
+            let checked = await CloudflareSetup.shared.checkMediaStorage()
+            if checked == .needsR2 {
+                // R2 is off: needs_r2 only once a card is known to be on file; otherwise needs_card.
+                cardOnFile = await CloudflareSetup.shared.paymentMethodOnFile()
+                storage = cardOnFile == true ? .needsR2 : .needsCard
+            } else {
+                storage = checked
+            }
+        }
+        else if enabled == true { storage = .ready; stopWaiting() }
     }
 
     private func refreshListing() async throws {
@@ -200,7 +233,7 @@ final class CloudMedia: ObservableObject {
         do {
             result = try await cloud.call("GET", "/api/media") as? JSONRecord ?? [:]
         } catch where (cloud.settings.deployedVersion ?? CloudServices.bundledVersion) < 2 {
-            // Cloud services from before media sync answer "Not found". Turn On Media Sync updates them.
+            // Cloud services from before media sync answer "Not found". Activate Storage updates them.
             enabled = false
             files = []
             totalBytes = 0
@@ -219,15 +252,32 @@ final class CloudMedia: ObservableObject {
         lastChecked = Date()
     }
 
-    /// Turns on media sync for the whole church, from a computer signed in to Cloudflare.
+    /// Activate Storage: turns on media sync for the whole church, from a computer signed in to Cloudflare. When R2 is
+    /// off, Cloudflare's own page opens for the church to add it with a card (Screens can't add the card or, without
+    /// billing permission, turn R2 on), and Screens watches and finishes by itself. Screens never sees the card.
     func turnOn() async throws {
-        guard cloud.settings.owner, cloud.isSignedInToCloudflare else {
-            throw StudioError("Turn on media sync from a Mac signed in to Cloudflare, in Settings › Cloud.")
+        guard cloud.settings.owner else {
+            throw StudioError("Activate storage on the Mac that set up Screens Cloud, in Settings › Cloud.")
         }
         turningOn = true
         defer { turningOn = false }
+        // A sign-in from before storage existed lacks the storage permission; signing in afresh asks for it.
+        if storage == .needsPermission { try await CloudflareSetup.shared.signInWithOAuth() }
         do {
             try await CloudflareSetup.shared.turnOnMedia()
+        } catch R2ActivationError.needsCard {
+            // Cloudflare can tell Screens about billing: the card goes on its billing page, then Screens finishes.
+            storage = .needsCard
+            cardOnFile = false
+            open(billingURL)
+            startWatching(.card)
+            return
+        } catch R2ActivationError.notAllowed {
+            // Cloudflare won't let Screens turn R2 on: its R2 page does it, and Screens finishes when R2 is on.
+            storage = .needsCard
+            open(dashboardURL)
+            startWatching(.r2)
+            return
         } catch {
             storage = await CloudflareSetup.shared.checkMediaStorage()
             throw error
@@ -235,6 +285,48 @@ final class CloudMedia: ObservableObject {
         storage = .ready
         try await refreshListing()
         requestSync()
+    }
+
+    // MARK: Adding a card
+
+    /// Stops watching for the card, as Stop Waiting does. Activate Storage starts again.
+    func stopWaiting() {
+        watch?.cancel()
+        watch = nil
+        waitingFor = nil
+    }
+
+    private func open(_ url: URL?) {
+        #if os(macOS)
+        if let url { NSWorkspace.shared.open(url) }
+        #endif
+    }
+
+    /// Checks every five seconds for half an hour, then stops; Activate Storage starts it again.
+    private func startWatching(_ what: Waiting) {
+        watch?.cancel()
+        waitingFor = what
+        message = nil
+        watch = Task { [weak self] in
+            for _ in 0..<360 {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, !Task.isCancelled, self.waitingFor == what else { return }
+                let arrived: Bool
+                switch what {
+                case .card:
+                    self.cardOnFile = await CloudflareSetup.shared.paymentMethodOnFile()
+                    arrived = self.cardOnFile == true
+                case .r2:
+                    arrived = await CloudflareSetup.shared.checkMediaStorage() == .ready
+                }
+                guard arrived, !Task.isCancelled, self.waitingFor == what else { continue }
+                self.waitingFor = nil
+                self.watch = nil
+                do { try await self.turnOn() } catch { self.message = error.localizedDescription }
+                return
+            }
+            self?.waitingFor = nil
+        }
     }
 
     // MARK: Syncing
@@ -404,25 +496,30 @@ final class CloudMedia: ObservableObject {
         ])
         func status() -> JSONRecord { media.statusRecord }
 
-        store.registerNativeTool(name: "get_cloud_media_status", description: "Read the Media part of Settings › Cloud: whether media sync is on (enabled), whether Cloudflare R2 is ready (storage: unknown, needs_r2 when the church still has to add R2 in Cloudflare, which asks for a card although the first 10 GB a month are free, needs_permission when the sign-in lacks R2, or ready), the space used against the 10 GB free each month, the estimated monthly cost past that, what is uploading or downloading now and any problem.",
+        store.registerNativeTool(name: "get_cloud_media_status", description: "Read the Media part of Settings › Cloud: whether media sync is on (enabled), whether Cloudflare R2 is ready (storage: unknown; needs_card when R2 is off and no card is known to be on file, so turn_on_cloud_media opens Cloudflare's page, although the first 10 GB a month are free; needs_r2 when R2 is off but a card is on file, so turn_on_cloud_media turns it on; needs_permission when the sign-in lacks R2; or ready), card_on_file when a sign-in with billing could read it, waiting_for (card or r2) while Screens watches Cloudflare's page, the space used against the 10 GB free each month, the estimated monthly cost past that, what is uploading or downloading now and any problem.",
                                  inputs: none, readOnly: true) { _ in status() }
         store.registerNativeAsyncTool(name: "check_cloud_media", description: "Check what the church's cloud storage holds and whether R2 is ready to turn on, as Settings › Cloud does when it opens. Returns get_cloud_media_status.",
                                       inputs: none, readOnly: true) { _ in
             try await media.refresh()
             return status()
         }
-        store.registerNativeAsyncTool(name: "turn_on_cloud_media", description: "Turn on media sync for the church, as Turn On Media Sync does: make the church's media storage in Cloudflare R2 and connect it to the cloud services. Needs a Mac signed in to Cloudflare, and R2 already added to the Cloudflare account (open_cloudflare_r2_page opens the page where the church adds it). Safe to run again.",
+        store.registerNativeAsyncTool(name: "turn_on_cloud_media", description: "Activate media storage for the church, as Activate Storage does: make the church's storage in its own Cloudflare account and connect it to the cloud services. When Cloudflare R2 is still off, Cloudflare's R2 page opens in this Mac's browser (Total Due Now: $0.00), where the church chooses Add R2 subscription to my account and Cloudflare asks for a card; Screens then checks every five seconds for half an hour (waiting_for r2) and finishes by itself. With billing permission (an API token with Billing Write) Screens turns R2 on itself, opening the billing page first if no card is on file (waiting_for card). Screens never sees or handles the card. Needs a Mac signed in to Cloudflare. Safe to run again.",
                                       inputs: none) { _ in
             try await media.turnOn()
             return status()
         }
-        store.registerNativeTool(name: "open_cloudflare_r2_page", description: "Open Cloudflare's R2 page for the chosen account in this Mac's browser, as Open Cloudflare does, where the church chooses Add R2 subscription to my account. Adding a payment method stays the church's decision on Cloudflare's own page.",
+        store.registerNativeTool(name: "open_cloudflare_r2_page", description: "Open Cloudflare's R2 page for the chosen account in this Mac's browser, which Activate Storage opens, where the church chooses Add R2 subscription to my account. Adding a payment method stays the church's decision on Cloudflare's own page.",
                                  inputs: none, outputSchema: CommandField.structure([CommandField("url", "string", "The page opened.")])) { _ in
             guard let url = media.dashboardURL else { throw StudioError("Sign in to Cloudflare first.") }
             #if os(macOS)
             NSWorkspace.shared.open(url)
             #endif
             return ["url": url.absoluteString]
+        }
+        store.registerNativeTool(name: "stop_waiting_for_cloudflare_card", description: "Stop checking Cloudflare after turn_on_cloud_media opened its page, as Stop Waiting does. Running turn_on_cloud_media again starts over.",
+                                 inputs: none) { _ in
+            media.stopWaiting()
+            return status()
         }
         store.registerNativeAsyncTool(name: "sync_media_now", description: "Upload this computer's photos and videos that the open workspace's cloud storage doesn't have, and download the ones other computers added, now, as Sync Media Now does. It also runs on its own after every workspace sync.",
                                       inputs: none) { _ in

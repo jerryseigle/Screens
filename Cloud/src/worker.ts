@@ -55,6 +55,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!device) throw new HttpError(401, "This device is not joined to the church's cloud setup. Join again with a new code.");
 
   const parts = path.split("/").filter(Boolean).slice(1).map(decodeURIComponent);
+  // Which Cloudflare account this runs in. Behind the device check because account names often hold an email address.
+  if (method === "GET" && path === "/api/about") return json({ version: CLOUD_VERSION, account_name: env.ACCOUNT_NAME ?? null });
   // Media carries file bytes, not JSON, so it is routed before the body is read.
   if (method === "GET" && parts[0] === "media" && parts.length === 1) return mediaSummary(env);
   if (parts[0] === "w" && parts[2] === "media") {

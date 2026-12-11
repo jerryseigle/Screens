@@ -43,8 +43,9 @@ enum CloudCommands {
             try await setup.setUpIfReady()
             return status()
         }
-        store.registerNativeTool(name: "sign_out_of_cloudflare", description: "Forget the Cloudflare sign-in on this computer. The cloud services keep running and this computer keeps syncing; signing in again with the same account picks up the same setup.",
-                                 inputs: none, outputSchema: ack) { _ in
+        store.registerNativeAsyncTool(name: "sign_out_of_cloudflare", description: "Sign out of Cloudflare on this computer, as Sign Out does before setup finishes. A computer in the church's cloud also leaves it, as leave_cloud does (ask first with set_cloud_page prompt leave): it stops syncing and goes back to its own library, while the cloud services and every other computer carry on. A sign-in that merely expired (cloudflare_sign_in_ended) doesn't need this: syncing carries on, and set_up_cloud_services, update_cloud_services and turn_on_cloud_media open Cloudflare's sign-in themselves when they need it.",
+                                      inputs: none, outputSchema: ack) { _ in
+            if cloud.isJoined { await cloud.leave() }
             setup.signOut()
             return ["ok": true]
         }
@@ -63,9 +64,10 @@ enum CloudCommands {
             try await setup.setUp()
             return status()
         }
-        store.registerNativeAsyncTool(name: "check_cloud_setup", description: "Check whether the chosen Cloudflare account already holds the cloud services, as Settings › Cloud does when it opens, and return get_cloud_status with services_in_account and setup_steps. On a computer already set up, it instead reports services_in_other_account: true when the chosen account doesn't hold this computer's cloud services.",
+        store.registerNativeAsyncTool(name: "check_cloud_setup", description: "Check whether the chosen Cloudflare account already holds the cloud services, as Settings › Cloud does when it opens, and return get_cloud_status with services_in_account and setup_steps. On a computer already set up, it instead reports services_in_other_account: true when the chosen account doesn't hold this computer's cloud services. It also notes a sign-in that expired (cloudflare_sign_in_ended), which the page never shows: the actions that need Cloudflare sign in again themselves.",
                                       inputs: none, readOnly: true) { _ in
-            await setup.checkSetup()
+            setup.noteIfSignInEnded()
+            if !cloud.cloudflareSignInEnded { await setup.checkSetup() }
             return status()
         }
         store.registerNativeAsyncTool(name: "update_cloud_services", description: "Upload the cloud services this version of Screens carries. Every workspace, device and setting is kept.",
@@ -88,6 +90,15 @@ enum CloudCommands {
             ScreenChoices.shared.clearCloudJoin()
             return status()
         }
+        store.registerNativeTool(name: "copy_join_link", description: "Copy the invite link from Invite a Device to this Mac's clipboard, as Copy Link does, so it can be sent to a volunteer. The link carries the address and the code, works once and expires with the code.",
+                                 inputs: none, outputSchema: CommandField.structure([CommandField("join_link", "string", "The link copied.")])) { _ in
+            guard let invite = cloud.joinCode, invite.expires > Date() else { throw StudioError("Press Invite a Device first. Each link works once, for 15 minutes.") }
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(invite.link, forType: .string)
+            #endif
+            return ["join_link": invite.link]
+        }
         store.registerNativeTool(name: "copy_cloud_address", description: "Copy the cloud services' address to this Mac's clipboard, as Copy beside Running does. get_cloud_status reports it as address.",
                                  inputs: none, outputSchema: CommandField.structure([CommandField("address", "string", "The address copied.")])) { _ in
             guard let address = cloud.settings.address else { throw StudioError("Set up the cloud services first.") }
@@ -105,9 +116,10 @@ enum CloudCommands {
             #endif
             return ["address": address]
         }
-        store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the church's cloud setup. The library stays on this computer as it is.",
+        store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the church's cloud setup, as the button beside the status in Settings › Cloud does after its confirmation (set_cloud_page prompt leave): Sign Out… on a Mac with the church's Cloudflare login, Leave… on one that joined with an invite. The library stays on this computer as it is, the Cloudflare sign-in is forgotten, and every other computer keeps syncing. A computer with the church's Cloudflare login joins again by signing in; others need a new invite.",
                                       inputs: none, outputSchema: ack) { _ in
             await cloud.leave()
+            setup.signOut()
             return ["ok": true]
         }
         store.registerNativeAsyncTool(name: "list_cloud_devices", description: "List the computers and browsers joined to the church's cloud setup.",

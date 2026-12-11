@@ -42,7 +42,7 @@ struct CloudSettingsPage: View {
     private static let promptFailureTitle = ["new_workspace": "Couldn't make the workspace", "rename_workspace": "Couldn't rename the workspace",
                                              "delete_workspace": "Couldn't delete the workspace", "remove_device": "Couldn't remove the device",
                                              "leave": "Couldn't leave the cloud setup", "delete_cloud_media": "Couldn't delete the file",
-                                             "delete_unused_cloud_media": "Couldn't delete the unused files"]
+                                             "delete_unused_cloud_media": "Couldn't delete the unused files", "sign_out": "Couldn't sign out"]
 
     /// Runs a command and shows any problem in an alert named for what was being done.
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
@@ -61,7 +61,7 @@ struct CloudSettingsPage: View {
         case "join_cloud": "Couldn't join"
         case "leave_cloud": "Couldn't leave the cloud setup"
         case "sync_now": "Couldn't sync"
-        case "turn_on_cloud_media": "Couldn't turn on media sync"
+        case "turn_on_cloud_media": "Couldn't activate storage"
         case "check_cloud_media": "Couldn't check the cloud storage"
         case "sync_media_now": "Couldn't sync media"
         default: "Something didn't work"
@@ -118,13 +118,13 @@ struct CloudSettingsPage: View {
             Button("Delete Workspace", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text("Everything in it is removed for every computer and browser. This cannot be undone. Each computer keeps its own copy of what it had open.")
+            Text("It's removed for every computer and browser. This can't be undone.")
         }
         .confirmationDialog("Remove \(cloud.devices.first { $0.id == page.promptTarget }?.name ?? "")?", isPresented: promptBinding("remove_device")) {
             Button("Remove Device", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text("It stops syncing at once and needs a new code to join again.")
+            Text("It stops syncing and needs a new invite to join again.")
         }
         .alert(cloud.problemTitle ?? "Something didn't work", isPresented: Binding(get: { cloud.problem != nil }, set: { if !$0 { run("dismiss_cloud_problem", [:]) } })) {
             Button("OK") { run("dismiss_cloud_problem", [:]) }
@@ -136,37 +136,39 @@ struct CloudSettingsPage: View {
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
             Text(cloudMediaFile.map { CloudMedia.shared.isUsed($0) == true } == true
-                 ? "This workspace still uses it, so it stops syncing. Computers that already have it keep it; others won't get it. This cannot be undone."
-                 : "It is removed from your church's cloud storage. This cannot be undone.")
+                 ? "This workspace still uses it. Computers that have it keep it; others won't get it. This can't be undone."
+                 : "This can't be undone.")
         }
         .confirmationDialog("Delete unused files from the cloud?", isPresented: promptBinding("delete_unused_cloud_media")) {
             Button("Delete \(CloudMedia.shared.unusedFiles().count) Files", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text("Removes photos and videos this workspace no longer uses, and files left by deleted workspaces. This cannot be undone.")
+            Text("Photos and videos nothing uses anymore. This can't be undone.")
         }
-        .confirmationDialog("Leave your church's cloud setup?", isPresented: promptBinding("leave")) {
-            Button("Leave", role: .destructive) { answerPrompt("confirm") }
+        .confirmationDialog(cloud.settings.owner ? "Sign out of Cloudflare?" : "Leave your church's cloud?", isPresented: promptBinding("leave")) {
+            Button(cloud.settings.owner ? "Sign Out" : "Leave", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text("This computer stops syncing and goes back to its own library. The workspaces stay in the cloud for everyone else, and this computer needs a new code to join again.")
+            Text("This Mac stops syncing and keeps its own library. Other computers keep syncing.")
         }
     }
 
     @ViewBuilder private var accountTab: some View {
-        Section {
-            Text("Keep your work the same on every computer, assign any computer's screens from anywhere, and use Screens Web in any browser. Everything runs in your church's own Cloudflare account on its free plan.")
-                .foregroundStyle(.secondary)
-            if let progress = cloud.progress, cloud.setupStep == nil {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) }
+        if !cloud.isJoined {
+            Section {
+                Text("Sync your work to every computer and to Screens Web, through your church's own free Cloudflare account.")
+                    .foregroundStyle(.secondary)
             }
         }
-        cloudflareSection
-        if cloud.isSignedInToCloudflare { servicesSection }
-        if !cloud.isJoined && !cloud.isSignedInToCloudflare { joinSection }
+        if let progress = cloud.progress, cloud.setupStep == nil {
+            Section { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) } }
+        }
         if cloud.isJoined {
-            computerSection
-            if cloud.settings.owner { devicesSection }
+            statusSection
+            devicesSection
+        } else {
+            cloudflareSection
+            if cloud.isSignedInToCloudflare { servicesSection } else { joinSection }
         }
     }
 
@@ -189,13 +191,127 @@ struct CloudSettingsPage: View {
         if cloud.settings.workspaceID != nil { perform("list_replaced_changes") }
     }
 
+    /// Reads the cloud's version and account name for the status, and, while a Cloudflare sign-in is current, the
+    /// accounts it can see. An expired sign-in is skipped quietly: nothing here asks to sign in.
     private func loadAccounts() async {
-        guard cloud.isSignedInToCloudflare else { return }
+        if cloud.isJoined { await CloudflareSetup.shared.refreshDeployedVersion() }
+        CloudflareSetup.shared.noteIfSignInEnded()
+        guard cloud.isSignedInToCloudflare, !cloud.cloudflareSignInEnded else { accounts = []; return }
         accounts = (try? await CloudflareSetup.shared.accounts()) ?? []
-        await CloudflareSetup.shared.refreshDeployedVersion()
     }
 
-    // MARK: Cloudflare
+    // MARK: Status
+
+    /// What a joined computer sees first: whether it is syncing, through which Cloudflare account, and a button only
+    /// when there is something to do. Syncing never needs the hour-long Cloudflare sign-in, so nothing here asks to
+    /// sign in; Update and Activate Storage open Cloudflare's sign-in themselves when they need it.
+    @ViewBuilder private var statusSection: some View {
+        Section {
+            LabeledContent {
+                statusButton
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(statusTitle)
+                        ForEach(statusLines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+                    }
+                } icon: {
+                    if sync.state == .connecting || sync.state == .syncing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: statusSymbol.name).foregroundStyle(statusSymbol.color)
+                    }
+                }
+            }
+            if cloud.updateAvailable {
+                LabeledContent {
+                    Button("Update…") { perform("update_cloud_services") }
+                        .disabled(cloud.progress != nil)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Update available")
+                            Text("New cloud features. Asks for the church's Cloudflare login.").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: "arrow.down.circle").foregroundStyle(Color.accentColor) }
+                }
+            }
+            if cloud.isSignedInToCloudflare && accounts.count > 1 {
+                Picker("Cloudflare account", selection: Binding(get: { cloud.settings.accountID ?? "" }, set: { perform("set_cloudflare_account", ["account_id": $0]) })) {
+                    if cloud.settings.accountID == nil { Text("Choose an account").tag("") }
+                    ForEach(accounts, id: \.id) { Text($0.name).tag($0.id) }
+                }
+            }
+            if cloud.servicesInOtherAccount == true {
+                Label {
+                    Text("Screens Cloud is in a different Cloudflare account. Choose that account above, or pick this one to move it here.")
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            CloudMediaStorageRows(page: page, setPage: setPage, perform: perform)
+            if let address = cloud.settings.address {
+                LabeledContent {
+                    Button("Open") { perform("open_cloud_in_browser") }
+                } label: {
+                    Text("Screens Web")
+                    Text(address).textSelection(.enabled)
+                }
+            }
+        } header: { Text("Screens Cloud") }
+    }
+
+    /// The Cloudflare account the cloud runs in: reported by the cloud itself, or remembered from signing in.
+    private var accountLabel: String? { cloud.settings.servicesAccountName ?? cloud.settings.accountName }
+
+    private var statusTitle: String {
+        if cloud.settings.syncPaused { return "Paused" }
+        if cloud.settings.workspaceID == nil { return "Connected" }
+        switch sync.state {
+        case .offline: return "Offline"
+        case .problem: return "Not syncing"
+        case .off: return "Connecting…"
+        case .connecting, .syncing, .upToDate: return "Syncing"
+        case .paused: return "Paused"
+        }
+    }
+
+    private var statusLines: [String] {
+        let account = accountLabel.map { "Cloudflare: \($0)" }
+        if cloud.settings.syncPaused || sync.state == .paused { return ["Edits wait on this Mac until you resume."] }
+        guard cloud.settings.workspaceID != nil else {
+            return [account, "Open a workspace to sync it."].compactMap { $0 }
+        }
+        switch sync.state {
+        case .offline: return ["Edits wait on this Mac and sync when it's back online."]
+        case .problem: return [sync.message ?? "Screens couldn't reach the cloud."]
+        default:
+            let first = [cloud.openWorkspace?.name, account].compactMap { $0 }.joined(separator: " · ")
+            let second = sync.pendingCount > 0 ? "\(sync.pendingCount) changes waiting"
+                : sync.lastSynced.map { "Last synced \($0.formatted(date: .omitted, time: .shortened))" }
+            return [first.isEmpty ? nil : first, second].compactMap { $0 }
+        }
+    }
+
+    // Orange, not red, for trouble: red is kept for what is live. Green means it's working.
+    private var statusSymbol: (name: String, color: Color) {
+        if cloud.settings.syncPaused || sync.state == .paused { return ("pause.circle.fill", .secondary) }
+        if cloud.settings.workspaceID == nil { return ("checkmark.circle", .secondary) }
+        switch sync.state {
+        case .offline: return ("wifi.slash", .orange)
+        case .problem: return ("exclamationmark.triangle.fill", .orange)
+        default: return ("checkmark.circle.fill", Desk.next)
+        }
+    }
+
+    /// The one way out, beside the status: a Mac with the church's Cloudflare login signs out, which also leaves the
+    /// cloud; a Mac that joined with an invite leaves. Workspaces, pausing and Sync Now have their own homes.
+    @ViewBuilder private var statusButton: some View {
+        Button(cloud.settings.owner ? "Sign Out…" : "Leave…") { setPage(["prompt": "leave"]) }
+    }
+
+    // MARK: Cloudflare (before joining)
 
     @ViewBuilder private var cloudflareSection: some View {
         Section {
@@ -204,25 +320,13 @@ struct CloudSettingsPage: View {
                     Button("Sign Out") { perform("sign_out_of_cloudflare") }
                 } label: {
                     Text("Signed in to Cloudflare")
-                    Text(cloud.settings.signIn == "api_token" ? "With an API token." : "Screens can set up and update the cloud services.")
+                    Text(cloud.settings.accountName ?? "Choose an account.")
                 }
                 if accounts.count > 1 {
                     Picker("Account", selection: Binding(get: { cloud.settings.accountID ?? "" }, set: { perform("set_cloudflare_account", ["account_id": $0]) })) {
                         if cloud.settings.accountID == nil { Text("Choose an account").tag("") }
                         ForEach(accounts, id: \.id) { Text($0.name).tag($0.id) }
                     }
-                } else if let name = cloud.settings.accountName {
-                    LabeledContent("Account", value: name)
-                }
-                if cloud.isJoined && cloud.servicesInOtherAccount == true {
-                    Label {
-                        Text(cloud.settings.owner
-                             ? "This Mac's cloud services are in a different Cloudflare account. Sign in to Cloudflare again to move Screens Cloud to this account, or sign in with the account it's in now."
-                             : "This Mac's cloud services are in a different Cloudflare account. This Mac joined with a code, so sign in with the account Screens Cloud is in.")
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
                 }
             } else {
                 LabeledContent {
@@ -231,11 +335,11 @@ struct CloudSettingsPage: View {
                 } label: {
                     Text("Get started")
                     Text(CloudflareSetup.oauthAvailable
-                         ? "Sign in, approve Screens, then press Set up. Screens does the rest."
-                         : "Cloudflare sign-in is not set up in this copy of Screens yet. Use an API token below.")
+                         ? "Sign in and Screens sets up the rest."
+                         : "Cloudflare sign-in isn't set up in this copy of Screens. Use an API token.")
                 }
                 DisclosureGroup("Use an API token instead", isExpanded: Binding(get: { page.tokenOpen }, set: { setPage(["token_open": $0]) })) {
-                    Text("In Cloudflare, create a token from the Edit Cloudflare Workers template, then paste it here. It is kept in the Keychain.")
+                    Text("Make a token from the Edit Cloudflare Workers template and paste it here.")
                         .font(.callout).foregroundStyle(.secondary)
                     Link("Create a token in Cloudflare", destination: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!)
                     HStack {
@@ -249,33 +353,12 @@ struct CloudSettingsPage: View {
                     }
                 }
             }
-            if cloud.isJoined { CloudMediaStorageRows(page: page, setPage: setPage, perform: perform) }
         } header: { Text("Cloudflare") }
     }
 
     @ViewBuilder private var servicesSection: some View {
         Section {
-            if let address = cloud.settings.address, cloud.isJoined {
-                LabeledContent {
-                    HStack {
-                        Button("Copy") { perform("copy_cloud_address") }
-                        Button("Open Screens Web") { perform("open_cloud_in_browser") }
-                    }
-                } label: {
-                    Text("Running")
-                    Text(address).textSelection(.enabled)
-                }
-                LabeledContent {
-                    if cloud.updateAvailable {
-                        Button("Update Cloud Services") { perform("update_cloud_services") }
-                    } else {
-                        Text("Up to date").foregroundStyle(.secondary)
-                    }
-                } label: {
-                    Text("Version \(cloud.settings.deployedVersion ?? CloudServices.bundledVersion)")
-                    Text(cloud.updateAvailable ? "This version of Screens brings version \(CloudServices.bundledVersion). Updating keeps every workspace and device." : "The services match this version of Screens.")
-                }
-            } else {
+            do {
                 LabeledContent {
                     Button(cloud.setupFailedStep == nil ? "Set Up" : "Try Again") { perform("set_up_cloud_services") }
                         .disabled(cloud.settings.accountID == nil || cloud.progress != nil)
@@ -303,38 +386,31 @@ struct CloudSettingsPage: View {
     }
 
     private var setupDetail: String {
-        if cloud.setupStep != nil { return "Keep Screens open. Each step is checked off as it finishes." }
-        if let failed = cloud.setupFailedStep { return "It stopped at “\(failed.title)”. Try again after fixing the problem. Nothing is made twice." }
-        if cloud.settings.accountID == nil { return "Choose an account above, then press Set Up." }
-        if cloud.servicesInAccount == true { return "This account already has cloud services. Press Set Up to connect this computer to them." }
-        return "You're signed in, but the cloud services aren't installed yet. Press Set Up to finish."
+        if cloud.setupStep != nil { return "Keep Screens open." }
+        if let failed = cloud.setupFailedStep { return "Stopped at “\(failed.title)”. Nothing is made twice." }
+        if cloud.settings.accountID == nil { return "Choose an account above." }
+        if cloud.servicesInAccount == true { return "Press Set Up to join this Mac." }
+        return "Press Set Up to finish."
     }
 
     @ViewBuilder private var joinSection: some View {
         Section {
-            Text("Already set up on another computer? There, choose Invite a device, then enter the address and code here.")
+            Text("Paste the invite link someone sent you from Invite a Device.")
                 .font(.callout).foregroundStyle(.secondary)
-            TextField("Address or join link", text: Binding(get: { page.joinAddress }, set: { setPage(["join_address": $0]) }))
-            TextField("Code", text: Binding(get: { page.joinCode }, set: { setPage(["join_code": $0]) }))
-            Button("Join") { perform("join_cloud", ["address": page.joinAddress, "code": page.joinCode]) }
-                .disabled(page.joinAddress.isEmpty)
-        } header: { Text("Join with a code") }
-    }
-
-    // MARK: This computer and sync
-
-    @ViewBuilder private var computerSection: some View {
-        Section {
-            LabeledContent("Name") {
-                TextField("Name", text: $computerName).labelsHidden().frame(maxWidth: 220)
-                    .onSubmit { perform("set_computer_name", ["name": computerName]) }
-            }
+            // The link carries the address and the code, so one box is enough. A bordered field with a placeholder,
+            // because the grouped form's plain fields look like empty space.
             HStack {
-                Spacer()
-                Button("Leave Cloud Setup…", role: .destructive) { setPage(["prompt": "leave"]) }
+                TextField("Invite link", text: Binding(get: { page.joinAddress }, set: { setPage(["join_address": $0]) }),
+                          prompt: Text("https://…workers.dev/#join=ABC-123"))
+                    .labelsHidden().textFieldStyle(.roundedBorder)
+                    .onSubmit { if !page.joinAddress.isEmpty { perform("join_cloud", ["address": page.joinAddress, "code": page.joinCode]) } }
+                Button("Join") { perform("join_cloud", ["address": page.joinAddress, "code": page.joinCode]) }
+                    .disabled(page.joinAddress.isEmpty)
             }
-        } header: { Text("This computer") }
+        } header: { Text("Join with an invite") }
     }
+
+    // MARK: Sync
 
     @ViewBuilder private var syncSection: some View {
         Section {
@@ -349,7 +425,7 @@ struct CloudSettingsPage: View {
             }
             Toggle(isOn: Binding(get: { cloud.settings.syncPaused }, set: { perform("set_sync_paused", ["paused": $0]) })) {
                 Text("Pause syncing")
-                Text("Edits stay on this computer and go out when syncing resumes.")
+                Text("Edits wait on this Mac until you resume.")
             }
         } header: { Text("Syncing") }
     }
@@ -368,14 +444,14 @@ struct CloudSettingsPage: View {
     private var syncDetail: String {
         if let message = sync.message, sync.state == .offline { return message }
         if let last = sync.lastSynced { return "Last synced \(last.formatted(date: .omitted, time: .shortened))." }
-        return cloud.settings.workspaceID == nil ? "Open a workspace to keep it the same on every computer." : "Waiting to connect."
+        return cloud.settings.workspaceID == nil ? "Open a workspace to sync it." : "Waiting to connect."
     }
 
     // MARK: Workspaces
 
     @ViewBuilder private var workspacesSection: some View {
         Section {
-            workspaceRow(name: "This Mac only", detail: "This computer's own library. It never syncs.", open: cloud.settings.workspaceID == nil) {
+            workspaceRow(name: "This Mac only", detail: "Never syncs.", open: cloud.settings.workspaceID == nil) {
                 perform("open_workspace", ["workspace_id": "this_mac"])
             }
             ForEach(cloud.workspaces) { workspace in
@@ -391,7 +467,7 @@ struct CloudSettingsPage: View {
         } header: {
             Text("Workspaces")
         } footer: {
-            Text("Right-click a workspace to rename or delete it. What is live on each display stays live when you switch.")
+            Text("Right-click to rename or delete. What's live stays live when you switch.")
         }
     }
 
@@ -413,24 +489,36 @@ struct CloudSettingsPage: View {
                     if let qr = Self.qrCode(code.link) { Image(nsImage: qr).interpolation(.none).resizable().frame(width: 120, height: 120) }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(code.code).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                        Text("On another Mac, enter this code and the address in Settings › Cloud. For Screens Web, scan the code or open the link in a browser.")
+                        Text("Send the link to the volunteer to paste in Settings › Cloud, or scan the code for Screens Web.")
                             .font(.callout).foregroundStyle(.secondary)
                         Text(code.link).font(.callout).textSelection(.enabled)
+                        Button("Copy Link") { perform("copy_join_link") }
                         Text("Works once, until \(code.expires.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            Button("Invite a Device…") { perform("create_join_code") }
-            ForEach(cloud.devices) { device in
+            if cloud.settings.owner { Button("Invite a Device…") { perform("create_join_code") } }
+            // This computer first, with its name editable here.
+            LabeledContent {
+                Text("This computer").foregroundStyle(.secondary)
+            } label: {
+                TextField("Name", text: $computerName).labelsHidden().frame(maxWidth: 260)
+                    .onSubmit { perform("set_computer_name", ["name": computerName]) }
+                Text(cloud.settings.owner ? "Computer · Signed in" : "Computer · Invited")
+            }
+            ForEach(cloud.devices.filter { $0.id != cloud.settings.deviceID }) { device in
                 LabeledContent {
-                    if device.id == cloud.settings.deviceID { Text("This computer").foregroundStyle(.secondary) }
-                    else { Button("Remove…") { setPage(["prompt": "remove_device", "prompt_target": device.id]) } }
+                    Button("Remove…") { setPage(["prompt": "remove_device", "prompt_target": device.id]) }
                 } label: {
                     Text(device.name)
-                    Text([device.kind == "browser" ? "Browser" : "Computer", device.owner ? "Signed in to Cloudflare" : nil].compactMap { $0 }.joined(separator: " · "))
+                    Text([device.kind == "browser" ? "Browser" : "Computer", device.owner ? "Signed in" : "Invited"].joined(separator: " · "))
                 }
             }
-        } header: { Text("Devices") }
+        } header: {
+            Text("Devices")
+        } footer: {
+            if cloud.settings.owner { Text("Invite volunteers who shouldn't have the church's Cloudflare login. Anyone with the login just signs in.") }
+        }
     }
 
     static func qrCode(_ text: String) -> NSImage? {
@@ -448,7 +536,7 @@ struct CloudSettingsPage: View {
     @ViewBuilder private var displaysSection: some View {
         Section {
             if displays.computers.isEmpty {
-                Text("Screens appear here after Screens opens on each computer.").foregroundStyle(.secondary)
+                Text("Screens appear once Screens opens on each computer.").foregroundStyle(.secondary)
             }
             ForEach(displays.computers) { computer in
                 DisclosureGroup(isExpanded: Binding(get: { page.expandedComputerIDs.contains(computer.id) }, set: { open in
@@ -470,7 +558,7 @@ struct CloudSettingsPage: View {
         } header: {
             Text("Screens on your computers")
         } footer: {
-            Text("Assign an output to a screen in Settings › Displays. The computer it belongs to puts the output there when Screens opens.")
+            Text("Assign outputs to these screens in Settings › Displays.")
         }
     }
 

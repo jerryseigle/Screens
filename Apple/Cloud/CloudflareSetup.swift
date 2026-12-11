@@ -8,7 +8,7 @@ import AppKit
 /// The cloud services this version of Screens carries: the Worker bundle in Resources/Cloud, built from Cloud/.
 enum CloudServices {
     /// Keep equal to CLOUD_VERSION in Cloud/src/shared.ts.
-    static let bundledVersion = 3
+    static let bundledVersion = 4
     static let scriptName = "screens-cloud"
     /// The R2 bucket for photos and videos, bound to the Worker as MEDIA once the church turns on R2. Keep equal to
     /// MEDIA_BUCKET in Cloud/src/media.ts.
@@ -59,6 +59,17 @@ final class CloudflareSetup: NSObject {
     static var scopes: String {
         Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareScopes") as? String ?? "workers-scripts.admin account-settings.read workers-r2.write"
     }
+    /// Billing permission, which would let Screens see that a card is on file and turn R2 on itself, as Cloudflare's
+    /// own command line tool does. Cloudflare doesn't offer billing to outside OAuth clients (December 2026: the
+    /// client's scope list has no Billing, and asking for billing:read is refused as invalid_scope), so it is empty and
+    /// never asked for. If Cloudflare adds it, list the IDs in ScreensCloudflareBillingScopes in Config/macOS.plist and
+    /// on the client; Screens then asks for them only when the church turns on media storage.
+    static var billingScopes: String {
+        Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareBillingScopes") as? String ?? ""
+    }
+    /// Cloudflare's rate plan for R2 with the free monthly allowance and usage billing past it. Cloudflare does not
+    /// publish the list of plan IDs; ScreensCloudflareR2RatePlan in Config/macOS.plist overrides it.
+    static var r2RatePlan: String { Bundle.main.object(forInfoDictionaryKey: "ScreensCloudflareR2RatePlan") as? String ?? "r2_paid" }
     static var oauthAvailable: Bool { !clientID.isEmpty }
 
     private var cloud: ScreensCloud { ScreensCloud.shared }
@@ -66,8 +77,9 @@ final class CloudflareSetup: NSObject {
     // MARK: Signing in
 
     /// Opens Cloudflare's sign-in page. The church approves Screens there, and Screens keeps the sign-in in the
-    /// Keychain. Approving stays the operator's decision on Cloudflare's own page.
-    func signInWithOAuth() async throws {
+    /// Keychain. Approving stays the operator's decision on Cloudflare's own page. extraScopes asks for more than the
+    /// usual permissions, such as billing when turning on media storage; the earlier sign-in stays if it fails.
+    func signInWithOAuth(extraScopes: String? = nil) async throws {
         guard Self.oauthAvailable else {
             throw StudioError("Cloudflare sign-in is not set up in this copy of Screens yet. Use an API token instead.")
         }
@@ -77,7 +89,7 @@ final class CloudflareSetup: NSObject {
         var components = URLComponents(string: "https://dash.cloudflare.com/oauth2/auth")!
         components.queryItems = [
             .init(name: "response_type", value: "code"), .init(name: "client_id", value: Self.clientID),
-            .init(name: "redirect_uri", value: Self.redirectURI), .init(name: "scope", value: Self.scopes),
+            .init(name: "redirect_uri", value: Self.redirectURI), .init(name: "scope", value: [Self.scopes, extraScopes].compactMap { $0 }.joined(separator: " ")),
             .init(name: "state", value: stateValue), .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
         ]
@@ -125,6 +137,7 @@ final class CloudflareSetup: NSObject {
     func signOut() {
         for key in [Self.accessKey, Self.refreshKey, Self.expiryKey, Self.apiTokenKey] { Keychain.set(key, nil) }
         cloud.update { $0.signIn = nil; $0.grantedScopes = nil }
+        cloud.cloudflareSignInEnded = false
         cloud.setupFailedStep = nil
         cloud.servicesInAccount = nil
     }
@@ -140,6 +153,7 @@ final class CloudflareSetup: NSObject {
             throw StudioError(Self.explain(error: body["error"] as? String ?? "", description: body["error_description"] as? String))
         }
         Keychain.set(Self.accessKey, access)
+        cloud.cloudflareSignInEnded = false
         if let refresh = body["refresh_token"] as? String { Keychain.set(Self.refreshKey, refresh) }
         if let granted = body["scope"] as? String { cloud.update { $0.grantedScopes = granted } }
         let lifetime = (body["expires_in"] as? NSNumber)?.doubleValue ?? 3600
@@ -161,13 +175,38 @@ final class CloudflareSetup: NSObject {
         }
     }
 
+    /// Cloudflare gives Screens no refresh token, so its sign-in lasts about an hour, and a Mac may have signed out
+    /// long ago. Syncing never needs it, so Settings › Cloud never asks. Instead, the few actions that need Cloudflare
+    /// (setting up, updating the cloud services, activating storage) call this first: with no current sign-in it opens
+    /// Cloudflare's sign-in right then, makes sure the account holds this Mac's cloud services, and carries on.
+    func signInIfNeeded() async throws {
+        noteIfSignInEnded()
+        let current = cloud.settings.signIn == "api_token" ? Keychain.get(Self.apiTokenKey) != nil
+            : cloud.settings.signIn == "oauth" && Keychain.get(Self.accessKey) != nil && !cloud.cloudflareSignInEnded
+        guard !current else { return }
+        try await signInWithOAuth()
+        if cloud.isJoined { try await requireServicesInChosenAccount() }
+    }
+
+    /// Notes an expired sign-in without asking Cloudflare, so background checks skip Cloudflare until it is renewed.
+    func noteIfSignInEnded() {
+        guard cloud.settings.signIn == "oauth", Keychain.get(Self.refreshKey) == nil,
+              let expiry = Double(Keychain.get(Self.expiryKey) ?? "") else { return }
+        if Date().timeIntervalSince1970 > expiry { cloud.cloudflareSignInEnded = true }
+    }
+
     private func accessToken() async throws -> String {
         if cloud.settings.signIn == "api_token", let token = Keychain.get(Self.apiTokenKey) { return token }
         guard cloud.settings.signIn == "oauth", let token = Keychain.get(Self.accessKey) else {
             throw StudioError("Sign in to Cloudflare in Settings › Cloud first.")
         }
         if let expiry = Double(Keychain.get(Self.expiryKey) ?? ""), Date().timeIntervalSince1970 > expiry {
-            guard let refresh = Keychain.get(Self.refreshKey) else { signOut(); throw StudioError("The Cloudflare sign-in ended. Sign in again.") }
+            // Cloudflare gives Screens no refresh token, so the sign-in simply ends. This Mac stays in the cloud and
+            // keeps syncing; the actions that need Cloudflare renew it with renewSignInIfEnded.
+            guard let refresh = Keychain.get(Self.refreshKey) else {
+                cloud.cloudflareSignInEnded = true
+                throw StudioError("Cloudflare needs you to sign in again. Try once more and approve Screens on Cloudflare's page.")
+            }
             try await exchange(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": Self.clientID])
             return Keychain.get(Self.accessKey) ?? token
         }
@@ -321,6 +360,7 @@ final class CloudflareSetup: NSObject {
     /// as an owner. Safe to run again: it never makes a second copy. Each step is recorded as it starts, so the
     /// checklist shows progress and a failure names the step it stopped at.
     func setUp() async throws {
+        try await signInIfNeeded()
         guard let account = cloud.settings.accountID else {
             throw StudioError("Choose which Cloudflare account to use. This sign-in can see more than one.")
         }
@@ -386,6 +426,7 @@ final class CloudflareSetup: NSObject {
 
     /// Uploads the cloud services this version of Screens carries, keeping every workspace, device and setting.
     func updateServices() async throws {
+        try await signInIfNeeded()
         guard let account = cloud.settings.accountID, let address = cloud.settings.address else {
             throw StudioError("Sign in to Cloudflare and set up the cloud services first.")
         }
@@ -402,6 +443,11 @@ final class CloudflareSetup: NSObject {
     func refreshDeployedVersion() async {
         guard let address = cloud.settings.address, let running = try? await runningVersion(address) else { return }
         cloud.update { $0.deployedVersion = running.version }
+        // Version 4 and later also say which Cloudflare account they run in, for Settings › Cloud's status.
+        if cloud.isJoined, let about = try? await cloud.call("GET", "/api/about") as? JSONRecord,
+           let name = about["account_name"] as? String, !name.isEmpty {
+            cloud.update { $0.servicesAccountName = name }
+        }
     }
 
     /// The account's workers.dev name, and whether Screens just made it. A new account has none yet: Cloudflare
@@ -440,8 +486,15 @@ final class CloudflareSetup: NSObject {
         ]
         if let setupKey { bindings.append(["type": "secret_text", "name": "SETUP_KEY", "text": setupKey]) }
         if bindMedia { bindings.append(["type": "r2_bucket", "name": "MEDIA", "bucket_name": CloudServices.mediaBucket]) }
+        // The account's name, so computers that joined with an invite can show which account they sync through.
+        let accountName = cloud.settings.accountID == account ? cloud.settings.accountName : nil
+        if let accountName { bindings.append(["type": "plain_text", "name": "ACCOUNT_NAME", "text": accountName]) }
         var metadata: JSONRecord = ["main_module": "screens-cloud.js", "compatibility_date": CloudServices.compatibilityDate, "bindings": bindings]
-        if !newScript { metadata["keep_bindings"] = bindMedia ? ["secret_text"] : ["secret_text", "r2_bucket"] }
+        if !newScript {
+            var kept = bindMedia ? ["secret_text"] : ["secret_text", "r2_bucket"]
+            if accountName == nil { kept.append("plain_text") }
+            metadata["keep_bindings"] = kept
+        }
         let pending = newScript ? CloudServices.migrations : Array(CloudServices.migrations.drop { $0.tag != fromTag }.dropFirst())
         if let last = pending.last {
             var migrations: JSONRecord = ["new_tag": last.tag, "steps": pending.map(\.step)]
@@ -485,10 +538,68 @@ final class CloudflareSetup: NSObject {
         return buckets.contains { $0["name"] as? String == CloudServices.mediaBucket }
     }
 
-    /// Turns on media sync: makes the church's media bucket in R2 if it isn't there, connects it to the cloud services
-    /// and waits until they answer with media on. R2 itself is turned on by the church in Cloudflare, because
-    /// Cloudflare asks for a payment method there.
+    /// Whether this sign-in may turn R2 on: an OAuth sign-in Cloudflare gave billing, or an API token, whose own
+    /// permissions only Cloudflare's answer reveals.
+    var hasBillingPermission: Bool {
+        if cloud.settings.signIn == "api_token" { return true }
+        return (cloud.settings.grantedScopes ?? "").contains("billing")
+    }
+
+    /// Set when Cloudflare refused billing permission since Screens opened, so Activate Storage doesn't open the
+    /// sign-in page again each time. It is asked again after the app restarts.
+    private var billingRefused = false
+
+    /// Makes sure Screens may read the account's billing, asking Cloudflare once if the sign-in lacks it, so Screens
+    /// can see the card arrive. False when Cloudflare won't give it; the church then adds R2 on Cloudflare's R2 page,
+    /// whose checkout asks for the card itself.
+    func allowBilling() async -> Bool {
+        guard let account = cloud.settings.accountID else { return false }
+        if cloud.settings.signIn == "oauth", !hasBillingPermission {
+            guard !billingRefused, !Self.billingScopes.isEmpty else { return false }
+            cloud.progress = "Asking Cloudflare to let Screens see when your card is added…"
+            defer { cloud.progress = nil }
+            do { try await signInWithOAuth(extraScopes: Self.billingScopes) } catch { billingRefused = true; return false }
+            guard cloud.settings.accountID == account, hasBillingPermission else { billingRefused = true; return false }
+        }
+        return await paymentMethodOnFile() != nil
+    }
+
+    /// Whether the account has a card or PayPal on file with Cloudflare (card_number or payment_email in its billing
+    /// profile). Nil when this sign-in can't read billing.
+    func paymentMethodOnFile() async -> Bool? {
+        guard hasBillingPermission, let account = cloud.settings.accountID,
+              let profile = try? await cf("GET", "/accounts/\(account)/billing/profile") as? JSONRecord else { return nil }
+        return ["card_number", "payment_email"].contains { !(profile[$0] as? String ?? "").isEmpty }
+    }
+
+    /// Turns R2 on in the church's own Cloudflare account, as Cloudflare's command line tool does, so the church
+    /// never has to find R2 among Cloudflare's products. Cloudflare needs a card on file first, which the church
+    /// adds on Cloudflare's own billing page. Billing permission is asked for here, the first time it is needed.
+    private func activateR2(_ account: String) async throws {
+        guard await allowBilling() else { throw R2ActivationError.notAllowed("Cloudflare didn't give Screens permission to turn on R2.") }
+        if await paymentMethodOnFile() == false { throw R2ActivationError.needsCard }
+        cloud.progress = "Turning on R2 in your Cloudflare account…"
+        do {
+            try await cf("POST", "/accounts/\(account)/subscriptions", json: ["rate_plan": ["id": Self.r2RatePlan], "frequency": "monthly"])
+        } catch let error as CloudflareError {
+            let words = error.message.lowercased()
+            if ["payment", "card", "billing profile", "billing information"].contains(where: words.contains) {
+                throw R2ActivationError.needsCard
+            }
+            throw R2ActivationError.notAllowed(error.refused ? "Cloudflare didn't let Screens turn on R2\(error.quoted)." : "Cloudflare couldn't turn on R2 from Screens\(error.quoted).")
+        }
+        cloud.progress = "Waiting for Cloudflare to turn on R2…"
+        for _ in 0..<30 {
+            do { _ = try await mediaBucketExists(account); return }
+            catch let error as CloudflareError where error.codes.contains(10042) { try await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
+        throw StudioError("Cloudflare is still turning on R2. Wait a minute, then choose Activate Storage again. Nothing is made twice.")
+    }
+
+    /// Turns on media sync: turns R2 on in the account if it is off, makes the church's media bucket if it isn't
+    /// there, connects it to the cloud services and waits until they answer with media on.
     func turnOnMedia() async throws {
+        try await signInIfNeeded()
         guard let account = cloud.settings.accountID, let address = cloud.settings.address, cloud.isJoined else {
             throw StudioError("Sign in to Cloudflare and set up the cloud services first.")
         }
@@ -499,7 +610,8 @@ final class CloudflareSetup: NSObject {
         do {
             exists = try await mediaBucketExists(account)
         } catch let error as CloudflareError where error.codes.contains(10042) {
-            throw StudioError("R2 isn't turned on in your Cloudflare account yet. Choose Open Cloudflare, add R2 (“Add R2 subscription to my account”; Cloudflare asks for a card, but the first 10 GB each month are free), then choose Turn On Media Sync again.")
+            try await activateR2(account)
+            exists = try await mediaBucketExists(account)
         } catch let error as CloudflareError where error.refused {
             throw StudioError("Your Cloudflare sign-in doesn't let Screens use R2\(error.quoted). Sign out, sign in again and allow Workers R2 Storage on Cloudflare's page.")
         }
@@ -523,7 +635,7 @@ final class CloudflareSetup: NSObject {
             }
             try await Task.sleep(nanoseconds: 3_000_000_000)
         }
-        throw StudioError("Cloudflare hasn't finished connecting the media storage yet. Wait a minute, then choose Turn On Media Sync again. Nothing is made twice.")
+        throw StudioError("Cloudflare hasn't finished connecting the media storage yet. Wait a minute, then choose Activate Storage again. Nothing is made twice.")
     }
 
     private func runningVersion(_ address: String) async throws -> (version: Int, tag: String) {
@@ -631,6 +743,23 @@ struct CloudSetupError: LocalizedError {
             return "Cloudflare would not let Screens \(step.action)\(refused.quoted). Sign out, sign in again and approve every permission Screens asks for, or use an API token made with the Edit Cloudflare Workers template."
         }
         return "Screens couldn't \(step.action). \(underlying.localizedDescription)"
+    }
+}
+
+/// Why Screens couldn't turn R2 on by itself, so Settings › Cloud can show the right next step.
+enum R2ActivationError: LocalizedError {
+    /// Cloudflare wants a card or PayPal on file first.
+    case needsCard
+    /// Cloudflare wouldn't let Screens turn R2 on, so the church adds it on Cloudflare's R2 page instead.
+    case notAllowed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .needsCard:
+            return "Cloudflare needs a card on file before it turns on R2. Choose Activate Storage and add a card or PayPal; Screens finishes by itself. The first 10 GB each month are free."
+        case .notAllowed(let reason):
+            return "\(reason) Add R2 on Cloudflare's R2 page with “Add R2 subscription to my account” (it shows Total Due Now: $0.00); Screens finishes by itself."
+        }
     }
 }
 

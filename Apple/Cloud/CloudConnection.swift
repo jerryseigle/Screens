@@ -112,6 +112,9 @@ final class ScreensCloud: ObservableObject {
     /// True when this computer is set up but the chosen Cloudflare account doesn't hold its cloud services, from
     /// check_cloud_setup. Nil until checked.
     @Published var servicesInOtherAccount: Bool?
+    /// The Cloudflare sign-in expired. Cloudflare doesn't let Screens renew it, so it lasts about an hour. This Mac
+    /// stays in the cloud and keeps syncing; signing in again is needed only to update or activate storage.
+    @Published var cloudflareSignInEnded = false
 
     /// Where each setup step stands: "done", "working", "failed" or "waiting".
     func setupState(_ step: CloudSetupStep) -> String {
@@ -166,7 +169,7 @@ final class ScreensCloud: ObservableObject {
     var isJoined: Bool { settings.address != nil && !(cachedToken ?? "").isEmpty }
     var isSignedInToCloudflare: Bool { settings.signIn != nil }
     var openWorkspace: CloudWorkspace? { workspaces.first { $0.id == settings.workspaceID } }
-    var updateAvailable: Bool { isSignedInToCloudflare && (settings.deployedVersion ?? CloudServices.bundledVersion) < CloudServices.bundledVersion }
+    var updateAvailable: Bool { isJoined && (settings.deployedVersion ?? CloudServices.bundledVersion) < CloudServices.bundledVersion }
 
     func update(_ change: (inout CloudSettings) -> Void) { change(&settings) }
 
@@ -356,6 +359,7 @@ final class ScreensCloud: ObservableObject {
         let sync = WorkspaceSync.shared
         var record: JSONRecord = [
             "signed_in_to_cloudflare": isSignedInToCloudflare,
+            "cloudflare_sign_in_ended": cloudflareSignInEnded,
             "joined": isJoined,
             "owner": settings.owner,
             "computer_id": settings.computerID,

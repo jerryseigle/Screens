@@ -47,8 +47,6 @@ final class ScreenChoices: ObservableObject {
         /// workspaces (syncing, workspaces, screens on your computers, replaced changes).
         var tab = "account"
         var tokenOpen = false
-        /// Media storage is expanded in the Cloudflare section.
-        var mediaOpen = false
         /// Files in the cloud is expanded under Media storage.
         var mediaFilesOpen = false
         var joinAddress = ""
@@ -61,7 +59,7 @@ final class ScreenChoices: ObservableObject {
         var promptName = ""
 
         var record: JSONRecord {
-            var record: JSONRecord = ["tab": tab, "token_open": tokenOpen, "media_open": mediaOpen, "media_files_open": mediaFilesOpen, "join_address": joinAddress, "join_code": joinCode,
+            var record: JSONRecord = ["tab": tab, "token_open": tokenOpen, "media_files_open": mediaFilesOpen, "join_address": joinAddress, "join_code": joinCode,
                                       "expanded_computer_ids": expandedComputerIDs, "prompt_name": promptName]
             record["prompt"] = prompt
             record["prompt_target"] = promptTarget
@@ -293,7 +291,7 @@ final class ScreenChoices: ObservableObject {
             CommandField("key_mappings_page", "object", "Settings › Key Mappings: filter (all, menu, show or unused), query, customized, conflicts, recording_id (the mapping waiting for a key), pending_replace (id, key and used_by, waiting for Replace), confirming_reset and issue (id and text of a key refused)."),
             CommandField("slide_hot_key_editor", "object", "The Hot key… popover open from a slide's menu: slide_id and the letter chosen before Save (empty for none).", required: false),
             CommandField("section_label_editor", "object", "The Edit… popover open from a slide's Section or Label menu: slide_id, kind (section or label), and the name and color chosen before Save.", required: false),
-            CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_open and media_files_open (Media storage and its Files in the cloud are expanded), join_address and join_code typed before Join, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
+            CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_files_open (Files in the cloud is expanded), join_address (the invite link typed under Join with an invite) and join_code, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
             var result: JSONRecord = [
@@ -569,14 +567,13 @@ final class ScreenChoices: ObservableObject {
             if let open = args["broadcast_routing_open"] as? Bool { audioPage.broadcastRoutingOpen = open }
             return snapshot()
         }
-        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead, Media storage or Files in the cloud, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave Cloud Setup…, or Delete… and Delete Unused… for files in the cloud) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
+        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead or Files in the cloud, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave…, or Delete… and Delete Unused… for files in the cloud) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
                                  inputs: CommandField.structure([
                                     CommandField("tab", "string", "The tab to show: account or workspaces.", required: false, choices: CloudPage.tabs),
                                     CommandField("token_open", "boolean", "Expand Use an API token instead.", required: false),
-                                    CommandField("media_open", "boolean", "Expand Media storage in the Cloudflare section.", required: false),
                                     CommandField("media_files_open", "boolean", "Expand Files in the cloud under Media storage.", required: false),
                                     CommandField("join_address", "string", "The address or join link typed under Join with a code.", required: false),
-                                    CommandField("join_code", "string", "The code typed under Join with a code.", required: false),
+                                    CommandField("join_code", "string", "A join code to use with Join when join_address is a bare address; the invite link already carries it.", required: false),
                                     CommandField("expanded_computer_ids", "array", "Computers expanded under Screens on your computers, from list_screens.", required: false, items: ["type": "string"]),
                                     CommandField("prompt", "string", "The prompt to open, or none to close it.", required: false, choices: CloudPage.prompts + ["none"]),
                                     CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, the device_id for remove_device, or workspace_id/media_id from list_cloud_media for delete_cloud_media.", required: false),
@@ -585,7 +582,6 @@ final class ScreenChoices: ObservableObject {
             var page = cloudPage
             if let tab = args["tab"] as? String { page.tab = tab }
             if let open = args["token_open"] as? Bool { page.tokenOpen = open }
-            if let open = args["media_open"] as? Bool { page.mediaOpen = open }
             if let open = args["media_files_open"] as? Bool { page.mediaFilesOpen = open }
             if let address = args["join_address"] as? String { page.joinAddress = address }
             if let code = args["join_code"] as? String { page.joinCode = code }
@@ -607,7 +603,7 @@ final class ScreenChoices: ObservableObject {
                         if prompt == "rename_workspace" && args["prompt_name"] == nil { page.promptName = workspace.name }
                     case "remove_device":
                         guard cloud.devices.contains(where: { $0.id == target }) else { throw StudioError("Choose a device from list_cloud_devices.") }
-                        guard target != cloud.settings.deviceID else { throw StudioError("This computer can't remove itself. Use Leave Cloud Setup instead.") }
+                        guard target != cloud.settings.deviceID else { throw StudioError("This computer can't remove itself. Use Sign Out or Leave instead.") }
                     case "new_workspace":
                         if args["prompt_name"] == nil { page.promptName = "" }
                     case "delete_cloud_media":

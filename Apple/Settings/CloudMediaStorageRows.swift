@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Media storage in the Cloudflare section of Settings › Cloud: a drop-down whose title says at a glance whether photos
-/// and videos sync. Opened, it explains why syncing them needs Cloudflare R2 (and a card on file), turns it on, and
-/// shows the space used against the free 10 GB, what is uploading or downloading, and the stored files with a way to
-/// remove them. Every control runs a command from CloudMedia or ScreenChoices.
+/// Media storage in the Cloudflare section of Settings › Cloud, always open: one row saying in a line or two whether
+/// photos and videos sync, with Activate Storage on the same line while it is off. Once on, it shows the space used,
+/// what is uploading or downloading, and the stored files with a way to remove them. Every control runs a command
+/// from CloudMedia or ScreenChoices.
 struct CloudMediaStorageRows: View {
     let page: ScreenChoices.CloudPage
     let setPage: (JSONRecord) -> Void
@@ -12,121 +12,88 @@ struct CloudMediaStorageRows: View {
     @ObservedObject private var cloud = ScreensCloud.shared
 
     var body: some View {
-        DisclosureGroup(isExpanded: Binding(get: { page.mediaOpen }, set: { setPage(["media_open": $0]) })) {
-            if media.enabled == true { onRows } else { offRows }
-        } label: {
-            LabeledContent {
-                EmptyView()
-            } label: {
-                if media.enabled == true {
-                    Label { Text("Media storage") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                } else {
-                    // Orange, not red: red is kept for what is live.
-                    Label { Text("Media storage") } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
-                }
-                Text(summary)
-            }
+        Group {
+            if media.enabled == true { onRows } else { offRow }
         }
         .task { perform("check_cloud_media", [:]) }
     }
 
-    /// One line under the title, so the state shows with the drop-down closed.
-    private var summary: String {
-        if media.enabled == true {
-            return "On · \(Self.size(media.totalBytes)) of \(Self.size(CloudMedia.freeBytes)) free used"
-        }
-        switch media.storage {
-        case .needsR2: return "Off · Photos and videos need a card on file with Cloudflare to sync"
-        case .needsPermission: return "Off · Sign in again to let Screens use R2 storage"
-        case .ready: return "Off · Ready to turn on"
-        case .unknown: return "Off · Photos and videos don't sync yet"
+    /// The title with its lines beneath, styled as a Settings row's title and detail.
+    private func titled(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Media storage")
+            ForEach(lines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
         }
     }
 
     private static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
+    private var canActivate: Bool { cloud.settings.owner }
+    private var busy: Bool { media.turningOn || media.waitingFor != nil }
+
     // MARK: Off
 
-    @ViewBuilder private var offRows: some View {
+    private var offRow: some View {
         LabeledContent {
-            offButtons
+            if canActivate { offButton }
         } label: {
-            Text("Photos and videos don't sync yet")
-            Text(offDetail)
-        }
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Syncing media needs a card on file with Cloudflare", systemImage: "creditcard")
-                .font(.callout.weight(.semibold))
-            Text("Photos and videos are kept in Cloudflare's storage, called R2. Cloudflare asks for a credit card or PayPal before it turns on R2, even though the first 10 GB each month are free. Your church is only charged if it stores more than that, about 1.5¢ for each extra GB a month. Everything else in Screens Cloud stays free, with no card.")
-                .font(.callout).foregroundStyle(.secondary)
-            Text("In Cloudflare, open R2 Object Storage and choose “Add R2 subscription to my account”. It shows Total Due Now: $0.00.")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
-        if media.turningOn, let progress = cloud.progress {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress).foregroundStyle(.secondary) }
-        }
-    }
-
-    @ViewBuilder private var offButtons: some View {
-        if cloud.isSignedInToCloudflare && cloud.settings.owner {
-            HStack {
-                switch media.storage {
-                case .needsR2:
-                    Button("Open Cloudflare…") { perform("open_cloudflare_r2_page", [:]) }
-                    Button("Check Again") { perform("check_cloud_media", [:]) }
-                case .needsPermission:
-                    Button("Sign In Again…") { perform("sign_in_to_cloudflare", [:]) }
-                case .ready:
-                    Button("Turn On Media Sync") { perform("turn_on_cloud_media", [:]) }.disabled(media.turningOn)
-                case .unknown:
-                    Button("Check Again") { perform("check_cloud_media", [:]) }
-                }
+            Label {
+                titled(offLines)
+            } icon: {
+                if busy { ProgressView().controlSize(.small) }
+                else { Image(systemName: "photo.on.rectangle.angled").foregroundStyle(.secondary) }
             }
         }
     }
 
-    private var offDetail: String {
-        guard cloud.isSignedInToCloudflare && cloud.settings.owner else {
-            return "Turn it on from a Mac signed in to Cloudflare. Until then, each computer keeps its own photos and videos."
+    @ViewBuilder private var offButton: some View {
+        if media.waitingFor != nil, !media.turningOn {
+            Button("Stop Waiting") { perform("stop_waiting_for_cloudflare_card", [:]) }
+        } else if media.storage != .unknown {
+            Button("Activate Storage") { perform("turn_on_cloud_media", [:]) }
+                .buttonStyle(.borderedProminent)
+                .disabled(media.turningOn)
         }
-        switch media.storage {
-        case .needsR2: return "Add R2 in Cloudflare first, then choose Check Again."
-        case .needsPermission: return "Sign in again and allow Workers R2 Storage on Cloudflare's page."
-        case .ready: return "R2 is on in your Cloudflare account. Turn on media sync to use it."
-        case .unknown: return "Screens is checking your Cloudflare account."
+    }
+
+    /// One or two short lines under the title: what it is and what it costs, or the one thing to do now.
+    private var offLines: [String] {
+        if media.turningOn, let progress = cloud.progress { return [progress] }
+        switch media.waitingFor {
+        case .r2: return ["On Cloudflare's page, choose “Add R2 subscription to my account.” Screens finishes the rest."]
+        case .card: return ["Add a card on Cloudflare's page. Screens finishes the rest."]
+        case nil: break
         }
+        var lines: [String]
+        if !canActivate {
+            lines = ["Sync photos and videos to every computer.", "Activate it on the Mac that set up Screens Cloud."]
+        } else if media.storage == .unknown {
+            lines = ["Checking…"]
+        } else {
+            lines = ["Sync photos and videos to every computer.", "Free up to 10 GB a month. Cloudflare asks for a card to activate."]
+        }
+        if let message = media.message { lines.append(message) }
+        return lines
     }
 
     // MARK: On
 
     @ViewBuilder private var onRows: some View {
         LabeledContent {
-            Button("Sync Media Now") { perform("sync_media_now", [:]) }
+            Button("Sync Now") { perform("sync_media_now", [:]) }
                 .disabled(cloud.settings.workspaceID == nil || cloud.settings.syncPaused)
         } label: {
-            Text("Photos and videos sync")
-            Text(onDetail)
-        }
-        VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: Double(min(media.totalBytes, CloudMedia.freeBytes)), total: Double(CloudMedia.freeBytes))
-            Text("\(Self.size(media.totalBytes)) of \(Self.size(CloudMedia.freeBytes)) free used · \(media.files.count) \(media.files.count == 1 ? "file" : "files")")
-                .font(.callout).foregroundStyle(.secondary)
-            if media.totalBytes > CloudMedia.freeBytes {
-                let cost = Double(media.totalBytes - CloudMedia.freeBytes) / 1_000_000_000 * CloudMedia.pricePerGB
-                Text("Over the free amount by \(Self.size(media.totalBytes - CloudMedia.freeBytes)): about \(cost.formatted(.currency(code: "USD"))) a month.")
-                    .font(.callout).foregroundStyle(.secondary)
+            Label {
+                titled(onLines)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
         }
-        .padding(.vertical, 2)
         if let transfer = media.transfer {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(transfer.upload ? "Uploading" : "Downloading") \(transfer.name)…").font(.callout)
                 if transfer.total > 0 { ProgressView(value: Double(transfer.sent), total: Double(transfer.total)).controlSize(.small) }
             }
-        }
-        if let message = media.message {
-            Label(message, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.callout)
         }
         DisclosureGroup("Files in the cloud (\(media.files.count))", isExpanded: Binding(get: { page.mediaFilesOpen }, set: { setPage(["media_files_open": $0]) })) {
             if media.files.isEmpty {
@@ -146,15 +113,24 @@ struct CloudMediaStorageRows: View {
                     .disabled(media.unusedFiles().isEmpty)
             }
         }
-        Text("Cloudflare includes 10 GB of R2 storage free each month across your account. Past that it costs about 1.5¢ per GB a month, billed by Cloudflare.")
-            .font(.callout).foregroundStyle(.secondary)
     }
 
-    private var onDetail: String {
-        if cloud.settings.workspaceID == nil { return "Open a workspace to sync its photos and videos." }
+    private var onLines: [String] {
+        var lines = [onLine]
+        if media.totalBytes > CloudMedia.freeBytes {
+            let cost = Double(media.totalBytes - CloudMedia.freeBytes) / 1_000_000_000 * CloudMedia.pricePerGB
+            lines.append("About \(cost.formatted(.currency(code: "USD"))) a month past the free 10 GB.")
+        }
+        if let message = media.message { lines.append(message) }
+        return lines
+    }
+
+    private var onLine: String {
+        var parts = ["On", "\(Self.size(media.totalBytes)) of \(Self.size(CloudMedia.freeBytes)) free used"]
+        if cloud.settings.workspaceID == nil { parts.append("Open a workspace to sync") }
         let waiting = media.waitingUploads + media.waitingDownloads
-        if waiting > 0 { return "\(waiting) waiting to sync." }
-        return "Each workspace's photos and videos are kept in your church's Cloudflare R2 storage."
+        if waiting > 0 { parts.append("\(waiting) waiting to sync") }
+        return parts.joined(separator: " · ")
     }
 
     private func fileDetail(_ file: CloudMediaFile) -> String {
