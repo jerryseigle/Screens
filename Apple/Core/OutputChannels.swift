@@ -334,7 +334,7 @@ extension PresentationCommands {
             return ["ok": true]
         },
         CommandDefinition(
-            "show_output_overlay_image", "Keep a service photo or logo in the top corner over this display's slides.",
+            "show_output_overlay_image", "Keep a service image or logo in the top corner over this display's slides.",
             [outputID, mediaID], result: ack
         ) { state, args in
             let index = try state.session.outputIndex(args.string("output_id"))

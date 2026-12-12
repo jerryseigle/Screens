@@ -6,8 +6,10 @@ final class OperatorRemoval: ObservableObject {
     enum Kind: String, CaseIterable {
         case presentation, display
         case themeLayout = "theme_layout", themeGallery = "theme_gallery"
-        /// A photo or video in the service's media library.
+        /// An image, video or audio file in the service's media library.
         case media
+        /// An image, video or audio file in a cloud workspace, deleted on every computer.
+        case mediaEverywhere = "media_everywhere"
     }
     struct Request {
         let kind: Kind
@@ -19,6 +21,10 @@ final class OperatorRemoval: ObservableObject {
         var layoutIDs: Set<String> = []
         /// Where media being removed is still used.
         var mediaUses = MediaUses()
+        /// Where media being deleted on every computer is used, across every service, presentation and layout.
+        var libraryUses: DeletedMediaCopy?
+        /// Its file is in the cloud, so it waits in Recently Deleted.
+        var isStored = false
         var layoutCount: Int { layoutIDs.count }
     }
 
@@ -50,11 +56,12 @@ final class OperatorRemoval: ObservableObject {
                 value["media_uses"] = pending.mediaUses.total
                 value["media_usage"] = pending.mediaUses.record
             }
+            if pending.kind == .mediaEverywhere { value["media_uses"] = pending.libraryUses?.uses.count ?? 0 }
             return value
         }
         store.registerNativeTool(name: "get_operator_removal", description: "Read the open confirmation for removing a presentation, display, theme layout, theme gallery or media library item.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
-        store.registerNativeTool(name: "request_operator_removal", description: "Show a confirmation for deleting a presentation, removing a display, deleting a theme layout or a theme gallery with its layouts, or removing a photo or video from the media library. Nothing is deleted until it is confirmed.",
+        store.registerNativeTool(name: "request_operator_removal", description: "Show a confirmation for deleting a presentation, removing a display, deleting a theme layout or a theme gallery with its layouts, removing an image, video or audio file from the media library, or in a cloud workspace deleting one on every computer (media_everywhere). Nothing is deleted until it is confirmed.",
                                  inputs: CommandField.structure([kind, id, form]), outputSchema: result) { [weak store, self] args in
             guard let store, let kind = Kind(rawValue: args["kind"] as? String ?? ""), let id = args["target_id"] as? String else {
                 throw StudioError("Choose what to remove.")
@@ -63,9 +70,15 @@ final class OperatorRemoval: ObservableObject {
             let title: String
             var layoutIDs: Set<String> = []
             var mediaUses = MediaUses()
+            var libraryUses: DeletedMediaCopy?
             switch kind {
+            case .mediaEverywhere:
+                guard CloudMedia.shared.deletesEverywhere else { throw StudioError("Open a cloud workspace that has storage first, or use media to remove it from this service.") }
+                guard let copy = store.session.libraryUses(ofMedia: id) else { throw StudioError("Choose something in the media library.") }
+                title = copy.asset.name
+                libraryUses = copy
             case .media:
-                guard let asset = store.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose a photo or video in the media library.") }
+                guard let asset = store.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose something in the media library.") }
                 title = asset.name
                 mediaUses = store.service.uses(ofMedia: id)
             case .presentation:
@@ -90,7 +103,8 @@ final class OperatorRemoval: ObservableObject {
             if let form, OperatorFormDrafts.shared.drafts[form]?.target["item_id"] as? String != id {
                 throw StudioError("The form does not edit this presentation.")
             }
-            pending = Request(kind: kind, id: id, title: title, serviceID: store.service.id, form: form, layoutIDs: layoutIDs, mediaUses: mediaUses)
+            pending = Request(kind: kind, id: id, title: title, serviceID: store.service.id, form: form, layoutIDs: layoutIDs, mediaUses: mediaUses,
+                              libraryUses: libraryUses, isStored: kind == .mediaEverywhere && CloudMedia.shared.isStored(id))
             return state()
         }
         store.registerNativeTool(name: "resolve_operator_removal", description: "Confirm or cancel the visible removal. Supply its target ID to protect against changes by another operator.",
@@ -116,6 +130,12 @@ final class OperatorRemoval: ObservableObject {
                         throw StudioError("The service or the slides using this media changed. Review its uses and request removal again.")
                     }
                     try store.perform("remove_media", ["media_id": pending.id, "clear_uses": true])
+                case .mediaEverywhere:
+                    self.pending = nil
+                    guard store.session.libraryUses(ofMedia: pending.id)?.uses == pending.libraryUses?.uses else {
+                        throw StudioError("The slides using this media changed. Review its uses and delete it again.")
+                    }
+                    try store.perform("delete_media", ["media_id": pending.id])
                 case .themeLayout, .themeGallery:
                     // The dialog has already left the screen, so a refused deletion must not bring it back.
                     self.pending = nil
@@ -146,6 +166,7 @@ extension OperatorRemoval.Request {
         case .themeLayout: "Delete “\(title)”?"
         case .themeGallery: layoutCount == 0 ? "Delete “\(title)”?" : "Delete “\(title)” and its \(layoutsPhrase)?"
         case .media: "Remove “\(title)” from the media library?"
+        case .mediaEverywhere: "Delete “\(title)” from all computers?"
         }
     }
 
@@ -160,6 +181,9 @@ extension OperatorRemoval.Request {
         case .media:
             mediaUses.total == 0 ? "No slides use it. You can import it again later."
                 : "It is still used by " + mediaUses.summary + ". Removing it takes it out of them as well."
+        case .mediaEverywhere:
+            [(libraryUses?.summary).flatMap { $0.isEmpty ? nil : "It is used in " + $0 + " and leaves there too." } ?? "Nothing uses it.",
+             isStored ? "You can restore it from Recently Deleted in Settings › Cloud for 30 days." : "It isn't in the cloud yet, so only Undo can bring it back."].joined(separator: " ")
         }
     }
 
@@ -169,6 +193,7 @@ extension OperatorRemoval.Request {
         case .themeLayout: "Delete Layout"
         case .themeGallery: layoutCount == 0 ? "Delete Gallery" : "Delete Gallery and " + layoutsPhrase.capitalized
         case .media: "Remove from Library"
+        case .mediaEverywhere: "Delete from All Computers"
         }
     }
 }

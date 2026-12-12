@@ -8,9 +8,9 @@ import AppKit
 /// The cloud services this version of Screens carries: the Worker bundle in Resources/Cloud, built from Cloud/.
 enum CloudServices {
     /// Keep equal to CLOUD_VERSION in Cloud/src/shared.ts.
-    static let bundledVersion = 4
+    static let bundledVersion = 5
     static let scriptName = "screens-cloud"
-    /// The R2 bucket for photos and videos, bound to the Worker as MEDIA once the church turns on R2. Keep equal to
+    /// The R2 bucket for media, bound to the Worker as MEDIA once the church turns on R2. Keep equal to
     /// MEDIA_BUCKET in Cloud/src/media.ts.
     static let mediaBucket = "screens-media"
     static let compatibilityDate = "2025-09-01"
@@ -298,8 +298,9 @@ final class CloudflareSetup: NSObject {
     /// Makes the moved workspace again in the new account from the services on screen. Making a workspace normally
     /// keeps what is on screen as this Mac's own library, which here is the church's workspace, so this Mac's own
     /// library is put back afterwards. A workspace of the same name already in that account is left alone.
-    private func finishMove() async throws {
-        guard cloud.isJoined, let name = cloud.settings.movingWorkspaceName else { return }
+    func finishMove() async throws {
+        // A new account's setup takes the workspace once its storage is chosen.
+        guard cloud.isJoined, cloud.settings.needsStorage != true, let name = cloud.settings.movingWorkspaceName else { return }
         cloud.progress = "Bringing the \(name) workspace over…"
         defer { cloud.progress = nil }
         try? await cloud.refreshWorkspaces()
@@ -411,6 +412,8 @@ final class CloudflareSetup: NSObject {
                     try cloud.finishJoining(address: address, result: result, owner: true)
                     cloud.update { $0.deployedVersion = version; $0.servicesAccountID = account; $0.servicesAccountName = $0.accountName }
                     cloud.servicesInOtherAccount = false
+                    // Finds out whether this is a new setup that still has to choose its storage.
+                    try? await CloudMedia.shared.refreshListing()
                     return
                 } catch {
                     lastError = error
@@ -444,9 +447,10 @@ final class CloudflareSetup: NSObject {
         guard let address = cloud.settings.address, let running = try? await runningVersion(address) else { return }
         cloud.update { $0.deployedVersion = running.version }
         // Version 4 and later also say which Cloudflare account they run in, for Settings › Cloud's status.
-        if cloud.isJoined, let about = try? await cloud.call("GET", "/api/about") as? JSONRecord,
-           let name = about["account_name"] as? String, !name.isEmpty {
-            cloud.update { $0.servicesAccountName = name }
+        if cloud.isJoined, let about = try? await cloud.call("GET", "/api/about") as? JSONRecord {
+            if let name = about["account_name"] as? String, !name.isEmpty { cloud.update { $0.servicesAccountName = name } }
+            // Version 5 and later also say whether an owner lets this computer invite others.
+            if let canInvite = about["can_invite"] as? Bool, cloud.settings.canInvite != canInvite { cloud.update { $0.canInvite = canInvite } }
         }
     }
 
@@ -516,7 +520,7 @@ final class CloudflareSetup: NSObject {
 
     // MARK: Media storage (Cloudflare R2)
 
-    /// Whether the chosen account can hold the church's photos and videos: R2 off (Cloudflare wants a payment method
+    /// Whether the chosen account can hold the church's media: R2 off (Cloudflare wants a payment method
     /// first), the sign-in lacking the R2 permission, or ready.
     func checkMediaStorage() async -> CloudMediaStorage {
         guard cloud.isSignedInToCloudflare, let account = cloud.settings.accountID else { return .unknown }

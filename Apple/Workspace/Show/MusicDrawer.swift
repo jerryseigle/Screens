@@ -393,6 +393,7 @@ private struct PlaylistTracks: View {
 private struct TrackRow: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var cloudMedia = CloudMedia.shared
     let playlist: MusicPlaylist
     let index: Int
     let trackID: String
@@ -402,6 +403,8 @@ private struct TrackRow: View {
     @State private var hovering = false
 
     private var track: MusicTrack? { store.showSetup.audio.tracks.first { $0.id == trackID } }
+    /// Where its audio is, in a cloud workspace with storage.
+    private var cloudState: String? { track.map { cloudMedia.state(of: $0.asset) } }
     private var current: Bool { player.trackID == trackID && player.playlistID == playlist.id }
     private func play() { run("play_music_playlist", ["playlist_id": playlist.id, "track_id": trackID]) }
 
@@ -421,6 +424,10 @@ private struct TrackRow: View {
                 .foregroundStyle(current ? Desk.accent : track == nil ? Desk.live : Desk.primary)
             if let artist = track?.artist { Text(artist).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).lineLimit(1) }
             Spacer(minLength: 8)
+            // Only while its audio isn't on every computer yet, so a synced playlist stays quiet.
+            if let cloudState, cloudState != "synced", let badge = MediaBrowser.cloudBadge(cloudState) {
+                Image(systemName: badge.symbol).font(.system(size: 10)).foregroundStyle(Desk.secondary).help(badge.help)
+            }
             Text(TimerClock.text(track?.duration ?? 0, format: .automatic)).font(Desk.font(size: 11)).monospacedDigit().foregroundStyle(Desk.secondary)
             if editable(store) {
                 Button { remove(index) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
@@ -439,6 +446,11 @@ private struct TrackRow: View {
                 Button { move(index, -1) } label: { MenuPictureLabel("Move up", systemImage: "arrow.up") }.disabled(index == 0)
                 Button { move(index, 1) } label: { MenuPictureLabel("Move down", systemImage: "arrow.down") }.disabled(index == playlist.trackIDs.count - 1)
                 Button(role: .destructive) { remove(index) } label: { MenuPictureLabel("Remove from playlist", systemImage: "minus.circle") }
+                if let track, cloudMedia.deletesEverywhere {
+                    Divider()
+                    Toggle("Sync to Cloud", isOn: Binding(get: { track.syncToCloud ?? true }, set: { run("set_media_cloud_sync", ["media_id": track.id, "sync": $0]) }))
+                    Button(role: .destructive) { run("request_operator_removal", ["kind": "media_everywhere", "target_id": track.id]) } label: { MenuPictureLabel("Delete from All Computers…", systemImage: "trash") }
+                }
             }
         }
         .accessibilityElement(children: .combine)

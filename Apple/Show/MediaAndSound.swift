@@ -110,10 +110,40 @@ struct MusicTrack: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var name: String
     var artist: String?
+    /// Where the file is on this Mac. Empty for a track another computer added; media sync downloads its audio.
     var path: String
     var duration: Double
+    /// The file's extension, such as mp3, which travels with the track because each computer has its own path.
+    var fileType: String?
+    /// False keeps this track's audio out of the cloud.
+    var syncToCloud: Bool?
+
+    static let mimeTypes = ["mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "aif": "audio/aiff", "aiff": "audio/aiff",
+                            "caf": "audio/x-caf", "flac": "audio/flac", "alac": "audio/x-alac"]
+    var kind: String { path.isEmpty ? (fileType ?? "") : (path as NSString).pathExtension.lowercased() }
+
+    /// The track's audio as media sync handles it, beside images and videos.
+    var asset: MediaAsset {
+        var asset = MediaAsset(id: id, name: name, mimeType: Self.mimeTypes[kind] ?? "application/octet-stream", data: Data())
+        asset.path = path.isEmpty ? nil : path
+        asset.syncToCloud = syncToCloud
+        return asset
+    }
+
+    /// The file to play: the one on this Mac, or the copy media sync downloaded.
+    var file: URL? {
+        if !path.isEmpty, FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        return asset.cloudCopy
+    }
+
+    /// Why the track can't play on this computer, with what to do.
+    var missingMessage: String {
+        path.isEmpty ? "\(name) was added on another computer and hasn't arrived here yet. It downloads once media sync has its file."
+            : "\(name) cannot be found. Use relink_music_track to point it at its file."
+    }
+
     var record: JSONRecord {
-        var result: JSONRecord = ["id": id, "name": name, "path": path, "duration": duration, "available": FileManager.default.fileExists(atPath: path)]
+        var result: JSONRecord = ["id": id, "name": name, "path": path, "duration": duration, "available": file != nil, "sync_to_cloud": syncToCloud ?? true]
         result["artist"] = artist
         return result
     }
@@ -237,8 +267,9 @@ extension ShowCommands {
             }
             let library = LibraryPaths.music.path
             for track in state.session.showSetup.audio.tracks {
-                if !FileManager.default.fileExists(atPath: track.path) {
-                    problems.append(["kind": "missing_music", "id": track.id, "name": track.name, "path": track.path, "fix": "relink_music_track with its new path"])
+                if track.file == nil {
+                    problems.append(["kind": "missing_music", "id": track.id, "name": track.name, "path": track.path,
+                                     "fix": track.path.isEmpty ? "Wait for media sync, or relink_music_track to a copy on this Mac" : "relink_music_track with its new path"])
                 } else if !track.path.hasPrefix(library), ["/Downloads/", "/Desktop/", "/Volumes/", "/Library/Mobile Documents/", "/CloudStorage/"].contains(where: track.path.contains) {
                     problems.append(["kind": "temporary_place", "id": track.id, "name": track.name, "path": track.path, "fix": "collect_music to copy it into the Screens library"])
                 }
@@ -301,6 +332,7 @@ extension ShowCommands {
             let path = (args.string("path") as NSString).expandingTildeInPath
             guard FileManager.default.fileExists(atPath: path) else { throw StudioError("That file is not on this Mac.") }
             state.session.showSetup.audio.tracks[index].path = path
+            state.session.showSetup.audio.tracks[index].fileType = (path as NSString).pathExtension.lowercased()
             return ["ok": true]
         },
         CommandDefinition("create_music_playlist", "Make a music playlist, such as Walk-in or Offering.",

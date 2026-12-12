@@ -41,14 +41,20 @@ final class ScreenChoices: ObservableObject {
     /// takes the token directly.
     struct CloudPage: Equatable {
         static let prompts = ["new_workspace", "rename_workspace", "delete_workspace", "remove_device", "leave",
-                              "delete_cloud_media", "delete_unused_cloud_media"]
+                              "delete_cloud_media", "delete_unused_cloud_media", "delete_media_now", "switch_storage", "replace_google_account"]
+        /// How long an invite can last.
+        static let inviteLengths = ["15_minutes", "1_day", "7_days"]
         static let tabs = ["account", "workspaces"]
         /// The tab the page shows: account (Cloudflare, cloud services, media storage, this computer, devices) or
         /// workspaces (syncing, workspaces, screens on your computers, replaced changes).
         var tab = "account"
         var tokenOpen = false
-        /// Files in the cloud is expanded under Media storage.
+        /// Files in the cloud is expanded under Media.
         var mediaFilesOpen = false
+        /// Recently Deleted is expanded under Media.
+        var deletedOpen = false
+        /// How long the next invite lasts.
+        var inviteLasts = "15_minutes"
         var joinAddress = ""
         var joinCode = ""
         var expandedComputerIDs: [String] = []
@@ -59,7 +65,7 @@ final class ScreenChoices: ObservableObject {
         var promptName = ""
 
         var record: JSONRecord {
-            var record: JSONRecord = ["tab": tab, "token_open": tokenOpen, "media_files_open": mediaFilesOpen, "join_address": joinAddress, "join_code": joinCode,
+            var record: JSONRecord = ["tab": tab, "token_open": tokenOpen, "media_files_open": mediaFilesOpen, "deleted_open": deletedOpen, "invite_lasts": inviteLasts, "join_address": joinAddress, "join_code": joinCode,
                                       "expanded_computer_ids": expandedComputerIDs, "prompt_name": promptName]
             record["prompt"] = prompt
             record["prompt_target"] = promptTarget
@@ -190,6 +196,8 @@ final class ScreenChoices: ObservableObject {
 
     func field(_ page: String, _ name: String) -> String { fields[page]?[name] ?? "" }
     /// Empties the Join with a code fields once joining succeeds.
+    /// Google signed in with a different account than the files are in, so the page asks before using it.
+    func askToReplaceGoogleAccount() { cloudPage.prompt = "replace_google_account"; cloudPage.promptTarget = nil }
     func clearCloudJoin() { cloudPage.joinAddress = ""; cloudPage.joinCode = "" }
     func notice(_ page: String) -> String { notices[page] ?? "" }
     func list(_ key: String) -> [JSONRecord] { lists[key] ?? [] }
@@ -291,7 +299,7 @@ final class ScreenChoices: ObservableObject {
             CommandField("key_mappings_page", "object", "Settings › Key Mappings: filter (all, menu, show or unused), query, customized, conflicts, recording_id (the mapping waiting for a key), pending_replace (id, key and used_by, waiting for Replace), confirming_reset and issue (id and text of a key refused)."),
             CommandField("slide_hot_key_editor", "object", "The Hot key… popover open from a slide's menu: slide_id and the letter chosen before Save (empty for none).", required: false),
             CommandField("section_label_editor", "object", "The Edit… popover open from a slide's Section or Label menu: slide_id, kind (section or label), and the name and color chosen before Save.", required: false),
-            CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_files_open (Files in the cloud is expanded), join_address (the invite link typed under Join with an invite) and join_code, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
+            CommandField("cloud_page", "object", "Settings › Cloud: tab (account or workspaces), token_open (Use an API token instead is expanded), media_files_open (Files in the cloud is expanded), deleted_open (Recently Deleted is expanded), invite_lasts (how long the next invite lasts), join_address (the invite link typed under Join with an invite) and join_code, expanded_computer_ids under Screens on your computers, and the open prompt with its prompt_target and prompt_name.")
         ])
         func snapshot() -> JSONRecord {
             var result: JSONRecord = [
@@ -567,22 +575,26 @@ final class ScreenChoices: ObservableObject {
             if let open = args["broadcast_routing_open"] as? Bool { audioPage.broadcastRoutingOpen = open }
             return snapshot()
         }
-        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead or Files in the cloud, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave…, or Delete… and Delete Unused… for files in the cloud) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
+        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, expand or collapse Use an API token instead, Files in the cloud or Recently Deleted, choose how long the next invite lasts, type the address and code for Join, expand or collapse a computer under Screens on your computers, or open or close a prompt (New Workspace…, Rename…, Delete…, Remove…, Leave…, Delete… and Delete Unused… for files in the cloud, Delete Now… in Recently Deleted, Switch to… for storage, or using a different Google account) and type the name it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt; join_cloud joins.",
                                  inputs: CommandField.structure([
                                     CommandField("tab", "string", "The tab to show: account or workspaces.", required: false, choices: CloudPage.tabs),
                                     CommandField("token_open", "boolean", "Expand Use an API token instead.", required: false),
-                                    CommandField("media_files_open", "boolean", "Expand Files in the cloud under Media storage.", required: false),
+                                    CommandField("media_files_open", "boolean", "Expand Files in the cloud under Media.", required: false),
+                                    CommandField("deleted_open", "boolean", "Expand Recently Deleted under Media.", required: false),
+                                    CommandField("invite_lasts", "string", "How long the next invite lasts. create_join_code makes it.", required: false, choices: CloudPage.inviteLengths),
                                     CommandField("join_address", "string", "The address or join link typed under Join with a code.", required: false),
                                     CommandField("join_code", "string", "A join code to use with Join when join_address is a bare address; the invite link already carries it.", required: false),
                                     CommandField("expanded_computer_ids", "array", "Computers expanded under Screens on your computers, from list_screens.", required: false, items: ["type": "string"]),
                                     CommandField("prompt", "string", "The prompt to open, or none to close it.", required: false, choices: CloudPage.prompts + ["none"]),
-                                    CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, the device_id for remove_device, or workspace_id/media_id from list_cloud_media for delete_cloud_media.", required: false),
+                                    CommandField("prompt_target", "string", "The workspace_id for rename_workspace and delete_workspace, the device_id for remove_device, workspace_id/media_id from list_cloud_media for delete_cloud_media or from list_deleted_media for delete_media_now, or google_drive or cloudflare for switch_storage.", required: false),
                                     CommandField("prompt_name", "string", "The name typed into the New workspace or Rename workspace prompt.", required: false)
                                  ]), outputSchema: state) { [self] args in
             var page = cloudPage
             if let tab = args["tab"] as? String { page.tab = tab }
             if let open = args["token_open"] as? Bool { page.tokenOpen = open }
             if let open = args["media_files_open"] as? Bool { page.mediaFilesOpen = open }
+            if let open = args["deleted_open"] as? Bool { page.deletedOpen = open }
+            if let lasts = args["invite_lasts"] as? String { page.inviteLasts = lasts }
             if let address = args["join_address"] as? String { page.joinAddress = address }
             if let code = args["join_code"] as? String { page.joinCode = code }
             if let ids = args["expanded_computer_ids"] as? [String] {
@@ -611,10 +623,18 @@ final class ScreenChoices: ObservableObject {
                         guard parts.count == 2, CloudMedia.shared.files.contains(where: { $0.workspaceID == parts[0] && $0.mediaID == parts[1] }) else {
                             throw StudioError("Give prompt_target as workspace_id/media_id from list_cloud_media.")
                         }
+                    case "delete_media_now":
+                        guard CloudMedia.shared.recentlyDeleted.contains(where: { $0.id == target }) else {
+                            throw StudioError("Give prompt_target as workspace_id/media_id from list_deleted_media.")
+                        }
+                    case "switch_storage":
+                        guard let kind = CloudStorageKind(rawValue: target ?? ""), let now = CloudMedia.shared.place?.kind, kind != now else {
+                            throw StudioError("Give prompt_target as the storage to switch to: google_drive or cloudflare.")
+                        }
                     default: break
                     }
                     page.prompt = prompt
-                    page.promptTarget = ["new_workspace", "leave", "delete_unused_cloud_media"].contains(prompt) ? nil : target
+                    page.promptTarget = ["new_workspace", "leave", "delete_unused_cloud_media", "replace_google_account"].contains(prompt) ? nil : target
                 }
             }
             if let name = args["prompt_name"] as? String { page.promptName = name }
@@ -626,7 +646,7 @@ final class ScreenChoices: ObservableObject {
                                         CommandField("answer", "string", "Confirm the prompt's action or cancel it.", choices: ["confirm", "cancel"]),
                                         CommandField("start_from", "string", "For New workspace: copy what's open now, or start empty.", required: false, choices: ["this_library", "empty"]),
                                         CommandField("prompt", "string", "The prompt being answered. Defaults to the open one.", required: false, choices: CloudPage.prompts),
-                                        CommandField("prompt_target", "string", "Its workspace_id, device_id, or workspace_id/media_id for delete_cloud_media. Defaults to the open prompt's.", required: false),
+                                        CommandField("prompt_target", "string", "Its workspace_id, device_id, workspace_id/media_id for delete_cloud_media and delete_media_now, or the storage for switch_storage. Defaults to the open prompt's.", required: false),
                                         CommandField("prompt_name", "string", "The name for New workspace or Rename. Defaults to the one typed.", required: false)
                                       ]), outputSchema: state) { [self, weak store] args in
             let page = cloudPage
@@ -651,6 +671,14 @@ final class ScreenChoices: ObservableObject {
                 _ = try await store.performAsync("delete_cloud_media", ["workspace_id": parts[0], "media_id": parts[1]])
             case "delete_unused_cloud_media":
                 _ = try await store.performAsync("delete_unused_cloud_media", [:])
+            case "delete_media_now":
+                let parts = target.split(separator: "/").map(String.init)
+                guard parts.count == 2 else { throw StudioError("Give prompt_target as workspace_id/media_id from list_deleted_media.") }
+                _ = try await store.performAsync("delete_media_now", ["workspace_id": parts[0], "media_id": parts[1]])
+            case "switch_storage":
+                _ = try await store.performAsync("choose_cloud_storage", ["storage": target])
+            case "replace_google_account":
+                _ = try await store.performAsync("sign_in_to_google_drive", ["replace_account": true])
             default:
                 _ = try await store.performAsync("leave_cloud", [:])
             }

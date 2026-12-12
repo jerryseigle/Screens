@@ -128,7 +128,7 @@ struct TimelineBar: View {
             Button("Record slides") { run("set_timeline_recording", ["recording": true, "item_id": item.id]) }
         case .media:
             if store.service.media.isEmpty {
-                Text("Add photos or videos to the service first")
+                Text("Add images or videos to the service first")
             }
             ForEach(store.service.media) { asset in
                 Button { add(["track": "media", "media_id": asset.id]) } label: {

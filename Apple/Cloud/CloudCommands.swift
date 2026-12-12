@@ -3,8 +3,8 @@ import Foundation
 import AppKit
 #endif
 
-/// Commands for the church's cloud setup: Cloudflare sign-in, the cloud services, workspaces and their sync,
-/// devices, remote control (Settings › Remote Control) and the church's displays. Settings › Cloud and the workspace switcher run these same
+/// Commands for the cloud setup: Cloudflare sign-in, the cloud services, workspaces and their sync,
+/// devices, remote control (Settings › Remote Control) and the setup's displays. Settings › Cloud and the workspace switcher run these same
 /// commands, so a chatbot can do everything a person can there.
 @MainActor
 enum CloudCommands {
@@ -31,7 +31,7 @@ enum CloudCommands {
 
         // MARK: Cloudflare and the cloud services
 
-        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the church can approve Screens. Approving stays the operator's choice on Cloudflare's own page. When the sign-in has one account and this computer is not set up yet, it goes straight on to set_up_cloud_services; with several accounts, choose one with set_cloudflare_account, then run set_up_cloud_services. When this computer is already set up with cloud services in a different Cloudflare account, it moves to the new account: Set Up runs there and the open workspace is made again there from this computer's library.",
+        store.registerNativeAsyncTool(name: "sign_in_to_cloudflare", description: "Open Cloudflare's sign-in page so the person can approve Screens. Approving stays the operator's choice on Cloudflare's own page. When the sign-in has one account and this computer is not set up yet, it goes straight on to set_up_cloud_services; with several accounts, choose one with set_cloudflare_account, then run set_up_cloud_services. When this computer is already set up with cloud services in a different Cloudflare account, it moves to the new account: Set Up runs there and the open workspace is made again there from this computer's library.",
                                       inputs: none) { _ in
             try await setup.signInWithOAuth()
             try await setup.setUpIfReady()
@@ -43,7 +43,7 @@ enum CloudCommands {
             try await setup.setUpIfReady()
             return status()
         }
-        store.registerNativeAsyncTool(name: "sign_out_of_cloudflare", description: "Sign out of Cloudflare on this computer, as Sign Out does before setup finishes. A computer in the church's cloud also leaves it, as leave_cloud does (ask first with set_cloud_page prompt leave): it stops syncing and goes back to its own library, while the cloud services and every other computer carry on. A sign-in that merely expired (cloudflare_sign_in_ended) doesn't need this: syncing carries on, and set_up_cloud_services, update_cloud_services and turn_on_cloud_media open Cloudflare's sign-in themselves when they need it.",
+        store.registerNativeAsyncTool(name: "sign_out_of_cloudflare", description: "Sign out of Cloudflare on this computer, as Sign Out does before setup finishes. A computer in the cloud also leaves it, as leave_cloud does (ask first with set_cloud_page prompt leave): it stops syncing and goes back to its own library, while the cloud services and every other computer carry on. A sign-in that merely expired (cloudflare_sign_in_ended) doesn't need this: syncing carries on, and set_up_cloud_services, update_cloud_services and turn_on_cloud_media open Cloudflare's sign-in themselves when they need it.",
                                       inputs: none, outputSchema: ack) { _ in
             if cloud.isJoined { await cloud.leave() }
             setup.signOut()
@@ -78,26 +78,49 @@ enum CloudCommands {
 
         // MARK: Joining
 
-        store.registerNativeAsyncTool(name: "create_join_code", description: "Make a code another computer or a browser uses to join the church's cloud setup. It works once and lasts 15 minutes. Only a computer signed in to Cloudflare can make one.",
-                                      inputs: none, outputSchema: CommandField.structure([
+        store.registerNativeAsyncTool(name: "create_join_code", description: "Make an invite another computer or a browser uses to join the cloud setup, as Invite… does. It works once and lasts 15 minutes unless lasts says otherwise. Longer ones have longer codes, so send the link. Needs a computer signed in to Cloudflare, or one allowed with set_device_can_invite.",
+                                      inputs: CommandField.structure([CommandField("lasts", "string", "How long the invite works. Default 15_minutes.", required: false, choices: ScreenChoices.CloudPage.inviteLengths)]), outputSchema: CommandField.structure([
                                         CommandField("code", "string", "The code, such as ABC-123."), CommandField("expires_at", "string", "When it stops working."),
                                         CommandField("join_link", "string", "A link that opens Screens Web with the code filled in."), CommandField("address", "string", "The cloud address to enter on another computer.")
-                                      ])) { _ in try await cloud.makeJoinCode() }
-        store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the church's cloud setup with the address and code from Invite a device, as Join does. A join link can be given as the address alone. Joining empties the Join fields in Settings › Cloud.",
+                                      ])) { args in try await cloud.makeJoinCode(lasts: args["lasts"] as? String ?? "15_minutes") }
+        store.registerNativeAsyncTool(name: "list_join_codes", description: "List the invites waiting to be used, as Settings › Cloud does under Devices, whichever computer made them.",
+                                      inputs: none, outputSchema: CommandField.structure([CommandField("invites", "array", "Waiting invites.", items: CommandField.structure([
+                                        CommandField("code", "string", "The code."), CommandField("join_link", "string", "The link to send."),
+                                        CommandField("expires_at", "string", "When it stops working."), CommandField("made_by", "string", "The computer that made it.")
+                                      ]))]), readOnly: true) { _ in
+            if cloud.isJoined { try await cloud.refreshInvites() }
+            return ["invites": cloud.invites.map { ["code": $0.code, "join_link": cloud.inviteLink($0.code), "expires_at": ISO8601DateFormatter().string(from: $0.expires), "made_by": $0.madeBy] }]
+        }
+        store.registerNativeAsyncTool(name: "cancel_join_code", description: "Cancel an invite that hasn't been used, as Cancel beside it does. Its link stops working at once.",
+                                      inputs: CommandField.structure([CommandField("code", "string", "A code from list_join_codes.")]), outputSchema: ack) { args in
+            try await cloud.cancelInvite(args["code"] as? String ?? "")
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "set_device_can_invite", description: "Let a computer that joined with an invite make invites itself, or stop it, as Can invite others does. Only a computer signed in to Cloudflare can change this.",
+                                      inputs: CommandField.structure([CommandField("device_id", "string", "A device ID from list_cloud_devices."), CommandField("allowed", "boolean", "Whether it can invite others.")]), outputSchema: ack) { args in
+            try await cloud.setCanInvite(args["device_id"] as? String ?? "", args["allowed"] as? Bool ?? false)
+            return ["ok": true]
+        }
+        store.registerNativeAsyncTool(name: "join_cloud", description: "Join this computer to the cloud setup with the address and code from an invite, as Join does. A join link can be given as the address alone. Joining empties the Join fields in Settings › Cloud.",
                                       inputs: CommandField.structure([CommandField("address", "string", "The cloud address or join link."),
                                                                       CommandField("code", "string", "The join code.", required: false)])) { args in
             try await cloud.join(address: args["address"] as? String ?? "", code: args["code"] as? String ?? "")
             ScreenChoices.shared.clearCloudJoin()
             return status()
         }
-        store.registerNativeTool(name: "copy_join_link", description: "Copy the invite link from Invite a Device to this Mac's clipboard, as Copy Link does, so it can be sent to a volunteer. The link carries the address and the code, works once and expires with the code.",
-                                 inputs: none, outputSchema: CommandField.structure([CommandField("join_link", "string", "The link copied.")])) { _ in
-            guard let invite = cloud.joinCode, invite.expires > Date() else { throw StudioError("Press Invite a Device first. Each link works once, for 15 minutes.") }
+        store.registerNativeTool(name: "copy_join_link", description: "Copy an invite's link to this Mac's clipboard, as Copy Link does, so it can be sent to someone. The link carries the address and the code, works once and expires with the code.",
+                                 inputs: CommandField.structure([CommandField("code", "string", "A code from list_join_codes. Defaults to the invite just made.", required: false)]), outputSchema: CommandField.structure([CommandField("join_link", "string", "The link copied.")])) { args in
+            let made = cloud.joinCode.map { CloudInvite(code: $0.code, expires: $0.expires, madeBy: "") }
+            let code = args["code"] as? String ?? made?.code
+            guard let invite = (cloud.invites + [made].compactMap { $0 }).first(where: { $0.code == code && $0.expires > Date() }) else {
+                throw StudioError("That invite was used or has run out. Press Invite… to make another.")
+            }
+            let link = cloud.inviteLink(invite.code)
             #if os(macOS)
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(invite.link, forType: .string)
+            NSPasteboard.general.setString(link, forType: .string)
             #endif
-            return ["join_link": invite.link]
+            return ["join_link": link]
         }
         store.registerNativeTool(name: "copy_cloud_address", description: "Copy the cloud services' address to this Mac's clipboard, as Copy beside Running does. get_cloud_status reports it as address.",
                                  inputs: none, outputSchema: CommandField.structure([CommandField("address", "string", "The address copied.")])) { _ in
@@ -116,24 +139,24 @@ enum CloudCommands {
             #endif
             return ["address": address]
         }
-        store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the church's cloud setup, as the button beside the status in Settings › Cloud does after its confirmation (set_cloud_page prompt leave): Sign Out… on a Mac with the church's Cloudflare login, Leave… on one that joined with an invite. The library stays on this computer as it is, the Cloudflare sign-in is forgotten, and every other computer keeps syncing. A computer with the church's Cloudflare login joins again by signing in; others need a new invite.",
+        store.registerNativeAsyncTool(name: "leave_cloud", description: "Remove this computer from the cloud setup, as the button beside the status in Settings › Cloud does after its confirmation (set_cloud_page prompt leave): Sign Out… on a Mac with the Cloudflare login, Leave… on one that joined with an invite. The library stays on this computer as it is, the Cloudflare sign-in is forgotten, and every other computer keeps syncing. A computer with the Cloudflare login joins again by signing in; others need a new invite.",
                                       inputs: none, outputSchema: ack) { _ in
             await cloud.leave()
             setup.signOut()
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "list_cloud_devices", description: "List the computers and browsers joined to the church's cloud setup.",
+        store.registerNativeAsyncTool(name: "list_cloud_devices", description: "List the computers and browsers joined to the cloud setup.",
                                       inputs: none, readOnly: true) { _ in
             if cloud.isJoined { try await cloud.refreshDevices() }
-            return ["devices": cloud.devices.map { ["device_id": $0.id, "name": $0.name, "kind": $0.kind, "owner": $0.owner,
+            return ["devices": cloud.devices.map { ["device_id": $0.id, "name": $0.name, "kind": $0.kind, "owner": $0.owner, "can_invite": $0.owner || $0.canInvite,
                                                     "last_seen": $0.lastSeen ?? "", "this_computer": $0.id == cloud.settings.deviceID] }]
         }
-        store.registerNativeAsyncTool(name: "remove_cloud_device", description: "Remove a computer or browser from the church's cloud setup. It stops syncing at once and needs a new code to join again.",
+        store.registerNativeAsyncTool(name: "remove_cloud_device", description: "Remove a computer or browser from the cloud setup. It stops syncing at once and needs a new code to join again.",
                                       inputs: CommandField.structure([CommandField("device_id", "string", "A device ID from list_cloud_devices.")]), outputSchema: ack) { args in
             try await cloud.removeDevice(args["device_id"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeAsyncTool(name: "set_computer_name", description: "Rename this computer as the church's cloud setup and its displays list show it.",
+        store.registerNativeAsyncTool(name: "set_computer_name", description: "Rename this computer as the cloud setup and its displays list show it.",
                                       inputs: CommandField.structure([CommandField("name", "string", "The new name, such as Booth Mac.")]), outputSchema: ack) { args in
             try await cloud.renameComputer(args["name"] as? String ?? "")
             return ["ok": true]
@@ -148,7 +171,7 @@ enum CloudCommands {
         // MARK: Workspaces
 
         let workspaceSchema = CommandField.structure([workspaceID, CommandField("name", "string", "Workspace name."), CommandField("open", "boolean", "Open on this computer.")])
-        store.registerNativeAsyncTool(name: "list_workspaces", description: "List the church's workspaces and which one is open here. Workspace this_mac is this computer's own library, which never syncs.",
+        store.registerNativeAsyncTool(name: "list_workspaces", description: "List the cloud setup's workspaces and which one is open here. Workspace this_mac is this computer's own library, which never syncs.",
                                       inputs: none, outputSchema: CommandField.structure([CommandField("workspaces", "array", "Workspaces.", items: workspaceSchema)]), readOnly: true) { _ in
             if cloud.isJoined { try await cloud.refreshWorkspaces() }
             let rows = cloud.workspaces.map { ["workspace_id": $0.id, "name": $0.name, "open": $0.id == cloud.settings.workspaceID] as JSONRecord }
@@ -214,7 +237,7 @@ enum CloudCommands {
 
         // MARK: Screens on your computers
 
-        store.registerNativeAsyncTool(name: "list_screens", description: "List every computer in the church's cloud setup and the screens it has reported, connected or not, with the outputs assigned to each. Assign an output with set_output_screen.",
+        store.registerNativeAsyncTool(name: "list_screens", description: "List every computer in the cloud setup and the screens it has reported, connected or not, with the outputs assigned to each. Assign an output with set_output_screen.",
                                       inputs: none, readOnly: true) { _ in
             if cloud.isJoined { try await displays.refresh() }
             return ["screens": displays.computers.flatMap { computer in computer.displays.map { displays.record($0, computer: computer) } },

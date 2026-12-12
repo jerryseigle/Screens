@@ -432,12 +432,12 @@ extension ServicePlan {
         for asset in media {
             try claim(asset.id)
             mediaIDs.insert(asset.id)
-            try StudioValidation.name(asset.name, "Photo name")
+            try StudioValidation.name(asset.name, "Image name")
             try asset.transition?.validate()
             if libraryChanged {
                 let previous = previousByID[asset.id]
                 if previous?.mimeType != asset.mimeType || previous?.data != asset.data || previous?.path != asset.path { try asset.validateImage() }
-                guard asset.isLinked || asset.cloudMissing == true || uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same photo.") }
+                guard asset.isLinked || asset.cloudMissing == true || uniquePhotos.insert(asset.data).inserted else { throw StudioError("This file contains duplicate copies of the same image.") }
             }
         }
         for item in items {
@@ -453,7 +453,7 @@ extension ServicePlan {
                 try StudioValidation.background(color: slide.backgroundColor, opacity: slide.backgroundOpacity)
                 try slide.transitionOverrides?.validate()
                 if let mediaID = slide.backgroundMediaID, !mediaIDs.contains(mediaID) {
-                    throw StudioError("The slide references a photo that is missing from this service.")
+                    throw StudioError("The slide references an image that is missing from this service.")
                 }
                 for object in slide.objects {
                     try claim(object.id)

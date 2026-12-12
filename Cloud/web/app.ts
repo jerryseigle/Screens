@@ -120,6 +120,7 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === "hello") { state.live = message.live; state.hosts = message.hosts; if (message.seq > state.seq) pull(); else render(); }
     if (message.type === "changed" && message.seq > state.seq) pull();
+    if (message.type === "media") retryMissingPhotos();
     if (message.type === "live") { state.live = message.live; render(); }
     if (message.type === "hosts") { state.hosts = message.hosts; render(); }
     if (message.type === "result") { state.results.get(message.id)?.(message); state.results.delete(message.id); }
@@ -208,6 +209,48 @@ function editService(change: (service: Json) => void, immediately = true) {
 
 function newID(): string { return crypto.randomUUID().toUpperCase(); }
 
+// MARK: Photos
+
+/// Photos behind slides, fetched from the cloud once each and shown from memory. "" while one is on its way or when it
+/// isn't in the cloud yet; a word from the cloud that media changed tries the missing ones again.
+const photos = new Map<string, string>();
+const photoQueue: string[] = [];
+let photosLoading = 0;
+
+function photo(asset: Json | undefined): string {
+  if (!asset || !String(asset.mimeType).startsWith("image/")) return "";
+  const key = `${state.workspaceID}/${asset.id}`;
+  if (!photos.has(key)) {
+    photos.set(key, "");
+    photoQueue.push(key);
+    loadPhotos();
+  }
+  return photos.get(key) ?? "";
+}
+
+async function loadPhotos() {
+  // A few at a time, so a long service doesn't ask for everything at once.
+  while (photosLoading < 3 && photoQueue.length) {
+    const key = photoQueue.shift()!;
+    const [workspace, media] = key.split("/");
+    if (workspace !== state.workspaceID) { photos.delete(key); continue; }
+    photosLoading += 1;
+    fetch(`/api/w/${workspace}/media/${encodeURIComponent(media)}`, { headers: { authorization: `Bearer ${state.token}` } })
+      .then(async (response) => {
+        if (!response.ok) return;
+        photos.set(key, URL.createObjectURL(await response.blob()));
+        render();
+      })
+      .catch(() => undefined)
+      .finally(() => { photosLoading -= 1; loadPhotos(); });
+  }
+}
+
+function retryMissingPhotos() {
+  for (const [key, url] of photos) if (!url && !photoQueue.includes(key)) photos.delete(key);
+  render();
+}
+
 // MARK: Rendering
 
 function escape(value: unknown): string {
@@ -266,8 +309,8 @@ function renderJoin() {
   app.innerHTML = `
     <form class="join glass" data-submit="join">
       <div class="brand">SCREENS WEB</div>
-      <div class="page-title">Join your church</div>
-      <p class="detail">On a Mac signed in to Cloudflare, open Settings › Cloud and choose Invite a device. Enter the code it shows.</p>
+      <div class="page-title">Join with an invite</div>
+      <p class="detail">Open the invite link someone sent you, or enter its code. Invites are made in Screens on a Mac, in Settings › Cloud.</p>
       <label class="row"><span>Code</span><input class="field" name="code" value="${escape(code)}" placeholder="ABC-123" autocomplete="one-time-code" required></label>
       <label class="row"><span>Name for this browser</span><input class="field" name="name" value="${escape(localStorage.getItem("screens.name") ?? "Browser")}" required></label>
       ${state.error ? `<p class="error">${escape(state.error)}</p>` : ""}
@@ -319,15 +362,16 @@ function renderSlides(): string {
       </section>`).join("")}</div>`;
 }
 
-/// Draws the words of a slide over its color, the way the slide grid in Screens does. Photos and videos stay on
-/// the computers that have them, so the browser shows the slide's color in their place.
+/// Draws the words of a slide over its photo or color, the way the slide grid in Screens does. A video, and a photo
+/// that isn't in the cloud yet, shows the slide's color in its place.
 function renderSlideFrame(slide: Json, service: Json): string {
   const [from, to] = THEME_COLORS[slide.theme] ?? THEME_COLORS.ink;
   const background = slide.backgroundColor ? slide.backgroundColor : `linear-gradient(135deg, ${from}, ${to})`;
-  const hasMedia = slide.backgroundMediaID && service.media?.some((asset: Json) => asset.id === slide.backgroundMediaID);
+  const asset = slide.backgroundMediaID ? service.media?.find((entry: Json) => entry.id === slide.backgroundMediaID) : undefined;
+  const picture = photo(asset);
   const texts = (slide.objects ?? []).filter((object: Json) => !object.kind || object.kind === "text");
   return `<div class="frame" style="background:${escape(background)}">
-    ${hasMedia ? `<span class="pill" style="position:absolute;left:6px;top:6px">Media</span>` : ""}
+    ${picture ? `<img src="${escape(picture)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : asset ? `<span class="pill" style="position:absolute;left:6px;top:6px">Media</span>` : ""}
     ${texts.map((object: Json) => `<div class="text" style="left:${object.x * 100}%;top:${object.y * 100}%;width:${(object.width ?? 0.9) * 100}%;color:${escape(object.color)};font-size:calc(${object.fontSize} / 1080 * 100cqh)">${escape(object.text)}</div>`).join("")}
   </div>`;
 }

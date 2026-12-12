@@ -83,7 +83,7 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
                   !asset.isMovie || asset.id == actionID
                       || elements.contains { ($0.elementKind == .video && $0.mediaID == asset.id) || $0.style?.text("fill_media_id") == asset.id }
               }) else {
-            throw StudioError("Theme artwork must use photos or videos from the media library.")
+            throw StudioError("Theme artwork must use images or videos from the media library.")
         }
         if mediaAction != nil, mediaActionDesign == nil, actionID == nil || !imageIDs.contains(actionID!) {
             throw StudioError("Choose a built-in design or a library item for the layout's media action.")
@@ -95,10 +95,10 @@ struct PresentationTheme: Identifiable, Codable, Equatable {
             try StudioValidation.object(element)
             if element.elementKind.showsMedia {
                 guard let asset = media.first(where: { $0.id == element.mediaID }) else {
-                    throw StudioError("Choose a photo or video from the media library for this theme object.")
+                    throw StudioError("Choose an image or video from the media library for this theme object.")
                 }
                 guard asset.isMovie == (element.elementKind == .video) else {
-                    throw StudioError(element.elementKind == .video ? "A video object must show a video." : "An image object must show a photo.")
+                    throw StudioError(element.elementKind == .video ? "A video object must show a video." : "An image object must show an image.")
                 }
             }
         }

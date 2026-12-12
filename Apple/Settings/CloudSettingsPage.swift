@@ -1,9 +1,9 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Cloud: sign in to Cloudflare and press one button to set up the church's cloud services, then manage
-/// workspaces, devices and the church's displays. Once this computer is set up or has joined, the page splits into
-/// two tabs: Account (Cloudflare, media storage, the cloud services, this computer and devices) and Workspaces
+/// Settings › Cloud: sign in to Cloudflare and press one button to set up the cloud services, then choose
+/// where media is kept, and manage workspaces, devices and displays. Once this computer is set up or has joined, the page splits into
+/// two tabs: Account (sync status, storage, this computer, invites and devices) and Workspaces
 /// (syncing, workspaces, screens and replaced changes). Every control runs a command from CloudCommands or
 /// ScreenChoices. Remote control has its own page, Settings › Remote Control.
 struct CloudSettingsPage: View {
@@ -42,13 +42,16 @@ struct CloudSettingsPage: View {
     private static let promptFailureTitle = ["new_workspace": "Couldn't make the workspace", "rename_workspace": "Couldn't rename the workspace",
                                              "delete_workspace": "Couldn't delete the workspace", "remove_device": "Couldn't remove the device",
                                              "leave": "Couldn't leave the cloud setup", "delete_cloud_media": "Couldn't delete the file",
-                                             "delete_unused_cloud_media": "Couldn't delete the unused files", "sign_out": "Couldn't sign out"]
+                                             "delete_unused_cloud_media": "Couldn't delete the unused files", "delete_media_now": "Couldn't delete the file",
+                                             "switch_storage": "Couldn't switch storage", "replace_google_account": "Couldn't sign in to Google", "sign_out": "Couldn't sign out"]
 
     /// Runs a command and shows any problem in an alert named for what was being done.
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
         cloud.dismissProblem()
         // Signing in goes straight on to Set Up, so a setup failure is titled as one whichever command started it.
         store.dispatch(name, args) { error in
+            // A question about the Google account takes the place of an alert about the same thing.
+            if page.prompt == "replace_google_account" { return }
             cloud.report(error.localizedDescription, title: error is CloudSetupError ? Self.failureTitle(for: "set_up_cloud_services") : Self.failureTitle(for: name))
         }
     }
@@ -61,19 +64,28 @@ struct CloudSettingsPage: View {
         case "join_cloud": "Couldn't join"
         case "leave_cloud": "Couldn't leave the cloud setup"
         case "sync_now": "Couldn't sync"
-        case "turn_on_cloud_media": "Couldn't activate storage"
+        case "turn_on_cloud_media", "choose_cloud_storage": "Couldn't set up the storage"
+        case "sign_in_to_google_drive": "Couldn't sign in to Google"
+        case "continue_storage_switch", "cancel_storage_switch": "Couldn't switch storage"
+        case "restore_deleted_media": "Couldn't restore it"
+        case "create_join_code": "Couldn't make an invite"
+        case "cancel_join_code": "Couldn't cancel the invite"
+        case "set_device_can_invite": "Couldn't change who can invite"
         case "check_cloud_media": "Couldn't check the cloud storage"
         case "sync_media_now": "Couldn't sync media"
         default: "Something didn't work"
         }
     }
 
-    /// The tab shown. Before this computer is set up or joined there is only the Account tab.
-    private var tab: String { cloud.isJoined ? page.tab : "account" }
+    /// This computer is in a setup that has its storage, so workspaces, syncing and invites are ready to use.
+    private var ready: Bool { cloud.isJoined && cloud.settings.needsStorage != true }
+
+    /// The tab shown. Until this computer is in a setup with storage there is only the Account tab.
+    private var tab: String { ready ? page.tab : "account" }
 
     var body: some View {
         VStack(spacing: 0) {
-            if cloud.isJoined {
+            if ready {
                 HStack(spacing: 0) {
                     DeskTab(title: "Account", active: page.tab == "account") { setPage(["tab": "account"]) }
                     DeskTab(title: "Workspaces", active: page.tab == "workspaces") { setPage(["tab": "workspaces"]) }
@@ -94,9 +106,9 @@ struct CloudSettingsPage: View {
             loadJoinedLists()
         }
         // Setup and joining finish while the page is open, so its lists load then too.
-        .onChange(of: cloud.isJoined) { _, joined in
+        .onChange(of: ready) { _, ready in
             computerName = cloud.settings.computerName
-            if joined { loadJoinedLists() }
+            if ready { loadJoinedLists() }
         }
         .task {
             await loadAccounts()
@@ -112,7 +124,7 @@ struct CloudSettingsPage: View {
             }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            if page.prompt == "new_workspace" { Text("Every computer and browser in your church's setup can open it.") }
+            if page.prompt == "new_workspace" { Text("Every computer and browser in this setup can open it.") }
         }
         .confirmationDialog("Delete \(cloud.workspaces.first { $0.id == page.promptTarget }?.name ?? "")?", isPresented: promptBinding("delete_workspace")) {
             Button("Delete Workspace", role: .destructive) { answerPrompt("confirm") }
@@ -131,21 +143,20 @@ struct CloudSettingsPage: View {
         } message: {
             Text(cloud.problem ?? "")
         }
-        .confirmationDialog("Delete \(cloudMediaFile?.name ?? "this file") from the cloud?", isPresented: promptBinding("delete_cloud_media")) {
-            Button("Delete from Cloud", role: .destructive) { answerPrompt("confirm") }
+        .confirmationDialog("Delete \(cloudMediaFile?.name ?? "this file")?", isPresented: promptBinding("delete_cloud_media")) {
+            Button("Delete from All Computers", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text(cloudMediaFile.map { CloudMedia.shared.isUsed($0) == true } == true
-                 ? "This workspace still uses it. Computers that have it keep it; others won't get it. This can't be undone."
-                 : "This can't be undone.")
+            Text(deleteMessage)
         }
         .confirmationDialog("Delete unused files from the cloud?", isPresented: promptBinding("delete_unused_cloud_media")) {
             Button("Delete \(CloudMedia.shared.unusedFiles().count) Files", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
-            Text("Photos and videos nothing uses anymore. This can't be undone.")
+            Text("Media nothing uses anymore. It waits in Recently Deleted for 30 days, except files left by deleted workspaces, which are deleted for good.")
         }
-        .confirmationDialog(cloud.settings.owner ? "Sign out of Cloudflare?" : "Leave your church's cloud?", isPresented: promptBinding("leave")) {
+        .modifier(CloudStoragePrompts(page: page, isOpen: promptBinding, answer: { answerPrompt($0) }))
+        .confirmationDialog(cloud.settings.owner ? "Sign out of Cloudflare?" : "Leave this cloud setup?", isPresented: promptBinding("leave")) {
             Button(cloud.settings.owner ? "Sign Out" : "Leave", role: .destructive) { answerPrompt("confirm") }
             Button("Cancel", role: .cancel) { answerPrompt("cancel") }
         } message: {
@@ -156,16 +167,19 @@ struct CloudSettingsPage: View {
     @ViewBuilder private var accountTab: some View {
         if !cloud.isJoined {
             Section {
-                Text("Sync your work to every computer and to Screens Web, through your church's own free Cloudflare account.")
+                Text("Sync your work to every computer and to Screens Web, through your own free Cloudflare account.")
                     .foregroundStyle(.secondary)
             }
         }
         if let progress = cloud.progress, cloud.setupStep == nil {
             Section { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(progress) } }
         }
-        if cloud.isJoined {
+        if ready {
             statusSection
+            storageSection
             devicesSection
+        } else if cloud.isJoined {
+            chooseStorageSection
         } else {
             cloudflareSection
             if cloud.isSignedInToCloudflare { servicesSection } else { joinSection }
@@ -179,15 +193,46 @@ struct CloudSettingsPage: View {
         if cloud.settings.workspaceID != nil { replacedSection }
     }
 
+    /// A new setup's last step: where media is kept. Workspaces and invites appear once it is chosen.
+    @ViewBuilder private var chooseStorageSection: some View {
+        Section {
+            LabeledContent {
+                statusButton
+            } label: {
+                Label {
+                    Text(accountLabel.map { "Connected to Cloudflare: \($0)" } ?? "Connected to Cloudflare")
+                } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Desk.next) }
+            }
+        } header: { Text("Screens Cloud") }
+        Section {
+            CloudMediaStorageRows(page: page, setPage: setPage, perform: perform)
+        } header: { Text("Images, videos and audio") }
+    }
+
+    @ViewBuilder private var storageSection: some View {
+        Section {
+            CloudMediaStorageRows(page: page, setPage: setPage, perform: perform)
+        } header: { Text("Storage") }
+    }
+
+    /// What deleting the prompt's stored file does, and where it can come back from.
+    private var deleteMessage: String {
+        guard let file = cloudMediaFile else { return "" }
+        guard cloud.workspaces.contains(where: { $0.id == file.workspaceID }) else { return "Its workspace was deleted, so it's deleted for good. This can't be undone." }
+        let uses = store.session.libraryUses(ofMedia: file.mediaID)?.summary ?? ""
+        return (uses.isEmpty ? "Nothing uses it." : "It is used in \(uses) and leaves there too.") + " You can restore it from Recently Deleted for 30 days."
+    }
+
     /// The stored file a Delete… prompt is about.
     private var cloudMediaFile: CloudMediaFile? { CloudMedia.shared.files.first { $0.id == page.promptTarget } }
 
     /// Reads the workspaces, screens, devices and replaced changes the page lists once this computer is joined.
     private func loadJoinedLists() {
-        guard cloud.isJoined else { return }
+        guard ready else { return }
         perform("list_workspaces")
         perform("list_screens")
         if cloud.settings.owner { perform("list_cloud_devices") }
+        if cloud.mayInvite { perform("list_join_codes") }
         if cloud.settings.workspaceID != nil { perform("list_replaced_changes") }
     }
 
@@ -231,7 +276,7 @@ struct CloudSettingsPage: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Update available")
-                            Text("New cloud features. Asks for the church's Cloudflare login.").font(.callout).foregroundStyle(.secondary)
+                            Text("New cloud features. Asks for the Cloudflare login.").font(.callout).foregroundStyle(.secondary)
                         }
                     } icon: { Image(systemName: "arrow.down.circle").foregroundStyle(Color.accentColor) }
                 }
@@ -250,7 +295,6 @@ struct CloudSettingsPage: View {
                 }
                 .font(.callout).foregroundStyle(.secondary)
             }
-            CloudMediaStorageRows(page: page, setPage: setPage, perform: perform)
             if let address = cloud.settings.address {
                 LabeledContent {
                     Button("Open") { perform("open_cloud_in_browser") }
@@ -305,7 +349,7 @@ struct CloudSettingsPage: View {
         }
     }
 
-    /// The one way out, beside the status: a Mac with the church's Cloudflare login signs out, which also leaves the
+    /// The one way out, beside the status: a Mac with the Cloudflare login signs out, which also leaves the
     /// cloud; a Mac that joined with an invite leaves. Workspaces, pausing and Sync Now have their own homes.
     @ViewBuilder private var statusButton: some View {
         Button(cloud.settings.owner ? "Sign Out…" : "Leave…") { setPage(["prompt": "leave"]) }
@@ -395,7 +439,7 @@ struct CloudSettingsPage: View {
 
     @ViewBuilder private var joinSection: some View {
         Section {
-            Text("Paste the invite link someone sent you from Invite a Device.")
+            Text("Paste the invite link someone sent you from their Settings › Cloud.")
                 .font(.callout).foregroundStyle(.secondary)
             // The link carries the address and the code, so one box is enough. A bordered field with a placeholder,
             // because the grouped form's plain fields look like empty space.
@@ -488,16 +532,45 @@ struct CloudSettingsPage: View {
                 HStack(alignment: .top, spacing: 16) {
                     if let qr = Self.qrCode(code.link) { Image(nsImage: qr).interpolation(.none).resizable().frame(width: 120, height: 120) }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(code.code).font(.system(size: 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                        Text("Send the link to the volunteer to paste in Settings › Cloud, or scan the code for Screens Web.")
+                        Text(code.code).font(.system(size: code.code.count > 10 ? 15 : 28, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                        Text("Send the link to paste in Settings › Cloud, or scan the code for Screens Web.")
                             .font(.callout).foregroundStyle(.secondary)
                         Text(code.link).font(.callout).textSelection(.enabled)
-                        Button("Copy Link") { perform("copy_join_link") }
-                        Text("Works once, until \(code.expires.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Button("Copy Link") { perform("copy_join_link") }
+                            Button("Cancel Invite") { perform("cancel_join_code", ["code": code.code]) }
+                        }
+                        Text("Works once, until \(Self.until(code.expires)).").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            if cloud.settings.owner { Button("Invite a Device…") { perform("create_join_code") } }
+            if cloud.mayInvite {
+                LabeledContent {
+                    HStack {
+                        Picker("Invite lasts", selection: Binding(get: { page.inviteLasts }, set: { setPage(["invite_lasts": $0]) })) {
+                            Text("15 minutes").tag("15_minutes")
+                            Text("1 day").tag("1_day")
+                            Text("7 days").tag("7_days")
+                        }
+                        .labelsHidden().fixedSize()
+                        Button("Invite…") { perform("create_join_code", ["lasts": page.inviteLasts]) }
+                    }
+                } label: {
+                    Text("Invite a computer or browser")
+                    Text("Each invite works once.")
+                }
+                ForEach(cloud.invites.filter { $0.code != cloud.joinCode?.code && $0.expires > Date() }) { invite in
+                    LabeledContent {
+                        HStack {
+                            Button("Copy Link") { perform("copy_join_link", ["code": invite.code]) }
+                            Button("Cancel") { perform("cancel_join_code", ["code": invite.code]) }
+                        }
+                    } label: {
+                        Text("Invite waiting")
+                        Text("Until \(Self.until(invite.expires))" + (invite.madeBy.isEmpty ? "" : " · Made by \(invite.madeBy)"))
+                    }
+                }
+            }
             // This computer first, with its name editable here.
             LabeledContent {
                 Text("This computer").foregroundStyle(.secondary)
@@ -508,7 +581,13 @@ struct CloudSettingsPage: View {
             }
             ForEach(cloud.devices.filter { $0.id != cloud.settings.deviceID }) { device in
                 LabeledContent {
-                    Button("Remove…") { setPage(["prompt": "remove_device", "prompt_target": device.id]) }
+                    HStack {
+                        if !device.owner, device.kind != "browser" {
+                            Toggle("Can invite others", isOn: Binding(get: { device.canInvite }, set: { perform("set_device_can_invite", ["device_id": device.id, "allowed": $0]) }))
+                                .toggleStyle(.checkbox)
+                        }
+                        Button("Remove…") { setPage(["prompt": "remove_device", "prompt_target": device.id]) }
+                    }
                 } label: {
                     Text(device.name)
                     Text([device.kind == "browser" ? "Browser" : "Computer", device.owner ? "Signed in" : "Invited"].joined(separator: " · "))
@@ -517,8 +596,13 @@ struct CloudSettingsPage: View {
         } header: {
             Text("Devices")
         } footer: {
-            if cloud.settings.owner { Text("Invite volunteers who shouldn't have the church's Cloudflare login. Anyone with the login just signs in.") }
+            if cloud.settings.owner { Text("Invite people who shouldn't have your Cloudflare login. Anyone with the login just signs in.") }
         }
+    }
+
+    /// The time, with the day when it isn't today.
+    private static func until(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 
     static func qrCode(_ text: String) -> NSImage? {
@@ -586,6 +670,36 @@ struct CloudSettingsPage: View {
         let kind = record.split(separator: ":").first.map(String.init) ?? record
         return ["service": "A service", "presentation": "A library presentation", "theme": "A layout", "gallery": "A gallery",
                 "look": "A Look", "output": "A display's setup", "show": "Show settings", "order": "An order of items"][kind] ?? record
+    }
+}
+
+/// The questions about storage: deleting for good, switching, and using a different Google account.
+private struct CloudStoragePrompts: ViewModifier {
+    let page: ScreenChoices.CloudPage
+    let isOpen: (String...) -> Binding<Bool>
+    let answer: (String) -> Void
+
+    func body(content: Content) -> some View {
+        let other = CloudStorageKind(rawValue: page.promptTarget ?? "")?.title ?? "the other storage"
+        content
+            .confirmationDialog("Delete \(CloudMedia.shared.recentlyDeleted.first { $0.id == page.promptTarget }?.name ?? "this file") for good?", isPresented: isOpen("delete_media_now")) {
+                Button("Delete Now", role: .destructive) { answer("confirm") }
+                Button("Cancel", role: .cancel) { answer("cancel") }
+            } message: {
+                Text("It's removed for everyone and can't be restored.")
+            }
+            .confirmationDialog("Switch to \(other)?", isPresented: isOpen("switch_storage")) {
+                Button("Switch to \(other)") { answer("confirm") }
+                Button("Cancel", role: .cancel) { answer("cancel") }
+            } message: {
+                Text("This Mac copies all your media to \(other), checks every file, then switches every computer and empties the old storage. Keep Screens open; if it closes, it carries on next time.")
+            }
+            .confirmationDialog("Use a different Google account?", isPresented: isOpen("replace_google_account")) {
+                Button("Use a Different Account…") { answer("confirm") }
+                Button("Cancel", role: .cancel) { answer("cancel") }
+            } message: {
+                Text("Your media is in another Google account. Computers that have the files send them to the new one. Files only in the old account stay there.")
+            }
     }
 }
 

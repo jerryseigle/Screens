@@ -315,11 +315,9 @@ final class TimelinePlayer: ObservableObject {
         audioPlayer.stop()
         guard let track = audioTrack(for: item) else { unmarkLayer(); return }
         do {
-            guard FileManager.default.fileExists(atPath: track.path) else {
-                throw StudioError("\(track.name) cannot be found. Use relink_music_track to point it at its file.")
-            }
+            guard let source = track.file else { throw StudioError(track.missingMessage) }
             if audioFile?.trackID != track.id {
-                audioFile = (track.id, try AVAudioFile(forReading: URL(fileURLWithPath: track.path)))
+                audioFile = (track.id, try AVAudioFile(forReading: source))
             }
             guard let file = audioFile?.file else { return }
             try ScreensAudio.shared.start()

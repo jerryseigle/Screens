@@ -15,7 +15,17 @@ struct CloudDevice: Identifiable, Equatable {
     var name: String
     var kind: String
     var owner: Bool
+    /// An owner lets this computer invite others.
+    var canInvite = false
     var lastSeen: String?
+}
+
+/// An invite that hasn't been used yet. Each works once.
+struct CloudInvite: Identifiable, Equatable {
+    var code: String
+    var expires: Date
+    var madeBy: String
+    var id: String { code }
 }
 
 /// This computer's part in the church's cloud setup, kept in the app's preferences. Tokens are in the Keychain.
@@ -48,6 +58,10 @@ struct CloudSettings: Codable, Equatable {
     var libraryFile: String?
     var remoteControl = false
     var syncPaused = false
+    /// A new setup whose owner hasn't chosen where media is kept. Nothing syncs until then.
+    var needsStorage: Bool?
+    /// This computer, which joined with an invite, may invite others.
+    var canInvite: Bool?
 
     static var defaultComputerName: String {
         #if os(macOS)
@@ -102,6 +116,8 @@ final class ScreensCloud: ObservableObject {
     }
     @Published private(set) var workspaces: [CloudWorkspace] = []
     @Published private(set) var devices: [CloudDevice] = []
+    /// Invites waiting to be used, from every computer that may invite.
+    @Published private(set) var invites: [CloudInvite] = []
     /// What setup is doing now, such as "Uploading the cloud services…". Nil when idle.
     @Published var progress: String?
     /// The setup step running now, and the one the last setup stopped at.
@@ -168,6 +184,9 @@ final class ScreensCloud: ObservableObject {
     var deviceToken: String? { cachedToken }
     var isJoined: Bool { settings.address != nil && !(cachedToken ?? "").isEmpty }
     var isSignedInToCloudflare: Bool { settings.signIn != nil }
+    /// An owner, or a computer an owner lets invite others.
+    var mayInvite: Bool { isJoined && settings.needsStorage != true && (settings.owner || settings.canInvite == true) }
+    private var hasTimedInvites: Bool { (settings.deployedVersion ?? CloudServices.bundledVersion) >= 5 }
     var openWorkspace: CloudWorkspace? { workspaces.first { $0.id == settings.workspaceID } }
     var updateAvailable: Bool { isJoined && (settings.deployedVersion ?? CloudServices.bundledVersion) < CloudServices.bundledVersion }
 
@@ -280,8 +299,13 @@ final class ScreensCloud: ObservableObject {
         settings.deviceID = nil
         settings.owner = false
         settings.workspaceID = nil
+        settings.needsStorage = nil
+        settings.canInvite = nil
         workspaces = []
         devices = []
+        invites = []
+        joinCode = nil
+        CloudMedia.shared.forget()
         KnownScreens.shared.forgetAll()
     }
 
@@ -328,16 +352,44 @@ final class ScreensCloud: ObservableObject {
         devices = list.compactMap { entry in
             guard let id = entry["id"] as? String else { return nil }
             return CloudDevice(id: id, name: entry["name"] as? String ?? "Device", kind: entry["kind"] as? String ?? "other",
-                               owner: entry["owner"] as? Bool ?? false, lastSeen: entry["last_seen"] as? String)
+                               owner: entry["owner"] as? Bool ?? false, canInvite: entry["can_invite"] as? Bool ?? false, lastSeen: entry["last_seen"] as? String)
         }
     }
 
-    func makeJoinCode() async throws -> JSONRecord {
-        let result = try await call("POST", "/api/join-codes") as? JSONRecord ?? [:]
+    /// Lets another computer invite people, or stops it.
+    func setCanInvite(_ id: String, _ allowed: Bool) async throws {
+        guard settings.owner else { throw StudioError("Choose who can invite others on a Mac signed in to Cloudflare.") }
+        _ = try await call("PATCH", "/api/devices/\(id)", body: ["can_invite": allowed])
+        try await refreshDevices()
+    }
+
+    func refreshInvites() async throws {
+        guard mayInvite, hasTimedInvites else { invites = []; return }
+        let list = try await call("GET", "/api/join-codes") as? [JSONRecord] ?? []
+        invites = list.compactMap { entry in
+            guard let code = entry["code"] as? String, let expires = ISO8601DateFormatter.withFractions.date(from: entry["expires_at"] as? String ?? "") else { return nil }
+            return CloudInvite(code: code, expires: expires, madeBy: entry["made_by"] as? String ?? "")
+        }
+        // The one shown with its picture code was used, cancelled or ran out.
+        if let shown = joinCode, !invites.contains(where: { $0.code == shown.code }) { joinCode = nil }
+    }
+
+    func inviteLink(_ code: String) -> String { "\(settings.address ?? "")/#join=\(code)" }
+
+    func cancelInvite(_ code: String) async throws {
+        _ = try await call("DELETE", "/api/join-codes/\(code)")
+        if joinCode?.code == code { joinCode = nil }
+        try await refreshInvites()
+    }
+
+    func makeJoinCode(lasts: String = "15_minutes") async throws -> JSONRecord {
+        guard hasTimedInvites || lasts == "15_minutes" else { throw StudioError("Update the cloud services first. Until then, invites last 15 minutes.") }
+        let result = try await call("POST", "/api/join-codes", body: ["lasts": lasts]) as? JSONRecord ?? [:]
         guard let code = result["code"] as? String, let address = settings.address else { throw StudioError("A code could not be made. Try again.") }
         let expires = ISO8601DateFormatter.withFractions.date(from: result["expires_at"] as? String ?? "") ?? Date().addingTimeInterval(900)
         let link = "\(address)/#join=\(code)"
         joinCode = (code, expires, link)
+        try? await refreshInvites()
         return ["code": code, "expires_at": result["expires_at"] as? String ?? "", "join_link": link, "address": address]
     }
 
@@ -362,6 +414,8 @@ final class ScreensCloud: ObservableObject {
             "cloudflare_sign_in_ended": cloudflareSignInEnded,
             "joined": isJoined,
             "owner": settings.owner,
+            "can_invite": mayInvite,
+            "storage_required": settings.needsStorage == true,
             "computer_id": settings.computerID,
             "computer_name": settings.computerName,
             "bundled_version": CloudServices.bundledVersion,

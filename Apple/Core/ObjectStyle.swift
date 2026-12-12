@@ -270,11 +270,11 @@ enum ObjectStyleOptions {
     static let all: [StyleOption] = [
         // Shape
         StyleOption(name: "fill_style", kind: .choice(choices(ObjectFillKind.self)), section: .shape,
-                    summary: "Fill: none, a solid color, a linear or radial gradient, or a source clipped to the shape: media (a photo or video set by fill_media_id), video_input (a camera set by video_input_id) or web (a page set by web_url). Live information fills: current_slide shows what the display is showing, next_slide the next slide in the service, screen_preview another display (fill_output_id), chord_chart the current slide's chords, broadcast_status is red while streaming or recording and gray otherwise, section_color and label_color are the live slide's section or label color, and timecode_status is green while outside timecode arrives, gray while it is stopped, orange when it cannot be heard and dark gray when it is off. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
+                    summary: "Fill: none, a solid color, a linear or radial gradient, or a source clipped to the shape: media (an image or video set by fill_media_id), video_input (a camera set by video_input_id) or web (a page set by web_url). Live information fills: current_slide shows what the display is showing, next_slide the next slide in the service, screen_preview another display (fill_output_id), chord_chart the current slide's chords, broadcast_status is red while streaming or recording and gray otherwise, section_color and label_color are the live slide's section or label color, and timecode_status is green while outside timecode arrives, gray while it is stopped, orange when it cannot be heard and dark gray when it is off. A shape without fill settings uses its color. A text box or image draws the fill behind its box."),
         StyleOption(name: "fill_output_id", kind: .text(maxLength: 200), section: .shape,
                     summary: "Display from list_outputs whose picture fills the shape when fill_style is screen_preview."),
         StyleOption(name: "fill_media_id", kind: .text(maxLength: 200), section: .shape,
-                    summary: "Photo or video from list_media that fills the shape when fill_style is media. media_scaling and the video_ options control it, as for a video object."),
+                    summary: "Image or video from list_media that fills the shape when fill_style is media. media_scaling and the video_ options control it, as for a video object."),
         StyleOption(name: "fill_color", kind: .color, section: .shape, summary: "Fill color, and the first color of a gradient. Defaults to the object's color."),
         StyleOption(name: "fill_color_2", kind: .color, section: .shape, summary: "Second gradient color.", defaultValue: .text("#000000")),
         StyleOption(name: "fill_angle", kind: angle, section: .shape, summary: "Linear gradient direction in degrees. 0 runs left to right and 90 top to bottom.", defaultValue: .number(0)),
@@ -345,7 +345,7 @@ enum ObjectStyleOptions {
                     summary: "How a chord chart fill writes chords: letters such as G and Em, or Nashville numbers such as 1 and 6m.", defaultValue: .text("letters")),
         // Media
         StyleOption(name: "media_scaling", kind: .choice(choices(MediaScaling.self)), section: .media,
-                    summary: "How a photo or video fills its box: fill crops it to cover the box, fit shows all of it, stretch distorts it to the box. Defaults to fill.", defaultValue: .text("fill")),
+                    summary: "How an image or video fills its box: fill crops it to cover the box, fit shows all of it, stretch distorts it to the box. Defaults to fill.", defaultValue: .text("fill")),
         StyleOption(name: "video_ending", kind: .choice(choices(VideoEnding.self)), section: .media,
                     summary: "What a video does at its end point: loop back to its start point, or stop on its last frame. Defaults to loop.", defaultValue: .text("loop")),
         StyleOption(name: "video_start", kind: .number(0...36_000, whole: false), section: .media,

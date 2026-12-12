@@ -168,6 +168,10 @@ The main-executable scan resolves one kind of call. Swift and C++ calls, indirec
 
 For a repeat check on this build, the main program is at `Contents/MacOS/ProPresenter` inside the app. In its Apple silicon slice, the presentation importer's `parseWithDelimiter:` method starts at file virtual address `0x10004ec44`, the metadata-aware SongSelect text processor at `0x10004c928`, and the plain-text import Edit action at `0x10004961c`. The two latter addresses lead to different workflows. Only the ordinary text-file path was exercised in the running app. To repeat that interface check, open a plain-text file containing two original verses separated by a blank line, choose paragraph breaks, then choose Edit before saving. The preview should expose both the lyric sections and editable credits.
 
+## Deleting synced media
+
+Renewed Vision's support pages (read December 2026, not tried in the installed 21.4 app, which has no Cloud workspaces) say that **Move to Trash** in the Media Bin of a Cloud workspace removes the media from the cloud and from every computer, and that this can't be undone. Screens also deletes on every computer, so all of them match, but keeps the file in Recently Deleted for 30 days and can put it back on its slides.
+
 ## Decisions and verification still open
 
 - **Scope for Screens.** The workflows in the inventory are the capability baseline. The coverage table records which a team can use today and where implementation or a real-world test remains. Jerry’s direct display controls and optional AI commands are part of the Screens design. [Feature comparison](propresenter-capabilities.md) · [Project instructions](../AGENTS.md)

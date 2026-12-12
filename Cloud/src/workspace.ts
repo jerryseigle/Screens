@@ -104,6 +104,11 @@ export class Workspace extends DurableObject<Env> {
     this.sql.exec("DELETE FROM replaced WHERE id = ?", id);
   }
 
+  /// Tells every connected computer and browser something, such as that media changed.
+  async announce(message: { type: string }): Promise<void> {
+    this.broadcast(message);
+  }
+
   /// Removes everything when the workspace is deleted.
   async destroy(): Promise<void> {
     for (const socket of this.ctx.getWebSockets()) socket.close(4000, "This workspace was deleted.");

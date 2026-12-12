@@ -269,7 +269,7 @@ struct ThemeEditorWorkspace: View {
                 }
             } label: { Label("Image", systemImage: "photo") }
                 .disabled(availableImages(theme).isEmpty)
-                .help(availableImages(theme).isEmpty ? "Add a photo to the Media bin to place it in a layout" : "Add an image")
+                .help(availableImages(theme).isEmpty ? "Add an image to the Media bin to place it in a layout" : "Add an image")
             Menu {
                 ForEach(availableVideos(theme)) { video in
                     Button { run("add_theme_element", ["theme_id": theme.id, "kind": "video", "media_id": video.id]) } label: {

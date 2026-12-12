@@ -87,19 +87,19 @@ extension ServicePlan {
 
 extension PresentationCommands {
     static let mediaRemovalCommands: [CommandDefinition] = [
-        CommandDefinition("get_media_uses", "List each slide and object that uses a library photo or video before removing it, with totals by use.",
+        CommandDefinition("get_media_uses", "List each slide and object that uses a library image or video before removing it, with totals by use.",
                           [CommandField("media_id", "string", "Library asset ID from list_media.")], result: MediaUses.schema, readOnly: true) { state, args in
             let id = args.string("media_id")
-            guard state.session.service.media.contains(where: { $0.id == id }) else { throw StudioError("Choose a photo or video in this service's library.") }
+            guard state.session.service.media.contains(where: { $0.id == id }) else { throw StudioError("Choose an image or video in this service's library.") }
             return state.session.service.uses(ofMedia: id).record
         },
-        CommandDefinition("remove_media", "Remove a photo or video from this service's library, like Remove from Library in the Media bin. Media that slides still use is kept unless clear_uses is true, which also ends those slides' media cues, removes the image and video objects that show it and clears media fills. One undo step. Theme layouts keep their own copy.",
+        CommandDefinition("remove_media", "Remove an image or video from this service's library, like Remove from Library in the Media bin. Media that slides still use is kept unless clear_uses is true, which also ends those slides' media cues, removes the image and video objects that show it and clears media fills. One undo step. Theme layouts keep their own copy.",
                           [CommandField("media_id", "string", "Library asset ID from list_media."),
                            CommandField("clear_uses", "boolean", "Also take the media out of every slide that uses it. Default false.", required: false)],
                           result: CommandField.structure([CommandField("removed", "boolean", "The media left the library."),
                                                           CommandField("cleared", schema: MediaUses.schema)]), draftEdit: true) { state, args in
             let id = args.string("media_id")
-            guard let asset = state.session.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose a photo or video in this service's library.") }
+            guard let asset = state.session.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose an image or video in this service's library.") }
             let uses = state.session.service.uses(ofMedia: id)
             if uses.total > 0 {
                 guard args.flag("clear_uses") else {

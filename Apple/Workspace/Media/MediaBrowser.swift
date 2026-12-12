@@ -265,8 +265,9 @@ struct MediaBrowser: View {
                     }))
                 }
                 Divider()
-                Button("Remove from Library…", role: .destructive) {
-                    do { try store.perform("request_operator_removal", ["kind": "media", "target_id": asset.id]) }
+                // In a cloud workspace every computer has the same media, so deleting is for all of them.
+                Button(cloudMedia.deletesEverywhere ? "Delete from All Computers…" : "Remove from Library…", role: .destructive) {
+                    do { try store.perform("request_operator_removal", ["kind": cloudMedia.deletesEverywhere ? "media_everywhere" : "media", "target_id": asset.id]) }
                     catch { ServiceFiles.shared.issue = error.localizedDescription }
                 }
             }
@@ -275,11 +276,11 @@ struct MediaBrowser: View {
     /// The small mark on a tile in a cloud workspace with media sync on, from CloudMedia's state for the asset.
     static func cloudBadge(_ state: String) -> (symbol: String, help: String, active: Bool)? {
         switch state {
-        case "synced": ("icloud", "In your church's cloud storage.", false)
-        case "uploading": ("icloud.and.arrow.up", "Uploading to your church's cloud storage.", true)
-        case "waiting_to_upload": ("icloud.and.arrow.up", "Waiting to upload to your church's cloud storage.", false)
-        case "downloading": ("icloud.and.arrow.down", "Downloading from your church's cloud storage.", true)
-        case "waiting_to_download": ("icloud.and.arrow.down", "Waiting to download from your church's cloud storage.", false)
+        case "synced": ("icloud", "In the cloud.", false)
+        case "uploading": ("icloud.and.arrow.up", "Uploading to the cloud.", true)
+        case "waiting_to_upload": ("icloud.and.arrow.up", "Waiting to upload to the cloud.", false)
+        case "downloading": ("icloud.and.arrow.down", "Downloading from the cloud.", true)
+        case "waiting_to_download": ("icloud.and.arrow.down", "Waiting to download from the cloud.", false)
         case "on_another_computer": ("desktopcomputer", "On another computer. It arrives here once that computer uploads it.", false)
         case "not_synced": ("icloud.slash", "Kept out of the cloud. Right-click and choose Sync to Cloud to send it.", false)
         default: nil

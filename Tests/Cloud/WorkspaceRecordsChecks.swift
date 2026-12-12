@@ -33,6 +33,9 @@ struct WorkspaceRecordsChecks {
         precondition(elsewhere.service.media.allSatisfy { $0.cloudMissing == true || $0.isLinked }, "Photos from another computer are marked as elsewhere.")
         try elsewhere.service.validate()
 
+        try checkDeleting(session)
+        try checkMusicAndLogo(session)
+
         if CommandLine.arguments.count > 1 {
             let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let changes = try JSONSerialization.jsonObject(with: data) as? JSONRecord ?? [:]
@@ -43,6 +46,105 @@ struct WorkspaceRecordsChecks {
             do { _ = try WorkspaceRecords.apply(live, to: session); print("The workspace's \(live.count) records apply.") }
             catch { print("The workspace's records do not apply: \(error)"); exit(1) }
         }
-        print("Verified cloud workspace records: round trip, photo bytes left out and restored, edits from elsewhere, and photos from another computer.")
+        print("Verified cloud workspace records: round trip, media bytes left out and restored, edits from elsewhere, media from another computer, music and the logo, and deleting and restoring media everywhere.")
+    }
+
+    /// The music library travels with its playlists, each computer keeps its own place for a file, and the logo's and
+    /// the tracks' files are among the media that syncs.
+    @MainActor private static func checkMusicAndLogo(_ sample: StudioSession) throws {
+        let song = FileManager.default.temporaryDirectory.appendingPathComponent("Walk in \(UUID().uuidString).mp3")
+        try Data([1, 2, 3]).write(to: song)
+        defer { try? FileManager.default.removeItem(at: song) }
+        let track = MusicTrack(id: "check-track-\(UUID().uuidString)", name: "Walk in", path: song.path, duration: 60)
+        var booth = sample
+        booth.showSetup.audio.tracks = [track]
+        booth.showSetup.musicPlaylists = [MusicPlaylist(id: "list", name: "Before", trackIDs: [track.id])]
+        booth.showSetup.logo = MediaAsset(id: "logo", name: "Logo.png", mimeType: "image/png", data: Data([9]))
+        let synced = try WorkspaceRecords.mediaAssets(in: booth)
+        precondition(synced.contains { $0.id == track.id && $0.mimeType == "audio/mpeg" && $0.isHere }, "Audio files sync.")
+        precondition(synced.contains { $0.id == "logo" }, "The logo syncs.")
+
+        let records = try WorkspaceRecords.make(from: booth)
+        precondition(!records.values.contains { $0.contains(song.lastPathComponent) }, "Where a file is on one Mac stays there.")
+        var laptop = sample
+        laptop.showSetup.audio.musicLevel = 0.5
+        laptop = try WorkspaceRecords.apply(records, to: laptop)
+        let arrived = laptop.showSetup.audio.tracks
+        precondition(arrived.count == 1 && arrived[0].path.isEmpty && arrived[0].asset.mimeType == "audio/mpeg", "Another computer gets the track.")
+        precondition(arrived[0].file == nil, "Its audio waits for media sync.")
+        precondition(laptop.showSetup.audio.musicLevel == 0.5, "Audio settings stay on each computer.")
+        let agreed = try WorkspaceRecords.make(from: laptop)
+        precondition(agreed.filter { $0.key.contains("track") } == records.filter { $0.key.contains("track") }, "Both computers agree on the track.")
+        let copy = CloudMediaCache.file(id: track.id, mimeType: "audio/mpeg")
+        try FileManager.default.createDirectory(at: CloudMediaCache.folder, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        precondition(arrived[0].file == copy, "The downloaded audio plays.")
+        let back = try WorkspaceRecords.apply(records, to: booth)
+        precondition(back.showSetup.audio.tracks[0].path == song.path, "This Mac keeps playing its own file.")
+
+        // Deleting everywhere, and restoring from what travelled through the cloud.
+        guard let taken = booth.takeOutMedia(track.id) else { fatalError("The track was not found.") }
+        precondition(booth.showSetup.audio.tracks.isEmpty && booth.showSetup.musicPlaylists[0].trackIDs.isEmpty, "The track leaves its playlist.")
+        precondition(taken.summary == "1 playlist" && taken.asset.mimeType == "audio/mpeg", "It says where it was used.")
+        let saved = try JSONDecoder().decode(DeletedMediaCopy.self, from: JSONEncoder().encode(taken))
+        booth.putBack(saved, asset: saved.asset)
+        precondition(booth.showSetup.audio.tracks.map(\.id) == [track.id] && booth.showSetup.musicPlaylists[0].trackIDs == [track.id], "Restore puts it back in its playlist.")
+        guard let logo = booth.takeOutMedia("logo") else { fatalError("The logo was not found.") }
+        precondition(booth.showSetup.logo == nil && logo.summary == "the logo", "The logo can be deleted.")
+        booth.putBack(logo, asset: logo.asset)
+        precondition(booth.showSetup.logo?.id == "logo", "The logo comes back.")
+    }
+
+    /// A photo used every way Screens uses one leaves the whole library, and Restore puts it back as it was.
+    @MainActor private static func checkDeleting(_ sample: StudioSession) throws {
+        var session = sample
+        let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")!
+        let photo = MediaAsset(id: MediaAsset.identifier(for: pixel), name: "Photo.png", mimeType: "image/png", data: pixel)
+        // Bytes after the end of a PNG are ignored, which makes the same picture a different photo.
+        let otherPixel = pixel + Data([0])
+        let otherPhoto = MediaAsset(id: MediaAsset.identifier(for: otherPixel), name: "Other.png", mimeType: "image/png", data: otherPixel)
+        session.service.media += [photo, otherPhoto]
+        session.service.items[0].slides[0].backgroundMediaID = photo.id
+        session.service.items[0].slides[0].triggersTheme = true
+        var picture = SlideObject(text: "")
+        picture.kind = .image
+        picture.mediaID = photo.id
+        session.service.items[0].slides[0].objects.insert(picture, at: 0)
+        var saved = session.service.items[0]
+        saved.id = "saved-item"
+        session.savedPresentations = [LibraryPresentation(id: "saved", sourceServiceID: session.service.id, item: saved, media: session.service.media)]
+        var archived = session.service
+        archived.id = "archived"
+        session.archivedServices = [archived]
+
+        let before = session
+        guard let copy = session.takeOutMedia(photo.id) else { fatalError("The photo was not found.") }
+        let left = try WorkspaceRecords.mediaAssets(in: session)
+        precondition(left.allSatisfy { $0.id != photo.id }, "The photo leaves every list.")
+        precondition(session.libraryUses(ofMedia: photo.id) == nil, "Nothing uses it any more.")
+        precondition(copy.homes.count == 3 && copy.uses.count == 6, "Each place it was used is remembered.")
+        precondition(copy.asset.data.isEmpty, "The remembered copy leaves the picture itself in the cloud.")
+        try session.service.validate()
+        try session.validateServiceLibrary()
+
+        // It travels through the cloud as text, as it does when another computer restores it.
+        let arrived = try JSONDecoder().decode(DeletedMediaCopy.self, from: JSONEncoder().encode(copy))
+        session.putBack(arrived, asset: photo)
+        precondition(session.service.items == before.service.items, "Its slides are as they were.")
+        precondition(session.service.media.contains(photo) && session.savedPresentations?[0].media.contains(photo) == true, "It is listed again.")
+        precondition(session.archivedServices?[0].items == before.archivedServices?[0].items, "Other services are as they were.")
+        try session.validateServiceLibrary()
+
+        // A slide given other media since then keeps it, and a restore with nowhere to go still lists the photo.
+        _ = session.takeOutMedia(photo.id)
+        let other = otherPhoto.id
+        session.service.items[0].slides[0].backgroundMediaID = other
+        session.putBack(arrived, asset: photo)
+        precondition(session.service.items[0].slides[0].backgroundMediaID == other, "Newer media on a slide stays.")
+        var empty = StudioSession.sample
+        empty.service.id = "another-service"
+        empty.putBack(arrived, asset: photo)
+        precondition(empty.service.media.contains { $0.id == photo.id }, "The open service lists it when its own service is gone.")
     }
 }

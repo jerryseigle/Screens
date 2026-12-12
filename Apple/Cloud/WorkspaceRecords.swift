@@ -2,7 +2,7 @@ import Foundation
 
 /// Splits a library into the separate records a cloud workspace keeps, and puts records from the workspace back
 /// into a library. Each service, presentation, layout, gallery, Look, output and show feature is its own record,
-/// so two people editing different things never collide. A record carries each photo's and video's name and ID but
+/// so two people editing different things never collide. A record carries each media file's name and ID but
 /// not its bytes: those travel separately through media sync (CloudMedia), and are filled back in from this
 /// computer's library or the copy media sync downloaded.
 enum WorkspaceRecords {
@@ -37,6 +37,14 @@ enum WorkspaceRecords {
         }
         for output in outputs { if let id = output["id"] as? String { try add("output:\(id)", output) } }
         try add("order:output", outputs.compactMap { $0["id"] as? String })
+        // The music library sits among this computer's audio settings, but belongs to the workspace as its playlists do.
+        // Where each file is on this Mac stays here.
+        for var track in library.showSetup.audio.tracks {
+            track.fileType = track.kind.isEmpty ? nil : track.kind
+            track.path = ""
+            try add("track:\(track.id)", object(track))
+        }
+        try add("order:track", library.showSetup.audio.tracks.map(\.id))
         for (field, value) in root["show"] as? JSONRecord ?? [:] where !computerShowFields.contains(field) {
             try add("show:\(field)", value)
         }
@@ -45,7 +53,9 @@ enum WorkspaceRecords {
 
     /// Puts the workspace's records into the library and returns it. What is live, the open service when it still
     /// exists, and everything that belongs to this computer stay as they are.
-    static func apply(_ records: Records, to session: StudioSession) throws -> StudioSession {
+    ///
+    /// `trackPaths` says where music files are on this computer, for tracks the session doesn't have open now.
+    static func apply(_ records: Records, to session: StudioSession, trackPaths: [String: String] = [:]) throws -> StudioSession {
         let local = try object(session.persisted())
         var media: [String: String] = [:]
         collectMedia(local, into: &media)
@@ -111,12 +121,29 @@ enum WorkspaceRecords {
             for key in showKeys { show[String(key.dropFirst(5))] = try value(key) }
             next.show = try decode(ShowSetup.self, show)
         }
+        // A workspace from before music synced has no order of tracks, and leaves the library here as it is.
+        if records["order:track"] != nil {
+            let here = Dictionary(session.showSetup.audio.tracks.map { ($0.id, $0.path) }) { first, _ in first }
+            next.showSetup.audio.tracks = try (ordered("track", MusicTrack.self) ?? []).map { track in
+                var track = track
+                track.path = [here[track.id], trackPaths[track.id]].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+                return track
+            }
+        }
         return next
     }
 
     // MARK: Media
 
-    /// Every photo and video in the library once, preferring the copy that has its bytes, for media sync.
+    /// Keeps only the music a workspace's playlists and timelines use. For a workspace from before music synced, so
+    /// opening it never carries another library's music into it.
+    static func keepUsedMusic(_ session: inout StudioSession) {
+        let items = session.service.items + (session.archivedServices ?? []).flatMap(\.items) + (session.savedPresentations ?? []).map(\.item)
+        let used = Set(session.showSetup.musicPlaylists.flatMap(\.trackIDs) + items.compactMap { $0.timing?.audio?.trackID })
+        session.showSetup.audio.tracks.removeAll { !used.contains($0.id) }
+    }
+
+    /// Every image, video and audio file in the library once, preferring the copy that has its bytes, for media sync.
     static func mediaAssets(in session: StudioSession) throws -> [MediaAsset] {
         var found: [String: MediaAsset] = [:]
         var order: [String] = []
@@ -138,10 +165,11 @@ enum WorkspaceRecords {
         try collect(session.archivedServices ?? [])
         try collect(session.savedPresentations ?? [])
         try collect(session.presentationThemeLibrary ?? [])
-        return order.compactMap { found[$0] }
+        if let logo = session.showSetup.logo { try collect(logo) }
+        return order.compactMap { found[$0] } + session.showSetup.audio.tracks.map(\.asset)
     }
 
-    /// Fills in photos and videos from another computer that media sync has since downloaded.
+    /// Fills in images and videos from another computer that media sync has since downloaded.
     static func fillDownloadedMedia(_ session: inout StudioSession) throws {
         try session.changeMediaCopies { media in
             guard media["cloudMissing"] as? Bool == true, (media["data"] as? String ?? "").isEmpty, media["path"] == nil,
@@ -173,7 +201,7 @@ enum WorkspaceRecords {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// A photo or video is any object with a MIME type and data. Its bytes are left out of the record.
+    /// An image or video is any object with a MIME type and data. Its bytes are left out of the record.
     private static func isMedia(_ object: JSONRecord) -> Bool { object["mimeType"] is String && object["data"] is String }
 
     static func stripMedia(_ value: Any) -> Any {

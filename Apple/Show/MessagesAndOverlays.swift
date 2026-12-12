@@ -470,11 +470,11 @@ extension ShowCommands {
             return ["media_id": icon.id, "name": icon.name, "is_default": true]
         },
         CommandDefinition("set_logo", "Choose the church logo from the service media. Clear to logo shows it on the Media layer after clearing everything else. An empty media_id goes back to the Screens app icon.",
-                          [CommandField("media_id", "string", "Photo or video from list_media, or empty to remove.")],
+                          [CommandField("media_id", "string", "Image or video from list_media, or empty to remove.")],
                           result: PresentationCommands.ack, draftEdit: true) { state, args in
             let id = args.string("media_id")
             if id.isEmpty { state.session.showSetup.logo = nil; return ["ok": true] }
-            guard let asset = state.session.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose a photo or video from this service's media.") }
+            guard let asset = state.session.service.media.first(where: { $0.id == id }) else { throw StudioError("Choose an image or video from this service's media.") }
             state.session.showSetup.logo = asset
             return ["ok": true]
         },

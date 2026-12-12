@@ -405,6 +405,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUDFLARE_CLIENT_ID = a2cdfcd4ffb1409ca1ec2d0e02273141;
+				SCREENS_GOOGLE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -472,6 +473,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUDFLARE_CLIENT_ID = a2cdfcd4ffb1409ca1ec2d0e02273141;
+				SCREENS_GOOGLE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",

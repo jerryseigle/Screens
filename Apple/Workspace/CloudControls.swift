@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// The open workspace's name and sync status at the top of the Service panel, with a menu to switch workspaces.
-/// Shown only once this computer has joined the church's cloud setup.
+/// Shown once this computer is in a cloud setup that has storage.
 struct WorkspaceSwitcher: View {
     let run: DeskRun
     @ObservedObject private var cloud = ScreensCloud.shared
     @ObservedObject private var sync = WorkspaceSync.shared
 
     var body: some View {
-        if cloud.isJoined {
+        if cloud.isJoined, cloud.settings.needsStorage != true {
             HStack(spacing: 6) {
                 Menu {
                     Toggle("This Mac only", isOn: Binding(get: { cloud.settings.workspaceID == nil }, set: { if $0 { run("open_workspace", ["workspace_id": "this_mac"]) } }))
@@ -69,7 +69,7 @@ struct WorkspaceSwitcher: View {
 }
 
 /// Chooses which screen an output goes to, in Settings › Displays. The list comes from every computer in the
-/// church's cloud setup, so any computer's screens can be chosen from anywhere.
+/// cloud setup, so any computer's screens can be chosen from anywhere.
 struct ScreenPicker: View {
     let output: StudioOutput
     let run: DeskRun
@@ -77,7 +77,7 @@ struct ScreenPicker: View {
     @ObservedObject private var displays = KnownScreens.shared
 
     var body: some View {
-        if cloud.isJoined {
+        if cloud.isJoined, cloud.settings.needsStorage != true {
             HStack(spacing: 8) {
                 Text("Screen").font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
                 Menu {
@@ -103,13 +103,13 @@ struct ScreenPicker: View {
     }
 }
 
-/// File › Open Workspace, listing the church's workspaces once this computer has joined its cloud setup.
+/// File › Open Workspace, listing the workspaces once this computer is in a cloud setup that has storage.
 struct OpenWorkspaceMenu: View {
     let execute: (String, JSONRecord) -> Void
     @ObservedObject private var cloud = ScreensCloud.shared
 
     var body: some View {
-        if cloud.isJoined {
+        if cloud.isJoined, cloud.settings.needsStorage != true {
             Menu("Open Workspace") {
                 Toggle("This Mac Only", isOn: Binding(get: { cloud.settings.workspaceID == nil }, set: { if $0 { execute("open_workspace", ["workspace_id": "this_mac"]) } }))
                 Divider()

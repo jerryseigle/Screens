@@ -58,7 +58,7 @@ The canvas has pixel rulers and zoom (⌘= and ⌘- step, ⌘0 shows actual size
 
 An object can be set to show only when conditions are met, as in ProPresenter: when another object on the slide has text or is empty, while the broadcast is on or off, while the display is playing media, while a camera is connected, or only on chosen displays. Turn it on under **Visibility** in the object's settings. The editor always shows the object so it can be edited; displays, previews and the broadcast check the conditions. Shapes can also be filled with live information: the slide a display is showing, the next slide in the service, another display's picture, the current slide's chords, or a dot that turns red while the broadcast runs.
 
-To remove a photo or video from the media library, right-click it in the Media bin and choose **Remove from Library**. If slides still use it, the confirmation says where, and removing it takes it out of them too.
+To remove an image or video from the media library, right-click it in the Media bin and choose **Remove from Library**. If slides still use it, the confirmation says where, and removing it takes it out of them too.
 
 The `set_pen_tool`, `add_canvas_guide`, `arrange_editor_object`, `arrange_theme_elements`, `set_editor_canvas`, `remove_media` and related commands give a chatbot the same controls, and each object's `visibility` option sets its conditions.
 
@@ -76,7 +76,7 @@ The presentation header opens its own transition settings. Right-click a slide o
 
 ## Design slides and place media
 
-**Edit** opens the slide canvas in the center of the workspace. Select a slide from the thumbnail strip below it. Add text, photos and shapes, move them on the canvas, set their exact position and size, arrange or group them, and set entrance animation. The inspector includes stage notes and adds chords for songs. Editing a slide preserves the version the audience is seeing until you send the edit live.
+**Edit** opens the slide canvas in the center of the workspace. Select a slide from the thumbnail strip below it. Add text, images and shapes, move them on the canvas, set their exact position and size, arrange or group them, and set entrance animation. The inspector includes stage notes and adds chords for songs. Editing a slide preserves the version the audience is seeing until you send the edit live.
 
 Open **Media** and click an image or movie to play it on the current playback destination. The center of a slide accepts media for that cue. A line between thumbnails marks where media will create a new slide or where a moved slide will be inserted. You can also use a media item's menu to insert after the selection or add a slide at the end. If slide 1 holds a movie and slides 2–5 hold only text, clicking slide 3 first leaves the display’s current media alone. Clicking slide 1 starts the movie. Taking slide 3 after that keeps the same movie playing. Clearing **Media** removes it until the operator triggers media again.
 
@@ -135,7 +135,7 @@ On iPhone and iPad, the assistant launcher opens the chosen chat service. The ex
 
 ## Sync with Screens Cloud
 
-Open **Settings › Cloud** to keep workspaces in step across the church's computers and browsers, using the church's own Cloudflare account on the free plan. Sign in, press **Set Up**, then **Invite a Device…** for each other computer or browser. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. Photos and videos sync once the church presses **Activate Storage**, which opens Cloudflare's page to add its storage (R2) with a card; the first 10 GB a month are free. See [Screens Cloud](docs/cloud-sync.md) for what syncs, building the cloud service and what is still open.
+Open **Settings › Cloud** to keep workspaces in step across your computers and browsers, using your own Cloudflare account on the free plan. Sign in, press **Set Up**, choose where media is kept (your Google Drive or Cloudflare), then press **Invite…** for each other computer or browser. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. Google Drive uses the space in your Google account; Cloudflare's storage (R2) is free up to 10 GB a month and asks for a card. See [Screens Cloud](docs/cloud-sync.md) for what syncs, building the cloud service and what is still open.
 
 ## Design and code guide
 
@@ -147,7 +147,7 @@ To test by hand or with another assistant, follow [the test plan](docs/testing/a
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
 
-After a change to workspace syncing, run `bash Scripts/check-cloud-records.sh`. After a change under `Cloud/`, run `npm run check` and `npm run build` there.
+After a change to workspace syncing, run `bash Scripts/check-cloud-records.sh`. After a change to media sync, run `bash Scripts/check-drive-transfers.sh`. After a change under `Cloud/`, run `bash Scripts/check-cloud-service.sh`, which also type-checks and builds it.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
 

@@ -232,8 +232,8 @@ final class MusicPlayer: ObservableObject {
 
     private func start(_ id: String, crossfade: Double) throws {
         guard let track = routing.tracks.first(where: { $0.id == id }) else { throw StudioError("That track is no longer in the music library.") }
-        guard FileManager.default.fileExists(atPath: track.path) else { throw StudioError("\(track.name) cannot be found. Use relink_music_track to point it at its file.") }
-        let file = try AVAudioFile(forReading: URL(fileURLWithPath: track.path))
+        guard let source = track.file else { throw StudioError(track.missingMessage) }
+        let file = try AVAudioFile(forReading: source)
         try prepareEngine()
         let outgoing = active
         let incoming = crossfade > 0 && decks[outgoing].startedAt != nil ? 1 - active : active

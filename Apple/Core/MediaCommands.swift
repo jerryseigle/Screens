@@ -114,7 +114,7 @@ struct MediaAsset: Identifiable, Codable, Equatable {
 
     func validateImage() throws {
         if cloudMissing == true {
-            guard Self.supportedMIMEs.contains(mimeType), data.isEmpty, !id.isEmpty else { throw StudioError("A photo from another computer is not valid.") }
+            guard Self.supportedMIMEs.contains(mimeType), data.isEmpty, !id.isEmpty else { throw StudioError("An image from another computer is not valid.") }
             return
         }
         if path != nil {
@@ -130,7 +130,7 @@ struct MediaAsset: Identifiable, Codable, Equatable {
         }
         // A video that began linked keeps its file- ID when a service file carries its bytes.
         guard id == Self.identifier(for: data) || (isMovie && id.hasPrefix("file-")) else {
-            throw StudioError("The photo data does not match its stored identifier. Import the original photo again.")
+            throw StudioError("The image data does not match its stored identifier. Import the original image again.")
         }
         if isMovie {
             guard Self.supportedMIMEs.contains(mimeType), data.count >= 12 else { throw StudioError("Choose a playable MP4 or MOV movie.") }
@@ -149,7 +149,7 @@ struct MediaAsset: Identifiable, Codable, Equatable {
               let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
               let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
               width.doubleValue > 0, height.doubleValue > 0, width.doubleValue * height.doubleValue <= 64_000_000 else {
-            throw StudioError("Choose a valid single JPEG or PNG photo up to 64 megapixels.")
+            throw StudioError("Choose a valid single JPEG or PNG image up to 64 megapixels.")
         }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 8]
         guard CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) != nil,
@@ -160,11 +160,11 @@ struct MediaAsset: Identifiable, Codable, Equatable {
 }
 
 extension PresentationCommands {
-    static let mediaID = CommandField("media_id", "string", "Stable photo or video ID from list_media or import_media.")
+    static let mediaID = CommandField("media_id", "string", "Stable image or video ID from list_media or import_media.")
     static let assetIdentity = [
-        CommandField("id", "string", "Photo ID: photo- followed by the lowercase SHA-256 digest of the original file bytes."),
+        CommandField("id", "string", "Image ID: photo- followed by the lowercase SHA-256 digest of the original file bytes."),
         CommandField("name", "string", "Name in the media library."),
-        CommandField("mimeType", "string", "Photo or video file type.", choices: MediaAsset.supportedMIMEs),
+        CommandField("mimeType", "string", "Image or video file type.", choices: MediaAsset.supportedMIMEs),
         CommandField("transition", schema: transitionSpecSchema, required: false),
         CommandField("adjustments", "object", "How it looks and plays as a background. Change it with set_media_adjustments.", required: false)
     ]
@@ -189,13 +189,13 @@ extension PresentationCommands {
             CommandField("data", "string", "Base64 file bytes. Photos up to 12 MiB and movies up to 64 MiB decoded.")
         ], result: CommandField.structure([mediaID]), draftEdit: true) { state, args in
             let name = args.string("name")
-            try StudioValidation.name(name, "Photo name")
+            try StudioValidation.name(name, "Image name")
             let encoded = args.string("data")
             guard let data = MediaAsset.decode(encoded, mime: args.string("mime_type")) else {
                 throw StudioError("Provide a valid image up to 12 MiB or movie up to 64 MiB.")
             }
             if let existing = state.session.service.media.first(where: { $0.data == data }) {
-                guard existing.mimeType == args.string("mime_type") else { throw StudioError("The photo file type does not match its contents.") }
+                guard existing.mimeType == args.string("mime_type") else { throw StudioError("The image file type does not match its contents.") }
                 return ["media_id": existing.id]
             }
             let asset = MediaAsset(id: MediaAsset.identifier(for: data), name: name, mimeType: args.string("mime_type"), data: data)
@@ -222,7 +222,7 @@ extension PresentationCommands {
             state.session.service.media[index].mimeType = found.mimeType
             return ["ok": true]
         },
-        CommandDefinition("set_media_cloud_sync", "Choose whether a photo or video goes to the church's cloud storage when media sync is on, as Sync to Cloud in the media bin's right-click menu does. Every copy in the library changes. Turning it off keeps it on the computers that already have it and stops new uploads; delete_cloud_media also removes a copy already stored.", [
+        CommandDefinition("set_media_cloud_sync", "Choose whether an image, video or audio track goes to the cloud storage when media sync is on, as Sync to Cloud in the right-click menus of the Media bin and a playlist's tracks does. For audio, give a track's ID from list_music as media_id. Every copy in the library changes. Turning it off keeps it on the computers that already have it and stops new uploads; delete_cloud_media also removes a copy already stored.", [
             mediaID, CommandField("sync", "boolean", "true to sync it (the default), false to keep it out of the cloud.")
         ], result: ack, draftEdit: true) { state, args in
             let id = args.string("media_id")
@@ -232,7 +232,9 @@ extension PresentationCommands {
                 asset["syncToCloud"] = sync ? nil : false
                 return true
             }
-            guard found else { throw StudioError("Choose media from list_media.") }
+            let track = state.session.showSetup.audio.tracks.firstIndex { $0.id == id }
+            if let track { state.session.showSetup.audio.tracks[track].syncToCloud = sync ? nil : false }
+            guard found || track != nil else { throw StudioError("Choose media from list_media or a track from list_music.") }
             return ["ok": true]
         },
         CommandDefinition("set_slide_media", "Assign a library Media cue to a draft slide. It starts when the operator takes that slide.",
@@ -248,7 +250,7 @@ extension PresentationCommands {
             state.session.service.items[p.item].slides[p.slide].triggersTheme = false
             return ["ok": true]
         }
-    ] + placementCommands + mediaRemovalCommands
+    ] + placementCommands + mediaRemovalCommands + mediaDeletionCommands
 }
 
 extension ServicePlan {
@@ -289,6 +291,7 @@ extension StudioSession {
         if let archived = archivedServices { archivedServices = try transform(archived) }
         if let saved = savedPresentations { savedPresentations = try transform(saved) }
         if let themes = presentationThemeLibrary { presentationThemeLibrary = try transform(themes) }
+        if let logo = show?.logo { show?.logo = try transform(logo) }
         return changed
     }
 

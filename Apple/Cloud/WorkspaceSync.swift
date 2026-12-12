@@ -22,6 +22,8 @@ final class WorkspaceSync: ObservableObject {
         /// When each unsent local change was first made, in milliseconds. The later of two competing edits wins.
         var editedAt: [String: Double] = [:]
         var initialized = false
+        /// Where the workspace's music files are on this computer, kept while another workspace is open.
+        var trackPaths: [String: String]?
     }
 
     enum Start { case saved, thisLibrary, empty(title: String) }
@@ -114,7 +116,7 @@ final class WorkspaceSync: ObservableObject {
         var fresh = (try? JSONDecoder().decode(Cache.self, from: Data(contentsOf: cacheURL(id)))) ?? Cache()
         switch start {
         case .saved:
-            if fresh.initialized { try applyRecords(fresh.synced) }
+            if fresh.initialized { try applyRecords(fresh.synced, opening: fresh.trackPaths ?? [:]) }
         case .thisLibrary:
             fresh = Cache(initialized: true)
         case .empty(let title):
@@ -177,11 +179,15 @@ final class WorkspaceSync: ObservableObject {
                     if record["deleted"] as? Bool != true, let data = record["data"] as? String { records[key] = data }
                 }
                 cache.seq = (result["seq"] as? NSNumber)?.intValue ?? 0
-                if !records.isEmpty { try applyRecords(records) }
+                if !records.isEmpty { try applyRecords(records, opening: [:]) }
                 cache.synced = try WorkspaceRecords.make(from: store.session).filter { records[$0.key] != nil }
                 cache.initialized = true
                 save()
             }
+
+            // Images, videos and audio deleted elsewhere leave this library before its edits go out, so a computer that was off
+            // never sends one back.
+            try await CloudMedia.shared.settleDeletions(in: id)
 
             let before = try WorkspaceRecords.make(from: store.session)
             var changes: [JSONRecord] = []
@@ -243,7 +249,7 @@ final class WorkspaceSync: ObservableObject {
             lastSynced = Date()
             state = .upToDate
             if socket == nil { connect() }
-            // Photos and videos follow the records that use them.
+            // Images, videos and audio follow the records that use them.
             CloudMedia.shared.requestSync()
         } catch {
             state = .offline
@@ -255,16 +261,23 @@ final class WorkspaceSync: ObservableObject {
     /// Records that may be removed when they disappear from this computer. Show settings and lists are always
     /// sent whole, so a newer version of Screens adding a record never has it removed by an older one.
     private static func deletable(_ key: String) -> Bool {
-        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:"].contains { key.hasPrefix($0) }
+        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:", "track:"].contains { key.hasPrefix($0) }
     }
 
-    private func applyRecords(_ records: [String: String]) throws {
+    /// `opening` is given when the workspace opens, with where its music files were on this computer.
+    private func applyRecords(_ records: [String: String], opening paths: [String: String]? = nil) throws {
         guard let store else { return }
-        try store.applyExternalChange { session in session = try WorkspaceRecords.apply(records, to: session) }
+        try store.applyExternalChange { session in
+            session = try WorkspaceRecords.apply(records, to: session, trackPaths: paths ?? [:])
+            if paths != nil, records["order:track"] == nil { WorkspaceRecords.keepUsedMusic(&session) }
+        }
     }
 
     private func save() {
         guard let id = workspaceID else { return }
+        if let tracks = store?.showSetup.audio.tracks {
+            cache.trackPaths = Dictionary(tracks.filter { !$0.path.isEmpty }.map { ($0.id, $0.path) }) { first, _ in first }
+        }
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(cache).write(to: cacheURL(id), options: .atomic)
     }
@@ -324,6 +337,8 @@ final class WorkspaceSync: ObservableObject {
         let task = URLSession.shared.webSocketTask(with: url)
         socket = task
         lastLive = ""
+        CloudMedia.shared.deletionsStale = true
+        CloudMedia.shared.listingStale = true
         task.resume()
         receive(task)
         Task { [weak self] in
@@ -363,6 +378,8 @@ final class WorkspaceSync: ObservableObject {
             publishLive()
         case "changed":
             if ((message["seq"] as? NSNumber)?.intValue ?? 0) > cache.seq { requestSync() }
+        case "media":
+            CloudMedia.shared.mediaChangedElsewhere()
         case "hosts":
             hosts = message["hosts"] as? [String] ?? []
         case "command":
@@ -380,7 +397,10 @@ final class WorkspaceSync: ObservableObject {
     static func remoteAllowed(_ name: String) -> Bool {
         let blockedWords: Set<String> = ["cloud", "cloudflare", "token", "backup", "backups", "quit"]
         let blockedNames: Set<String> = [
-            "create_workspace", "delete_workspace", "rename_workspace", "open_workspace", "create_join_code",
+            "create_workspace", "delete_workspace", "rename_workspace", "open_workspace",
+            // Invites, where files are kept and deleting for good are decided at a computer.
+            "create_join_code", "list_join_codes", "cancel_join_code", "copy_join_link", "set_device_can_invite",
+            "sign_in_to_google_drive", "continue_storage_switch", "cancel_storage_switch", "open_google_storage_page", "delete_media_now",
             "set_remote_control", "move_library", "open_library", "set_show_mode", "set_show_mode_profile",
             "enter_show_mode", "exit_show_mode", "show_mode_exit", "show_exit_code_prompt", "set_praisecharts_developer_key",
         ]

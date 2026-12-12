@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 #endif
 
-/// Whether the church's Cloudflare account can hold photos and videos. R2 is Cloudflare's storage; Cloudflare asks
+/// Whether the church's Cloudflare account can hold media. R2 is Cloudflare's storage; Cloudflare asks
 /// for a payment method before turning it on, even though the first 10 GB each month are free.
 enum CloudMediaStorage: String {
     /// Not checked, or this computer isn't signed in to Cloudflare.
@@ -19,7 +19,49 @@ enum CloudMediaStorage: String {
     case ready
 }
 
-/// One photo or video kept in the church's cloud storage.
+/// Where a cloud setup keeps its media, chosen once by an owner for everyone in it.
+enum CloudStorageKind: String, CaseIterable, Identifiable {
+    case googleDrive = "google_drive", cloudflare
+
+    var id: String { rawValue }
+    var title: String { self == .googleDrive ? "Google Drive" : "Cloudflare" }
+}
+
+/// The setup's storage as the cloud services report it.
+struct CloudStoragePlace: Equatable {
+    /// Nil until an owner chooses.
+    var kind: CloudStorageKind?
+    /// A new setup chooses storage before it can sync. Setups from before that rule keep syncing without.
+    var required = false
+    /// The storage everything is being copied to, while an owner switches.
+    var movingTo: CloudStorageKind?
+    var googleConnected = false
+    /// The Google account, shown to everyone in the setup so they know where the files are.
+    var googleAccount: String?
+    /// Google stopped accepting the sign-in, so an owner has to sign in again.
+    var googleSignedOut = false
+    var cloudflareConnected = false
+    /// Written on each file in Drive, so two setups that use one Google account never mix their files.
+    var setupID = ""
+
+    init(kind: CloudStorageKind?) {
+        self.kind = kind
+        cloudflareConnected = kind == .cloudflare
+    }
+
+    init(_ record: JSONRecord) {
+        kind = (record["kind"] as? String).flatMap(CloudStorageKind.init)
+        required = record["required"] as? Bool ?? false
+        movingTo = (record["moving_to"] as? String).flatMap(CloudStorageKind.init)
+        googleConnected = record["google_connected"] as? Bool ?? false
+        googleAccount = record["google_account"] as? String
+        googleSignedOut = record["google_problem"] is String
+        cloudflareConnected = record["cloudflare_connected"] as? Bool ?? false
+        setupID = record["setup_id"] as? String ?? ""
+    }
+}
+
+/// One media file kept in the setup's cloud storage.
 struct CloudMediaFile: Identifiable, Equatable {
     var workspaceID: String
     var mediaID: String
@@ -28,11 +70,25 @@ struct CloudMediaFile: Identifiable, Equatable {
     var byteCount: Int64
     var uploadedAt: String?
     var uploadedBy: String?
+    /// The file in Google Drive, when that is where it is kept.
+    var driveID: String?
 
     var id: String { workspaceID + "/" + mediaID }
+
+    init?(_ entry: JSONRecord) {
+        guard let workspace = entry["workspace_id"] as? String, let media = entry["media_id"] as? String else { return nil }
+        workspaceID = workspace
+        mediaID = media
+        name = entry["name"] as? String ?? media
+        mimeType = entry["mime_type"] as? String ?? ""
+        byteCount = (entry["byte_count"] as? NSNumber)?.int64Value ?? 0
+        uploadedAt = entry["uploaded_at"] as? String
+        uploadedBy = entry["uploaded_by"] as? String
+        driveID = entry["drive_id"] as? String
+    }
 }
 
-/// Copies of photos and videos that media sync downloaded from the cloud. A downloaded photo is also put into the
+/// Copies of media media sync downloaded from the cloud. A downloaded image is also put into the
 /// library; a video kept on another computer's drive plays from here.
 enum CloudMediaCache {
     static let folder: URL = {
@@ -41,7 +97,9 @@ enum CloudMediaCache {
     }()
 
     static func file(id: String, mimeType: String) -> URL {
-        let ext = ["image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4", "video/quicktime": "mov"][mimeType] ?? "bin"
+        let ext = ["image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4", "video/quicktime": "mov",
+                   "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/wav": "wav", "audio/aiff": "aiff",
+                   "audio/x-caf": "caf", "audio/flac": "flac", "audio/x-alac": "alac"][mimeType] ?? "bin"
         return folder.appendingPathComponent(id).appendingPathExtension(ext)
     }
 
@@ -50,7 +108,7 @@ enum CloudMediaCache {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// The downloaded bytes of a photo or video small enough to keep inside the library, as the computer that added
+    /// The downloaded bytes of an image, video or audio file small enough to keep inside the library, as the computer that added
     /// it did.
     static func embeddableData(id: String, mimeType: String) -> Data? {
         guard let url = cachedFile(id: id, mimeType: mimeType),
@@ -66,13 +124,19 @@ enum CloudMediaCache {
 }
 
 extension MediaAsset {
-    /// This computer has the photo's or video's bytes: inside the library, or at its place on this Mac.
+    /// This computer has the file's bytes: inside the library, or at its place on this Mac.
     var hasOwnBytes: Bool { !data.isEmpty || (path.map { FileManager.default.fileExists(atPath: $0) } ?? false) }
+    /// This computer can show it: its own bytes, or the copy media sync downloaded.
+    var isHere: Bool { hasOwnBytes || cloudCopy != nil }
 }
 
-/// Media sync: keeps each cloud workspace's photos and videos in the church's own R2 bucket so every computer has
-/// them. A computer uploads what it has that the cloud doesn't, and downloads what other computers added. Nothing
-/// is ever deleted from the cloud by itself; Settings › Cloud lists what is stored and removes it on request.
+/// Media sync: keeps each cloud workspace's media in the storage its owner chose, Google Drive or
+/// Cloudflare, so every computer has them. A computer uploads what it has that the cloud doesn't, and downloads what
+/// other computers added. Screens' own list decides what belongs: a file that goes missing from the storage is sent
+/// again, and an image, video or audio file deleted in Screens leaves every computer and waits in Recently Deleted.
+///
+/// Moving the bytes is in CloudMediaTransfer.swift, switching storage in CloudStorage.swift and deleting in
+/// RecentlyDeleted.swift.
 @MainActor
 final class CloudMedia: ObservableObject {
     static let shared = CloudMedia()
@@ -91,33 +155,66 @@ final class CloudMedia: ObservableObject {
     }
 
     /// Whether the cloud services have media storage connected. Nil until checked.
-    @Published private(set) var enabled: Bool?
-    @Published private(set) var storage: CloudMediaStorage = .unknown
+    @Published var enabled: Bool?
+    /// Where media is kept. Nil until checked.
+    @Published var place: CloudStoragePlace?
+    /// Why the storage can't be used right now, such as Google needing an owner to sign in again. Nothing is taken for
+    /// missing while this is set.
+    @Published var unavailable: String?
+    /// The space used and the limit. In Google Drive both count the account's mail, Google Photos and other files too, and
+    /// the limit is nil for an account without one.
+    @Published var quotaUsed: Int64 = 0
+    @Published var quotaLimit: Int64?
+    /// The storage answered that it is full.
+    @Published var storageFull = false
+    /// How far Cloudflare's own storage is from being ready to turn on.
+    @Published var storage: CloudMediaStorage = .unknown
     /// Whether the account has a card or PayPal on file with Cloudflare. Nil until a sign-in with billing reads it.
-    @Published private(set) var cardOnFile: Bool?
+    @Published var cardOnFile: Bool?
     /// What Screens is watching for after Activate Storage: a card on the billing page, or R2 turned on from
     /// Cloudflare's R2 page when Cloudflare won't let Screens read billing. Screens finishes by itself when it comes.
     enum Waiting: String { case card, r2 }
-    @Published private(set) var waitingFor: Waiting?
+    @Published var waitingFor: Waiting?
     private var watch: Task<Void, Never>?
-    @Published private(set) var files: [CloudMediaFile] = []
-    @Published private(set) var totalBytes: Int64 = 0
-    @Published private(set) var transfer: Transfer?
-    @Published private(set) var waitingUploads = 0
-    @Published private(set) var waitingDownloads = 0
-    @Published private(set) var message: String?
-    @Published private(set) var lastChecked: Date?
+    @Published var files: [CloudMediaFile] = []
+    @Published var totalBytes: Int64 = 0
+    @Published var transfer: Transfer?
+    @Published var waitingUploads = 0
+    @Published var waitingDownloads = 0
+    /// Of the open workspace's media that sync, how many are both in the cloud and on this computer.
+    @Published var readyCount = 0
+    @Published var syncingCount = 0
+    /// Images, videos and audio that were in the storage, are gone from it, and aren't on this computer to send again.
+    @Published var missingCount = 0
+    @Published var message: String?
+    @Published var lastChecked: Date?
     /// Activate Storage is running.
-    @Published private(set) var turningOn = false
-    /// Photos and videos the open workspace's library uses, read when the list of stored files is read, so the page
+    @Published var turningOn = false
+    /// Images, videos and audio the open workspace's library uses, read when the list of stored files is read, so the page
     /// can mark unused files without reading the whole library for every row.
-    @Published private(set) var usedMediaIDs: Set<String> = []
+    @Published var usedMediaIDs: Set<String> = []
+    /// What is in Recently Deleted, newest first.
+    @Published var deleted: [DeletedCloudMedia] = []
+    /// Switching storage: how many files are across, while this computer copies them.
+    @Published var moveProgress: (done: Int, total: Int)?
 
-    private weak var store: StudioStore?
-    private var partBytes: Int64 = 50 * 1024 * 1024
+    weak var store: StudioStore?
+    var partBytes: Int64 = 50 * 1024 * 1024
     private var running = false
     private var runAgain = false
-    private var cloud: ScreensCloud { ScreensCloud.shared }
+    private var retry: Task<Void, Never>?
+    /// The list of stored files may have changed since it was read: another computer said so, or the workspace changed.
+    var listingStale = true
+    /// Deletions made elsewhere may be waiting. Checked before this computer sends any edits after it reconnects.
+    var deletionsStale = true
+    /// What this computer remembers about the open workspace's media between launches.
+    var ledger = CloudMediaLedger()
+    var ledgerWorkspace: String?
+    var drivePass: (token: String, expires: Date)?
+    var moveTask: Task<Void, Never>?
+    /// An owner chose Cloudflare while files are in Google Drive, so turning R2 on leads to switching.
+    var wantsCloudflare = false
+    var cloud: ScreensCloud { ScreensCloud.shared }
 
     func start(store: StudioStore) {
         self.store = store
@@ -126,17 +223,17 @@ final class CloudMedia: ObservableObject {
     // MARK: State
 
     /// The workspace whose media is being synced: the open one.
-    private var workspaceID: String? { cloud.isJoined ? cloud.settings.workspaceID : nil }
+    var workspaceID: String? { cloud.isJoined ? cloud.settings.workspaceID : nil }
 
-    /// Where one photo or video stands, as the media bin's badge and get_media_browser show it.
+    /// Where one media file stands, as the media bin's badge and get_media_browser show it.
     func state(of asset: MediaAsset) -> String {
         guard let workspace = workspaceID, enabled == true else { return "off" }
         if !asset.syncsToCloud { return "not_synced" }
         if transfer?.mediaID == asset.id { return transfer?.upload == true ? "uploading" : "downloading" }
         if files.contains(where: { $0.workspaceID == workspace && $0.mediaID == asset.id }) {
-            return asset.hasOwnBytes || asset.cloudCopy != nil ? "synced" : "waiting_to_download"
+            return asset.isHere ? "synced" : "waiting_to_download"
         }
-        return asset.hasOwnBytes ? "waiting_to_upload" : "on_another_computer"
+        return asset.isHere ? "waiting_to_upload" : "on_another_computer"
     }
 
     /// Files in the open workspace's storage that nothing in its library uses any more, and files left by workspaces
@@ -171,6 +268,14 @@ final class CloudMedia: ObservableObject {
         var record: JSONRecord = [
             "storage": storage.rawValue,
             "free_bytes": Self.freeBytes,
+            "quota_used_bytes": quotaUsed,
+            "storage_full": storageFull,
+            "ready_count": readyCount,
+            "syncing_count": syncingCount,
+            "missing_count": missingCount,
+            "recently_deleted_count": deleted.filter { !$0.purged }.count,
+            "storage_required": cloud.settings.needsStorage == true,
+            "google_available": GoogleDriveSignIn.available,
             "used_bytes": totalBytes,
             "file_count": files.count,
             "waiting_uploads": waitingUploads,
@@ -180,7 +285,14 @@ final class CloudMedia: ObservableObject {
             "price_per_extra_gb_month": Self.pricePerGB,
         ]
         record["enabled"] = enabled
-        record["estimated_monthly_cost"] = max(0, Double(totalBytes - Self.freeBytes) / 1_000_000_000 * Self.pricePerGB)
+        record["kept_in"] = place?.kind?.rawValue
+        record["google_account"] = place?.googleAccount
+        record["google_signed_out"] = place?.googleSignedOut
+        record["unavailable"] = unavailable
+        record["quota_limit_bytes"] = quotaLimit
+        record["switching_to"] = place?.movingTo?.rawValue
+        if let moveProgress { record["switching_progress"] = ["done": moveProgress.done, "total": moveProgress.total] }
+        if place?.kind != .googleDrive { record["estimated_monthly_cost"] = max(0, Double(totalBytes - Self.freeBytes) / 1_000_000_000 * Self.pricePerGB) }
         record["message"] = message
         record["last_checked"] = lastChecked.map { ISO8601DateFormatter().string(from: $0) }
         record["cloudflare_r2_page"] = dashboardURL?.absoluteString
@@ -208,14 +320,18 @@ final class CloudMedia: ObservableObject {
 
     /// Reads what the cloud holds and, on a computer signed in to Cloudflare, whether R2 is ready to turn on.
     func refresh() async throws {
-        guard cloud.isJoined else { enabled = nil; files = []; totalBytes = 0; return }
+        guard cloud.isJoined else { forget(); return }
         try await refreshListing()
+        resumeMoveIfNeeded()
         CloudflareSetup.shared.noteIfSignInEnded()
-        if enabled != true, !(cloud.isSignedInToCloudflare && !cloud.cloudflareSignInEnded) {
+        if place?.cloudflareConnected == true {
+            storage = .ready
+            stopWaiting()
+        } else if !(cloud.isSignedInToCloudflare && !cloud.cloudflareSignInEnded) || place?.kind == .googleDrive {
             // Without a current Cloudflare sign-in Screens can't ask whether R2 is on, and never asks to sign in just
             // to look. Activate Storage signs in and finds out.
             storage = .needsCard
-        } else if enabled != true {
+        } else {
             let checked = await CloudflareSetup.shared.checkMediaStorage()
             if checked == .needsR2 {
                 // R2 is off: needs_r2 only once a card is known to be on file; otherwise needs_card.
@@ -225,31 +341,67 @@ final class CloudMedia: ObservableObject {
                 storage = checked
             }
         }
-        else if enabled == true { storage = .ready; stopWaiting() }
     }
 
-    private func refreshListing() async throws {
+    /// Empties what is shown, when this computer leaves the cloud.
+    func forget() {
+        stopWaiting()
+        moveTask?.cancel()
+        moveTask = nil
+        moveProgress = nil
+        enabled = nil
+        place = nil
+        unavailable = nil
+        files = []
+        deleted = []
+        totalBytes = 0
+        quotaUsed = 0
+        quotaLimit = nil
+        storageFull = false
+        readyCount = 0
+        syncingCount = 0
+        missingCount = 0
+        message = nil
+        drivePass = nil
+        listingStale = true
+        deletionsStale = true
+    }
+
+    func refreshListing() async throws {
         let result: JSONRecord
         do {
             result = try await cloud.call("GET", "/api/media") as? JSONRecord ?? [:]
         } catch where (cloud.settings.deployedVersion ?? CloudServices.bundledVersion) < 2 {
-            // Cloud services from before media sync answer "Not found". Activate Storage updates them.
+            // Cloud services from before media sync answer "Not found". Choosing storage updates them.
             enabled = false
             files = []
             totalBytes = 0
             return
         }
-        enabled = result["enabled"] as? Bool ?? false
+        let on = result["enabled"] as? Bool ?? false
+        // Cloud services from before there was a choice kept media only in Cloudflare.
+        let now = (result["storage"] as? JSONRecord).map(CloudStoragePlace.init) ?? CloudStoragePlace(kind: on ? .cloudflare : nil)
+        if now != place {
+            drivePass = nil
+            place = now
+        }
+        let needed = now.required && now.kind == nil
+        if cloud.settings.needsStorage != needed { cloud.update { $0.needsStorage = needed } }
+        enabled = on
         partBytes = (result["part_bytes"] as? NSNumber)?.int64Value ?? partBytes
-        totalBytes = (result["total_bytes"] as? NSNumber)?.int64Value ?? 0
-        files = (result["objects"] as? [JSONRecord] ?? []).compactMap { entry in
-            guard let workspace = entry["workspace_id"] as? String, let media = entry["media_id"] as? String else { return nil }
-            return CloudMediaFile(workspaceID: workspace, mediaID: media, name: entry["name"] as? String ?? media,
-                                  mimeType: entry["mime_type"] as? String ?? "", byteCount: (entry["byte_count"] as? NSNumber)?.int64Value ?? 0,
-                                  uploadedAt: entry["uploaded_at"] as? String, uploadedBy: entry["uploaded_by"] as? String)
-        }.sorted { ($0.workspaceID, $0.name.lowercased()) < ($1.workspaceID, $1.name.lowercased()) }
-        usedMediaIDs = Set((store.flatMap { try? WorkspaceRecords.mediaAssets(in: $0.session) } ?? []).map(\.id))
+        deleted = (result["deleted"] as? [JSONRecord] ?? []).compactMap(DeletedCloudMedia.init)
+        unavailable = result["unavailable"] as? String
         lastChecked = Date()
+        // The storage isn't answering, so the list read before still stands.
+        guard unavailable == nil else { return }
+        listingStale = false
+        totalBytes = (result["total_bytes"] as? NSNumber)?.int64Value ?? 0
+        let quota = result["quota"] as? JSONRecord
+        quotaUsed = (quota?["used_bytes"] as? NSNumber)?.int64Value ?? totalBytes
+        quotaLimit = quota == nil ? Self.freeBytes : (quota?["limit_bytes"] as? NSNumber)?.int64Value
+        files = (result["objects"] as? [JSONRecord] ?? []).compactMap { CloudMediaFile($0) }
+            .sorted { ($0.workspaceID, $0.name.lowercased()) < ($1.workspaceID, $1.name.lowercased()) }
+        usedMediaIDs = Set((store.flatMap { try? WorkspaceRecords.mediaAssets(in: $0.session) } ?? []).map(\.id))
     }
 
     /// Activate Storage: turns on media sync for the whole church, from a computer signed in to Cloudflare. When R2 is
@@ -257,7 +409,7 @@ final class CloudMedia: ObservableObject {
     /// billing permission, turn R2 on), and Screens watches and finishes by itself. Screens never sees the card.
     func turnOn() async throws {
         guard cloud.settings.owner else {
-            throw StudioError("Activate storage on the Mac that set up Screens Cloud, in Settings › Cloud.")
+            throw StudioError("Choose storage on a Mac signed in to Cloudflare, in Settings › Cloud.")
         }
         turningOn = true
         defer { turningOn = false }
@@ -283,8 +435,7 @@ final class CloudMedia: ObservableObject {
             throw error
         }
         storage = .ready
-        try await refreshListing()
-        requestSync()
+        try await storageConnected(.cloudflare)
     }
 
     // MARK: Adding a card
@@ -293,10 +444,10 @@ final class CloudMedia: ObservableObject {
     func stopWaiting() {
         watch?.cancel()
         watch = nil
-        waitingFor = nil
+        if waitingFor != nil { waitingFor = nil }
     }
 
-    private func open(_ url: URL?) {
+    func open(_ url: URL?) {
         #if os(macOS)
         if let url { NSWorkspace.shared.open(url) }
         #endif
@@ -336,149 +487,164 @@ final class CloudMedia: ObservableObject {
         Task { await sync() }
     }
 
-    /// Uploads this computer's photos and videos the cloud doesn't have, then downloads the ones other computers
-    /// added. One run at a time; a request during a run runs again afterwards.
-    func sync() async {
+    /// Another computer stored, deleted or restored something in the open workspace.
+    func mediaChangedElsewhere() {
+        listingStale = true
+        deletionsStale = true
+        // Deletions are settled by the workspace sync, which then syncs media.
+        WorkspaceSync.shared.requestSync()
+    }
+
+    /// Uploads this computer's media the cloud doesn't have, then downloads the ones other computers
+    /// added. One run at a time; a request during a run runs again afterwards. `now` reads the stored files again even
+    /// when nothing here seems to need it.
+    func sync(now: Bool = false) async {
         guard let store, let workspace = workspaceID, !cloud.settings.syncPaused else { return }
+        if now { listingStale = true }
         if running { runAgain = true; return }
         running = true
+        retry?.cancel()
         defer {
             running = false
             transfer = nil
             if runAgain { runAgain = false; requestSync() }
         }
+        openLedger(workspace)
         do {
-            try await refreshListing()
+            var assets = try WorkspaceRecords.mediaAssets(in: store.session)
+            // This runs after every edit, so the stored files are read again only when there may be something to do.
+            let recent = lastChecked.map { Date().timeIntervalSince($0) < 300 } ?? false
+            if listingStale || !recent || !plan(assets, in: workspace).isEmpty { try await refreshListing() }
             guard enabled == true else { waitingUploads = 0; waitingDownloads = 0; return }
-            let assets = try WorkspaceRecords.mediaAssets(in: store.session)
-            let stored = Set(files.filter { $0.workspaceID == workspace }.map(\.mediaID))
-            let uploads = assets.filter { $0.syncsToCloud && !stored.contains($0.id) && $0.hasOwnBytes }
-            let downloads = assets.filter { !$0.hasOwnBytes && $0.cloudCopy == nil && stored.contains($0.id) }
-            waitingUploads = uploads.count
-            waitingDownloads = downloads.count
-            for asset in uploads {
-                try await upload(asset, to: workspace)
-                waitingUploads -= 1
+            if try await settleDeletions(in: workspace, deleted.filter { $0.workspaceID == workspace }) {
+                assets = try WorkspaceRecords.mediaAssets(in: store.session)
             }
+            // Keeping or deleting something just now changed what the storage lists.
+            if listingStale { try await refreshListing() }
+            guard unavailable == nil else { message = nil; return }
+            noteStored(assets, in: workspace)
+            let work = plan(assets, in: workspace)
+            waitingUploads = work.uploads.count
+            waitingDownloads = work.downloads.count
+            count(assets, in: workspace)
+            var problem: Error?
             var filled = false
-            for asset in downloads {
-                try await download(asset, from: workspace)
-                waitingDownloads -= 1
-                filled = true
+            storageFull = false
+            for asset in work.uploads {
+                guard workspaceID == workspace else { return }
+                do {
+                    try await upload(CloudMediaUpload(asset, workspaceID: workspace), to: place?.kind ?? .cloudflare)
+                    waitingUploads -= 1
+                    readyCount += 1
+                } catch {
+                    problem = error
+                    if let transferProblem = error as? CloudTransferProblem {
+                        if transferProblem == .full { storageFull = true }
+                        // Nothing else will go up either, but what is already stored can still come down.
+                        break
+                    }
+                }
+            }
+            for asset in work.downloads {
+                guard workspaceID == workspace else { return }
+                do {
+                    try await download(asset, from: workspace)
+                    waitingDownloads -= 1
+                    readyCount += 1
+                    filled = true
+                } catch {
+                    problem = error
+                    if error is CloudTransferProblem { break }
+                }
             }
             if filled { try store.applyExternalChange { try WorkspaceRecords.fillDownloadedMedia(&$0) } }
-            if !uploads.isEmpty || filled { try await refreshListing() }
-            message = nil
+            if !work.uploads.isEmpty || filled {
+                try await refreshListing()
+                assets = try WorkspaceRecords.mediaAssets(in: store.session)
+                noteStored(assets, in: workspace)
+                count(assets, in: workspace)
+            }
+            message = problem?.localizedDescription
+            if problem != nil { tryAgainSoon() }
         } catch {
             message = error.localizedDescription
+            tryAgainSoon()
         }
     }
 
-    private func request(_ method: String, _ path: String, headers: [String: String] = [:]) throws -> URLRequest {
-        guard let address = cloud.settings.address, let url = URL(string: address + path) else {
-            throw StudioError("This computer is not joined to a cloud setup.")
-        }
-        var request = URLRequest(url: url, timeoutInterval: 300)
-        request.httpMethod = method
-        if let token = cloud.deviceToken { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        return request
-    }
-
-    private func send(_ request: URLRequest, body: Data) async throws -> JSONRecord {
-        let data: Data, response: URLResponse
-        do { (data, response) = try await URLSession.shared.upload(for: request, from: body) }
-        catch { throw StudioError("Screens could not reach the cloud services. Check the internet connection; media sync tries again on its own.") }
-        let value = (try? JSONSerialization.jsonObject(with: data)) as? JSONRecord ?? [:]
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw StudioError(value["error"] as? String ?? "The cloud services answered with an error (\(status)).") }
-        return value
-    }
-
-    private func upload(_ asset: MediaAsset, to workspace: String) async throws {
-        let base = "/api/w/\(workspace)/media/\(asset.id)"
-        let headers = ["content-type": asset.mimeType,
-                       "x-media-name": asset.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""]
-        let total = Int64(asset.path != nil ? asset.byteCount : asset.data.count)
-        transfer = Transfer(mediaID: asset.id, name: asset.name, upload: true, sent: 0, total: total)
-        if total <= partBytes {
-            let body = try asset.path.map { try Data(contentsOf: URL(fileURLWithPath: $0), options: .mappedIfSafe) } ?? asset.data
-            var put = try request("PUT", base, headers: headers)
-            put.setValue(String(body.count), forHTTPHeaderField: "content-length")
-            _ = try await send(put, body: body)
-            transfer?.sent = total
-            return
-        }
-        // Larger files go up in parts, which Cloudflare's free plan needs for anything over 100 MB.
-        let started = try await send(try request("POST", base + "/uploads", headers: headers), body: Data())
-        guard let uploadID = started["upload_id"] as? String,
-              let encodedID = uploadID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw StudioError("The cloud services did not start the upload.") }
-        do {
-            var parts: [JSONRecord] = []
-            let source: FileHandle? = try asset.path.map { try FileHandle(forReadingFrom: URL(fileURLWithPath: $0)) }
-            defer { try? source?.close() }
-            var offset: Int64 = 0
-            var number = 1
-            while offset < total {
-                let length = Int(min(partBytes, total - offset))
-                let chunk: Data
-                if let source {
-                    try source.seek(toOffset: UInt64(offset))
-                    chunk = source.readData(ofLength: length)
-                } else {
-                    chunk = asset.data.subdata(in: Int(offset)..<Int(offset) + length)
-                }
-                var put = try request("PUT", base + "/uploads/\(encodedID)/\(number)")
-                put.setValue(String(chunk.count), forHTTPHeaderField: "content-length")
-                let part = try await send(put, body: chunk)
-                parts.append(["part_number": number, "etag": part["etag"] as? String ?? ""])
-                offset += Int64(chunk.count)
-                transfer?.sent = offset
-                number += 1
-            }
-            let body = try JSONSerialization.data(withJSONObject: ["parts": parts])
-            _ = try await send(try request("POST", base + "/uploads/\(encodedID)/complete", headers: ["content-type": "application/json"]), body: body)
-        } catch {
-            _ = try? await send(try request("DELETE", base + "/uploads/\(encodedID)"), body: Data())
-            throw error
+    private func tryAgainSoon() {
+        listingStale = true
+        retry?.cancel()
+        retry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.requestSync()
         }
     }
 
-    private func download(_ asset: MediaAsset, from workspace: String) async throws {
-        transfer = Transfer(mediaID: asset.id, name: asset.name, upload: false, sent: 0,
-                            total: files.first { $0.workspaceID == workspace && $0.mediaID == asset.id }?.byteCount ?? 0)
-        let get = try request("GET", "/api/w/\(workspace)/media/\(asset.id)")
-        let temporary: URL, response: URLResponse
-        do { (temporary, response) = try await URLSession.shared.download(for: get) }
-        catch { throw StudioError("Screens could not download \(asset.name). Check the internet connection; media sync tries again on its own.") }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StudioError("\(asset.name) could not be downloaded from the cloud.") }
-        try FileManager.default.createDirectory(at: CloudMediaCache.folder, withIntermediateDirectories: true)
-        let target = CloudMediaCache.file(id: asset.id, mimeType: asset.mimeType)
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: temporary, to: target)
-        transfer?.sent = transfer?.total ?? 0
+    private struct Work {
+        var uploads: [MediaAsset]
+        var downloads: [MediaAsset]
+        var isEmpty: Bool { uploads.isEmpty && downloads.isEmpty }
     }
 
-    // MARK: Removing
+    /// What has to go up and come down, from the stored files read last. A deleted media file never goes up.
+    private func plan(_ assets: [MediaAsset], in workspace: String) -> Work {
+        let stored = Set(files.filter { $0.workspaceID == workspace }.map(\.mediaID))
+        let gone = Set(deleted.filter { $0.workspaceID == workspace }.map(\.mediaID))
+        return Work(uploads: assets.filter { $0.syncsToCloud && !stored.contains($0.id) && !gone.contains($0.id) && $0.isHere },
+                    downloads: assets.filter { !$0.isHere && stored.contains($0.id) })
+    }
 
-    /// Removes files from the church's cloud storage. A file the open workspace still uses stops syncing too, so it
-    /// isn't uploaded again; the computers that have it keep their copies.
-    func delete(_ targets: [CloudMediaFile]) async throws {
-        guard !targets.isEmpty else { return }
-        for file in targets {
-            if file.workspaceID == workspaceID, isUsed(file) == true, let store {
-                try store.perform("set_media_cloud_sync", ["media_id": file.mediaID, "sync": false])
-            }
-            _ = try await cloud.call("DELETE", "/api/w/\(file.workspaceID)/media/\(file.mediaID)")
+    /// Counts what is ready on this computer and in the cloud, for "3 of 5 files ready".
+    private func count(_ assets: [MediaAsset], in workspace: String) {
+        let stored = Set(files.filter { $0.workspaceID == workspace }.map(\.mediaID))
+        let syncing = assets.filter(\.syncsToCloud)
+        syncingCount = syncing.count
+        readyCount = syncing.filter { stored.contains($0.id) && $0.isHere }.count
+    }
+
+    /// Remembers what the storage holds and notices files that were there before and are gone though nobody deleted
+    /// them in Screens, such as after someone chose Delete hidden app data in Google Drive. This computer sends again
+    /// the ones it has; the rest come back when a computer that has them opens Screens.
+    private func noteStored(_ assets: [MediaAsset], in workspace: String) {
+        let stored = Set(files.filter { $0.workspaceID == workspace }.map(\.mediaID))
+        if ledger.storedIn != place?.kind?.rawValue { ledger.stored = [] }
+        ledger.storedIn = place?.kind?.rawValue
+        let wanted = assets.filter { $0.syncsToCloud && !stored.contains($0.id) }
+        let lost = Set(wanted.filter { ledger.stored.contains($0.id) || ledger.lost.contains($0.id) }.map(\.id))
+        ledger.lost = lost
+        ledger.stored = stored
+        missingCount = wanted.filter { lost.contains($0.id) && !$0.isHere }.count
+        saveLedger()
+    }
+
+    #if os(macOS)
+    /// Quit asks first while an image, video or audio file is uploading, so nobody shuts a Mac before the others have the file.
+    func quitScreens() {
+        if let transfer, transfer.upload {
+            let alert = NSAlert()
+            alert.messageText = "\(transfer.name) is still uploading"
+            alert.informativeText = "Other computers get it once the upload finishes. If you quit now, it carries on the next time Screens opens."
+            alert.addButton(withTitle: "Keep Uploading")
+            alert.addButton(withTitle: "Quit Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
-        try await refreshListing()
+        NSApp.terminate(nil)
+    }
+    #endif
+
+    /// A short line about how the open workspace's media stands, as Settings › Cloud shows it.
+    var readiness: String? {
+        guard enabled == true, workspaceID != nil, unavailable == nil, syncingCount > 0 else { return nil }
+        return readyCount >= syncingCount ? "Everything is ready" : "\(readyCount) of \(syncingCount) files ready"
     }
 
     /// Finds stored files from a media_id (and workspace_id, defaulting to the open workspace).
     func files(matching mediaID: String, workspaceID requested: String?) throws -> [CloudMediaFile] {
         let workspace = requested ?? workspaceID
         let matches = files.filter { $0.mediaID == mediaID && (workspace == nil || $0.workspaceID == workspace) }
-        guard !matches.isEmpty else { throw StudioError("That photo or video isn't in the cloud. Choose one from list_cloud_media.") }
+        guard !matches.isEmpty else { throw StudioError("That file isn't in the cloud. Choose one from list_cloud_media.") }
         return matches
     }
 
@@ -486,9 +652,11 @@ final class CloudMedia: ObservableObject {
 
     static func register(in store: StudioStore) {
         let media = CloudMedia.shared
+        registerStorage(in: store)
+        registerDeleting(in: store)
         let none = CommandField.structure([])
         let fileSchema = CommandField.structure([
-            CommandField("workspace_id", "string", "The workspace it belongs to."), CommandField("media_id", "string", "The photo's or video's ID, as list_media gives it."),
+            CommandField("workspace_id", "string", "The workspace it belongs to."), CommandField("media_id", "string", "The media's ID, as list_media gives it."),
             CommandField("name", "string", "Its name."), CommandField("mime_type", "string", "Its file type."),
             CommandField("byte_count", "integer", "Its size in bytes."), CommandField("workspace_name", "string", "The workspace's name.", required: false),
             CommandField("uploaded_at", "string", "When it was stored.", required: false), CommandField("uploaded_by", "string", "The computer that stored it.", required: false),
@@ -496,14 +664,14 @@ final class CloudMedia: ObservableObject {
         ])
         func status() -> JSONRecord { media.statusRecord }
 
-        store.registerNativeTool(name: "get_cloud_media_status", description: "Read the Media part of Settings › Cloud: whether media sync is on (enabled), whether Cloudflare R2 is ready (storage: unknown; needs_card when R2 is off and no card is known to be on file, so turn_on_cloud_media opens Cloudflare's page, although the first 10 GB a month are free; needs_r2 when R2 is off but a card is on file, so turn_on_cloud_media turns it on; needs_permission when the sign-in lacks R2; or ready), card_on_file when a sign-in with billing could read it, waiting_for (card or r2) while Screens watches Cloudflare's page, the space used against the 10 GB free each month, the estimated monthly cost past that, what is uploading or downloading now and any problem.",
+        store.registerNativeTool(name: "get_cloud_media_status", description: "Read the Media part of Settings › Cloud: where images, videos and audio are kept (kept_in: google_drive or cloudflare, absent until chosen) and the Google account, whether storage still has to be chosen before anything syncs (storage_required), the space used and the limit (quota_used_bytes and quota_limit_bytes; in Google Drive both count the account's mail, Google Photos and other files too), how many of the open workspace's files are in the cloud and on this computer (ready_count of syncing_count), files missing from the storage (missing_count), what is uploading or downloading now, what is in Recently Deleted, switching_to and switching_progress while storage is being switched, google_signed_out when an owner has to sign in to Google again, unavailable, storage_full, and any problem. For Cloudflare it also says whether R2 is ready (storage: unknown; needs_card when R2 is off and no card is known to be on file, so turn_on_cloud_media opens Cloudflare's page, although the first 10 GB a month are free; needs_r2 when R2 is off but a card is on file; needs_permission when the sign-in lacks R2; or ready), card_on_file, waiting_for (card or r2) while Screens watches Cloudflare's page, and the estimated monthly cost past the free 10 GB.",
                                  inputs: none, readOnly: true) { _ in status() }
-        store.registerNativeAsyncTool(name: "check_cloud_media", description: "Check what the church's cloud storage holds and whether R2 is ready to turn on, as Settings › Cloud does when it opens. Returns get_cloud_media_status.",
+        store.registerNativeAsyncTool(name: "check_cloud_media", description: "Check what the cloud storage holds and whether R2 is ready to turn on, as Settings › Cloud does when it opens. Returns get_cloud_media_status.",
                                       inputs: none, readOnly: true) { _ in
             try await media.refresh()
             return status()
         }
-        store.registerNativeAsyncTool(name: "turn_on_cloud_media", description: "Activate media storage for the church, as Activate Storage does: make the church's storage in its own Cloudflare account and connect it to the cloud services. When Cloudflare R2 is still off, Cloudflare's R2 page opens in this Mac's browser (Total Due Now: $0.00), where the church chooses Add R2 subscription to my account and Cloudflare asks for a card; Screens then checks every five seconds for half an hour (waiting_for r2) and finishes by itself. With billing permission (an API token with Billing Write) Screens turns R2 on itself, opening the billing page first if no card is on file (waiting_for card). Screens never sees or handles the card. Needs a Mac signed in to Cloudflare. Safe to run again.",
+        store.registerNativeAsyncTool(name: "turn_on_cloud_media", description: "Keep media in Cloudflare, as Activate Storage does: make the storage in the setup's own Cloudflare account and connect it to the cloud services. When they are in Google Drive now, use choose_cloud_storage, which also moves them. When Cloudflare R2 is still off, Cloudflare's R2 page opens in this Mac's browser (Total Due Now: $0.00), where the church chooses Add R2 subscription to my account and Cloudflare asks for a card; Screens then checks every five seconds for half an hour (waiting_for r2) and finishes by itself. With billing permission (an API token with Billing Write) Screens turns R2 on itself, opening the billing page first if no card is on file (waiting_for card). Screens never sees or handles the card. Needs a Mac signed in to Cloudflare. Safe to run again.",
                                       inputs: none) { _ in
             try await media.turnOn()
             return status()
@@ -521,25 +689,25 @@ final class CloudMedia: ObservableObject {
             media.stopWaiting()
             return status()
         }
-        store.registerNativeAsyncTool(name: "sync_media_now", description: "Upload this computer's photos and videos that the open workspace's cloud storage doesn't have, and download the ones other computers added, now, as Sync Media Now does. It also runs on its own after every workspace sync.",
+        store.registerNativeAsyncTool(name: "sync_media_now", description: "Upload this computer's media that the open workspace's cloud storage doesn't have, and download the ones other computers added, now, as Sync Now does. It also runs on its own after every workspace sync.",
                                       inputs: none) { _ in
-            await media.sync()
+            await media.sync(now: true)
             return status()
         }
-        store.registerNativeAsyncTool(name: "list_cloud_media", description: "List every photo and video in the church's cloud storage, with its workspace, size and whether the open workspace still uses it, as Files in the cloud in Settings › Cloud shows.",
+        store.registerNativeAsyncTool(name: "list_cloud_media", description: "List every image, video and audio file in the cloud storage, with its workspace, size and whether the open workspace still uses it, as Files in the cloud in Settings › Cloud shows.",
                                       inputs: none, outputSchema: CommandField.structure([CommandField("files", "array", "Stored files.", items: fileSchema),
                                                                                           CommandField("used_bytes", "integer", "Space they use.")]),
                                       readOnly: true) { _ in
             try await media.refresh()
             return ["files": media.files.map(media.fileRecord), "used_bytes": media.totalBytes]
         }
-        store.registerNativeAsyncTool(name: "delete_cloud_media", description: "Remove a photo or video from the church's cloud storage, as Delete… beside a file in Settings › Cloud does after its confirmation. If the open workspace still uses it, it also stops syncing (set_media_cloud_sync off) so it isn't uploaded again; computers that already have it keep their copies. Asking first is the caller's job; the page asks.",
+        store.registerNativeAsyncTool(name: "delete_cloud_media", description: "Delete a stored media file, as Delete… beside a file in Settings › Cloud does after its confirmation. In the open workspace it is the same as delete_media: it leaves every computer, and the slides that use it, and waits in Recently Deleted for 30 days. A file left by a deleted workspace is deleted for good. A file of another workspace needs that workspace open. Asking first is the caller's job; the page asks.",
                                       inputs: CommandField.structure([CommandField("media_id", "string", "A media_id from list_cloud_media."),
                                                                       CommandField("workspace_id", "string", "Its workspace_id from list_cloud_media. Defaults to the open workspace.", required: false)])) { args in
             try await media.delete(try media.files(matching: args["media_id"] as? String ?? "", workspaceID: args["workspace_id"] as? String))
             return status()
         }
-        store.registerNativeAsyncTool(name: "delete_unused_cloud_media", description: "Remove every stored photo and video that the open workspace no longer uses, and anything left by deleted workspaces, as Delete Unused… in Settings › Cloud does after its confirmation.",
+        store.registerNativeAsyncTool(name: "delete_unused_cloud_media", description: "Delete every stored media file that the open workspace no longer uses, which wait in Recently Deleted for 30 days, and for good anything left by deleted workspaces, as Delete Unused… in Settings › Cloud does after its confirmation.",
                                       inputs: none) { _ in
             try await media.refresh()
             try await media.delete(media.unusedFiles())

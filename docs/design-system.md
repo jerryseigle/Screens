@@ -61,7 +61,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 
 Rules:
 - Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
-- Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (Media storage sits in the Cloudflare section and appears after setup), never at the bottom of the page.
+- Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (choosing storage in Settings › Cloud appears as soon as the cloud services are set up, before anything that needs it), never at the bottom of the page.
 - Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
 - A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
@@ -265,7 +265,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Selections and other unsaved screen choices live in `ScreenChoices` or the editor's state, never in a view's private state when a person can change them, so a chatbot can read and change them too.
 
 ### Removing things
-- Removing a layout, a gallery or media asks first and says what goes with it or where it is still used.
+- Removing a layout, a gallery or media asks first and says what goes with it or where it is still used. In a cloud workspace, media is deleted on every computer at once and waits in Recently Deleted (Settings › Cloud) for 30 days.
 - Other deletions can be undone and do not ask.
 
 ### Empty, loading and errors
@@ -291,6 +291,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 
 - Write for a volunteer on a Sunday morning: plain words, full sentences in help text, no jargon.
 - **Buttons:** a verb, short: Show, Hide, Add step, New macro, Clear All. An ellipsis (…) means it opens a window, sheet or chooser.
+- **Media:** say media, or images, videos and audio when it helps to be specific. Not photos and videos, because audio is media too.
 - **Capitalization:** sentence case in the workspace and Settings ("New overlay"). Title case in the Mac menu bar ("Import Lyrics…"), as macOS does.
 - **Help under a setting:** one sentence saying what it does or why, such as "Lower the music while a video speaks."
 - **Errors:** say what to do: "Enter the exit code to leave Show mode."

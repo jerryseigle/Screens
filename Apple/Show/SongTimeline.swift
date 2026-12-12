@@ -189,13 +189,13 @@ extension ShowCommands {
                 return ["ok": true]
             }
         },
-        CommandDefinition("add_timeline_cue", "Add a cue to a presentation's timeline, as the Timeline's add menus do: a slide that goes live (track slides), a photo or video from the service that plays on the Media layer (track media), or a step such as a Look or a macro (track actions). The audio track is set with set_timeline_audio. Recording with set_timeline_recording writes slide cues as slides are taken.",
+        CommandDefinition("add_timeline_cue", "Add a cue to a presentation's timeline, as the Timeline's add menus do: a slide that goes live (track slides), an image or video from the service that plays on the Media layer (track media), or a step such as a Look or a macro (track actions). The audio track is set with set_timeline_audio. Recording with set_timeline_recording writes slide cues as slides are taken.",
                           [timelineItem,
                            CommandField("track", "string", "The track to add to.", choices: ["slides", "media", "actions"]),
                            cueTime,
                            CommandField("slide_id", "string", "For slides: the slide that goes live.", required: false),
                            CommandField("occurrence", "integer", "For slides: which time the slide comes in the song's arrangement, for a repeated section. Defaults to 1.", required: false, min: 1),
-                           CommandField("media_id", "string", "For media: a photo or video from list_media.", required: false),
+                           CommandField("media_id", "string", "For media: an image or video from list_media.", required: false),
                            CommandField("action", "object", "For actions: the step, as {command, arguments}. list_action_types lists the common ones.", required: false)],
                           result: CommandField.structure([CommandField("cue_id", "string", "The new cue.")]), draftEdit: true) { state, args in
             let session = state.session
@@ -210,7 +210,7 @@ extension ShowCommands {
                     timing.cues.append(cue)
                     return ["cue_id": cue.id]
                 case "media":
-                    guard let mediaID = args.optionalString("media_id") else { throw StudioError("Choose the photo or video this cue plays.") }
+                    guard let mediaID = args.optionalString("media_id") else { throw StudioError("Choose the image or video this cue plays.") }
                     try checkMedia(mediaID, in: session)
                     let cue = SongTiming.MediaCue(mediaID: mediaID, time: time)
                     timing.media = (timing.media ?? []) + [cue]
@@ -229,7 +229,7 @@ extension ShowCommands {
                            CommandField("time", "number", "Seconds from the start of the timeline.", required: false, min: 0, max: SongTiming.longest),
                            CommandField("slide_id", "string", "For a slide cue: the slide it takes instead.", required: false),
                            CommandField("occurrence", "integer", "For a slide cue: which time the slide comes in the arrangement.", required: false, min: 1),
-                           CommandField("media_id", "string", "For a media cue: the photo or video it plays instead.", required: false),
+                           CommandField("media_id", "string", "For a media cue: the image or video it plays instead.", required: false),
                            CommandField("action", "object", "For an action cue: the step it runs instead, as {command, arguments}.", required: false)],
                           result: PresentationCommands.ack, draftEdit: true) { state, args in
             let session = state.session
@@ -375,6 +375,6 @@ extension ShowCommands {
     }
 
     private static func checkMedia(_ id: String, in session: StudioSession) throws {
-        guard session.service.media.contains(where: { $0.id == id }) else { throw StudioError("Choose a photo or video from list_media.") }
+        guard session.service.media.contains(where: { $0.id == id }) else { throw StudioError("Choose an image or video from list_media.") }
     }
 }

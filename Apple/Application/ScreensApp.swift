@@ -57,6 +57,10 @@ struct ScreensApp: App {
                 Divider()
                 Button("Customize Toolbar…") { execute("show_toolbar_customization", ["visible": true]) }.mappedShortcut("view.customize_toolbar")
             }
+            CommandGroup(replacing: .appTermination) {
+                // macOS keeps Command-Q for quitting, so it isn't in Key Mappings.
+                Button("Quit ChurchSimply Screens") { CloudMedia.shared.quitScreens() }.keyboardShortcut("q")
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { execute("open_settings", [:]) }.mappedShortcut("screens.settings")
             }
