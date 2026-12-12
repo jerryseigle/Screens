@@ -16,13 +16,11 @@
 	<string>ChurchSimply Screens</string>
 	<key>ScreensPlanningCenterClientID</key>
 	<string>$(SCREENS_PLANNING_CENTER_CLIENT_ID)</string>
-	<key>ScreensCloudflareClientID</key>
-	<string>$(SCREENS_CLOUDFLARE_CLIENT_ID)</string>
-	<key>ScreensGoogleClientID</key>
-	<string>$(SCREENS_GOOGLE_CLIENT_ID)</string>
+	<key>ScreensCloudAddress</key>
+	<string>$(SCREENS_CLOUD_ADDRESS)</string>
 	<key>CFBundleURLTypes</key>
 	<array><dict>
-		<key>CFBundleURLName</key><string>Planning Center sign-in</string>
+		<key>CFBundleURLName</key><string>Sign-in to Planning Center and Screens Cloud</string>
 		<key>CFBundleURLSchemes</key><array><string>com.churchsimply.screens</string></array>
 	</dict></array>
 	<key>CFBundleDocumentTypes</key>

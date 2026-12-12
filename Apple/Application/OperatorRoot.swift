@@ -8,7 +8,7 @@ enum ScreensSession {
         if !testing {
             AssistantBridge.shared.start(store: store)
             ShowServices.start(store)
-            ScreensCloud.shared.start(store: store)
+            CloudAccount.shared.start(store: store)
         }
         return store
     }()

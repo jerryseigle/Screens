@@ -5,7 +5,7 @@ import AppKit
 import CoreGraphics
 #endif
 
-/// A display connected to a computer in the church's cloud setup, remembered even while that computer is off.
+/// A display connected to a signed-in computer, remembered even while that computer is off.
 struct KnownScreen: Identifiable, Equatable, Codable {
     /// Computer ID / display key.
     var id: String
@@ -17,16 +17,16 @@ struct KnownScreen: Identifiable, Equatable, Codable {
     var connected: Bool
 }
 
-/// A computer in the church's cloud setup and the displays it has reported.
+/// A signed-in computer and the displays it has reported.
 struct KnownComputer: Identifiable, Equatable, Codable {
     var id: String
     var name: String
     var displays: [KnownScreen]
 }
 
-/// Remembers the screens on every computer in the setup, wherever it is, so outputs can be assigned to them from anywhere. Each computer reports the
-/// displays connected to it; the list belongs to the church's cloud setup and every workspace shares it. Which
-/// output goes on which display is part of each workspace. When this computer has an assigned display, Screens
+/// Remembers the screens on every computer signed in to the church's Screens Cloud account, wherever it is, so outputs can
+/// be assigned to them from anywhere. Each computer reports the displays connected to it, and every workspace shares the
+/// list. Which output goes on which display is part of each workspace. When this computer has an assigned display, Screens
 /// puts the output on it at launch and whenever the display connects.
 @MainActor
 final class KnownScreens: ObservableObject {
@@ -52,7 +52,7 @@ final class KnownScreens: ObservableObject {
     func elsewhereLabel(for output: StudioOutput) -> String? {
         guard let id = output.assignedScreen else { return nil }
         let computerID = String(id.split(separator: "/").first ?? "")
-        guard computerID != ScreensCloud.shared.settings.computerID else { return nil }
+        guard computerID != CloudAccount.shared.settings.computerID else { return nil }
         let name = display(id)?.name ?? "A screen"
         let computer = computer(for: id)?.name ?? "another computer"
         return "\(name) on \(computer). Not connected here."
@@ -97,21 +97,21 @@ final class KnownScreens: ObservableObject {
     }
     #endif
 
-    /// Tells the cloud setup which displays are connected here, then refreshes the list of every computer's displays.
+    /// Tells the cloud which displays are connected here, then refreshes the list of every computer's displays.
     func report() {
-        let cloud = ScreensCloud.shared
-        guard cloud.isJoined else { return }
+        let account = CloudAccount.shared
+        guard account.isSignedIn else { return }
         #if os(macOS)
         let displays = Self.localDisplays().map { ["key": $0.key, "system_name": $0.screen.localizedName, "width": $0.width, "height": $0.height] as JSONRecord }
         Task {
-            _ = try? await cloud.call("PUT", "/api/computers/\(cloud.settings.computerID)", body: ["name": cloud.settings.computerName, "displays": displays])
+            _ = try? await account.call("PUT", "screens", body: ["displays": displays])
             try? await refresh()
         }
         #endif
     }
 
     func refresh() async throws {
-        let list = try await ScreensCloud.shared.call("GET", "/api/computers") as? [JSONRecord] ?? []
+        let list = try await CloudAccount.shared.call("GET", "computers") as? [JSONRecord] ?? []
         computers = list.compactMap { entry in
             guard let id = entry["id"] as? String else { return nil }
             let displays = (entry["displays"] as? [JSONRecord] ?? []).compactMap { display -> KnownScreen? in
@@ -125,7 +125,7 @@ final class KnownScreens: ObservableObject {
         if let data = try? JSONEncoder().encode(computers) { UserDefaults.standard.set(data, forKey: Self.cacheKey) }
     }
 
-    /// Forgets the church's computers and displays when this computer leaves the cloud setup.
+    /// Forgets the church's computers and displays when this computer signs out.
     func forgetAll() {
         computers = []
         UserDefaults.standard.removeObject(forKey: Self.cacheKey)
@@ -135,26 +135,26 @@ final class KnownScreens: ObservableObject {
         try StudioValidation.name(name, "Display name")
         let parts = displayID.split(separator: "/").map(String.init)
         guard parts.count == 2 else { throw StudioError("Use a screen ID from list_screens.") }
-        _ = try await ScreensCloud.shared.call("PATCH", "/api/computers/\(parts[0])/displays/\(parts[1])", body: ["name": name])
+        _ = try await CloudAccount.shared.call("PATCH", "computers/\(parts[0])/screens/\(parts[1])", body: ["name": name])
         try await refresh()
     }
 
     func forget(displayID: String) async throws {
         let parts = displayID.split(separator: "/").map(String.init)
         guard parts.count == 2 else { throw StudioError("Use a screen ID from list_screens.") }
-        _ = try await ScreensCloud.shared.call("DELETE", "/api/computers/\(parts[0])/displays/\(parts[1])")
+        _ = try await CloudAccount.shared.call("DELETE", "computers/\(parts[0])/screens/\(parts[1])")
         try await refresh()
     }
 
     func rename(computerID: String, name: String) async throws {
         try StudioValidation.name(name, "Computer name")
-        if computerID == ScreensCloud.shared.settings.computerID { try await ScreensCloud.shared.renameComputer(name) }
-        else { _ = try await ScreensCloud.shared.call("PATCH", "/api/computers/\(computerID)", body: ["name": name]) }
+        if computerID == CloudAccount.shared.settings.computerID { try await CloudAccount.shared.renameComputer(name) }
+        else { _ = try await CloudAccount.shared.call("PATCH", "computers/\(computerID)", body: ["name": name]) }
         try await refresh()
     }
 
     func remove(computerID: String) async throws {
-        _ = try await ScreensCloud.shared.call("DELETE", "/api/computers/\(computerID)")
+        _ = try await CloudAccount.shared.call("DELETE", "computers/\(computerID)")
         try await refresh()
     }
 
@@ -165,7 +165,7 @@ final class KnownScreens: ObservableObject {
     func placeAssignedOutputs() {
         #if os(macOS)
         guard let store else { return }
-        let computerID = ScreensCloud.shared.settings.computerID
+        let computerID = CloudAccount.shared.settings.computerID
         let local = Self.localDisplays()
         let operatorScreen = OperatorInterface.activeWindow?.screen ?? NSApp.mainWindow?.screen
         for output in store.outputs {
@@ -184,6 +184,6 @@ final class KnownScreens: ObservableObject {
         let outputs = store?.outputs.filter { $0.assignedScreen == display.id }.map(\.id) ?? []
         return ["screen_id": display.id, "name": display.name, "system_name": display.systemName, "width": display.width,
                 "height": display.height, "connected": display.connected, "computer_id": computer.id, "computer_name": computer.name,
-                "this_computer": computer.id == ScreensCloud.shared.settings.computerID, "output_ids": outputs]
+                "this_computer": computer.id == CloudAccount.shared.settings.computerID, "output_ids": outputs]
     }
 }

@@ -73,7 +73,7 @@ final class OperatorRemoval: ObservableObject {
             var libraryUses: DeletedMediaCopy?
             switch kind {
             case .mediaEverywhere:
-                guard CloudMedia.shared.deletesEverywhere else { throw StudioError("Open a cloud workspace that has storage first, or use media to remove it from this service.") }
+                guard CloudMedia.shared.deletesEverywhere else { throw StudioError("Open a cloud workspace first, or use media to remove it from this service.") }
                 guard let copy = store.session.libraryUses(ofMedia: id) else { throw StudioError("Choose something in the media library.") }
                 title = copy.asset.name
                 libraryUses = copy
@@ -183,7 +183,7 @@ extension OperatorRemoval.Request {
                 : "It is still used by " + mediaUses.summary + ". Removing it takes it out of them as well."
         case .mediaEverywhere:
             [(libraryUses?.summary).flatMap { $0.isEmpty ? nil : "It is used in " + $0 + " and leaves there too." } ?? "Nothing uses it.",
-             isStored ? "You can restore it from Recently Deleted in Settings › Cloud for 30 days." : "It isn't in the cloud yet, so only Undo can bring it back."].joined(separator: " ")
+             isStored ? "You can restore it from Recently Deleted on the Screens Cloud website for 30 days." : "It isn't in the cloud yet, so only Undo can bring it back."].joined(separator: " ")
         }
     }
 

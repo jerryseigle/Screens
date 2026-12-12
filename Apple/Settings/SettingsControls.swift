@@ -101,13 +101,15 @@ struct SettingsLinkRow: View {
 
 /// A list in a well, with Add and Remove under it as in a System Settings list, such as the inputs in Settings › Inputs
 /// and the saved sections in Settings › Sections & Labels.
-struct SettingsListBox<Rows: View, Add: View>: View {
+struct SettingsListBox<Rows: View, Add: View, More: View>: View {
     let empty: String
     let removeTitle: String
     let canRemove: Bool
     let remove: () -> Void
     @ViewBuilder let rows: Rows
     @ViewBuilder let add: Add
+    /// Anything else the chosen row offers, after Remove.
+    @ViewBuilder let more: More
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,11 +135,76 @@ struct SettingsListBox<Rows: View, Add: View>: View {
                 Button(action: remove) { Label(removeTitle, systemImage: "minus") }
                     .buttonStyle(.borderless)
                     .disabled(!canRemove)
+                more.menuStyle(.borderlessButton).fixedSize()
                 Spacer()
             }
             .labelStyle(.titleAndIcon)
             .font(.callout)
             .padding(.top, 8)
+        }
+    }
+}
+
+extension SettingsListBox where More == EmptyView {
+    init(empty: String, removeTitle: String, canRemove: Bool, remove: @escaping () -> Void, @ViewBuilder rows: () -> Rows, @ViewBuilder add: () -> Add) {
+        self.init(empty: empty, removeTitle: removeTitle, canRemove: canRemove, remove: remove, rows: rows, add: add) { EmptyView() }
+    }
+}
+
+/// One row of a settings list: its icon and name, with a short status on the right.
+struct SettingsListRow: View {
+    let symbol: String
+    let name: String
+    let selected: Bool
+    let status: String?
+    let statusIsLive: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 20).foregroundStyle(selected ? .primary : .secondary)
+                Text(name).lineLimit(1)
+                Spacer(minLength: 8)
+                if let status {
+                    HStack(spacing: 5) {
+                        if statusIsLive { Circle().fill(Color.red).frame(width: 7, height: 7) }
+                        Text(status).lineLimit(1)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(statusIsLive ? Color.primary : Color.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(selected ? Color.primary.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(status ?? "")
+    }
+}
+
+/// A System Settings row: the name, with its help underneath in secondary text, on the left and the control
+/// centered against both on the right. Grouped forms otherwise line the control up with the name's first line.
+struct SettingsRowStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if #available(macOS 15, *) {
+                    // The first line is the name; any lines after it are help, in smaller secondary text.
+                    Group(subviews: configuration.label) { lines in
+                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                            if index == 0 { line } else { line.font(.callout).foregroundStyle(.secondary) }
+                        }
+                    }
+                } else {
+                    configuration.label
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            configuration.content
         }
     }
 }

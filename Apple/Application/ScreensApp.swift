@@ -32,7 +32,7 @@ struct ScreensApp: App {
         Window("SCREENS", id: "operator") {
             OperatorRoot(store: store)
                 .frame(minWidth: 760, minHeight: 500)
-                .onOpenURL { ServiceFiles.shared.prepare($0) }
+                .onOpenURL { if !CloudAccount.shared.finishSignIn($0) { ServiceFiles.shared.prepare($0) } }
         }
         .defaultSize(width: 1400, height: 880)
         .commands {

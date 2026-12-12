@@ -82,7 +82,7 @@ struct InputsSettingsPage: View {
             SettingsListBox(empty: "Add a camera, capture card, NDI source or window.", removeTitle: "Remove", canRemove: video != nil,
                          remove: { if let video { run("delete_video_input", ["video_input_id": video.id]) } }) {
                 ForEach(setup.videoInputs) { input in
-                    InputListRow(symbol: symbol(input.source.kind), name: input.name, selected: input.id == video?.id,
+                    SettingsListRow(symbol: symbol(input.source.kind), name: input.name, selected: input.id == video?.id,
                                  status: videoStatus(input), statusIsLive: !(audio.showing[input.id] ?? []).isEmpty) {
                         run("set_inputs_page", ["video_input_id": input.id])
                     }
@@ -178,7 +178,7 @@ struct InputsSettingsPage: View {
             SettingsListBox(empty: "Add a mixer, audio interface or other sound device.", removeTitle: "Remove", canRemove: audioInput != nil,
                          remove: { if let audioInput { run("delete_audio_input", ["audio_input_id": audioInput.id]) } }) {
                 ForEach(setup.audioInputs) { input in
-                    InputListRow(symbol: "waveform", name: input.name, selected: input.id == audioInput?.id,
+                    SettingsListRow(symbol: "waveform", name: input.name, selected: input.id == audioInput?.id,
                                  status: audio.states[input.id]?.on == true ? "On" : input.mode.title,
                                  statusIsLive: audio.states[input.id]?.on == true) {
                         run("set_inputs_page", ["audio_input_id": input.id])
@@ -258,41 +258,6 @@ struct InputsSettingsPage: View {
         let taken = Set(setup.audioInputs.map(\.name))
         run("create_audio_input", ["name": taken.contains(device.name) ? "" : device.name, "audio_device_uid": device.id])
         if let added = store.showSetup.inputs.audioInputs.last { run("set_inputs_page", ["audio_input_id": added.id]) }
-    }
-}
-
-/// One input in the list: its kind, its name and, on the right, whether it is live, on or not connected.
-private struct InputListRow: View {
-    let symbol: String
-    let name: String
-    let selected: Bool
-    let status: String?
-    let statusIsLive: Bool
-    let select: () -> Void
-
-    var body: some View {
-        Button(action: select) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 20).foregroundStyle(selected ? .primary : .secondary)
-                Text(name).lineLimit(1)
-                Spacer(minLength: 8)
-                if let status {
-                    HStack(spacing: 5) {
-                        if statusIsLive { Circle().fill(Color.red).frame(width: 7, height: 7) }
-                        Text(status).lineLimit(1)
-                    }
-                    .font(.callout)
-                    .foregroundStyle(statusIsLive ? Color.primary : Color.secondary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(selected ? Color.primary.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityValue(status ?? "")
     }
 }
 

@@ -135,7 +135,7 @@ On iPhone and iPad, the assistant launcher opens the chosen chat service. The ex
 
 ## Sync with Screens Cloud
 
-Open **Settings › Cloud** to keep workspaces in step across your computers and browsers, using your own Cloudflare account on the free plan. Sign in, press **Set Up**, choose where media is kept (your Google Drive or Cloudflare), then press **Invite…** for each other computer or browser. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. Google Drive uses the space in your Google account; Cloudflare's storage (R2) is free up to 10 GB a month and asks for a card. See [Screens Cloud](docs/cloud-sync.md) for what syncs, building the cloud service and what is still open.
+Screens Cloud keeps workspaces and their media the same on every computer. In **Settings › Cloud**, press **Create Account** or **Sign In**, finish in your browser, and make a workspace or keep one you have in the cloud. Add people on the website by their email address. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. See [Screens Cloud](docs/cloud-sync.md) for what syncs and what is still open.
 
 ## Design and code guide
 
@@ -147,7 +147,7 @@ To test by hand or with another assistant, follow [the test plan](docs/testing/a
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
 
-After a change to workspace syncing, run `bash Scripts/check-cloud-records.sh`. After a change to media sync, run `bash Scripts/check-drive-transfers.sh`. After a change under `Cloud/`, run `bash Scripts/check-cloud-service.sh`, which also type-checks and builds it.
+After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, and `sh Scripts/check-cloud-account.sh` with the address of a copy of Screens Cloud running on your Mac.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
 

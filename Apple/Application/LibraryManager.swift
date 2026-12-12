@@ -44,6 +44,13 @@ final class LibraryManager: ObservableObject {
                                  outputSchema: CommandField.structure([CommandField("restored", "boolean", "The backup was put in place and Screens is reopening.")])) { [self] args in
             let source = LibraryPaths.backups.appendingPathComponent(args["backup_id"] as? String ?? "").appendingPathComponent("session.json")
             guard FileManager.default.fileExists(atPath: source.path) else { throw StudioError("Choose a backup from list_backups.") }
+            // A backup holds one workspace. Put into another, it would replace that one's contents, on every computer if it
+            // is in the cloud. Backups from before December 2026 don't say which workspace they hold.
+            let holds = (try? String(contentsOf: source.deletingLastPathComponent().appendingPathComponent("workspace"), encoding: .utf8))
+            let open = Workspaces.shared.open
+            if holds.map({ $0 != open.id }) ?? open.isCloud {
+                throw StudioError("That backup is of \(holds.flatMap(Workspaces.shared.find)?.name ?? "another workspace"), not \(open.name). Open that workspace first, or open This Mac to restore an older backup.")
+            }
             _ = try backUp(automatic: false)
             let target = Self.sessionFile
             try? FileManager.default.removeItem(at: target)
@@ -57,7 +64,7 @@ final class LibraryManager: ObservableObject {
                                  ]), readOnly: true) { _ in
             ["session_file": Self.sessionFile.path, "folder": LibraryPaths.root.path]
         }
-        store.registerNativeTool(name: "move_library", description: "Move the library to another folder, such as a shared drive, and reopen Screens from there. The library file, music, backups and graphics are copied; the old copies are left in place.",
+        store.registerNativeTool(name: "move_library", description: "Move the library to another folder, such as a shared drive, and reopen Screens from there. The library file, its workspaces, music, backups and graphics are copied; the old copies are left in place.",
                                  inputs: CommandField.structure([CommandField("folder", "string", "Full path of the new folder.")]),
                                  outputSchema: CommandField.structure([CommandField("moved", "boolean", "Screens is reopening from the new folder.")])) { [self] args in
             let folder = URL(fileURLWithPath: ((args["folder"] as? String ?? "") as NSString).expandingTildeInPath)
@@ -67,7 +74,14 @@ final class LibraryManager: ObservableObject {
                 if FileManager.default.fileExists(atPath: from.path), !FileManager.default.fileExists(atPath: to.path) { try FileManager.default.copyItem(at: from, to: to) }
             }
             let file = folder.appendingPathComponent("Screens Library.json")
-            if !FileManager.default.fileExists(atPath: file.path) { try FileManager.default.copyItem(at: Self.sessionFile, to: file) }
+            if !FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.copyItem(at: Self.sessionFile, to: file)
+                let workspaces = Workspaces.folder(for: file)
+                if FileManager.default.fileExists(atPath: Workspaces.folder.path) {
+                    try? FileManager.default.removeItem(at: workspaces)
+                    try FileManager.default.copyItem(at: Workspaces.folder, to: workspaces)
+                }
+            }
             UserDefaults.standard.set(folder.path, forKey: LibraryPaths.folderKey)
             UserDefaults.standard.set(file.path, forKey: StudioStore.sessionPathKey)
             relaunch()
@@ -138,6 +152,7 @@ final class LibraryManager: ObservableObject {
         let folder = LibraryPaths.backups.appendingPathComponent(formatter.string(from: Date()))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: Self.sessionFile, to: folder.appendingPathComponent("session.json"))
+        try Data(Workspaces.shared.openID.utf8).write(to: folder.appendingPathComponent("workspace"))
         if automatic { FileManager.default.createFile(atPath: folder.appendingPathComponent("automatic").path, contents: nil) }
         refreshBackups()
         let keep = store?.showSetup.backups.keep ?? 30

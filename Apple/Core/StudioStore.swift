@@ -344,8 +344,8 @@ final class StudioStore: ObservableObject {
     /// Replaces the saved library with a version received from another computer in the same cloud workspace. What
     /// is live on each display stays as it is: cues are snapshots, so a changed slide reaches the audience only at
     /// the next cue. Undo steps for the parts that changed are dropped, because undoing would rewind the other
-    /// computer's work.
-    func applyExternalChange(_ change: (inout StudioSession) throws -> Void) throws {
+    /// computer's work. All of them are dropped with `newLibrary`, when another workspace takes the library's place.
+    func applyExternalChange(newLibrary: Bool = false, _ change: (inout StudioSession) throws -> Void) throws {
         var next = state
         try change(&next.session)
         let session = next.session
@@ -365,6 +365,7 @@ final class StudioStore: ObservableObject {
         let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
             || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
         let showChanged = next.session.show != state.session.show
+        if newLibrary { next.undo = []; next.redo = [] }
         next.undo.removeAll { ($0.changesService && serviceChanged) || ($0.changesThemes && themesChanged) || ($0.changesShow && showChanged) }
         next.redo.removeAll { ($0.changesService && serviceChanged) || ($0.changesThemes && themesChanged) || ($0.changesShow && showChanged) }
         if let url = storageURL {

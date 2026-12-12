@@ -40,7 +40,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 |---|---|---|
 | **Toolbar** (top) | Where you work: Run, Edit, Bible, Media, Themes. Live tools as two buttons: Live (streaming and recording), Ask AI, which is the first to go into the overflow menu. The clock. Operators can rearrange, remove and restore these with Customize Toolbar. | Setup, settings, rarely used actions. There is no More button on Mac. |
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
-| **Service panel** (left) | The workspace switcher (once the computer joins Screens Cloud), the service order, the library and service browsing. | Settings. |
+| **Service panel** (left) | The workspace switcher (once there is a workspace besides This Mac), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Timeline (cues in time with the music, with its own play and record controls, shown with the Timeline button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
 | **Display panel** (right) | One preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
@@ -61,7 +61,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 
 Rules:
 - Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
-- Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, as a drop-down that appears once that step is done (choosing storage in Settings › Cloud appears as soon as the cloud services are set up, before anything that needs it), never at the bottom of the page.
+- Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, never at the bottom of the page. What a person does rarely and away from the service, such as adding people to the account, belongs on the Screens Cloud website.
 - Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
 - A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
@@ -166,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI, `keyboard` key mappings.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `sparkles` AI, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -265,13 +265,13 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Selections and other unsaved screen choices live in `ScreenChoices` or the editor's state, never in a view's private state when a person can change them, so a chatbot can read and change them too.
 
 ### Removing things
-- Removing a layout, a gallery or media asks first and says what goes with it or where it is still used. In a cloud workspace, media is deleted on every computer at once and waits in Recently Deleted (Settings › Cloud) for 30 days.
+- Removing a layout, a gallery or media asks first and says what goes with it or where it is still used. In a cloud workspace, media is deleted on every computer at once and waits in Recently Deleted (on the Screens Cloud website) for 30 days.
 - Other deletions can be undone and do not ask.
 
 ### Empty, loading and errors
 - An empty list says in one sentence what goes there and how to start.
 - Work that takes time shows progress where it was started.
-- An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in to Cloudflare", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
+- An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
 
 ### Keyboard
 - Every repeated live action has a shortcut, listed in the Presentation menu.
@@ -346,8 +346,7 @@ Every action and every piece of state a person can change has a command, defined
 | `Apple/Broadcast` | Recording and streaming |
 | `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
 | `Apple/Assistant` | The chatbot connection and AI features |
-| `Apple/Cloud` | Screens Cloud on the Mac: joining, Cloudflare setup, workspace sync, screens and their commands |
-| `Cloud/` | The Cloudflare Worker and the browser version, built into `Apple/Resources/Cloud/screens-cloud.js` |
+| `Apple/Cloud` | Screens Cloud on the Mac: the account, workspaces, sync, media, screens and their commands. The service itself is a separate private project |
 | `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |
 | `Tests/…` | Checks, by area. `Tests/Manual` holds helpers for testing by hand |
 | `docs/` | Guides like this one. `docs/testing` holds test plans |
