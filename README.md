@@ -147,7 +147,7 @@ To test by hand or with another assistant, follow [the test plan](docs/testing/a
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
 
-After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, and `sh Scripts/check-cloud-account.sh` with the address of a copy of Screens Cloud running on your Mac.
+After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, `sh Scripts/check-media-arrival.sh` (previews show media as it downloads), and `sh Scripts/check-cloud-account.sh` with the address of a copy of Screens Cloud running on your Mac.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
 

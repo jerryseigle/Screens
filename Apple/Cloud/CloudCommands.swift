@@ -13,7 +13,7 @@ enum CloudCommands {
 
         // MARK: Account
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, waiting for the browser (signing_in) or was signed out elsewhere (sign_in_ended), the church, person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, and any problem shown in an alert. The website manages people, computers, storage and billing.",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, waiting for the browser (signing_in) or was signed out elsewhere (sign_in_ended), the organization (church), person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, and any problem shown in an alert. The website manages people, computers, storage and billing.",
                                  inputs: none, readOnly: true) { _ in account.statusRecord }
         store.registerNativeAsyncTool(name: "check_cloud_account", description: "Read the account, the storage used and the list of workspaces from the cloud now, as Settings › Cloud does when it opens, and return get_cloud_status.",
                                       inputs: none, readOnly: true) { _ in
@@ -23,7 +23,7 @@ enum CloudCommands {
             }
             return account.statusRecord
         }
-        store.registerNativeTool(name: "sign_in_to_cloud", description: "Open the Screens Cloud sign-in page in this computer's browser, as Sign In and Create Account do. The person signs in there and chooses their church, and the browser brings them back to Screens signed in. get_cloud_status reports signing_in until then.",
+        store.registerNativeTool(name: "sign_in_to_cloud", description: "Open the Screens Cloud sign-in page in this computer's browser, as Sign In and Create Account do. The person signs in there and chooses their organization or creates one, and the browser brings them back to Screens signed in. get_cloud_status reports signing_in until then.",
                                  inputs: CommandField.structure([CommandField("create_account", "boolean", "Open the page for making a new account, as Create Account does.", required: false)])) { args in
             try account.signIn(creatingAccount: args["create_account"] as? Bool ?? false)
             return account.statusRecord

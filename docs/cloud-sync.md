@@ -7,7 +7,7 @@ The service and its website are in a separate private project. This repository h
 ## Signing in
 
 1. Open **Settings › Cloud** and press **Create Account** or **Sign In**. The website opens in the person's own browser.
-2. They sign in there and press their church. The browser brings them back to Screens, signed in.
+2. They sign in there and press their organization, or create one. Someone added to another organization can still create their own, there or from the menu at the foot of the website. The browser brings them back to Screens, signed in.
 
 Screens never sees a password. It makes a secret, gives the website only the secret's hash, and gets back a code that works once, for two minutes, and only together with the secret ([CloudAccount.swift](../Apple/Cloud/CloudAccount.swift)). The code is traded for this computer's own pass, which is kept in the Keychain, is never shown or returned by a command, and stops working the moment the computer or the person is removed on the website.
 

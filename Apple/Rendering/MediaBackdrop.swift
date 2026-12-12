@@ -14,7 +14,9 @@ private final class PhotoDecoder: @unchecked Sendable {
     func image(for asset: MediaAsset, edge: Int) -> CGImage? {
         let key = "\(asset.id)-\(edge)" as NSString
         if let previous = images.object(forKey: key) { return previous }
-        guard let source = CGImageSourceCreateWithData(asset.data as CFData, nil) else { return nil }
+        // An image still being put into the library shows from its downloaded copy.
+        let downloaded = asset.data.isEmpty ? asset.cloudCopy : nil
+        guard let source = downloaded.map({ CGImageSourceCreateWithURL($0 as CFURL, nil) }) ?? CGImageSourceCreateWithData(asset.data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -38,6 +40,7 @@ struct MediaBackdrop: View {
     @Environment(\.capturesDeskMedia) private var capture
     @State private var decoded: CGImage?
     @State private var imageID: String?
+    @ObservedObject private var arrivals = MediaArrivals.shared
 
     var body: some View {
         GeometryReader { geometry in
@@ -62,7 +65,8 @@ struct MediaBackdrop: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
-            .task(id: "\(asset.id)-\(bucket)") {
+            // An image that isn't here yet is looked for again as downloads arrive, and once its bytes are in the library.
+            .task(id: "\(asset.id)-\(bucket)-\(asset.data.isEmpty ? arrivals.count : -1)") {
                 guard !asset.isMovie, !capture else { return }
                 let result = await Task.detached(priority: .userInitiated) { PhotoDecoder.shared.image(for: asset, edge: bucket) }.value
                 guard !Task.isCancelled else { return }

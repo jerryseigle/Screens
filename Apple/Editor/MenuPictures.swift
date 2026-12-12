@@ -34,7 +34,8 @@ enum MenuPicture {
 
     /// A thumbnail of a photo, or a video's first frame.
     static func media(_ asset: MediaAsset) -> Image {
-        cached("media-\(asset.id)", template: false) {
+        // Media still downloading is kept under its own name, so its gray tile isn't used once the file is here.
+        cached("media-\(asset.id)\(asset.isHere ? "" : "-waiting")", template: false) {
             thumbnailFrame {
                 if let image = asset.isMovie ? MovieFrames.shared.frame(asset: asset, moving: false) : still(asset) {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
@@ -69,7 +70,8 @@ enum MenuPicture {
     }
 
     private static func still(_ asset: MediaAsset) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(asset.data as CFData, nil) else { return nil }
+        let downloaded = asset.data.isEmpty ? asset.cloudCopy : nil
+        guard let source = downloaded.map({ CGImageSourceCreateWithURL($0 as CFURL, nil) }) ?? CGImageSourceCreateWithData(asset.data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

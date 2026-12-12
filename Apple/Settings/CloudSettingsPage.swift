@@ -67,7 +67,7 @@ struct CloudSettingsPage: View {
                 Text(account.settings.signInEnded ? "Sign in again" : "Your services on every computer").font(.title3.weight(.semibold))
                 Text(account.settings.signInEnded
                      ? "This Mac was signed out of \(account.settings.churchName). Your edits are kept here and go out once you sign in."
-                     : "Prepare at home and open it at church. Songs, slides and media stay the same everywhere.")
+                     : "Prepare anywhere and open it on any of your computers. Songs, slides and media stay the same everywhere.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if account.signingIn {
                     HStack(spacing: 8) {

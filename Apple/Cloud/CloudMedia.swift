@@ -57,6 +57,14 @@ enum CloudMediaCache {
     }
 }
 
+/// Counts downloaded files. A picture already on screen watches this, because a file arriving changes nothing in the
+/// service that would redraw it.
+@MainActor
+final class MediaArrivals: ObservableObject {
+    static let shared = MediaArrivals()
+    @Published var count = 0
+}
+
 extension MediaAsset {
     /// This computer can show it: its bytes are inside the library or at its place on this Mac, or it was downloaded.
     var isHere: Bool { !data.isEmpty || (path.map { FileManager.default.fileExists(atPath: $0) } ?? false) || cloudCopy != nil }

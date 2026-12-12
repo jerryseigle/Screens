@@ -97,6 +97,7 @@ extension CloudMedia {
         let target = CloudMediaCache.file(id: file.id, mimeType: file.mimeType)
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: temporary, to: target)
+        MediaArrivals.shared.count += 1
         transfer?.sent = file.byteCount
     }
 }

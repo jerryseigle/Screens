@@ -227,6 +227,8 @@ struct MovieBackdrop: View {
     @Environment(\.playsDeskMedia) private var play
     @Environment(\.capturesDeskMedia) private var capture
     @Environment(\.mediaPlaybackID) private var playbackID
+    /// Redraws a still preview when its video finishes downloading.
+    @ObservedObject private var arrivals = MediaArrivals.shared
     var body: some View {
         if play && !capture {
             TimelineView(.periodic(from: .now, by: 1/30)) { _ in picture(moving: true) }
