@@ -35,7 +35,7 @@ final class DisplayThemeChooserState: ObservableObject {
             CommandField("notice", "string", "Visible notice about the selected display’s Slide layer or content-specific theme.", required: false)
         ])
         let state = { [self, weak store] () -> JSONRecord in
-            guard let selection, let store, let display = store.outputs.first(where: { $0.id == selection.outputID }) else {
+            guard let selection, let store, let display = store.ownOutputs.first(where: { $0.id == selection.outputID }) else {
                 return ["open": false]
             }
             var record: JSONRecord = ["open": true, "output_id": selection.outputID]
@@ -56,7 +56,7 @@ final class DisplayThemeChooserState: ObservableObject {
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
         store.registerNativeTool(name: "open_display_theme_chooser", description: "Browse galleries and the original slide design for one display. The preview starts with its current default layout.",
                                  inputs: CommandField.structure([output]), outputSchema: result) { [self, weak store, weak navigation] args in
-            guard let display = store?.outputs.first(where: { $0.id == args["output_id"] as? String }), let navigation else {
+            guard let display = store?.ownOutputs.first(where: { $0.id == args["output_id"] as? String }), let navigation else {
                 throw StudioError("Choose an existing display.")
             }
             if navigation.destination != .looks || navigation.form != nil || (navigation.lookOutputID != nil && navigation.lookOutputID != display.id) {

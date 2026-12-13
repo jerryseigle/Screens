@@ -7,7 +7,8 @@ struct DisplayLooksDesk: View {
     @ObservedObject private var navigation = DeskNavigation.shared
 
     private var focusedOutput: StudioOutput? {
-        store.outputs.first { $0.id == navigation.lookOutputID }
+        // Opened from Settings › Displays, it can be another Mac's.
+        (store.outputs + store.ownOutputs).first { $0.id == navigation.lookOutputID }
     }
 
     private var displaySelection: Binding<String?> {
@@ -25,6 +26,7 @@ struct DisplayLooksDesk: View {
                 Picker("Display to configure", selection: displaySelection) {
                     Text("All displays").tag(nil as String?)
                     ForEach(store.outputs) { output in Text(output.name).tag(Optional(output.id)) }
+                    if let focusedOutput, !store.outputs.contains(where: { $0.id == focusedOutput.id }) { Text(focusedOutput.name).tag(Optional(focusedOutput.id)) }
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize().accessibilityLabel("Display to configure")
                 if let output = focusedOutput {

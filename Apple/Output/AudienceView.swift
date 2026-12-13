@@ -7,8 +7,8 @@ struct AudienceView: View {
     var body: some View {
         ZStack {
             Color.black
-            if let output = store.outputs.first(where: { $0.id == outputID }) {
-                OutputSurface(output: output)
+            if let output = store.ownOutputs.first(where: { $0.id == outputID }) {
+                OutputSurface(output: output).environment(\.showsThisMac, true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

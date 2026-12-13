@@ -111,6 +111,12 @@ extension ShowCommands {
                           result: audioRoutingResult, readOnly: true) { state, _ in
             ["routing": state.session.showSetup.audio.record]
         },
+        CommandDefinition("set_music_level", "Set how loud music plays, as the volume in the Controls drawer's Music tab does. While running another Mac it sets that Mac's music level.",
+                          [CommandField("level", "number", "0 to 1.", min: 0, max: 1)],
+                          result: audioRoutingResult, draftEdit: true) { state, args in
+            state.session.showSetup.audio.musicLevel = args.number("level", default: 0.8)
+            return ["routing": state.session.showSetup.audio.record]
+        },
         CommandDefinition("set_audio_routing", "Change Settings › Audio: the main output device (such as a USB interface or Dante Virtual Soundcard), its level and delay, the music, video sound and clip levels, lowering music under videos, how many channels Screens mixes on, the Listen device and level, and whether SDI and NDI outputs carry sound, with their level and delay. set_audio_output_routing changes which channels go where.",
                           [CommandField("output_device_uid", "string", "Device from list_audio_devices. Empty uses the Mac's default output. Changing it returns the channel routing to automatic.", required: false),
                            CommandField("music_level", "number", "Music, 0 to 1.", required: false, min: 0, max: 1),

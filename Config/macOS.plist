@@ -6,6 +6,8 @@
 	<string>Show a camera or capture card on the Video layer or in a live video object on your slides.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Screens keeps its library, backups, music and recordings in the Screens folder in Documents.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Find NDI sources, ProPresenter and show control equipment on your network, and show live video between two Macs running Screens.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Play sound from your mixer, audio interface or capture card through Screens, include it when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -194,7 +194,7 @@ extension CloudMedia {
     /// screen, and one another workspace on this Mac uses, stays; the next sync looks again.
     private func dropCopies(of items: [DeletedCloudMedia]) {
         guard let store else { return }
-        let playing = Set(store.outputs.compactMap { MediaLibraryItem.playingID(on: $0) })
+        let playing = Set(store.ownOutputs.compactMap { MediaLibraryItem.playingID(on: $0) })
         for item in items where CloudMediaCache.cachedFile(id: item.id, mimeType: item.mimeType) != nil && !playing.contains(item.id) && !Workspaces.shared.keptWorkspacesUse(item.id) {
             CloudMediaCache.remove(id: item.id, mimeType: item.mimeType)
         }

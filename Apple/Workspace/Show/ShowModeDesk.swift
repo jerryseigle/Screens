@@ -142,6 +142,7 @@ struct ShowModeDesk: View {
 struct ComingUpStrip: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var automation = ShowAutomation.shared
+    @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
     /// Plain text beside the clock in the Mac toolbar, rather than a glass pill.
     var plain = false
@@ -155,7 +156,7 @@ struct ComingUpStrip: View {
     @State private var hoverTask: Task<Void, Never>?
 
     var body: some View {
-        if let first = automation.upcoming.first {
+        if let first = other.coming.first {
             Button(action: clicked) {
                 TimelineView(.periodic(from: .now, by: 0.5)) { context in
                     if named {
@@ -166,7 +167,7 @@ struct ComingUpStrip: View {
                                 Text(first.title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                                 HStack(spacing: 6) {
                                     if let date = first.date { Text(countdown(date, now: context.date)).monospacedDigit().foregroundStyle(Desk.next) }
-                                    if automation.upcoming.count > 1 { Text("+\(automation.upcoming.count - 1) more").foregroundStyle(Desk.secondary) }
+                                    if other.coming.count > 1 { Text("+\(other.coming.count - 1) more").foregroundStyle(Desk.secondary) }
                                 }
                             }
                         }
@@ -183,7 +184,7 @@ struct ComingUpStrip: View {
                             Text(countdown(date, now: context.date)).monospacedDigit().foregroundStyle(Desk.next)
                                 .fixedSize().layoutPriority(1)
                         }
-                        if automation.upcoming.count > 1 { Text("+\(automation.upcoming.count - 1)").foregroundStyle(Desk.secondary) }
+                        if other.coming.count > 1 { Text("+\(other.coming.count - 1)").foregroundStyle(Desk.secondary) }
                     }
                     .font(Desk.font(size: plain ? 13 : 11.5, weight: plain ? .medium : .semibold))
                     }
@@ -245,7 +246,7 @@ struct ComingUpStrip: View {
             Text("What will happen with nobody pressing a button.").font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(automation.upcoming) { event in
+                    ForEach(other.coming) { event in
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: event.symbol).foregroundStyle(Desk.accent).frame(width: 18)
                             VStack(alignment: .leading, spacing: 1) {

@@ -34,8 +34,11 @@ struct CloudAccountSettings: Codable, Equatable {
     /// Outputs remember the screen they belong on as computer ID / screen key, so this never changes.
     var computerID = UUID().uuidString
     var computerName = CloudAccountSettings.defaultComputerName
-    /// Let Screens Web run this Mac, in Settings › Remote Control.
+    /// Let others run this Mac, in Settings › Remote Control: from Screens on another Mac, or from Screens Web.
     var remoteControl = false
+    /// Show them this Mac's cameras too. Optional, so accounts saved before it was added still open.
+    var liveVideo: Bool?
+    var remoteVideo: Bool { liveVideo ?? false }
     var syncPaused = false
 
     static var defaultComputerName: String {
@@ -111,6 +114,10 @@ final class CloudAccount: ObservableObject {
         Workspaces.shared.start(store: store)
         WorkspaceSync.shared.start(store: store)
         KnownScreens.shared.start(store: store)
+        MacVisitors.shared.start(store: store)
+        OtherMac.shared.start(store: store)
+        OtherMacVideo.shared.start()
+        MacDisplays.shared.start(store: store)
         CloudMedia.shared.start(store: store)
         WorkspaceSync.shared.open(Workspaces.shared.open)
         guard isSignedIn else { return }
@@ -302,7 +309,8 @@ final class CloudAccount: ObservableObject {
         var record: JSONRecord = [
             "signed_in": isSignedIn, "sign_in_ended": settings.signInEnded, "signing_in": signingIn,
             "computer_id": settings.computerID, "computer_name": settings.computerName,
-            "remote_control": settings.remoteControl, "website": Self.address,
+            "remote_control": settings.remoteControl, "remote_video": settings.remoteVideo, "visitors": MacVisitors.shared.statusRecord, "website": Self.address,
+            "secrets_storage": Keychain.storage,
             "workspace": workspaces.record(workspaces.open),
             "sync_paused": settings.syncPaused, "sync_state": sync.state.rawValue, "pending_changes": sync.pendingCount, "remote_hosts": sync.hosts,
             "media": CloudMedia.shared.statusRecord,

@@ -628,7 +628,7 @@ final class ScreenChoices: ObservableObject {
         store.registerNativeTool(name: "set_canvas_displays", description: "Choose the displays, left to right, for a new canvas in Display setup, as the display menu beside Make canvas does. create_canvas makes it.",
                                  inputs: CommandField.structure([CommandField("output_ids", "array", "Displays in order, left to right.", items: ["type": "string"])]), outputSchema: state) { [self, weak store] args in
             let ids = args["output_ids"] as? [String] ?? []
-            guard let store, ids.allSatisfy({ id in store.outputs.contains { $0.id == id } }) else { throw StudioError("Choose displays from list_outputs.") }
+            guard let store, ids.allSatisfy({ id in store.ownOutputs.contains { $0.id == id } }) else { throw StudioError("Choose displays from list_outputs.") }
             canvasDisplayIDs = ids
             return snapshot()
         }
@@ -679,7 +679,7 @@ final class ScreenChoices: ObservableObject {
     func shownPlaylistID(in store: StudioStore) -> String? {
         let playlists = store.showSetup.musicPlaylists
         if let id = selectedPlaylistID, playlists.contains(where: { $0.id == id }) { return id }
-        if let id = MusicPlayer.shared.playlistID, playlists.contains(where: { $0.id == id }) { return id }
+        if let id = OtherMac.shared.music.playlistID, playlists.contains(where: { $0.id == id }) { return id }
         return playlists.first?.id
     }
 

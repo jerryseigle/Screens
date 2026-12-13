@@ -63,7 +63,7 @@ final class OutputAudio: NSObject, ObservableObject {
                 "Play a clip through this machine’s audio device. Each display has its own independent playback control.",
             inputs: CommandField.structure([PresentationCommands.outputID] + playbackFields), outputSchema: PresentationCommands.ack
         ) { [weak store, self] args in
-            guard let store, let id = args["output_id"] as? String, store.outputs.contains(where: { $0.id == id }) else {
+            guard let store, let id = args["output_id"] as? String, store.ownOutputs.contains(where: { $0.id == id }) else {
                 throw StudioError("Choose an existing display.")
             }
             try play(args, on: [id], in: store)
@@ -74,7 +74,7 @@ final class OutputAudio: NSObject, ObservableObject {
                                  inputs: CommandField.structure(playbackFields),
                                  outputSchema: CommandField.structure([CommandField("output_ids", "array", "Displays receiving this clip.", items: ["type": "string"])])) { [weak store, self] args in
             guard let store else { throw StudioError("The service has closed.") }
-            let ids = store.outputs.filter { $0.displayLook.followsService }.map(\.id)
+            let ids = store.ownOutputs.filter { $0.displayLook.followsService }.map(\.id)
             guard !ids.isEmpty else { throw StudioError("No displays follow the service. Send the clip to an individual display or turn on Follow service.") }
             try play(args, on: ids, in: store)
             return ["output_ids": ids]
@@ -88,7 +88,7 @@ final class OutputAudio: NSObject, ObservableObject {
                                     CommandField("effective_volume", "number", "Gain delivered to this output after its Look.", required: false),
                                     CommandField("linked_output_ids", "array", "Displays sharing this clip player.", required: false, items: ["type":"string"])
                                  ]), readOnly: true) { [weak store, self] args in
-            guard let id = args["output_id"] as? String, store?.outputs.contains(where: { $0.id == id }) == true else {
+            guard let id = args["output_id"] as? String, store?.ownOutputs.contains(where: { $0.id == id }) == true else {
                 throw StudioError("Choose an existing display.")
             }
             guard let group = playbacks.first(where: { $0.outputIDs.contains(id) }), let signal = playback(id) else { return ["playing": false] }

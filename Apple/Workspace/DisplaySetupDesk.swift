@@ -25,8 +25,12 @@ struct DisplaySetupDesk: View {
                         .accessibilityIdentifier("identify-displays")
                 }
                 #endif
-                ForEach(Array(store.outputs.enumerated()), id: \.element.id) { index, output in
-                    outputCard(output, number: index + 1)
+                let groups = MacDisplays.shared.groups(store.ownOutputs)
+                ForEach(groups, id: \.computer) { group in
+                    if groups.count > 1 { SectionCaption(label: group.name).frame(maxWidth: .infinity, alignment: .leading) }
+                    ForEach(group.outputs) { output in
+                        outputCard(output, number: MacDisplays.shared.number(of: output, in: store.ownOutputs))
+                    }
                 }
                 CanvasesSection(store: store, run: run)
             }
@@ -99,7 +103,7 @@ struct DisplaySetupDesk: View {
                     Divider()
                     Button("Remove display", role: .destructive) {
                         run("request_operator_removal", ["kind": "display", "target_id": output.id])
-                    }.disabled(store.outputs.count <= 1)
+                    }.disabled(store.ownOutputs.count <= 1)
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 24, height: 26)
                 }

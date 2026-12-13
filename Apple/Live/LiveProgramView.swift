@@ -10,6 +10,7 @@ struct LiveProgramView: View {
     var transparent = false
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var videoInputs = VideoInputs.shared
+    @Environment(\.showsThisMac) private var here
 
     var body: some View {
         (transparent ? Color.clear : Color.black).aspectRatio(16.0 / 9, contentMode: .fit).overlay {
@@ -44,7 +45,7 @@ struct LiveProgramView: View {
                     }
                     VStack(spacing: width * 0.012) {
                         Spacer()
-                        if let message = output.channels?.message, output.channels?.messageStyle == nil { banner(LiveTokens.resolve(message), width: width, color: .white) }
+                        if let message = output.channels?.message, output.channels?.messageStyle == nil { banner(LiveTokens.resolve(message, live: ScreensSessionAccess.store?.showLive(here: here)), width: width, color: .white) }
                     }.padding(width * 0.032)
                 }.frame(width: geometry.size.width, height: geometry.size.height)
             }

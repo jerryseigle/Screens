@@ -106,7 +106,7 @@ struct TimelineBar: View {
     private func x(_ time: Double) -> CGFloat { CGFloat(time * pointsPerSecond) }
 
     /// Where the next cue goes: the playhead on this presentation's timeline.
-    private var playhead: Double { player.position(in: item) }
+    private var playhead: Double { OtherMac.shared.timeline.position(in: item) }
 
     // MARK: Adding
 
@@ -337,11 +337,17 @@ private struct TimelinePlayhead: View {
     let item: ServiceItem
     let pointsPerSecond: Double
     @ObservedObject private var player = TimelinePlayer.shared
+    @ObservedObject private var other = OtherMac.shared
 
     var body: some View {
-        let x = CGFloat(player.position(in: item) * pointsPerSecond)
-        let color = player.recording && player.playing && player.itemID == item.id ? Desk.live : Desk.accent
-        VStack(spacing: 0) {
+        // Another Mac says when its timeline starts and stops, and the time in between runs here.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !(other.isRunning && other.timeline.playing))) { _ in line(other.timeline) }
+    }
+
+    private func line(_ timeline: TimelineStatus) -> some View {
+        let x = CGFloat(timeline.position(in: item) * pointsPerSecond)
+        let color = timeline.recording && timeline.playing && timeline.itemID == item.id ? Desk.live : Desk.accent
+        return VStack(spacing: 0) {
             Image(systemName: "arrowtriangle.down.fill").font(Desk.font(size: 8)).foregroundStyle(color)
             Rectangle().fill(color).frame(width: 1.5)
         }
@@ -361,6 +367,7 @@ struct TimelineTransport: View {
     let length: Double
     let run: DeskRun
     @ObservedObject private var player = TimelinePlayer.shared
+    @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var timecode = TimecodeInput.shared
     @ObservedObject private var view = TimelineBarState.shared
 
@@ -373,7 +380,8 @@ struct TimelineTransport: View {
         return "\(minutes):\(secondsText)"
     }
 
-    private var playingHere: Bool { player.playing && player.itemID == item.id }
+    private var timeline: TimelineStatus { other.timeline }
+    private var playingHere: Bool { timeline.playing && timeline.itemID == item.id }
     private var timing: SongTiming { item.timing ?? SongTiming() }
 
     var body: some View {
@@ -384,9 +392,9 @@ struct TimelineTransport: View {
                 if playingHere { run("stop_timeline", [:]) } else { run("play_timeline", ["item_id": item.id]) }
             } label: { Image(systemName: playingHere ? "stop.fill" : "play.fill") }
                 .buttonStyle(DeskIconButton(size: 26, active: playingHere)).deskIcon(playingHere ? "Stop" : "Play")
-            Button { run("set_timeline_recording", ["recording": !player.recording, "item_id": item.id]) } label: { Image(systemName: "record.circle") }
-                .buttonStyle(DeskIconButton(size: 26, tint: player.recording ? Desk.live : nil, active: player.recording))
-                .deskIcon(player.recording ? "Stop recording slides" : "Record slides as you take them while the timeline plays")
+            Button { run("set_timeline_recording", ["recording": !timeline.recording, "item_id": item.id]) } label: { Image(systemName: "record.circle") }
+                .buttonStyle(DeskIconButton(size: 26, tint: timeline.recording ? Desk.live : nil, active: timeline.recording))
+                .deskIcon(timeline.recording ? "Stop recording slides" : "Record slides as you take them while the timeline plays")
             Button { run("set_timeline", ["item_id": item.id, "loop": timing.loops != true]) } label: { Image(systemName: "repeat") }
                 .buttonStyle(DeskIconButton(size: 26, active: timing.loops == true)).deskIcon(timing.loops == true ? "Stop looping" : "Loop")
             Button { run("set_timeline", ["item_id": item.id, "timecode": timing.timecode != true]) } label: { Image(systemName: "clock.arrow.2.circlepath") }
@@ -410,11 +418,13 @@ struct TimelineTransport: View {
                         .help("Turn on timecode in Settings › Inputs › Timecode")
                 }
             }
-            Text(Self.clock(player.position(in: item)) + " / " + Self.clock(length, tenths: false))
-                .font(Desk.font(size: 12, weight: .semibold, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(playingHere ? Desk.primary : Desk.secondary)
-                .padding(.horizontal, 6)
-                .accessibilityLabel("Playhead at \(Self.clock(player.position(in: item))) of \(Self.clock(length, tenths: false))")
+            TimelineView(.periodic(from: .now, by: other.isRunning && timeline.playing ? 0.1 : 60)) { _ in
+                Text(Self.clock(timeline.position(in: item)) + " / " + Self.clock(length, tenths: false))
+                    .accessibilityLabel("Playhead at \(Self.clock(timeline.position(in: item))) of \(Self.clock(length, tenths: false))")
+            }
+            .font(Desk.font(size: 12, weight: .semibold, design: .monospaced)).monospacedDigit()
+            .foregroundStyle(playingHere ? Desk.primary : Desk.secondary)
+            .padding(.horizontal, 6)
             Text("Duration").font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
             NumberField(value: timing.duration ?? length, width: 52) { seconds in
                 run("set_timeline", ["item_id": item.id, "duration": max(0, min(SongTiming.longest, seconds))])
@@ -432,7 +442,7 @@ struct TimelineTransport: View {
                 Button { run("remove_timeline_cues", ["item_id": item.id, "cue_ids": [id]]) } label: { Image(systemName: "trash") }
                     .buttonStyle(DeskIconButton(size: 24, tint: Desk.live)).deskIcon("Remove \(cue.name)")
             }
-            if let issue = player.issue, player.itemID == item.id {
+            if let issue = timeline.issue, timeline.itemID == item.id {
                 Text(issue).font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary).lineLimit(1)
             }
             Spacer(minLength: 6)

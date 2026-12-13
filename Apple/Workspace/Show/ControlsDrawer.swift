@@ -54,6 +54,7 @@ struct MacrosTab: View {
     @ObservedObject private var keys = KeyMappings.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
     @ObservedObject private var automation = ShowAutomation.shared
+    @ObservedObject private var other = OtherMac.shared
     let run: DeskRun
     var tileHeight: CGFloat = 64
 
@@ -82,7 +83,7 @@ struct MacrosTab: View {
 
     private func tile(_ macro: ShowMacro) -> some View {
         let lit = store.showLive.momentMacroID == macro.id
-        let running = automation.running.contains { $0.macroID == macro.id }
+        let running = other.isRunningMacro(macro.id)
         let color = Color(slideHex: macro.color)
         return Button { run("run_macro", ["macro_id": macro.id]) } label: {
             VStack(alignment: .leading, spacing: 6) {

@@ -94,6 +94,8 @@ enum PresentationCommands {
         CommandField("id", "string", "Stable configured output ID."), CommandField("name", "string", "Display name."),
         CommandField("look", schema: lookSchema),
         CommandField("screen_number", "integer", "One-based number for this display."),
+        CommandField("assignedScreen", "string", "The screen it goes to, from list_screens, as computer ID / display key.", required: false),
+        CommandField("computer", "string", "The computer it belongs to until it has a screen. With neither, it shows on every Mac.", required: false),
         CommandField("playback_slide_id", "string", "Service cue used by this output’s Next and Previous controls.", required: false),
         CommandField("live", schema: CommandField.structure([
             CommandField("serviceID", "string", "Source service ID for this cue.", required: false),

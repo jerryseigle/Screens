@@ -320,6 +320,7 @@ private struct FolderThumbnail: View {
             }
         }
         .clipped()
+        .contentShape(Rectangle())
         .task(id: file.url) { image = await FolderThumbnails.image(for: file.url) }
     }
 }

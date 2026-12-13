@@ -20,15 +20,15 @@ extension BroadcastCoordinator {
 private enum LiveFillSource {
     case current(LiveCue?), next(StudioSlide?), preview(StudioOutput?), chords(String), broadcast(Bool), color(String?)
 
-    @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore, nashville: Bool = false) {
+    @MainActor init?(kind: ObjectFillKind, previewID: String?, output: StudioOutput?, store: StudioStore, nashville: Bool = false, here: Bool = false) {
         let current = output?.visibleForeground ?? output?.live
         switch kind {
         case .currentSlide: self = .current(current)
         case .nextSlide:
-            let id = CueHighlights(store: store, playback: PlaybackButtonSettings.shared).next
+            let id = CueHighlights(store: store, playback: PlaybackButtonSettings.shared, here: here).next
             self = .next(store.service.items.lazy.compactMap { $0.slides.first { $0.id == id } }.first)
         case .screenPreview:
-            self = .preview(store.outputs.first { $0.id == previewID && $0.id != output?.id })
+            self = .preview(store.outputs(here: here).first { $0.id == previewID && $0.id != output?.id })
         case .chordChart:
             // Chords sit above their syllables, in the key the band plays, as letters or Nashville numbers.
             let item = current.flatMap { cue in store.service.items.first { $0.id == cue.itemID } }
@@ -81,6 +81,7 @@ struct LiveInformationFill: View {
     let outputID: String?
     var nashville = false
     @Environment(\.liveInformation) private var live
+    @Environment(\.showsThisMac) private var here
     @ObservedObject private var store = ScreensSession.store
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
 
@@ -98,8 +99,8 @@ struct LiveInformationFill: View {
     }
 
     @ViewBuilder private func content(for live: LiveInformation) -> some View {
-        let output = store.outputs.first { $0.id == live.outputID }
-        switch LiveFillSource(kind: kind, previewID: outputID, output: output, store: store, nashville: nashville) {
+        let output = store.outputs(here: here).first { $0.id == live.outputID }
+        switch LiveFillSource(kind: kind, previewID: outputID, output: output, store: store, nashville: nashville, here: here) {
         case .current(let cue):
             if let cue {
                 SlideCanvas(slide: cue.slide, media: cue.backgroundMedia)
@@ -144,7 +145,7 @@ struct LiveInformationFill: View {
         switch kind {
         case .currentSlide: "Current slide"
         case .nextSlide: "Next slide"
-        case .screenPreview: "Screen preview: " + (store.outputs.first { $0.id == outputID }?.name ?? "choose a display")
+        case .screenPreview: "Screen preview: " + (store.ownOutputs.first { $0.id == outputID }?.name ?? "choose a display")
         case .chordChart: "Chord chart"
         case .sectionColor: "Section color"
         case .labelColor: "Label color"
@@ -189,7 +190,7 @@ extension LiveInformation {
         store.registerNativeTool(name: "get_output_objects",
                                  description: "Inspect objects on a display's current slide and announcement after its Look and theme are applied, or on a stage screen the objects of its stage layout. Read which objects pass their visibility rules, what their live information fills resolve to and the words each linked box shows now (live_text), which is what the band or speaker sees. Use get_output_state for other layers. Reading this does not start playback, a camera or a web page.",
                                  inputs: CommandField.structure([PresentationCommands.outputID]), outputSchema: result, readOnly: true) { [weak store] args in
-            guard let store, let output = store.outputs.first(where: { $0.id == args["output_id"] as? String }) else {
+            guard let store, let output = (store.outputs + store.ownOutputs).first(where: { $0.id == args["output_id"] as? String }) else {
                 throw StudioError("Choose an output from list_outputs.")
             }
             let facts = visibilityFacts(for: output, broadcast: .shared, inputs: .shared)

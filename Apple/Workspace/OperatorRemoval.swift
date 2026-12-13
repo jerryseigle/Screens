@@ -85,7 +85,7 @@ final class OperatorRemoval: ObservableObject {
                 guard let item = store.service.items.first(where: { $0.id == id }) else { throw StudioError("Choose an existing presentation.") }
                 title = item.title
             case .display:
-                guard store.outputs.count > 1, let output = store.outputs.first(where: { $0.id == id }) else { throw StudioError("Choose a display. Keep at least one configured display.") }
+                guard store.ownOutputs.count > 1, let output = store.ownOutputs.first(where: { $0.id == id }) else { throw StudioError("Choose a display. Keep at least one configured display.") }
                 title = output.name
             case .themeLayout:
                 guard let theme = store.presentationThemes.first(where: { $0.id == id }) else { throw StudioError("Choose a layout from the theme library.") }

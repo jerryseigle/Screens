@@ -197,7 +197,7 @@ struct StepComposer: View {
         case "go_to_section":
             CommitField(prompt: "Section, such as Chorus", value: binding("section").wrappedValue) { setValue("section", .string($0)) }
         case "clear_output", "clear_output_channel":
-            picker("output_id", "Display", store.outputs.map { ($0.id, $0.name) })
+            picker("output_id", "Display", store.ownOutputs.map { ($0.id, $0.name) })
             if command == "clear_output_channel" { picker("channel", "Layer", LiveChannel.allCases.map { ($0.rawValue, $0.title) }) }
         case "clear_service_layers":
             Picker("Layer", selection: Binding(get: { if case .array(let list)? = values["channels"], list.count == 1, case .string(let one) = list[0] { one } else { "all" } },
@@ -207,7 +207,7 @@ struct StepComposer: View {
             }.frame(maxWidth: 320)
         case "apply_look_preset": picker("preset_id", "Look", store.lookPresets.map { ($0.id, $0.name) })
         case "set_output_stage_layout":
-            picker("output_id", "Display", store.outputs.map { ($0.id, $0.name) })
+            picker("output_id", "Display", store.ownOutputs.map { ($0.id, $0.name) })
             picker("layout_id", "Stage layout", [("", "Audience picture")] + store.presentationThemes(in: ShowGalleries.stage.id).map { ($0.id, $0.name) })
         case "show_stage_message":
             CommitField(prompt: "Message for the stage", value: binding("text").wrappedValue) { setValue("text", .string($0)) }

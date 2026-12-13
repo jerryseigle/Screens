@@ -12,6 +12,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
     private let titleFont = OperatorAppearance.shared.titleFont
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
+    @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var chat = ChatAppSettings.shared
     @ObservedObject private var showWorkspace = ShowWorkspace.shared
 
@@ -541,13 +542,12 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
         /// The Live button keeps its short name whatever the stream is doing. The stream's state shows in the picture's
         /// color, a recording in a red record picture, and both in the tooltip.
         private func updateLive(_ item: NSToolbarItem) {
-            let broadcast = BroadcastCoordinator.shared
-            let tip = "Stream and record — " + broadcast.state.rawValue + (broadcast.recording ? ", recording" : "")
-            let color: NSColor? = broadcast.recording ? NSColor(Desk.live) :
-                (broadcast.state == .offline ? nil : NSColor(broadcast.state.tint))
+            let state = OtherMac.shared.broadcastState, recording = OtherMac.shared.recording
+            let tip = "Stream and record — " + state.rawValue + (recording ? ", recording" : "")
+            let color: NSColor? = recording ? NSColor(Desk.live) : (state == .offline ? nil : NSColor(state.tint))
             let drawn = tip + (color?.description ?? "")
             guard liveDrawn != drawn else { return }
-            let symbol = Self.symbol(broadcast.recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", Self.liveTitle)
+            let symbol = Self.symbol(recording ? "record.circle.fill" : "antenna.radiowaves.left.and.right", Self.liveTitle)
             item.image = color.flatMap { symbol.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? symbol
             item.toolTip = tip
             liveDrawn = drawn

@@ -109,7 +109,7 @@ enum HTTPControl {
                 return .json(["error": "Send {\"command\": name, \"arguments\": {...}}."], status: 400)
             }
             ControlInbox.shared.receive(ControlTrigger(kind: .text, text: name), source: "HTTP", handled: name)
-            let result = try await store.performAsync(name, record["arguments"] as? JSONRecord ?? [:], source: "HTTP")
+            let result = try await ThisMac.$only.withValue(true) { try await store.performAsync(name, record["arguments"] as? JSONRecord ?? [:], source: "HTTP") }
             return .json(result)
         case ("GET", "/api/tools"): return .json(["tools": store.tools])
         case ("GET", "/api/status"):
@@ -143,7 +143,7 @@ enum PresentationAPI {
         let session = store.session
         let setup = store.showSetup
         func run(_ name: String, _ args: JSONRecord = [:]) async throws -> HTTPControl.Response {
-            _ = try await store.performAsync(name, args, source: "Presentation API")
+            _ = try await ThisMac.$only.withValue(true) { try await store.performAsync(name, args, source: "Presentation API") }
             ShowAutomation.shared.log("Presentation API", request.path, ok: true)
             return .none
         }
@@ -212,7 +212,7 @@ enum PresentationAPI {
         case ("clear", 3) where path[1] == "layer":
             let layers = ["slide": "slide", "media": "media", "video_input": "video", "props": "overlay", "messages": "message", "announcements": "announcement", "audio": "audio"]
             guard let layer = layers[path[2]] else { return .json(["error": "Unknown layer"], status: 400) }
-            if layer == "audio" { _ = try? await store.performAsync("stop_music", [:], source: "Presentation API") }
+            if layer == "audio" { _ = try? await ThisMac.$only.withValue(true) { try await store.performAsync("stop_music", [:], source: "Presentation API") } }
             return try await run("clear_service_layers", ["channels": [layer]])
         case ("macro", 3) where path[2] == "trigger":
             guard let macro = find(setup.macros, \.id, \.name, path[1]) else { return .json(["error": "No such macro"], status: 404) }

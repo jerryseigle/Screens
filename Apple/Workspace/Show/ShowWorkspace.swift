@@ -52,6 +52,8 @@ final class ShowWorkspace: ObservableObject {
     @Published private(set) var editor: Editor?
     /// The Video tab shows each camera's moving picture instead of its name. Off by default, so the drawer never opens
     /// a camera by itself and stays light on older Macs.
+    /// The video input shown large at the top of the Video tab.
+    @Published private(set) var enlargedVideoInput: String?
     @Published private(set) var videoLivePreview = ScreensPreferences.current.bool(forKey: "studio.show.video_live_preview")
     @Published private(set) var showModeActive = false
     @Published private(set) var comingUpOpen = false
@@ -116,13 +118,15 @@ final class ShowWorkspace: ObservableObject {
             CommandField("coming_up_pinned", "boolean", "The open Coming up list stays open when the pointer leaves it, as after clicking Coming up."),
             CommandField("message_values", "object", "Words typed into each message's blanks, by message ID."),
             CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"]),
-            CommandField("video_live_preview", "boolean", "The Video tab shows each camera's moving picture instead of its name.")
+            CommandField("video_live_preview", "boolean", "The Video tab shows each camera's moving picture instead of its name."),
+            CommandField("enlarged_video_input_id", "string", "The video input shown large at the top of the Video tab.", required: false)
         ])
         func snapshot() -> JSONRecord {
             var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "video_live_preview": videoLivePreview, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
                                       "expanded_display_settings": expandedDisplaySettings.sorted()]
             result["editor_kind"] = editor?.kind
             result["editor_id"] = editor?.id
+            result["enlarged_video_input_id"] = enlargedVideoInput
             return result
         }
         store.registerNativeTool(name: "get_show_controls", description: "Read the show controls the operator sees: whether the controls drawer is open and on which tab, the editor open in it, Show mode, the Coming up list, the words typed into message blanks and whether the Video tab shows live pictures.",
@@ -145,6 +149,14 @@ final class ShowWorkspace: ObservableObject {
                                  inputs: CommandField.structure([CommandField("enabled", "boolean", "Show live pictures.")]), outputSchema: state) { [self] args in
             videoLivePreview = args["enabled"] as? Bool ?? !videoLivePreview
             ScreensPreferences.current.set(videoLivePreview, forKey: "studio.show.video_live_preview")
+            return snapshot()
+        }
+        store.registerNativeTool(name: "enlarge_video_input", description: "Show one video input large at the top of the Controls drawer's Video tab, as the button on its tile does, without putting it on any display. It shows a moving picture while Live Preview is on. Omit the input to make it small again.",
+                                 inputs: CommandField.structure([CommandField("video_input_id", "string", "A video input from get_inputs, or from get_running_mac while running another Mac.", required: false)]), outputSchema: state) { [self, weak store] args in
+            let id = (args["video_input_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let inputs = OtherMac.shared.report?.videoInputs ?? store?.showSetup.inputs.videoInputs ?? []
+            if let id, !inputs.contains(where: { $0.id == id }) { throw StudioError("Choose a video input from the Video tab.") }
+            enlargedVideoInput = id
             return snapshot()
         }
         store.registerNativeTool(name: "open_show_editor", description: "Open the editor for a macro, timer, message, overlay, music playlist, a slide's actions, a control mapping or the Stage tab's quick phrases, as clicking its edit button does. Changes are made with the matching update command (set_stage_message_phrases for the phrases).",

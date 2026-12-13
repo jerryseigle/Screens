@@ -43,36 +43,38 @@ struct MusicTab: View {
 private struct MusicPlayerBar: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var other = OtherMac.shared
     let shown: MusicPlaylist?
     let run: DeskRun
     /// Where the timeline or volume is being dragged to; the command runs when the drag ends.
     @State private var scrub: Double?
     @State private var volume: Double?
 
-    private var loaded: Bool { player.trackID != nil }
-    private var playlistName: String? { store.showSetup.musicPlaylists.first { $0.id == player.playlistID }?.name }
+    private var music: MusicStatus { other.music }
+    private var loaded: Bool { music.trackID != nil }
+    private var playlistName: String? { store.showSetup.musicPlaylists.first { $0.id == music.playlistID }?.name }
 
     var body: some View {
         HStack(spacing: 14) {
             transport
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(player.trackName ?? "Nothing playing").font(Desk.font(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(music.trackName ?? "Nothing playing").font(Desk.font(size: 13, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(loaded ? Desk.primary : Desk.secondary)
                     if let playlistName, loaded { Text(playlistName).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).lineLimit(1) }
-                    if !player.playing, loaded { DeskPill(text: "Paused", color: Desk.secondary) }
-                    if let issue = player.issue { Text(issue).font(Desk.font(size: 11)).foregroundStyle(Desk.live).lineLimit(1) }
+                    if !music.playing, loaded { DeskPill(text: "Paused", color: Desk.secondary) }
+                    if let issue = music.issue { Text(issue).font(Desk.font(size: 11)).foregroundStyle(Desk.live).lineLimit(1) }
                 }
                 timeline
             }
             .frame(minWidth: 200, maxWidth: .infinity)
             volumeControl
             Button("Fade out") { run("fade_out_music", ["seconds": 4]) }
-                .buttonStyle(DeskControl(primary: player.fadingOut)).disabled(!player.playing || player.fadingOut)
-                .help(player.fadingOut ? "Fading out…" : "Fade the music out over 4 seconds")
+                .buttonStyle(DeskControl(primary: music.fadingOut)).disabled(!music.playing || music.fadingOut)
+                .help(music.fadingOut ? "Fading out…" : "Fade the music out over 4 seconds")
                 // Flashes while the music fades, until it is silent.
-                .phaseAnimator(player.fadingOut ? [1.0, 0.35] : [1.0]) { button, opacity in button.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.45) }
-                .accessibilityValue(player.fadingOut ? "Fading out" : "")
+                .phaseAnimator(music.fadingOut ? [1.0, 0.35] : [1.0]) { button, opacity in button.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.45) }
+                .accessibilityValue(music.fadingOut ? "Fading out" : "")
         }
         .deskCard(padding: 10)
     }
@@ -84,10 +86,10 @@ private struct MusicPlayerBar: View {
             Button { run("skip_music", ["seconds": -10]) } label: { Image(systemName: "gobackward.10") }
                 .buttonStyle(DeskIconButton(size: 26)).deskIcon("Back 10 seconds").disabled(!loaded)
             Button { playPause() } label: {
-                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .semibold))
+                Image(systemName: music.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .semibold))
             }
             .buttonStyle(DeskIconButton(size: 36, tint: Desk.accent, active: true))
-            .deskIcon(player.playing ? "Pause" : "Play").keyboardShortcut(.space, modifiers: [.option])
+            .deskIcon(music.playing ? "Pause" : "Play").keyboardShortcut(.space, modifiers: [.option])
             .disabled(!loaded && (shown?.trackIDs.isEmpty ?? true))
             Button { run("skip_music", ["seconds": 10]) } label: { Image(systemName: "goforward.10") }
                 .buttonStyle(DeskIconButton(size: 26)).deskIcon("Forward 10 seconds").disabled(!loaded)
@@ -99,15 +101,15 @@ private struct MusicPlayerBar: View {
     }
 
     private func playPause() {
-        if player.playing { run("pause_music", [:]) }
+        if music.playing { run("pause_music", [:]) }
         else if loaded { run("resume_music", [:]) }
         else if let shown { run("play_music_playlist", ["playlist_id": shown.id]) }
     }
 
     private var timeline: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let duration = loaded ? max(player.duration, 0.01) : 1
-            let position = loaded ? min(scrub ?? player.elapsed, duration) : 0
+            let duration = loaded ? max(music.duration, 0.01) : 1
+            let position = loaded ? min(scrub ?? music.elapsed, duration) : 0
             HStack(spacing: 8) {
                 Text(clock(position)).frame(width: 40, alignment: .trailing)
                 Slider(value: Binding(get: { position }, set: { scrub = $0 }), in: 0...duration) { editing in
@@ -127,17 +129,24 @@ private struct MusicPlayerBar: View {
     private var volumeControl: some View {
         HStack(spacing: 5) {
             Image(systemName: "speaker.fill").font(.system(size: 10)).foregroundStyle(Desk.secondary)
-            Slider(value: Binding(get: { volume ?? store.showSetup.audio.musicLevel }, set: { volume = $0; MusicPlayer.shared.draggedLevel = $0 }), in: 0...1) { editing in
-                if !editing, let level = volume {
-                    run("set_audio_routing", ["music_level": level])
-                    volume = nil
-                    MusicPlayer.shared.draggedLevel = nil
-                }
-            }
-            .controlSize(.mini).frame(width: 80).accessibilityLabel("Music volume")
-            .soundMeterBelow({ MusicPlayer.shared.meter }, gap: 4)
+            // Sound meters are read many times a second, so only this Mac's are shown.
+            if other.isRunning { volumeSlider } else { volumeSlider.soundMeterBelow({ MusicPlayer.shared.meter }, gap: 4) }
             Image(systemName: "speaker.wave.3.fill").font(.system(size: 10)).foregroundStyle(Desk.secondary)
         }
+    }
+
+    private var volumeSlider: some View {
+        Slider(value: Binding(get: { volume ?? other.musicLevel(in: store) }, set: {
+            volume = $0
+            if !other.isRunning { player.draggedLevel = $0 }
+        }), in: 0...1) { editing in
+            if !editing, let level = volume {
+                run("set_music_level", ["level": level])
+                volume = nil
+                player.draggedLevel = nil
+            }
+        }
+        .controlSize(.mini).frame(width: 80).accessibilityLabel("Music volume")
     }
 
     private func clock(_ seconds: Double) -> String { TimerClock.text(max(0, seconds), format: .automatic) }
@@ -148,6 +157,7 @@ private struct MusicPlayerBar: View {
 private struct PlaylistSidebar: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var choices = ScreenChoices.shared
     let shownID: String?
     let run: DeskRun
@@ -174,10 +184,11 @@ private struct PlaylistSidebar: View {
     }
 
     private func row(_ playlist: MusicPlaylist) -> some View {
-        let playing = player.playlistID == playlist.id && player.trackID != nil
+        let music = other.music
+        let playing = music.playlistID == playlist.id && music.trackID != nil
         return Button { run("select_music_playlist", ["playlist_id": playlist.id]) } label: {
             HStack(spacing: 8) {
-                Image(systemName: playing ? (player.playing ? "speaker.wave.2.fill" : "pause.fill") : "music.note.list")
+                Image(systemName: playing ? (music.playing ? "speaker.wave.2.fill" : "pause.fill") : "music.note.list")
                     .font(.system(size: 11)).foregroundStyle(playing ? Desk.accent : Desk.secondary).frame(width: 16)
                 Text(playlist.name).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 4)
@@ -393,6 +404,7 @@ private struct PlaylistTracks: View {
 private struct TrackRow: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var cloudMedia = CloudMedia.shared
     let playlist: MusicPlaylist
     let index: Int
@@ -405,7 +417,8 @@ private struct TrackRow: View {
     private var track: MusicTrack? { store.showSetup.audio.tracks.first { $0.id == trackID } }
     /// Where its audio is, in a cloud workspace with storage.
     private var cloudState: String? { track.map { cloudMedia.state(of: $0.asset) } }
-    private var current: Bool { player.trackID == trackID && player.playlistID == playlist.id }
+    private var music: MusicStatus { other.music }
+    private var current: Bool { music.trackID == trackID && music.playlistID == playlist.id }
     private func play() { run("play_music_playlist", ["playlist_id": playlist.id, "track_id": trackID]) }
 
     var body: some View {
@@ -414,7 +427,7 @@ private struct TrackRow: View {
                 if hovering, !current {
                     Button { play() } label: { Image(systemName: "play.fill").font(.system(size: 10)) }.buttonStyle(.plain).deskIcon("Play " + (track?.name ?? "track"))
                 } else if current {
-                    Image(systemName: player.playing ? "speaker.wave.2.fill" : "pause.fill").font(.system(size: 11)).foregroundStyle(Desk.accent)
+                    Image(systemName: music.playing ? "speaker.wave.2.fill" : "pause.fill").font(.system(size: 11)).foregroundStyle(Desk.accent)
                 } else {
                     Text("\(index + 1)").font(Desk.font(size: 11)).monospacedDigit().foregroundStyle(Desk.quiet)
                 }
@@ -454,7 +467,7 @@ private struct TrackRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityValue(current ? (player.playing ? "Playing" : "Paused") : "")
+        .accessibilityValue(current ? (music.playing ? "Playing" : "Paused") : "")
         .accessibilityAction(named: "Play") { play() }
     }
 }

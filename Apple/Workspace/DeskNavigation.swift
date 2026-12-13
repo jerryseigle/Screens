@@ -179,7 +179,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel is visible while editing. On compact devices this reflects the current page; on larger windows it reports the saved editor preference. Check visible_panels for the current window.")
         ])
         let state = { [self, weak store] () -> JSONRecord in
-            let outputs = Set(store?.outputs.map(\.id) ?? [])
+            let outputs = Set(store?.ownOutputs.map(\.id) ?? [])
             var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen, "clock": OperatorClock.text(at: .now),
                                       "expanded_look_theme_outputs": expandedLookThemeOutputs.intersection(outputs).sorted(),
                                       "panel": page.rawValue, "service_sidebar_visible": serviceSidebarOpen(in: currentLayout()),
@@ -224,7 +224,7 @@ final class DeskNavigation: ObservableObject {
         store.registerNativeTool(name: "set_look_theme_overrides_expanded", description: "Expand or collapse a display's Themes by content section in the Looks workspace.",
                                  inputs: CommandField.structure([PresentationCommands.outputID, CommandField("expanded", "boolean", "Show the theme choices for individual content types.")]),
                                  outputSchema: viewState) { [self, weak store] args in
-            guard let id = args["output_id"] as? String, store?.outputs.contains(where: { $0.id == id }) == true else {
+            guard let id = args["output_id"] as? String, store?.ownOutputs.contains(where: { $0.id == id }) == true else {
                 throw StudioError("Choose a configured display.")
             }
             if args["expanded"] as? Bool == true { expandedLookThemeOutputs.insert(id) }
@@ -276,7 +276,7 @@ final class DeskNavigation: ObservableObject {
             if let store { try ShowWorkspace.shared.check(view, store: store) }
             let output = args["look_output_id"] as? String
             if let output {
-                guard view == .looks, store?.outputs.contains(where: { $0.id == output }) == true else {
+                guard view == .looks, store?.ownOutputs.contains(where: { $0.id == output }) == true else {
                     throw StudioError("Choose the Looks workspace and an existing display.")
                 }
             }
@@ -397,7 +397,7 @@ final class DeskNavigation: ObservableObject {
                 guard let item = store.service.items.first(where: { $0.id == args["item_id"] as? String }) else { throw StudioError("Choose an existing service item.") }
                 choice = .editItem(item)
             case "rename_output":
-                guard let output = store.outputs.first(where: { $0.id == args["output_id"] as? String }) else { throw StudioError("Choose an existing display.") }
+                guard let output = store.ownOutputs.first(where: { $0.id == args["output_id"] as? String }) else { throw StudioError("Choose an existing display.") }
                 choice = .renameOutput(output)
             default: throw StudioError("Choose a workspace form.")
             }

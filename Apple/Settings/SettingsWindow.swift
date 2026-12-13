@@ -314,6 +314,8 @@ struct SettingsWindowView: View {
         }
         .searchable(text: Binding(get: { settings.search }, set: { run("set_settings_search", ["query": $0]) }), placement: .sidebar, prompt: "Search")
         .preferredColorScheme(.dark)
+        // Settings are this Mac's, even while the main window runs another one.
+        .environment(\.showsThisMac, true)
         .frame(minWidth: 820, minHeight: 560)
         .onAppear {
             settings.windowAppeared(true)

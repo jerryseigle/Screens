@@ -61,7 +61,7 @@ enum OutputGuardian {
         if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: folder.appendingPathComponent("live.json"), options: .atomic) }
         if capture == nil { capture = try? FeedCapture(size: .fullHD) }
         for (id, _) in routes {
-            guard let output = store.outputs.first(where: { $0.id == id }), let buffer = capture?.image(for: output) else { continue }
+            guard let output = store.ownOutputs.first(where: { $0.id == id }), let buffer = capture?.image(for: output) else { continue }
             let image = CIImage(cvPixelBuffer: buffer)
             if let data = CIContext().jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB()) {
                 try? data.write(to: folder.appendingPathComponent(id + ".jpg"), options: .atomic)

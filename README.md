@@ -16,6 +16,12 @@ xcodebuild -project Screens.xcodeproj -scheme Screens -configuration Debug \
 open build/mac/Build/Products/Debug/Screens.app
 ```
 
+Screens keeps sign-ins and keys in the Mac's data protection keychain, which needs the app signed with a developer team. Release builds take that from `Config/macOS.entitlements`. A Debug build from the command above keeps them in the login keychain instead, where macOS may ask for the Mac's password after a rebuild. With your own team, add this to the command to avoid that:
+
+```sh
+DEVELOPMENT_TEAM=YOURTEAMID CODE_SIGN_ENTITLEMENTS=Config/macOS.entitlements -allowProvisioningUpdates
+```
+
 ## Run a service
 
 Open **Service** to work through the current order. The arrows next to the service date move between plans. Use the plus at the top of the sidebar to schedule a service and **Add service item** to add a song or presentation to it. **Library** holds saved presentations and services. You can drag a presentation into the service and reorder its items.
@@ -135,7 +141,7 @@ On iPhone and iPad, the assistant launcher opens the chosen chat service. The ex
 
 ## Sync with Screens Cloud
 
-Screens Cloud keeps workspaces and their media the same on every computer. In **Settings › Cloud**, press **Create Account** or **Sign In**, finish in your browser, and make a workspace or keep one you have in the cloud. Add people on the website by their email address. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. See [Screens Cloud](docs/cloud-sync.md) for what syncs and what is still open.
+Screens Cloud keeps workspaces and their media the same on every computer. In **Settings › Cloud**, press **Create Account** or **Sign In**, finish in your browser, and make a workspace or keep one you have in the cloud. Add people on the website by their email address. Open a workspace from the switcher at the top of the Service panel or **File › Open Workspace**. In **Settings › Displays**, each output can be assigned to a display on any of the church's computers. **Screens Web**, a light version of Screens in a browser, prepares services from anywhere and runs them while a Mac with **Let others run this Mac** turned on in **Settings › Remote Control** has the workspace open. With the same switch, someone can run that Mac from Screens on their own Mac: choose it at the top of the Display panel. Turn on **Show them live video** to let them see its cameras too. See [Screens Cloud](docs/cloud-sync.md) for what syncs and what is still open.
 
 ## Design and code guide
 
@@ -147,7 +153,9 @@ To test by hand or with another assistant, follow [the test plan](docs/testing/a
 
 Run the **Screens** scheme tests in Xcode on a simulator to exercise the live controls. Focused native checks under `Tests/` cover command registration, live and draft separation, storage, media, imports and the local MCP transport.
 
-After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, `sh Scripts/check-media-arrival.sh` (previews show media as it downloads), and `sh Scripts/check-cloud-account.sh` with the address of a copy of Screens Cloud running on your Mac.
+After a change to the Display panel or how pictures are drawn, run `sh Scripts/check-display-clicks.sh`, which clicks the display cards while a tall picture is up.
+
+After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, `sh Scripts/check-media-arrival.sh` (previews show media as it downloads), and `sh Scripts/check-cloud-account.sh` and `sh Scripts/check-mac-to-mac.sh` (running one Mac from another) with the address of a copy of Screens Cloud running on your Mac.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.
 

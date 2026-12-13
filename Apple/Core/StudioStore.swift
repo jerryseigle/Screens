@@ -105,7 +105,7 @@ final class StudioStore: ObservableObject {
     @Published private var state: CommandState {
         willSet {
             if state.session.outputs != newValue.session.outputs || state.session.presentationThemeLibrary != newValue.session.presentationThemeLibrary {
-                outputs = newValue.session.outputs.map(newValue.session.effectiveOutput)
+                ownOutputs = newValue.session.outputs.map(newValue.session.effectiveOutput)
             }
         }
         didSet {
@@ -114,11 +114,16 @@ final class StudioStore: ObservableObject {
                     self?.advanceTimedSlide(key)
                 }
             }
+            // Edits made here show at once in what the other Mac has live.
+            if let elsewhere { showElsewhere(elsewhere.show, preparing: elsewhere.preparing) }
         }
     }
     private let slideTimers = SlideTimers()
-    /// When each timed slide will advance on its own.
+    /// When each timed slide will advance on its own, on the Mac being run.
     var slideAdvanceDeadlines: [(outputIDs: [String], slideID: String, date: Date)] {
+        elsewhere?.show.advances.map { ($0.outputIDs, $0.slideID, $0.date) } ?? ownSlideAdvanceDeadlines
+    }
+    var ownSlideAdvanceDeadlines: [(outputIDs: [String], slideID: String, date: Date)] {
         let plans = state.session.slideTimerPlans()
         return slideTimers.deadlines.compactMap { key, date in
             guard let plan = plans[key], state.session.service.items.indices.contains(plan.itemIndex),
@@ -136,7 +141,71 @@ final class StudioStore: ObservableObject {
         state = next
     }
     // Broadcast and screen draws read the same styled snapshots for every frame of a take.
-    private(set) var outputs: [StudioOutput]
+    /// This Mac's displays, whichever Mac the operator is running. Physical screens, broadcasts and automation use these.
+    private(set) var ownOutputs: [StudioOutput]
+    /// The displays the operator sees and runs: this Mac's, or another Mac's while running it.
+    /// Displays in this workspace that belong to a Mac other than the chosen one are left out.
+    var outputs: [StudioOutput] {
+        let all = elsewhere?.outputs ?? ownOutputs
+        guard !hiddenOutputIDs.isEmpty else { return all }
+        return all.filter { !hiddenOutputIDs.contains($0.id) }.map { output in
+            guard output.id == standInOutputID else { return output }
+            var preview = output
+            preview.name = "Preview"
+            return preview
+        }
+    }
+    @Published private var hiddenOutputIDs: Set<String> = []
+    /// The display that stands in as a preview on a Mac that has none of its own.
+    private(set) var standInOutputID: String?
+
+    func show(hiding hidden: Set<String>, standIn: String?) {
+        standInOutputID = standIn
+        if hidden != hiddenOutputIDs { hiddenOutputIDs = hidden }
+    }
+
+    // MARK: Running another Mac
+
+    /// Another Mac's live state, while the operator runs it from here. This Mac's own displays carry on as they are.
+    private struct Elsewhere {
+        var show: ElsewhereShow
+        /// That Mac is off, so this is a preview of its displays.
+        var preparing: Bool
+        var session: StudioSession
+        var outputs: [StudioOutput]
+    }
+    @Published private var elsewhere: Elsewhere?
+    weak var elsewhereRunner: ElsewhereRunner?
+
+    func showElsewhere(_ show: ElsewhereShow?, preparing: Bool = false) {
+        guard let show else { elsewhere = nil; return }
+        var session = show.shown(in: state.session)
+        if preparing { session.activeLookPresetID = state.session.activeLookPresetID }
+        elsewhere = Elsewhere(show: show, preparing: preparing, session: session, outputs: session.outputs.map(session.effectiveOutput))
+    }
+
+    /// The library with the live state the operator sees: this Mac's, or the other Mac's while running it.
+    var shownSession: StudioSession { elsewhere?.session ?? state.session }
+
+    var showsElsewhere: Bool { elsewhere != nil }
+
+    // Views that draw a physical screen, NDI, SDI or the broadcast always read this Mac. The operator's previews read
+    // the Mac being run.
+    func outputs(here: Bool) -> [StudioOutput] { here ? ownOutputs : outputs }
+    func session(here: Bool) -> StudioSession { here ? state.session : shownSession }
+    func showLive(here: Bool) -> ShowLive { session(here: here).live }
+    func advances(here: Bool) -> [(outputIDs: [String], slideID: String, date: Date)] { here ? ownSlideAdvanceDeadlines : slideAdvanceDeadlines }
+
+    /// Counts edits to what syncs, so a command for another Mac can wait until the edits it depends on have gone out.
+    private(set) var editsMade = 0
+
+    /// The Mac a command goes to, when that isn't this one.
+    private func runner(for name: String, _ args: JSONRecord) -> ElsewhereRunner? {
+        guard !ThisMac.only, let elsewhereRunner, elsewhereRunner.handles(name, args) else { return nil }
+        return elsewhereRunner
+    }
+    /// The Mac a new display belongs to, in a workspace shared with other Macs.
+    var newDisplayComputer: (() -> String?)?
     let recoveryMessage: String?
     private let storageURL: URL?
     private let writeBlocked: Bool
@@ -195,7 +264,7 @@ final class StudioStore: ObservableObject {
         }
         recoveryMessage = recovery
         writeBlocked = blocked
-        outputs = session.outputs.map(session.effectiveOutput)
+        ownOutputs = session.outputs.map(session.effectiveOutput)
         state = CommandState(session: session)
     }
 
@@ -232,16 +301,17 @@ final class StudioStore: ObservableObject {
     var scheduledServices: [ServicePlan] { state.session.scheduledServices }
     var savedPresentations: [LibraryPresentation] { state.session.savedPresentations ?? [] }
     var lookPresets: [DisplayLookPreset] { state.session.savedLooks ?? [] }
-    var activeLookPresetID: String? { state.session.activeLookPresetID }
-    var servicePlaybackSlideID: String? { state.session.currentServicePlaybackSlideID }
-    var servicePlaybackTakeID: String? { state.session.servicePlayback?.takeID }
-    func nextTimedSlideID(outputID: String, channel: LiveChannel = .slide) -> String? {
-        guard let plan = state.session.timedSlidePlan(outputID: outputID, channel: channel) else { return nil }
+    var activeLookPresetID: String? { shownSession.activeLookPresetID }
+    var servicePlaybackSlideID: String? { shownSession.currentServicePlaybackSlideID }
+    var servicePlaybackTakeID: String? { shownSession.servicePlayback?.takeID }
+    func nextTimedSlideID(outputID: String, channel: LiveChannel = .slide, here: Bool = false) -> String? {
+        guard let plan = session(here: here).timedSlidePlan(outputID: outputID, channel: channel) else { return nil }
         return service.items[plan.itemIndex].slides[plan.nextIndex].id
     }
-    var serviceFollowerIDs: [String] { state.session.serviceFollowerIDs }
+    /// The displays the operator sees that follow the service.
+    var serviceFollowerIDs: [String] { state.session.serviceFollowerIDs.filter { !hiddenOutputIDs.contains($0) } }
     func lookPreview(outputID: String, slideID: String) throws -> StudioOutput {
-        try state.session.lookPreview(outputID: outputID, slideID: slideID)
+        try shownSession.lookPreview(outputID: outputID, slideID: slideID)
     }
     var outputChanges: AnyPublisher<[StudioOutput], Never> {
         $state.map { $0.session.outputs.map($0.session.effectiveOutput) }.eraseToAnyPublisher()
@@ -291,10 +361,12 @@ final class StudioStore: ObservableObject {
         return try await performAsync(name, args)
     }
 
-    /// The whole session, for features that read settings and live state without changing them.
+    /// This Mac's whole session, for features that read settings and live state without changing them. Views that mark what
+    /// is live read shownSession.
     var session: StudioSession { state.session }
     var showSetup: ShowSetup { state.session.showSetup }
-    var showLive: ShowLive { state.session.live }
+    var showLive: ShowLive { shownSession.live }
+    var ownShowLive: ShowLive { state.session.live }
     var sessionChanges: AnyPublisher<StudioSession, Never> { $state.map(\.session).eraseToAnyPublisher() }
     /// Recent edits, newest first, for the Changes list.
     var changeHistory: [DraftCheckpoint] { state.undo.reversed() }
@@ -406,6 +478,7 @@ final class StudioStore: ObservableObject {
     /// Async providers suspend while reading the network. Local service edits remain atomic.
     @discardableResult
     func performAsync(_ name: String, _ args: JSONRecord = [:]) async throws -> JSONRecord {
+        if let runner = runner(for: name, args) { return try await runner.run(name, args) }
         if let native = nativeTools[name], case let .asynchronous(handle) = native.handler {
             try CommandValidation.validate(args, schema: native.inputs, key: name)
             return try await handle(args)
@@ -413,8 +486,20 @@ final class StudioStore: ObservableObject {
         return try perform(name, args)
     }
 
+    /// Runs a command on the displays of a Mac that is off, as a preview. What it makes live is kept apart from this Mac's
+    /// own displays and goes nowhere; what it edits is saved as usual.
+    @discardableResult
+    func rehearse(_ name: String, _ args: JSONRecord) throws -> JSONRecord {
+        guard let command = PresentationCommands.named[name] else { throw StudioError("Unknown Screens command: \(name).") }
+        return try perform(command, name, args, rehearsing: true)
+    }
+
     @discardableResult
     func perform(_ name: String, _ args: [String: Any] = [:]) throws -> [String: Any] {
+        if let runner = runner(for: name, args) {
+            try runner.send(name, args)
+            return ["ok": true]
+        }
         if let native = nativeTools[name] {
             // An editor command may size its geometry to the theme layout it names; that ends with the command.
             let canvas = CanvasAlignment.pinned
@@ -428,10 +513,22 @@ final class StudioStore: ObservableObject {
         guard let command = PresentationCommands.named[name] else {
             throw StudioError("Unknown Screens command: \(name).")
         }
+        return try perform(command, name, args)
+    }
+
+    private func perform(_ command: CommandDefinition, _ name: String, _ args: JSONRecord, rehearsing: Bool = false) throws -> JSONRecord {
+        var args = args
+        // A new display belongs to the Mac whose displays are being worked with.
+        if name == "add_output", args["computer_id"] == nil, let computer = newDisplayComputer?() { args["computer_id"] = computer }
         let values = try command.validate(args)
         var next = state
+        // Reading what is live answers for the Mac being run.
+        if rehearsing || command.readOnly && !ThisMac.only, let elsewhere { next.session = elsewhere.session }
         let result = try command.handle(&next, values)
         if command.readOnly { return result }
+        let rehearsed = rehearsing ? next.session.elsewhereShow(advances: [], withMedia: true) : nil
+        if rehearsing { next.session.takeLive(from: state.session) }
+        defer { if let rehearsed, elsewhere != nil { showElsewhere(rehearsed, preparing: true) } }
         let serviceChanged = next.session.service != state.session.service
         let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
             || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
@@ -454,9 +551,10 @@ final class StudioStore: ObservableObject {
         let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
             || next.session.activeLookPresetID != state.session.activeLookPresetID
             || !next.session.outputs.elementsEqual(state.session.outputs) {
-                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look && $0.assignedScreen == $1.assignedScreen
+                $0.id == $1.id && $0.name == $1.name && $0.look == $1.look && $0.assignedScreen == $1.assignedScreen && $0.computer == $1.computer
             }
         // Taking a live cue or browsing drafts should never block on writing a photo library.
+        if serviceChanged || libraryChanged || outputSetupChanged || themesChanged || showChanged { editsMade += 1 }
         if (serviceChanged || libraryChanged || outputSetupChanged || themesChanged || showChanged), let url = storageURL {
             guard !writeBlocked else { throw StudioError(recoveryMessage ?? "The saved service is unavailable.") }
             do {

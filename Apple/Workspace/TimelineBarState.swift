@@ -70,6 +70,8 @@ final class TimelineBarState: ObservableObject {
         ] + TimelinePlayer.statusFields)
         func snapshot(_ id: String?) throws -> JSONRecord {
             var result = TimelinePlayer.shared.statusRecord()
+            let shown = OtherMac.shared.timeline
+            if OtherMac.shared.isRunning { result["playing"] = shown.playing; result["recording"] = shown.recording }
             result["open"] = SlideViewSettings.shared.showsTimeline
             result["zoom"] = zoom
             result["points_per_second"] = pointsPerSecond
@@ -84,7 +86,7 @@ final class TimelineBarState: ObservableObject {
             if let item {
                 result.merge(item.timelineRecord(musicTracks: store.showSetup.audio.tracks, media: store.service.media,
                                                   timecodeFrames: TimecodeInput.shared.frameCount)) { _, new in new }
-                result["playhead"] = TimelinePlayer.shared.position(in: item)
+                result["playhead"] = shown.position(in: item)
                 result["following_timecode"] = TimecodeInput.shared.followingItemID == item.id
             }
             return result

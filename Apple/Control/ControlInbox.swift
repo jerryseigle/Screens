@@ -96,7 +96,7 @@ final class ControlInbox: ObservableObject {
         let mapped = receive(ControlTrigger(kind: .text, text: text), source: source)
         if let mapped { return "ran " + mapped }
         let call = try TextCommands.parse(text, setup: store.showSetup, session: store.session)
-        _ = try await store.performAsync(call.name, call.args, source: source)
+        _ = try await ThisMac.$only.withValue(true) { try await store.performAsync(call.name, call.args, source: source) }
         ShowAutomation.shared.log(source, text, ok: true)
         return call.name
     }

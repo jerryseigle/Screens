@@ -162,8 +162,8 @@ struct ControlDesk: View {
                         Toggle("", isOn: Binding(get: { link.followEnabled }, set: { run("set_propresenter_link", ["follow_enabled": $0]) })).labelsHidden()
                     }
                     SettingRow(title: "On these displays", detail: "None checked uses every display following the service.") {
-                        Menu(link.outputIDs.isEmpty ? "Following displays" : store.outputs.filter { link.outputIDs.contains($0.id) }.map(\.name).joined(separator: ", ")) {
-                            ForEach(store.outputs) { output in
+                        Menu(link.outputIDs.isEmpty ? "Following displays" : store.ownOutputs.filter { link.outputIDs.contains($0.id) }.map(\.name).joined(separator: ", ")) {
+                            ForEach(store.ownOutputs) { output in
                                 MenuCheckChoice(title: output.name, checked: link.outputIDs.contains(output.id)) {
                                     run("set_propresenter_link", ["output_ids": link.outputIDs.contains(output.id) ? link.outputIDs.filter { $0 != output.id } : link.outputIDs + [output.id]])
                                 }

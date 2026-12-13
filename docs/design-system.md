@@ -42,7 +42,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once there is a workspace besides This Mac), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Timeline (cues in time with the music, with its own play and record controls, shown with the Timeline button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
-| **Display panel** (right) | One preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
+| **Display panel** (right) | Which Mac is being run, once another one can be, and who is running this one, with Stop. Then one preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
@@ -62,7 +62,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 Rules:
 - Anything set once or rarely goes on a Settings page: outputs, devices, ports, accounts, keys, folders, backups, profiles, defaults.
 - Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, never at the bottom of the page. What a person does rarely and away from the service, such as adding people to the account, belongs on the Screens Cloud website.
-- Control from a browser or phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
+- Control from another Mac, a browser or a phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
 - A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
@@ -115,7 +115,7 @@ All of these come from `Apple/Workspace/WorkspaceStyle.swift` (the `Desk` namesp
 | `Desk.guide` and the other guide colors | yellow, red, green, pink | Editor guides only | Alignment and spacing guides on the canvas |
 
 Rules:
-- Red appears only for live and for actions that clear or remove what is live. Never use red for decoration. Sound meters are the one exception, as on a digital mixer: their clip light at the top is red only when sound reaches 0 dBFS and distorts, never as a warning, so an operator can run hot without being told it is broken (Jerry, December 2026).
+- Red appears only for live and for actions that clear or remove what is live. Never use red for decoration. Sound meters are the one exception, as on a digital mixer: their clip light at the top is red only when sound reaches 0 dBFS and distorts, never as a warning, so an operator can run hot without being told it is broken (Jerry, December 2026). The other exception is the icon of a Mac in the menu at the top of the Display panel: green while that Mac is on and red while it is off, with its name in the usual text color (Jerry, December 2026).
 - Green appears only for next, ready and success.
 - Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
 - Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
@@ -252,6 +252,8 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Clearing a layer is one click on its red layer button. Clear All clears every layer on that display. Gray buttons mean there is nothing to clear.
 - The stage message is a private note to the stage, not a layer. Only stage screens show it, Clear All and Clear to Logo leave it up, and only Hide takes it down. A stage screen is set once in Settings › Displays (Used for: Audience or Stage screen).
 - Everything about one display is one click from wherever the operator starts (Jerry, December 2026). Settings › Displays wires a display once and shows a Look… button, or a stage screen's layout, under Used for. The Looks page says what each display shows, with a stage screen's layout in place of playback, theme and layers. The display's card opens both.
+- The Display panel shows the displays of the Mac chosen at its top, and only those. A Mac that is off can be chosen to prepare its displays, which says Preparing; what is shown then is a preview and goes nowhere.
+- While the operator runs another Mac, the main window shows what is live there and says so in blue at the top of the Display panel. Settings stay this Mac's. A live picture from there never opens a camera here.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
 - Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. Cameras are on the Video layer, under Media.
 
@@ -282,7 +284,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 
 ### Permissions and accounts
 - Camera, microphone, screen recording and speech permissions stay the operator's decision. Explain why before asking.
-- Keys and tokens are stored in the Keychain, typed into secure fields, and never shown or returned by a command.
+- Keys and tokens are stored with `Keychain` ([Keychain.swift](../Apple/Application/Keychain.swift)), which uses the data protection keychain so macOS never asks for the Mac's password, typed into secure fields, and never shown or returned by a command.
 - Anything that listens on the network or to devices is off until the operator turns it on.
 
 ---

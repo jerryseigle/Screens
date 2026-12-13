@@ -62,6 +62,13 @@ enum MenuPicture {
         }
     }
 
+    /// A symbol in its own color, such as a Mac that is on or off.
+    static func symbol(_ name: String, color: Color) -> Image {
+        cached("symbol-\(name)-\(color.resolve(in: EnvironmentValues()))", template: false) {
+            Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(color).frame(width: 20, height: 16)
+        }
+    }
+
     private static func thumbnailFrame(@ViewBuilder _ content: () -> some View) -> some View {
         content()
             .frame(width: 28, height: 16)

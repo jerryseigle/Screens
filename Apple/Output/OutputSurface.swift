@@ -1,5 +1,15 @@
 import SwiftUI
 
+private struct ShowsThisMacKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The picture goes to this Mac's own screens, NDI, SDI or broadcast, so it always shows what is live here, even
+    /// while the operator runs another Mac and their previews show that one.
+    var showsThisMac: Bool {
+        get { self[ShowsThisMacKey.self] }
+        set { self[ShowsThisMacKey.self] = newValue }
+    }
+}
+
 /// Everything one display shows, drawn the same way for its preview card, the physical screen, NDI and SDI
 /// outputs and the broadcast: the audience picture or its stage layout, its canvas slice, its screen shape
 /// and any test pattern.
@@ -11,6 +21,7 @@ struct OutputSurface: View {
     /// Leave transparent where nothing shows, for keyed NDI and SDI outputs.
     var transparent = false
     @ObservedObject private var store = ScreensSession.store
+    @Environment(\.showsThisMac) private var here
 
     private var settings: OutputSettings { store.showSetup.outputSettings[output.id] ?? OutputSettings() }
     private var stageLayout: PresentationTheme? {
@@ -27,8 +38,8 @@ struct OutputSurface: View {
             } else {
                 LiveProgramView(output: output, animate: animate, playsMedia: playsMedia, captureMoment: captureMoment, transparent: transparent)
             }
-            if let pattern = store.showLive.testPatterns[output.id] {
-                TestPatternView(pattern: pattern, name: output.name, number: (store.outputs.firstIndex { $0.id == output.id } ?? 0) + 1)
+            if let pattern = store.showLive(here: here).testPatterns[output.id] {
+                TestPatternView(pattern: pattern, name: output.name, number: ((here ? MacDisplays.shared.ofThisMac(store.ownOutputs) : store.outputs).firstIndex { $0.id == output.id } ?? 0) + 1)
             }
         }
         // A stage layout keeps its own shape, such as 16:10 or portrait, and fits the screen it is shown on.
@@ -253,10 +264,10 @@ struct TestPatternView: View {
 /// Live information for text boxes in stage layouts and lower thirds, looked up from what a display is showing.
 @MainActor
 enum LiveText {
-    static func words(_ link: LinkedText, object: SlideObject, outputID: String?, at date: Date) -> String {
+    static func words(_ link: LinkedText, object: SlideObject, outputID: String?, at date: Date, here: Bool = false) -> String {
         guard let store = ScreensSessionAccess.store else { return link.placeholder }
-        let session = store.session
-        let output = outputID.flatMap { id in store.outputs.first { $0.id == id } }
+        let session = store.session(here: here)
+        let output = outputID.flatMap { id in store.outputs(here: here).first { $0.id == id } }
         let current = output?.visibleForeground ?? output?.live
         let item = current.flatMap { cue in session.service.items.first { $0.id == cue.itemID } }
         // Where the live slide sits in its song, from the shared song position, so a repeated chorus is placed right.
@@ -282,7 +293,7 @@ enum LiveText {
         switch link {
         case .timer:
             guard let id = object.style?.text("linked_timer_id"), let timer = store.showSetup.timers.first(where: { $0.id == id }) else { return object.text.isEmpty ? "0:00" : object.text }
-            return TimerClock.display(timer, run: store.showLive.timers[timer.id], setup: store.showSetup, at: date)
+            return TimerClock.display(timer, run: session.live.timers[timer.id], setup: store.showSetup, at: date)
         case .currentText: return current?.slide.text ?? ""
         case .nextText: return nextSlide()?.text ?? ""
         case .stageNotes: return current?.slide.stageNotes ?? ""
@@ -317,7 +328,7 @@ enum LiveText {
             guard let position else { return "" }
             return position.slidesRemaining == 0 ? "Last slide" : "\(position.slidesRemaining) left"
         case .slideAdvance:
-            guard let outputID, let deadline = store.slideAdvanceDeadlines.first(where: { $0.outputIDs.contains(outputID) }) ?? store.slideAdvanceDeadlines.first else { return "" }
+            guard let outputID, let deadline = store.advances(here: here).first(where: { $0.outputIDs.contains(outputID) }) ?? store.advances(here: here).first else { return "" }
             return TimerClock.text(max(0, deadline.date.timeIntervalSince(date)), format: .automatic)
         case .currentItem: return current?.itemTitle ?? ""
         case .nextItem: return nextItem()?.title ?? ""
@@ -330,10 +341,11 @@ enum LiveText {
             guard let asset = output?.visibleMedia?.backgroundMedia, asset.isMovie, let takeID = output?.visibleMedia?.takeID,
                   let time = MovieFrames.shared.time(asset: asset, playbackID: takeID) else { return "" }
             return TimerClock.text(link == .videoCountdown ? -(time.duration - time.elapsed) : time.elapsed, format: .automatic)
-        case .musicTrack: return MusicPlayer.shared.trackName ?? ""
+        case .musicTrack: return (here ? MusicPlayer.shared.status : OtherMac.shared.music).trackName ?? ""
         case .musicRemaining:
-            guard MusicPlayer.shared.playing else { return "" }
-            return TimerClock.text(-(MusicPlayer.shared.duration - MusicPlayer.shared.elapsed), format: .automatic)
+            let music = here ? MusicPlayer.shared.status : OtherMac.shared.music
+            guard music.playing else { return "" }
+            return TimerClock.text(-(music.duration - music.elapsed), format: .automatic)
         case .songKey:
             guard let key = item?.playingKey ?? item?.chartKey else { return "" }
             return "Key of " + key
@@ -341,9 +353,11 @@ enum LiveText {
         case .syncPlayhead: return BandFollowing.shared.currentPlayhead.map { TimerClock.text($0, format: .automatic) } ?? ""
         case .syncSectionCall: return BandFollowing.shared.lastCall ?? ""
         case .recordingTime:
+            if !here, let broadcast = OtherMac.shared.report?.broadcast { return broadcast.recording ? "REC " + elapsed(since: broadcast.recordingStartedAt) : "" }
             let broadcast = BroadcastCoordinator.shared
             return broadcast.recording ? "REC " + elapsed(since: broadcast.recordingStartedAt) : ""
         case .streamTime:
+            if !here, let broadcast = OtherMac.shared.report?.broadcast { return broadcast.streaming ? "LIVE " + elapsed(since: broadcast.streamStartedAt) : "" }
             let broadcast = BroadcastCoordinator.shared
             return broadcast.streaming ? "LIVE " + elapsed(since: broadcast.streamStartedAt) : ""
         case .ticker: return TickerFeeds.shared.words(for: object.style?.text("ticker_source") ?? "")
@@ -354,8 +368,8 @@ enum LiveText {
     }
 
     /// Whether a flashing stage message is lit at this moment. A message that is not set to flash is always lit.
-    static func stageFlashLit(outputID: String, at date: Date) -> Bool {
-        guard ScreensSessionAccess.store?.outputs.first(where: { $0.id == outputID })?.channels?.stageFlash == true else { return true }
+    static func stageFlashLit(outputID: String, at date: Date, here: Bool = false) -> Bool {
+        guard ScreensSessionAccess.store?.outputs(here: here).first(where: { $0.id == outputID })?.channels?.stageFlash == true else { return true }
         return Int(date.timeIntervalSinceReferenceDate * 2) % 2 == 0
     }
 }
@@ -382,10 +396,11 @@ struct StyledMessage: View {
     let text: String
     let style: MessageStyle
     let width: CGFloat
+    @Environment(\.showsThisMac) private var here
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: LiveTokens.hasLive(text) ? 0.5 : 3600)) { context in
-            let words = LiveTokens.resolve(text, at: context.date)
+            let words = LiveTokens.resolve(text, at: context.date, live: ScreensSessionAccess.store?.showLive(here: here))
             let scale = width / 1920
             let body = Text(words).font(.system(size: style.fontSize * scale, weight: style.bold ? .bold : .medium))
                 .foregroundStyle(Color(slideHex: style.textColor)).multilineTextAlignment(.center)

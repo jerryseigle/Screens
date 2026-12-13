@@ -177,8 +177,18 @@ extension EnvironmentValues {
 struct LiveSourcePicture: View {
     let source: LiveSourceRef
     var scaling = MediaScaling.fill
+    @Environment(\.showsThisMac) private var here
+    @ObservedObject private var other = OtherMac.shared
 
     var body: some View {
+        if !here, other.isRunning {
+            OtherMacPicture(input: other.videoInput(showing: source), name: source.name, scaling: source.fit == true ? .fit : scaling, mirrored: source.mirrored == true)
+        } else {
+            picture
+        }
+    }
+
+    private var picture: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             if let frame = source.kind == .camera ? VideoInputs.shared.frame(for: source.id) : LiveSources.shared.frame(for: source.fillID) {
                 MediaPicture(image: Image(decorative: frame, scale: 1), scaling: source.fit == true ? .fit : scaling)
@@ -243,7 +253,7 @@ final class NDIOutputs {
             entry.task = Task { [weak self] in
                 while !Task.isCancelled {
                     let started = Date()
-                    if let self, let output = self.store?.outputs.first(where: { $0.id == id }), let frame = capture.image(for: output) {
+                    if let self, let output = self.store?.ownOutputs.first(where: { $0.id == id }), let frame = capture.image(for: output) {
                         sender.send(frame, alpha: settings.ndi.alpha, fps: fps)
                     }
                     let wait = max(0.001, 1.0 / Double(fps) - Date().timeIntervalSince(started))

@@ -9,12 +9,16 @@ extension PresentationCommands {
             state.session.selectedOutputID = id
             return ["output_id": id]
         },
-        CommandDefinition("add_output", "Create a named logical output with a blank feed and select it.", [
-            CommandField("name", "string", "Name shown in the Display panel.")
+        CommandDefinition("add_output", "Create a named logical output with a blank feed and select it. In a cloud workspace it belongs to the Mac being run, and shows only in that Mac's Display panel.", [
+            CommandField("name", "string", "Name shown in the Display panel."),
+            CommandField("computer_id", "string", "The Mac it belongs to, from list_screens. Left out, the one chosen at the top of the Display panel.", required: false)
         ], result: CommandField.structure([outputID])) { state, args in
             let name = args.string("name")
             try StudioValidation.name(name, "Display name")
-            let output = StudioOutput(name: name, live: nil)
+            let computer = args.string("computer_id")
+            guard !computer.contains("/") else { throw StudioError("Use a computer ID from list_screens.") }
+            var output = StudioOutput(name: name, live: nil)
+            output.computer = computer.isEmpty ? nil : computer
             state.session.outputs.append(output)
             state.session.selectedOutputID = output.id
             return ["output_id": output.id]
@@ -28,15 +32,23 @@ extension PresentationCommands {
             state.session.outputs[i].name = name
             return ["ok": true]
         },
-        CommandDefinition("set_output_screen", "Choose the screen this output goes to, from list_screens. The computer that display is connected to puts the output on it when Screens opens or the display connects, even when the choice was made from home. Omit screen_id to clear the choice.", [
-            outputID, CommandField("screen_id", "string", "A screen ID from list_screens, written as computer ID / display key.", required: false)
+        CommandDefinition("set_output_screen", "Choose the screen this output goes to, from list_screens. The computer that display is connected to puts the output on it when Screens opens or the display connects, even when the choice was made from home. Omit screen_id to clear the choice: it still belongs to that Mac, or to computer_id.", [
+            outputID, CommandField("screen_id", "string", "A screen ID from list_screens, written as computer ID / display key.", required: false),
+            CommandField("computer_id", "string", "With no screen_id: the Mac whose Display panel shows it, from list_screens, or every_mac.", required: false)
         ], result: ack) { state, args in
             let i = try state.session.outputIndex(args.string("output_id"))
             let display = args.string("screen_id").trimmingCharacters(in: .whitespaces)
             guard display.isEmpty || display.split(separator: "/").count == 2 else {
                 throw StudioError("Use a screen ID from list_screens.")
             }
+            let computer = args.string("computer_id")
+            guard display.isEmpty || computer.isEmpty else { throw StudioError("Give a screen or a computer, not both.") }
+            guard !computer.contains("/") else { throw StudioError("Use a computer ID from list_screens, or every_mac.") }
+            // It stays with the Mac of the screen it had, unless another is named.
+            let owner = computer.isEmpty ? (display.isEmpty ? state.session.outputs[i].assignedScreen : display)?.split(separator: "/").first.map(String.init)
+                ?? state.session.outputs[i].computer : computer
             state.session.outputs[i].assignedScreen = display.isEmpty ? nil : display
+            state.session.outputs[i].computer = owner == "every_mac" ? nil : owner
             return ["ok": true]
         },
         CommandDefinition("remove_output", "Remove a configured output and its live feed. At least one output must remain.",

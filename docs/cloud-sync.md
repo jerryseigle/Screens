@@ -64,13 +64,37 @@ Each image or video has **Sync to Cloud** in the Media bin's right-click menu, a
 
 Every Mac reports its connected displays by vendor, model and serial number. In **Settings › Displays**, an output's **Screen** menu lists every computer's displays, so an operator at home can assign the outputs for Sunday. When that Mac opens the workspace, each assigned output opens on the matching physical display. The website's Computers page renames and forgets them.
 
+## Running another Mac
+
+Someone with Screens on their own Mac can run the service on another Mac from anywhere, as if they were sitting at it.
+
+1. On the Mac that shows the service, turn on **Let others run this Mac** in **Settings › Remote Control**, with a cloud workspace open.
+2. On the other Mac, open the same workspace and choose that Mac at the top of the **Display** panel.
+
+The Display panel, the Live and Next marks, Controls, the Timeline, the music and Live then show the other Mac, and everything that runs a service happens there: slides, Next, sending to one display, media, clearing, Looks, timers, messages, macros, overlays, music, video inputs, audio input modes and levels, recording and streaming. Editing happens here and syncs, and an edit goes out before the slide that needs it. Settings, windows and this Mac's own displays, music and automation stay this Mac's. MIDI, OSC and network control run the Mac they are connected to.
+
+- Both can run it. The Mac in the building says who is running it, with **Stop**, which turns the switch off and ends it for everyone.
+- If a connection drops, the Mac in the building keeps showing what is up, and the other one says so and reconnects by itself.
+- The menu lists every Mac in the organization, with a green icon while it is on and a red one while it is off. The Display panel shows only the chosen Mac's displays: those whose screen is on it, or that were added while running it, and any set to **Every Mac** in Settings › Displays.
+- A Mac that is off can be chosen to prepare its displays. Looks, stage layouts and screens are saved to the workspace for when it comes on. Slides, messages and clearing show only as a preview here, and nothing is sent to that Mac. Its cameras, macros, timeline, recording and streaming need it to be on. When it comes on, **Run It** takes control.
+- If the Mac being run shuts down or loses the internet, nothing more is sent to it. The cloud says when it is back, and then it can be run again by itself. **Prepare** sets it up instead of waiting.
+- The other Mac accepts only [`ElsewhereCommands`](../Apple/Core/ElsewhereShow.swift), only from someone signed in to the same organization with the same workspace open, and only while its switch is on. Its stream settings, keys, files and account can't be reached.
+
+**How it works.** The live connection carries messages from one Mac to the other. The Mac being run sends what is live whenever it changes, without images or videos, which the other fills in from its own copy of the library ([OtherMacReport.swift](../Apple/Cloud/OtherMacReport.swift)). `StudioStore` keeps both: `ownOutputs` and `session` are always this Mac's, and `outputs`, `showLive` and `shownSession` are what the operator sees. Screens, NDI, SDI and broadcasts draw with `showsThisMac`, so they never show another Mac's service. Automation wraps its commands in `ThisMac.$only`, so they never leave this Mac.
+
+### Live video
+
+**Show them live video**, under that switch, also sends the Mac's video inputs to the Video tab of whoever runs it, with Live Preview on. All of them travel as one small picture, so many cameras cost no more than one, and the button on a tile shows one larger. It starts only while someone is looking and stops when they aren't. It uses less while the Mac streams.
+
+Video goes straight from one Mac to the other with WebRTC, which costs nothing. Screens Cloud only helps them find each other. Some networks block that. An add-on, bought on the website, lets Cloudflare carry it through, and **If a network blocks live video** in Settings › Remote Control explains it. Its price and hours come from the service and are never written in the app or in this repository.
+
 ## Screens Web
 
-**Screens Web** is a light version of Screens in a browser, between a remote and the full app. It prepares and runs from anywhere: services, slide text, labels, stage notes, slide order, library items and screen assignments under **Prepare**, and Previous, Next, taking a slide and clearing layers under **Run**. Running works only while a Mac with **Let Screens Web run this Mac** turned on in **Settings › Remote Control** has the workspace open. A browser can't change the account, switch the Mac's library or workspace, run backups, leave Show mode or set keys ([`WorkspaceSync.remoteAllowed`](../Apple/Cloud/WorkspaceSync.swift)).
+**Screens Web** is a light version of Screens in a browser, between a remote and the full app. It prepares and runs from anywhere: services, slide text, labels, stage notes, slide order, library items and screen assignments under **Prepare**, and Previous, Next, taking a slide and clearing layers under **Run**. Running works only while a Mac with **Let others run this Mac** turned on in **Settings › Remote Control** has the workspace open. A browser can't change the account, switch the Mac's library or workspace, run backups, leave Show mode or set keys ([`WorkspaceSync.remoteAllowed`](../Apple/Cloud/WorkspaceSync.swift)).
 
 ## Commands
 
-Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, `check_cloud_account`, `sign_in_to_cloud`, `cancel_cloud_sign_in`, `sign_out_of_cloud`, `open_cloud_website`, `dismiss_cloud_problem`, `set_computer_name` and `set_remote_control` for the account; `list_workspaces`, `create_workspace`, `open_workspace`, `rename_workspace`, `keep_workspace_in_cloud`, `remove_workspace_copy`, `delete_workspace`, `sync_now`, `set_sync_paused` and the replaced changes' `list_`, `restore_` and `discard_` for workspaces; `list_screens`, `rename_screen`, `forget_screen`, `rename_cloud_computer`, `remove_cloud_computer` and `set_output_screen` for screens. Media has `get_cloud_media_status`, `list_cloud_media`, `sync_media_now`, `set_media_cloud_sync`, `delete_media`, `get_media_library_uses`, `list_deleted_media`, `restore_deleted_media` and `delete_media_now`. `set_cloud_page` and `finish_cloud_prompt` cover the page's tabs, list and questions.
+Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, `check_cloud_account`, `sign_in_to_cloud`, `cancel_cloud_sign_in`, `sign_out_of_cloud`, `open_cloud_website`, `dismiss_cloud_problem`, `set_computer_name` and `set_remote_control` for the account; `get_running_mac`, `run_other_mac`, `set_remote_video`, `get_live_video_add_on` and `explain_live_video` for running another Mac; `list_workspaces`, `create_workspace`, `open_workspace`, `rename_workspace`, `keep_workspace_in_cloud`, `remove_workspace_copy`, `delete_workspace`, `sync_now`, `set_sync_paused` and the replaced changes' `list_`, `restore_` and `discard_` for workspaces; `list_screens`, `rename_screen`, `forget_screen`, `rename_cloud_computer`, `remove_cloud_computer` and `set_output_screen` for screens. Media has `get_cloud_media_status`, `list_cloud_media`, `sync_media_now`, `set_media_cloud_sync`, `delete_media`, `get_media_library_uses`, `list_deleted_media`, `restore_deleted_media` and `delete_media_now`. `set_cloud_page` and `finish_cloud_prompt` cover the page's tabs, list and questions.
 
 ## Code
 
@@ -81,6 +105,11 @@ Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommand
 | `Apple/Cloud/WorkspaceSync.swift`, `WorkspaceRecords.swift` | Sending and receiving edits, the live connection and Screens Web; splitting a library into records |
 | `Apple/Cloud/CloudMedia.swift`, `CloudMediaTransfer.swift`, `RecentlyDeleted.swift` | Media sync, uploads and downloads, deleting and restoring |
 | `Apple/Cloud/KnownScreens.swift` | The displays on every computer |
+| `Apple/Core/ElsewhereShow.swift` | What is live on another Mac, and the commands that run it |
+| `Apple/Cloud/MacDisplays.swift` | Which displays belong to which Mac |
+| `Apple/Cloud/OtherMac.swift`, `MacVisitors.swift`, `OtherMacReport.swift` | Running another Mac; being run by others; what one tells the other |
+| `Apple/Cloud/OtherMacVideo.swift`, `LiveVideoLink.swift`, `LiveVideoGrid.swift`, `LiveVideoAddOn.swift` | Live video between two Macs, its connection, its one picture, and the add-on |
+| `Apple/Workspace/OtherMacViews.swift` | Choosing a Mac and who is running this one, at the top of the Display panel |
 | `Apple/Settings/CloudSettingsPage.swift`, `Apple/Workspace/CloudControls.swift` | Settings › Cloud, the workspace switcher, the screen picker and File › Open Workspace |
 
 The address is the `SCREENS_CLOUD_ADDRESS` build setting. A Debug build uses a copy of the service running on the same Mac instead when this is set (only `localhost` is accepted):
@@ -89,7 +118,7 @@ The address is the `SCREENS_CLOUD_ADDRESS` build setting. A Debug build uses a c
 defaults write com.churchsimply.screens screens.cloud.test_address http://localhost:8787
 ```
 
-After building the Mac app, `sh Scripts/check-cloud-records.sh` checks that records round-trip and that deleted media goes back where it was, and `sh Scripts/check-cloud-account.sh http://localhost:8787` checks signing in, workspaces, syncing, media and signing out against that copy, with its own preferences and library.
+After building the Mac app, `sh Scripts/check-cloud-records.sh` checks that records round-trip and that deleted media goes back where it was, and `sh Scripts/check-cloud-account.sh http://localhost:8787` checks signing in, workspaces, syncing, media and signing out against that copy, with its own preferences and library. `sh Scripts/check-mac-to-mac.sh http://127.0.0.1:8787` runs two copies of Screens and checks running one from the other, with live video.
 
 ## Still open
 

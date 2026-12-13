@@ -58,17 +58,18 @@ final class DisplayIdentifier: ObservableObject {
         let operatorID = (OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first)?.screen.flatMap(OutputRouter.screenID)
         let mainID = OutputRouter.destinationID(CGMainDisplayID())
         let screens = NSScreen.screens.sorted { ($0.frame.minX, -$0.frame.maxY) < ($1.frame.minX, -$1.frame.maxY) }
+        let outputs = MacDisplays.shared.ofThisMac(store.ownOutputs)
         return screens.compactMap { screen in
             guard let id = OutputRouter.screenID(screen) else { return nil }
             // An output fills a screen when its route is that screen, including Fill this screen on the operator's.
-            let index = store.outputs.firstIndex { router.routes[$0.id] == id }
+            let index = outputs.firstIndex { router.routes[$0.id] == id }
             let display = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
             let mode = display.flatMap { CGDisplayCopyDisplayMode($0) }
             return ScreenCard(screenID: id, monitorName: screen.localizedName,
                               pixelWidth: mode?.pixelWidth ?? Int(screen.frame.width * screen.backingScaleFactor),
                               pixelHeight: mode?.pixelHeight ?? Int(screen.frame.height * screen.backingScaleFactor),
                               isMainDisplay: id == mainID, isOperatorScreen: id == operatorID,
-                              output: index.map { store.outputs[$0] }, number: index.map { $0 + 1 })
+                              output: index.map { outputs[$0] }, number: index.map { $0 + 1 })
         }
     }
 

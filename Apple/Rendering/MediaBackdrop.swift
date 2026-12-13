@@ -65,6 +65,9 @@ struct MediaBackdrop: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
+            // Clipping trims only what is drawn. Without this, the hidden part of a tall picture takes clicks meant for the
+            // buttons around it.
+            .contentShape(Rectangle())
             // An image that isn't here yet is looked for again as downloads arrive, and once its bytes are in the library.
             .task(id: "\(asset.id)-\(bucket)-\(asset.data.isEmpty ? arrivals.count : -1)") {
                 guard !asset.isMovie, !capture else { return }

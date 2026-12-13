@@ -179,7 +179,7 @@ struct CanvasesSection: View {
                 ForEach(store.showSetup.canvases) { canvas in
                     HStack {
                         Text(canvas.name).font(Desk.font(size: 12.5, weight: .semibold))
-                        Text("\(canvas.width) × \(canvas.height) · " + canvas.slices.compactMap { slice in store.outputs.first { $0.id == slice.outputID }?.name }.joined(separator: ", "))
+                        Text("\(canvas.width) × \(canvas.height) · " + canvas.slices.compactMap { slice in store.ownOutputs.first { $0.id == slice.outputID }?.name }.joined(separator: ", "))
                             .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
                         Spacer()
                         Toggle("Spread media", isOn: Binding(get: { canvas.spans }, set: { run("update_canvas", ["canvas_id": canvas.id, "spans": $0]) })).font(Desk.font(size: 11.5))
@@ -187,8 +187,8 @@ struct CanvasesSection: View {
                     }
                 }
                 HStack {
-                    Menu(chosen.isEmpty ? "Choose displays, left to right" : chosen.compactMap { id in store.outputs.first { $0.id == id }?.name }.joined(separator: ", ")) {
-                        ForEach(store.outputs) { output in
+                    Menu(chosen.isEmpty ? "Choose displays, left to right" : chosen.compactMap { id in store.ownOutputs.first { $0.id == id }?.name }.joined(separator: ", ")) {
+                        ForEach(store.ownOutputs) { output in
                             MenuCheckChoice(title: output.name, checked: chosen.contains(output.id)) { run("set_canvas_displays", ["output_ids": chosen.contains(output.id) ? chosen.filter { $0 != output.id } : chosen + [output.id]]) }
                         }
                     }.menuStyle(.borderlessButton).fixedSize()

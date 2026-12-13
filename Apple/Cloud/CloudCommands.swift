@@ -13,7 +13,7 @@ enum CloudCommands {
 
         // MARK: Account
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, waiting for the browser (signing_in) or was signed out elsewhere (sign_in_ended), the organization (church), person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, and any problem shown in an alert. The website manages people, computers, storage and billing.",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, waiting for the browser (signing_in) or was signed out elsewhere (sign_in_ended), the organization (church), person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, any problem shown in an alert, and where sign-ins and keys are kept (secrets_storage: data_protection, or login_keychain in a copy built without a developer team), never what they are. The website manages people, computers, storage and billing.",
                                  inputs: none, readOnly: true) { _ in account.statusRecord }
         store.registerNativeAsyncTool(name: "check_cloud_account", description: "Read the account, the storage used and the list of workspaces from the cloud now, as Settings › Cloud does when it opens, and return get_cloud_status.",
                                       inputs: none, readOnly: true) { _ in
@@ -54,14 +54,65 @@ enum CloudCommands {
             try await account.renameComputer(args["name"] as? String ?? "")
             return ["ok": true]
         }
-        store.registerNativeTool(name: "set_remote_control", description: "Let Screens Web, the browser version, run this computer's service from anywhere: browsers in the open workspace see what is live and can take slides, step and clear layers. Off until the operator turns it on. It is the Let Screens Web run this Mac switch in Settings › Remote Control.",
-                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Let Screens Web run this Mac.")]), outputSchema: ack) { args in
-            account.update { $0.remoteControl = args["enabled"] as? Bool ?? false }
+        store.registerNativeTool(name: "set_remote_control", description: "Let others in the open workspace run this Mac's service from anywhere, from Screens on another Mac or from Screens Web in a browser: they see what is live and can take slides, run macros and clear layers. Off until the operator turns it on. It is the Let others run this Mac switch in Settings › Remote Control. Turning it off, as Stop in the Display panel does, ends it for everyone running this Mac now, and what is live stays up. get_cloud_status lists them as visitors.",
+                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Let others run this Mac.")]), outputSchema: ack) { args in
+            let enabled = args["enabled"] as? Bool ?? false
+            if !enabled { MacVisitors.shared.endAll() }
+            account.update { $0.remoteControl = enabled }
             WorkspaceSync.shared.reconnect()
             return ["ok": true]
         }
+        registerOtherMacs(in: store)
+        LiveVideoAddOn.shared.register(in: store)
         registerWorkspaces(in: store)
         registerScreens(in: store)
+    }
+
+    // MARK: Running another Mac
+
+    private static func registerOtherMacs(in store: StudioStore) {
+        let account = CloudAccount.shared, other = OtherMac.shared
+        let ack = CommandField.structure([CommandField("ok", "boolean", "The change was made.")])
+        let none = CommandField.structure([])
+        store.registerNativeTool(name: "set_remote_video", description: "Show this Mac's video inputs, such as its cameras, as small live pictures to people running it from another Mac. It is the Show them live video switch in Settings › Remote Control, and works while Let others run this Mac is on. Off until the operator turns it on.",
+                                 inputs: CommandField.structure([CommandField("enabled", "boolean", "Show live video.")]), outputSchema: ack) { args in
+            let enabled = args["enabled"] as? Bool ?? false
+            account.update { $0.liveVideo = enabled }
+            if !enabled { VideoToVisitors.shared.stopAll() }
+            return ["ok": true]
+        }
+        let status = CommandField.structure([
+            CommandField("available", "array", "Macs in the open workspace that can be run from here now, as the Display panel's menu lists them.", items: CommandField.structure([
+                CommandField("computer_id", "string", "Use with run_other_mac."), CommandField("name", "string", "The Mac's name."), CommandField("person", "string", "Who is signed in there.")])),
+            CommandField("computers", "array", "Every other Mac in the organization, as the Display panel's menu lists them.", items: CommandField.structure([
+                CommandField("computer_id", "string", "Use with run_other_mac."), CommandField("name", "string", "The Mac's name."), CommandField("person", "string", "Who is signed in there."),
+                CommandField("presence", "string", "on: it can be run now (a green icon). closed: it is on with this workspace open, but doesn't let others run it or has an older Screens (green). off (red).", choices: OtherMac.Presence.allCases.map(\.rawValue))])),
+            CommandField("display_ids", "array", "The displays the Display panel shows: those of the chosen Mac, and any set to show on every Mac (set_output_screen).", items: ["type": "string"]),
+            CommandField("messages_sent", "integer", "Messages sent to other Macs since Screens opened. It stays the same while the chosen Mac is off."),
+            CommandField("preview_display_id", "string", "Set when the chosen Mac has no displays of its own: the one shown as Preview to practice with.", required: false),
+            CommandField("computer_id", "string", "The chosen Mac. Left out while it is this one.", required: false),
+            CommandField("name", "string", "Its name.", required: false),
+            CommandField("connection", "string", "connecting, running, lost while it can't be reached (it keeps showing what was up), or off while its displays are only being prepared: live commands show a preview here and nothing is sent.", required: false, choices: OtherMac.Connection.allCases.map(\.rawValue)),
+            CommandField("others", "array", "Others running the same Mac now.", items: ["type": "string"]),
+            CommandField("service_id", "string", "The service open there.", required: false),
+            CommandField("open_displays", "object", "Displays open there and what each is open on.", required: false),
+            CommandField("music_playing", "boolean", "Music is playing there.", required: false),
+            CommandField("track", "string", "Its track.", required: false), CommandField("music_level", "number", "Its music level.", required: false),
+            CommandField("streaming", "boolean", "It is streaming.", required: false), CommandField("recording", "boolean", "It is recording.", required: false),
+            CommandField("shares_video", "boolean", "Someone there turned on live video.", required: false),
+            CommandField("video", "string", "Live video from there, which Live Preview in the Video tab turns on (set_video_live_preview).", required: false, choices: OtherMacVideo.State.allCases.map(\.rawValue)),
+            CommandField("video_notice", "string", "Why there is no live video, as the Video tab says.", required: false),
+            CommandField("video_inputs", "array", "Its video inputs, for show_video_input.", required: false, items: ["type": "object"]),
+            CommandField("audio_inputs", "array", "Its audio inputs, for update_audio_input mode and level_db.", required: false, items: ["type": "object"]),
+        ])
+        store.registerNativeTool(name: "get_running_mac", description: "Read which Mac the operator is running from here, as the Display panel shows: this one, or another Mac in the open workspace that lets others run it. While running another Mac, the commands that run a service (slides, playback, media, clearing, timers, messages, macros, overlays, music, streaming) act there, and what is live, such as list_outputs, get_output_state and get_service_playback, is read from there. Editing, settings and windows stay on this Mac. A Mac that is off can be chosen to prepare its displays.",
+                                 inputs: none, outputSchema: status, readOnly: true) { _ in other.statusRecord }
+        store.registerNativeTool(name: "run_other_mac", description: "Choose whose displays to work with, as the menu at the top of the Display panel does: another Mac from get_running_mac, as if sitting at it, or this one when computer_id is left out. A Mac that is off is prepared instead: its displays' Looks, stage layouts and screens can be set up, slides show only as a preview here and nothing is sent to it. Run this again when it is on, as Run It does. What is live on either Mac stays up.",
+                                 inputs: CommandField.structure([CommandField("computer_id", "string", "A Mac from get_running_mac. Omit to go back to this Mac.", required: false),
+                                                                  CommandField("prepare", "boolean", "Only prepare its displays, even while it is on, as Prepare does.", required: false)]), outputSchema: status) { args in
+            if let id = args["computer_id"] as? String, !id.isEmpty { try other.run(id, preparing: args["prepare"] as? Bool ?? false) } else { other.stop() }
+            return other.statusRecord
+        }
     }
 
     // MARK: Workspaces

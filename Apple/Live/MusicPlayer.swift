@@ -295,15 +295,15 @@ final class MusicPlayer: ObservableObject {
 
     private func markLayer() {
         guard let store else { return }
-        let ids = store.outputs.filter { $0.displayLook.followsService && $0.channels?.audio != Self.layerMark }.map(\.id)
+        let ids = store.ownOutputs.filter { $0.displayLook.followsService && $0.channels?.audio != Self.layerMark }.map(\.id)
         if !ids.isEmpty { try? store.markPlayingAudio(Self.layerMark, outputIDs: ids) }
-        markedIDs = Set(store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
+        markedIDs = Set(store.ownOutputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
     }
 
     private func unmarkLayer() {
         markedIDs = []
         guard let store else { return }
-        let ids = store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id)
+        let ids = store.ownOutputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id)
         if !ids.isEmpty { try? store.markPlayingAudio(nil, outputIDs: ids) }
     }
 

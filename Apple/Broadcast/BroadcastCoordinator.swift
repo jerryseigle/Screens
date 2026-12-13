@@ -52,7 +52,7 @@ final class BroadcastCoordinator: ObservableObject {
     var draft: BroadcastSettings {
         if let prepared { return prepared }
         var preset = settings
-        if store?.outputs.contains(where: { $0.id == preset.outputID }) != true { preset.outputID = store?.selectedOutput?.id ?? "" }
+        if store?.ownOutputs.contains(where: { $0.id == preset.outputID }) != true { preset.outputID = store?.selectedOutput?.id ?? "" }
         return preset
     }
     var draftKey: String { preparedKey ?? key }
@@ -135,7 +135,7 @@ final class BroadcastCoordinator: ObservableObject {
     private func applying(_ args: JSONRecord, to preset: BroadcastSettings) throws -> BroadcastSettings {
         var next = preset
         if let output = args["output_id"] as? String {
-            guard output.isEmpty || store?.outputs.contains(where: { $0.id == output }) == true else { throw StudioError("Choose an existing display.") }
+            guard output.isEmpty || store?.ownOutputs.contains(where: { $0.id == output }) == true else { throw StudioError("Choose an existing display.") }
             next.outputID = output
         }
         if let value = args["resolution"] as? String, let size = FeedSize(rawValue: value) { next.resolution = size }
@@ -150,7 +150,7 @@ final class BroadcastCoordinator: ObservableObject {
     }
     private func prepare() async throws {
         guard let store,
-            let selected = store.outputs.first(where: { $0.id == settings.outputID })
+            let selected = store.ownOutputs.first(where: { $0.id == settings.outputID })
                 ?? (settings.outputID.isEmpty ? store.selectedOutput : nil)
         else {
             throw StudioError("Choose a configured display for the broadcast.")
@@ -332,7 +332,7 @@ final class BroadcastCoordinator: ObservableObject {
                 let missed = Int((now - due) / interval)
                 if missed > 0 { self.dropped += missed }
                 due += Double(missed + 1) * interval
-                guard let output = self.store?.outputs.first(where: { $0.id == self.feedingOutput }) else {
+                guard let output = self.store?.ownOutputs.first(where: { $0.id == self.feedingOutput }) else {
                     self.stopStream()
                     if self.recording { _ = try? await self.stopRecording() }
                     self.issue = "Capture stopped because its source display was removed."

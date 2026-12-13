@@ -324,6 +324,9 @@ struct StudioOutput: Identifiable, Codable, Equatable {
     /// The screen this output belongs on, as computer ID / display key from the cloud setup. The computer
     /// with that display puts the output there when Screens opens. Set from any computer, including from home.
     var assignedScreen: String?
+    /// The computer this display belongs to until it has a screen: the one being run when it was added. Nil shows it on
+    /// every computer with the workspace.
+    var computer: String?
 
     func playbackSlideID(in service: ServicePlan) -> String? {
         if let announcementPlayback, announcementPlayback.serviceID == service.id { return announcementPlayback.slideID }

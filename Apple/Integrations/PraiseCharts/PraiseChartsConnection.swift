@@ -6,35 +6,6 @@ import Security
 import AppKit
 #endif
 
-/// Secrets in the login keychain, never in the saved library: API keys and sign-in tokens.
-enum Keychain {
-    private static let service = "com.churchsimply.screens"
-
-    static func get(_ account: String) -> String? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                    kSecAttrAccount as String: account, kSecReturnData as String: true]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else {
-            // A secret saved before the app was renamed moves across the first time it is read.
-            guard let previous = BundleMigration.previousSecret(account) else { return nil }
-            set(account, previous)
-            return previous
-        }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func set(_ account: String, _ value: String?) {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(query as CFDictionary)
-        guard let value, !value.isEmpty else { return }
-        var add = query
-        add[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    static func has(_ account: String) -> Bool { !(get(account) ?? "").isEmpty }
-}
-
 /// PraiseCharts: search the church's PraiseCharts library and catalog, make slides from a song's lyrics, and add
 /// the chords from a Chords & Lyrics chart the church owns. Signs in with OAuth 1.0a: the app's PraiseCharts
 /// developer key and secret, then the church approves Screens once in the browser.

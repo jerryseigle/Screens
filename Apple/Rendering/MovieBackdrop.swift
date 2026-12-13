@@ -227,6 +227,7 @@ struct MovieBackdrop: View {
     @Environment(\.playsDeskMedia) private var play
     @Environment(\.capturesDeskMedia) private var capture
     @Environment(\.mediaPlaybackID) private var playbackID
+    @Environment(\.showsThisMac) private var here
     /// Redraws a still preview when its video finishes downloading.
     @ObservedObject private var arrivals = MediaArrivals.shared
     var body: some View {
@@ -234,12 +235,19 @@ struct MovieBackdrop: View {
             TimelineView(.periodic(from: .now, by: 1/30)) { _ in picture(moving: true) }
         } else { picture(moving: play || capture) }
     }
+    /// A video live on another Mac is heard there, not here.
+    private var options: MoviePlayback {
+        guard !here, playback.volume != nil, OtherMac.shared.mac != nil else { return playback }
+        var silent = playback
+        silent.volume = nil
+        return silent
+    }
     private var clockKey: String? {
         guard let objectKey else { return playbackID }
         return (playbackID ?? "preview") + "/" + objectKey
     }
     @ViewBuilder private func picture(moving: Bool) -> some View {
-        if let image = MovieFrames.shared.frame(asset: asset, moving: moving, playbackID: clockKey, options: playback) {
+        if let image = MovieFrames.shared.frame(asset: asset, moving: moving, playbackID: clockKey, options: options) {
             MediaPicture(image: Image(decorative: image, scale: 1), scaling: scaling)
         } else { Color.black }
     }

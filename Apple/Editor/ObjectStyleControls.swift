@@ -83,7 +83,7 @@ struct ObjectStyleControls: View {
                 StyleRow("Display") {
                     Picker("Display shown", selection: Binding(get: { style.text("fill_output_id") ?? "" }, set: { apply(["fill_output_id": $0]) })) {
                         Text("Choose…").tag("")
-                        ForEach(ScreensSession.store.outputs) { Text($0.name).tag($0.id) }
+                        ForEach(ScreensSession.store.ownOutputs) { Text($0.name).tag($0.id) }
                     }.labelsHidden().fixedSize().accessibilityLabel("Display shown in the fill")
                 }
             default:
@@ -689,7 +689,7 @@ struct VisibilityControls: View {
             Picker("Display", selection: Binding(get: { condition.outputIDs?.first ?? "" }, set: { id in
                 var next = rule; next.conditions[index].outputIDs = [id]; send(next)
             })) {
-                ForEach(ScreensSession.store.outputs) { Text($0.name).tag($0.id) }
+                ForEach(ScreensSession.store.ownOutputs) { Text($0.name).tag($0.id) }
             }.labelsHidden().fixedSize().accessibilityLabel("Display to check")
         default:
             EmptyView()
@@ -711,7 +711,7 @@ struct VisibilityControls: View {
         var condition = VisibilityCondition(kind: kind, state: kind.states[0])
         switch kind {
         case .objectText: condition.objectID = siblings.first { $0.id != object.id && $0.elementKind == .text }?.id ?? siblings.first { $0.id != object.id }?.id
-        case .display: condition.outputIDs = ScreensSession.store.outputs.first.map { [$0.id] }
+        case .display: condition.outputIDs = ScreensSession.store.ownOutputs.first.map { [$0.id] }
         default: break
         }
         return condition

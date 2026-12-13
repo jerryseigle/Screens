@@ -45,7 +45,7 @@ final class SlideHotKeys {
 
     static func press(_ letter: String, in store: StudioStore) throws -> JSONRecord {
         guard let key = try SlideHotKey.normalized(letter) else { throw StudioError("Press a letter, A to Z.") }
-        let live = store.session.servicePlayback.flatMap { position in store.service.items.first { $0.slides.contains { $0.id == position.slideID } } }
+        let live = store.shownSession.servicePlayback.flatMap { position in store.service.items.first { $0.slides.contains { $0.id == position.slideID } } }
         guard let item = [store.selectedItem, live].compactMap({ $0 }).first(where: { $0.slide(withHotKey: key) != nil }),
               let slide = item.slide(withHotKey: key), let index = item.slides.firstIndex(where: { $0.id == slide.id }) else {
             // No slide has the letter, so a section pressed with it alone goes to that section of the live song.

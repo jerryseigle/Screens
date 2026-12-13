@@ -192,7 +192,7 @@ final class ShowAutomation: ObservableObject {
                     continue
                 }
                 guard store.hasCommand(step.command) else { throw StudioError("Screens has no command named \(step.command).") }
-                _ = try await store.performAsync(step.command, step.argumentRecord, source: source)
+                _ = try await ThisMac.$only.withValue(true) { try await store.performAsync(step.command, step.argumentRecord, source: source) }
                 log(source, words, ok: true)
             } catch {
                 errors.append(words + ": " + error.localizedDescription)
@@ -251,7 +251,7 @@ final class ShowAutomation: ObservableObject {
         guard let store else { return }
         let now = Date()
         let setup = store.showSetup
-        let live = store.showLive
+        let live = store.ownShowLive
         for timer in setup.timers {
             guard let run = live.timers[timer.id], run.running else { continue }
             let value = TimerClock.value(timer, run: run, setup: setup, at: now)
@@ -270,14 +270,14 @@ final class ShowAutomation: ObservableObject {
             // A countdown that stops at zero, or an elapsed timer that reached its length, stops running.
             if !timer.overrun {
                 let done = timer.kind.countsDown ? value <= 0 : (timer.duration > 0 && value >= timer.duration)
-                if done { try? store.perform("stop_timer", ["timer_id": timer.id]) }
+                if done { ThisMac.$only.withValue(true) { _ = try? store.perform("stop_timer", ["timer_id": timer.id]) } }
             }
         }
         // Overlays with a clearing time take themselves down.
         for output in store.session.outputs {
             for shown in output.channels?.overlays ?? [] {
                 guard let seconds = shown.autoClearSeconds, now.timeIntervalSince(shown.shownAt) >= seconds else { continue }
-                try? store.perform("hide_overlay", ["overlay_id": shown.overlayID, "output_id": output.id])
+                ThisMac.$only.withValue(true) { _ = try? store.perform("hide_overlay", ["overlay_id": shown.overlayID, "output_id": output.id]) }
             }
         }
         refreshUpcoming(now: now)
@@ -286,7 +286,7 @@ final class ShowAutomation: ObservableObject {
     func refreshUpcoming(now: Date = Date()) {
         guard let store else { return }
         let setup = store.showSetup
-        let live = store.showLive
+        let live = store.ownShowLive
         var events: [Upcoming] = []
         for timer in setup.timers {
             guard let run = live.timers[timer.id], run.running else { continue }
@@ -306,9 +306,9 @@ final class ShowAutomation: ObservableObject {
                                        certainty: .running, cancel: ("stop_timer", ["timer_id": timer.id])))
             }
         }
-        for advance in store.slideAdvanceDeadlines {
+        for advance in store.ownSlideAdvanceDeadlines {
             let label = store.session.service.items.flatMap(\.slides).first { $0.id == advance.slideID }?.label ?? "next slide"
-            let names = advance.outputIDs.compactMap { id in store.outputs.first { $0.id == id }?.name }.joined(separator: ", ")
+            let names = advance.outputIDs.compactMap { id in store.ownOutputs.first { $0.id == id }?.name }.joined(separator: ", ")
             events.append(Upcoming(id: "advance-" + advance.slideID + names, date: advance.date, title: "Advances to " + label,
                                    detail: names, symbol: "forward.end", certainty: .running))
         }

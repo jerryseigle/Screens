@@ -95,7 +95,7 @@ final class SDIOutputs {
                 var entry = Running(bridge: bridge, capture: capture, settings: settings.sdi)
                 entry.task = Task { [weak self] in
                     while !Task.isCancelled {
-                        if let output = self?.store?.outputs.first(where: { $0.id == id }), let frame = capture.image(for: output) { bridge.send(frame) }
+                        if let output = self?.store?.ownOutputs.first(where: { $0.id == id }), let frame = capture.image(for: output) { bridge.send(frame) }
                         try? await Task.sleep(for: .milliseconds(16))
                     }
                 }

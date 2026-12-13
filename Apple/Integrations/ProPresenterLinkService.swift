@@ -104,7 +104,7 @@ final class ProPresenterLinkService: ObservableObject {
             let key = "\(name ?? "")#\(slide ?? -1)#\(text ?? "")"
             guard key != lastShown else { return }
             lastShown = key
-            try follow(name: name, index: slide, text: text, store: store)
+            try ThisMac.$only.withValue(true) { try follow(name: name, index: slide, text: text, store: store) }
         } catch {
             connected = false
             issue = error.localizedDescription
@@ -114,7 +114,7 @@ final class ProPresenterLinkService: ObservableObject {
     /// Puts the same song and slide up here when the library has the song, or its words in this app's theme.
     private func follow(name: String?, index: Int?, text: String?, store: StudioStore) throws {
         let link = store.showSetup.proPresenter
-        let outputs = link.outputIDs.isEmpty ? store.serviceFollowerIDs : link.outputIDs
+        let outputs = link.outputIDs.isEmpty ? store.session.serviceFollowerIDs : link.outputIDs
         guard let text, !text.isEmpty else {
             for id in outputs { _ = try? store.perform("clear_output_channel", ["output_id": id, "channel": "slide"]) }
             return

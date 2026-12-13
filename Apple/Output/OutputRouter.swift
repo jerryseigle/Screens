@@ -89,7 +89,7 @@ final class OutputRouter: NSObject, ObservableObject {
         destinationState.append(CommandField("identifying", "boolean", "Whether Identify Displays cards are on the screens now (identify_displays)."))
         #endif
         store.registerNativeTool(name: "list_output_destinations",
-                                 description: "Read the connected displays and the operator’s Display panel, including its Live, Clear, Preview or Cued status for each output.",
+                                 description: "Read the connected displays and the operator’s Display panel, including its Live, Clear, Preview or Cued status for each output. While running another Mac the cards are that Mac's and the destinations are this one's.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure(destinationState), readOnly: true) { [self, weak store] _ in
             let available = destinations
             let choices = available.map { destination in
@@ -98,11 +98,10 @@ final class OutputRouter: NSObject, ObservableObject {
                 return entry
             }
             let cards: [JSONRecord] = (store?.outputs ?? []).map { output in
-                let route = routes[output.id]
-                let status = OutputCardStatus(output: output, route: route, broadcastOutputID: BroadcastCoordinator.shared.onAirOutputID)
+                let status = OutputCardStatus(output: output, route: OtherMac.shared.route(output.id), broadcastOutputID: OtherMac.shared.onAirOutputID)
                 var row: JSONRecord = ["output_id": output.id, "status": status.rawValue, "content_summary": output.contentSummary,
                                        "can_clear_all": output.canClearAll(at: .now)]
-                row["destination_label"] = available.first { $0.contains(route: route) }?.label(for: route)
+                row["destination_label"] = OtherMac.shared.routeLabel(output.id)
                 return row
             }
             var state: JSONRecord = ["destinations": choices, "routes": routes, "output_cards": cards]
@@ -117,7 +116,7 @@ final class OutputRouter: NSObject, ObservableObject {
                                  inputs: route, outputSchema: route) { [weak store, self] args in
             guard let store, let id = args["output_id"] as? String,
                   let target = args["destination_id"] as? String,
-                  let output = store.outputs.first(where: { $0.id == id }),
+                  let output = store.ownOutputs.first(where: { $0.id == id }),
                   destinations.contains(where: { $0.contains(route: target) }) else {
                 throw StudioError("Choose an existing output and an available destination.")
             }
@@ -145,7 +144,7 @@ final class OutputRouter: NSObject, ObservableObject {
         storeObservation = store.objectWillChange.sink { [weak self, weak store] _ in
             DispatchQueue.main.async {
                 guard let self, let store else { return }
-                for id in self.routes.keys.filter({ id in !store.outputs.contains { $0.id == id } }) {
+                for id in self.routes.keys.filter({ id in !store.ownOutputs.contains { $0.id == id } }) {
                     self.close(id)
                 }
             }
@@ -305,7 +304,7 @@ final class OutputRouter: NSObject, ObservableObject {
         externalWindows[sessionID] = window
         window.rootViewController = UIHostingController(rootView: Color.black.ignoresSafeArea())
         window.isHidden = false
-        if let first = store.outputs.first(where: { routes[$0.id] == nil }) {
+        if let first = store.ownOutputs.first(where: { routes[$0.id] == nil }) {
             _ = try? store.perform("open_output", ["output_id": first.id, "destination_id": sessionID])
         }
         objectWillChange.send()

@@ -1,10 +1,9 @@
 import Foundation
-import Security
 
-/// Carries preferences and saved keys over from the app's earlier bundle identifier, once, so renaming the app to
-/// ChurchSimply Screens keeps each operator's settings. The library itself lives in a folder that did not change.
+/// Carries preferences over from the app's earlier bundle identifier, once, so renaming the app to ChurchSimply Screens
+/// keeps each operator's settings. `Keychain` moves saved keys, and the library's folder did not change.
 enum BundleMigration {
-    /// The identifier the app used before it was renamed. Its preferences file and Keychain items stay in place, unused.
+    /// The identifier the app used before it was renamed. Its preferences file stays in place, unused.
     static let previousIdentifier = ["church", "createit", "screens"].joined(separator: ".")
     private static let doneKey = "screens.migratedFromPreviousIdentifier"
 
@@ -18,14 +17,5 @@ enum BundleMigration {
         }
         defaults.set(true, forKey: doneKey)
         #endif
-    }
-
-    /// Reads a secret saved under the earlier identifier, for `Keychain` to move across the first time it is asked for.
-    static func previousSecret(_ account: String) -> String? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: previousIdentifier,
-                                    kSecAttrAccount as String: account, kSecReturnData as String: true]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }

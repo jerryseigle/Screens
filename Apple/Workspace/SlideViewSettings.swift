@@ -208,21 +208,22 @@ struct CueHighlights {
     let nextItem: String?
 
     @MainActor
-    init(store: StudioStore, playback: PlaybackButtonSettings) {
-        let current = playback.currentSlideID(in: store)
+    init(store: StudioStore, playback: PlaybackButtonSettings, here: Bool = false) {
+        let session = store.session(here: here)
+        let current = playback.currentSlideID(in: store, here: here)
         self.current = current
         currentItem = current.flatMap { id in store.service.items.first { $0.slides.contains { $0.id == id } }?.id }
         nextItem = currentItem.flatMap { store.service.playableItem(after: $0)?.id }
-        currentOccurrence = playback.scope == .service ? (store.session.servicePlayback?.occurrence ?? 1) : 1
-        if let timed = Self.nextTimedSlide(in: store, scope: playback.scope) {
+        currentOccurrence = playback.scope == .service ? (session.servicePlayback?.occurrence ?? 1) : 1
+        if let timed = Self.nextTimedSlide(in: store, scope: playback.scope, here: here) {
             next = timed
             nextOccurrence = 1
             return
         }
         // Following the service, Next is the slide the Next button will take, in the song's arrangement.
         if playback.scope == .service, current != nil {
-            next = try? store.session.nextServiceSlide(for: "next_slide")
-            nextOccurrence = store.session.nextServiceOccurrence(for: "next_slide") ?? 1
+            next = try? session.nextServiceSlide(for: "next_slide")
+            nextOccurrence = session.nextServiceOccurrence(for: "next_slide") ?? 1
             return
         }
         nextOccurrence = 1
@@ -236,12 +237,13 @@ struct CueHighlights {
     }
 
     @MainActor
-    private static func nextTimedSlide(in store: StudioStore, scope: PlaybackScope) -> String? {
-        let targets = scope == .service ? store.outputs.filter { $0.displayLook.followsService } : [store.selectedOutput].compactMap { $0 }
+    private static func nextTimedSlide(in store: StudioStore, scope: PlaybackScope, here: Bool) -> String? {
+        let outputs = store.outputs(here: here)
+        let targets = scope == .service ? outputs.filter { $0.displayLook.followsService } : [outputs.first { $0.id == store.selectedOutput?.id }].compactMap { $0 }
         for output in targets {
             let takeID: String?
             if scope == .service {
-                takeID = store.servicePlaybackTakeID
+                takeID = store.session(here: here).servicePlayback?.takeID
             } else if let position = output.announcementPlayback, position.serviceID == store.service.id {
                 takeID = position.takeID
             } else {
@@ -253,7 +255,7 @@ struct CueHighlights {
             else if output.live?.takeID == takeID { channel = .slide }
             else { continue }
             if output.displayLook.visibleLayers.contains(channel),
-               let next = store.nextTimedSlideID(outputID: output.id, channel: channel) { return next }
+               let next = store.nextTimedSlideID(outputID: output.id, channel: channel, here: here) { return next }
         }
         return nil
     }

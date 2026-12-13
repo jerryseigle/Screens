@@ -76,7 +76,7 @@ final class FeedCapture {
             context.clear(CGRect(x: 0, y: 0, width: size.width, height: size.height))
         }
         let canvas = OutputSurface(output: source, animate: false, captureMoment: moment, transparent: keyed)
-            .environment(\.capturesDeskMedia, true).frame(width: CGFloat(size.width), height: CGFloat(size.height))
+            .environment(\.capturesDeskMedia, true).environment(\.showsThisMac, true).frame(width: CGFloat(size.width), height: CGFloat(size.height))
         let renderer = ImageRenderer(content: canvas)
         renderer.proposedSize = ProposedViewSize(size.size)
         renderer.isOpaque = !keyed

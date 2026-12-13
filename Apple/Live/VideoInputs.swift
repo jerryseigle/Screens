@@ -205,10 +205,14 @@ struct VideoInputPicture: View {
     let mirrored: Bool
     @Environment(\.playsDeskMedia) private var play
     @Environment(\.capturesDeskMedia) private var capture
+    @Environment(\.showsThisMac) private var here
     @ObservedObject private var inputs = VideoInputs.shared
+    @ObservedObject private var other = OtherMac.shared
 
     var body: some View {
-        if play && !capture {
+        if play, !here, let report = other.report {
+            OtherMacPicture(input: report.videoInputs.first { $0.source.fillID == inputID }, name: "Live video", scaling: scaling, mirrored: mirrored)
+        } else if play && !capture {
             TimelineView(.periodic(from: .now, by: 1 / 30)) { _ in live }
         } else if capture {
             live

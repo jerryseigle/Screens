@@ -227,7 +227,7 @@ final class TimelinePlayer: ObservableObject {
         guard !recording, let store, let cue = item.timing?.cues.last(where: { $0.time < position - 0.001 }),
               let slide = item.slides.first(where: { $0.id == cue.slideID }), !slide.isDisabled else { return }
         if let live = store.session.servicePlayback, live.slideID == cue.slideID, (live.occurrence ?? 1) == cue.occurrence { return }
-        attempt("Take \(slide.label)") { _ = try store.perform("take_service_slide", ["slide_id": cue.slideID, "occurrence": cue.occurrence]) }
+        attempt("Take \(slide.label)") { _ = try ThisMac.$only.withValue(true) { try store.perform("take_service_slide", ["slide_id": cue.slideID, "occurrence": cue.occurrence]) } }
     }
 
     private var currentTime: Double { playing ? startOffset + Date().timeIntervalSince(startedAt) : position }
@@ -259,13 +259,13 @@ final class TimelinePlayer: ObservableObject {
             for cue in timing.cues where cue.time > start && cue.time <= end {
                 guard let slide = item.slides.first(where: { $0.id == cue.slideID }), !slide.isDisabled else { continue }
                 due.append((cue.time, { [weak self] in
-                    self?.attempt("Take \(slide.label)") { _ = try store.perform("take_service_slide", ["slide_id": cue.slideID, "occurrence": cue.occurrence]) }
+                    self?.attempt("Take \(slide.label)") { _ = try ThisMac.$only.withValue(true) { try store.perform("take_service_slide", ["slide_id": cue.slideID, "occurrence": cue.occurrence]) } }
                 }))
             }
         }
         for cue in timing.media ?? [] where cue.time > start && cue.time <= end {
             due.append((cue.time, { [weak self] in
-                self?.attempt("Play media") { _ = try store.perform("play_service_media", ["media_id": cue.mediaID]) }
+                self?.attempt("Play media") { _ = try ThisMac.$only.withValue(true) { try store.perform("play_service_media", ["media_id": cue.mediaID]) } }
             }))
         }
         for cue in timing.actions ?? [] where cue.time > start && cue.time <= end {
@@ -344,15 +344,15 @@ final class TimelinePlayer: ObservableObject {
     /// The timeline's sound sits on the Audio layer of the displays following the service, as music does.
     private func markLayer() {
         guard let store else { return }
-        let ids = store.outputs.filter { $0.displayLook.followsService && $0.channels?.audio != Self.layerMark }.map(\.id)
+        let ids = store.ownOutputs.filter { $0.displayLook.followsService && $0.channels?.audio != Self.layerMark }.map(\.id)
         if !ids.isEmpty { try? store.markPlayingAudio(Self.layerMark, outputIDs: ids) }
-        markedIDs = Set(store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
+        markedIDs = Set(store.ownOutputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id))
     }
 
     private func unmarkLayer() {
         markedIDs = []
         guard let store else { return }
-        let ids = store.outputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id)
+        let ids = store.ownOutputs.filter { $0.channels?.audio == Self.layerMark }.map(\.id)
         if !ids.isEmpty { try? store.markPlayingAudio(nil, outputIDs: ids) }
     }
 

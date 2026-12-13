@@ -21,6 +21,8 @@ struct KnownScreen: Identifiable, Equatable, Codable {
 struct KnownComputer: Identifiable, Equatable, Codable {
     var id: String
     var name: String
+    /// Who is signed in there.
+    var person: String?
     var displays: [KnownScreen]
 }
 
@@ -48,14 +50,13 @@ final class KnownScreens: ObservableObject {
     func display(_ id: String?) -> KnownScreen? { displays.first { $0.id == id } }
     func computer(for displayID: String?) -> KnownComputer? { computers.first { $0.displays.contains { $0.id == displayID } } }
 
-    /// What the Display panel shows under an output assigned to a display on another computer, or nil.
-    func elsewhereLabel(for output: StudioOutput) -> String? {
-        guard let id = output.assignedScreen else { return nil }
-        let computerID = String(id.split(separator: "/").first ?? "")
-        guard computerID != CloudAccount.shared.settings.computerID else { return nil }
-        let name = display(id)?.name ?? "A screen"
-        let computer = computer(for: id)?.name ?? "another computer"
-        return "\(name) on \(computer). Not connected here."
+    /// The screen is connected to this computer now.
+    static func isConnectedHere(_ id: String) -> Bool {
+        #if os(macOS)
+        id.split(separator: "/").last.map { key in localDisplays().contains { $0.key == key } } ?? false
+        #else
+        true
+        #endif
     }
 
     func start(store: StudioStore) {
@@ -120,7 +121,7 @@ final class KnownScreens: ObservableObject {
                                      systemName: display["system_name"] as? String ?? "", width: (display["width"] as? NSNumber)?.intValue ?? 0,
                                      height: (display["height"] as? NSNumber)?.intValue ?? 0, connected: display["connected"] as? Bool ?? false)
             }
-            return KnownComputer(id: id, name: entry["name"] as? String ?? "Computer", displays: displays)
+            return KnownComputer(id: id, name: entry["name"] as? String ?? "Computer", person: entry["person"] as? String, displays: displays)
         }
         if let data = try? JSONEncoder().encode(computers) { UserDefaults.standard.set(data, forKey: Self.cacheKey) }
     }
@@ -168,7 +169,7 @@ final class KnownScreens: ObservableObject {
         let computerID = CloudAccount.shared.settings.computerID
         let local = Self.localDisplays()
         let operatorScreen = OperatorInterface.activeWindow?.screen ?? NSApp.mainWindow?.screen
-        for output in store.outputs {
+        for output in store.ownOutputs {
             guard let assignment = output.assignedScreen, placed[output.id] != assignment else { continue }
             let parts = assignment.split(separator: "/").map(String.init)
             guard parts.count == 2, parts[0] == computerID, let match = local.first(where: { $0.key == parts[1] }),
@@ -181,7 +182,7 @@ final class KnownScreens: ObservableObject {
     }
 
     func record(_ display: KnownScreen, computer: KnownComputer) -> JSONRecord {
-        let outputs = store?.outputs.filter { $0.assignedScreen == display.id }.map(\.id) ?? []
+        let outputs = store?.ownOutputs.filter { $0.assignedScreen == display.id }.map(\.id) ?? []
         return ["screen_id": display.id, "name": display.name, "system_name": display.systemName, "width": display.width,
                 "height": display.height, "connected": display.connected, "computer_id": computer.id, "computer_name": computer.name,
                 "this_computer": computer.id == CloudAccount.shared.settings.computerID, "output_ids": outputs]

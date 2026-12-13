@@ -213,6 +213,7 @@ struct ThemeBackdrop: View {
             }
             .frame(width: frame.size.width, height: frame.size.height)
             .clipped()
+            .contentShape(Rectangle())
         }
     }
 

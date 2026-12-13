@@ -57,23 +57,34 @@ struct ScreenPicker: View {
     @ObservedObject private var account = CloudAccount.shared
     @ObservedObject private var displays = KnownScreens.shared
 
+    private func choice(_ isOn: Bool, _ args: JSONRecord) -> Binding<Bool> {
+        Binding(get: { isOn }, set: { if $0 { run("set_output_screen", args.merging(["output_id": output.id]) { $1 }) } })
+    }
+
+    /// The screen and its Mac, or the Mac it belongs to before it has one.
+    private var current: String {
+        guard let owner = MacDisplays.shared.owner(of: output) else { return "Every Mac" }
+        let mac = displays.computers.first { $0.id == owner }?.name ?? "This Mac"
+        return (displays.display(output.assignedScreen)?.name ?? "No screen yet") + " · " + mac
+    }
+
     var body: some View {
         if account.isSignedIn {
             HStack(spacing: 8) {
                 Text("Screen").font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
                 Menu {
-                    Toggle("Not assigned", isOn: Binding(get: { output.assignedScreen == nil }, set: { if $0 { run("set_output_screen", ["output_id": output.id]) } }))
+                    let owner = MacDisplays.shared.owner(of: output)
+                    Toggle("Every Mac", isOn: choice(owner == nil, ["computer_id": "every_mac"]))
                     ForEach(displays.computers) { computer in
                         Section(computer.name) {
+                            Toggle("No screen yet", isOn: choice(owner == computer.id && output.assignedScreen == nil, ["computer_id": computer.id]))
                             ForEach(computer.displays) { display in
-                                Toggle(display.name + (display.connected ? "" : " (not connected)"), isOn: Binding(
-                                    get: { output.assignedScreen == display.id },
-                                    set: { if $0 { run("set_output_screen", ["output_id": output.id, "screen_id": display.id]) } }))
+                                Toggle(display.name + (display.connected ? "" : " (not connected)"), isOn: choice(output.assignedScreen == display.id, ["screen_id": display.id]))
                             }
                         }
                     }
                 } label: {
-                    Text(displays.display(output.assignedScreen).map { "\($0.name) · \(displays.computer(for: $0.id)?.name ?? "")" } ?? "Not assigned")
+                    Text(current)
                         .font(Desk.font(size: 11.5, weight: .medium))
                 }
                 .fixedSize()

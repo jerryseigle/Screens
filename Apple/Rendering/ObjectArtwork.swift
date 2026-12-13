@@ -385,6 +385,7 @@ private struct StyledSlideText: View {
     var measuring: CanvasSize?
     @Environment(\.linkedTextSource) private var source
     @Environment(\.liveInformation) private var liveInformation
+    @Environment(\.showsThisMac) private var here
     @Environment(\.canvasDesignSize) private var design
 
     private var style: ObjectStyle { object.styling }
@@ -394,17 +395,17 @@ private struct StyledSlideText: View {
     var body: some View {
         if link.isLive, let outputID = liveInformation?.outputID, liveInformation?.nested != true || link == .timer {
             TimelineView(.periodic(from: .now, by: link.ticksQuickly ? 0.25 : 0.5)) { context in
-                box(words: LiveText.words(link, object: object, outputID: outputID, at: context.date))
-                    .opacity(link == .stageMessage && !LiveText.stageFlashLit(outputID: outputID, at: context.date) ? 0.3 : 1)
+                box(words: LiveText.words(link, object: object, outputID: outputID, at: context.date, here: here))
+                    .opacity(link == .stageMessage && !LiveText.stageFlashLit(outputID: outputID, at: context.date, here: here) ? 0.3 : 1)
             }
         } else if link == .timecode {
             TimelineView(.periodic(from: .now, by: 1.0 / 30)) { context in box(words: source.words(for: object, at: context.date)) }
         } else if link == .timer {
-            TimelineView(.periodic(from: .now, by: 0.25)) { context in box(words: LiveText.words(link, object: object, outputID: nil, at: context.date)) }
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in box(words: LiveText.words(link, object: object, outputID: nil, at: context.date, here: here)) }
         } else if link.isClock {
             TimelineView(.periodic(from: .now, by: 1)) { context in box(words: source.words(for: object, at: context.date)) }
         } else if LiveTokens.hasLive(object.text) {
-            TimelineView(.periodic(from: .now, by: 0.5)) { context in box(words: LiveTokens.resolve(object.text, at: context.date)) }
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in box(words: LiveTokens.resolve(object.text, at: context.date, live: ScreensSessionAccess.store?.showLive(here: here))) }
         } else {
             box(words: source.words(for: object))
         }

@@ -4,6 +4,7 @@ struct DisplayPanel: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var router = OutputRouter.shared
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
+    @ObservedObject private var other = OtherMac.shared
     let run: DeskRun
     let show: ShowDeskSheet
     let prepare: (StudioOutput, LiveChannel) -> Void
@@ -27,6 +28,7 @@ struct DisplayPanel: View {
                 Button { show(.addOutput) } label: { Image(systemName: "plus") }
                     .buttonStyle(DeskIconButton(size: 26)).deskIcon("Add display")
             }.padding(.leading, 14).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
+            MacStrips(run: run)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(store.outputs.enumerated()), id: \.element.id) { index, output in
@@ -87,13 +89,13 @@ struct DisplayPanel: View {
         Divider()
         Button("Rename display") { show(.renameOutput(output)) }
         Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
-            .disabled(store.outputs.count <= 1)
+            .disabled(store.ownOutputs.count <= 1)
     }
 
     private func outputCard(_ output: StudioOutput, index: Int) -> some View {
         let isSelected = store.selectedOutput?.id == output.id
-        let route = router.routes[output.id]
-        let status = OutputCardStatus(output: output, route: route, broadcastOutputID: broadcast.onAirOutputID)
+        let route = other.route(output.id)
+        let status = OutputCardStatus(output: output, route: route, broadcastOutputID: other.onAirOutputID)
         let onAir = status == .live
         let cueColor = onAir ? Desk.live : status == .clear ? Desk.quiet : Desk.accent
         return VStack(alignment: .leading, spacing: 8) {
@@ -131,6 +133,9 @@ struct DisplayPanel: View {
             }
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
             .deskPreviewFrame(ring: onAir ? Desk.live : nil, emphasized: onAir)
+            // The picture selects its display, as its name does.
+            .contentShape(Rectangle())
+            .onTapGesture { run("select_output", ["output_id": output.id]) }
             .contextMenu { displayMenu(output) }
             HStack(spacing: 2) {
                 Menu {
@@ -155,18 +160,25 @@ struct DisplayPanel: View {
                         Image(systemName: "rectangle.slash")
                     }.buttonStyle(DeskIconButton(size: 24, tint: Desk.live)).deskIcon("Clear \(output.name)")
                 }
-                OutputWindowButton(outputID: output.id, store: store)
-                    .controlSize(.small)
+                // Screens are opened at the Mac they are connected to.
+                if other.mac == nil, output.id != store.standInOutputID {
+                    OutputWindowButton(outputID: output.id, store: store)
+                        .controlSize(.small)
+                }
             }
-            if let route, let destination = router.destinations.first(where: { $0.contains(route: route) }) {
-                Label(destination.label(for: route), systemImage: route == "preview" ? "macwindow" : "cable.connector")
+            if let label = other.routeLabel(output.id) {
+                Label(label, systemImage: route == "preview" ? "macwindow" : "cable.connector")
                     .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let elsewhere = KnownScreens.shared.elsewhereLabel(for: output) {
-                Label(elsewhere, systemImage: "display")
-                    .font(Desk.font(size: 10)).foregroundStyle(Desk.quiet).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if route == nil || route == "preview", let note = MacDisplays.shared.note(for: output) {
+                Button { run("open_workspace_view", ["view": "displays"]) } label: {
+                    Label(note.text, systemImage: "display")
+                        .font(Desk.font(size: 10)).foregroundStyle(note.needsScreen ? Desk.accent : Desk.quiet).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(!note.needsScreen)
+                .help(note.needsScreen ? "Choose its Mac and screen in Settings › Displays." : "")
             }
         }
         .padding(9)

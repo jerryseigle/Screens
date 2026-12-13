@@ -187,7 +187,8 @@ final class MIDIControl: ObservableObject {
         let setup = store.showSetup
         let session = store.session
         func run(_ name: String, _ args: JSONRecord = [:]) {
-            Task { _ = try? await store.performAsync(name, args, source: "MIDI note map") }
+            // Equipment runs the Mac it is connected to.
+            Task { _ = try? await ThisMac.$only.withValue(true) { try await store.performAsync(name, args, source: "MIDI note map") } }
         }
         func pick<T>(_ items: [T]) -> T? { items.indices.contains(number - 1) ? items[number - 1] : nil }
         func clear(_ channel: LiveChannel) { run("clear_service_layers", ["channels": [channel.rawValue]]) }

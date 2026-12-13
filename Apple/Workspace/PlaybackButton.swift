@@ -58,10 +58,10 @@ final class PlaybackButtonSettings: ObservableObject {
         scope = PlaybackScope(rawValue: defaults.string(forKey: scopeKey) ?? "") ?? .service
     }
 
-    func currentSlideID(in store: StudioStore) -> String? {
+    func currentSlideID(in store: StudioStore, here: Bool = false) -> String? {
         switch scope {
-        case .service: store.servicePlaybackSlideID
-        case .selectedOutput: store.selectedOutput?.playbackSlideID(in: store.service)
+        case .service: store.session(here: here).currentServicePlaybackSlideID
+        case .selectedOutput: store.outputs(here: here).first { $0.id == store.selectedOutput?.id }?.playbackSlideID(in: store.service)
         }
     }
 

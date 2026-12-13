@@ -33,7 +33,7 @@ enum WorkspaceRecords {
         try collection("themeGalleryLibrary", "gallery", ordered: true)
         try collection("savedLooks", "look", ordered: true)
         let outputs = (root["outputs"] as? [JSONRecord] ?? []).map { output in
-            output.filter { ["id", "name", "look", "assignedScreen"].contains($0.key) }
+            output.filter { ["id", "name", "look", "assignedScreen", "computer"].contains($0.key) }
         }
         for output in outputs { if let id = output["id"] as? String { try add("output:\(id)", output) } }
         try add("order:output", outputs.compactMap { $0["id"] as? String })
@@ -109,6 +109,7 @@ enum WorkspaceRecords {
                 output.name = setup.name
                 output.look = setup.look
                 output.assignedScreen = setup.assignedScreen
+                output.computer = setup.computer
                 outputs.append(output)
             }
             next.outputs = outputs.sorted { (order.firstIndex(of: $0.id) ?? .max, $0.id) < (order.firstIndex(of: $1.id) ?? .max, $1.id) }
@@ -187,6 +188,7 @@ enum WorkspaceRecords {
         var name: String
         var look: OutputLook?
         var assignedScreen: String?
+        var computer: String?
     }
 
     static func object<T: Encodable>(_ value: T) throws -> JSONRecord {

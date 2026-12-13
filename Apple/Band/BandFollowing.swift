@@ -150,7 +150,7 @@ final class BandFollowing: ObservableObject {
         lastCall = section + " (" + source + ")"
         Task {
             do {
-                _ = try await store.performAsync("go_to_section", ["section": section], source: source)
+                _ = try await ThisMac.$only.withValue(true) { try await store.performAsync("go_to_section", ["section": section], source: source) }
                 ShowAutomation.shared.log(source, "Section call: " + section, ok: true)
             } catch {
                 ShowAutomation.shared.log(source, "Section call " + section + ": " + error.localizedDescription, ok: false)
@@ -192,7 +192,7 @@ final class BandFollowing: ObservableObject {
         let lead = store.showSetup.band.vocalLeadWords
         if vocalLocked, vocalPosition >= target.count - lead {
             vocalSlideID = nil
-            Task { _ = try? await store.performAsync("step_service_playback", ["action": "next_slide"], source: "vocal") }
+            Task { _ = try? await ThisMac.$only.withValue(true) { try await store.performAsync("step_service_playback", ["action": "next_slide"], source: "vocal") } }
         }
     }
 
@@ -252,7 +252,7 @@ final class BandFollowing: ObservableObject {
               let cue = item.timing?.cue(at: time) else { return }
         let position = store.session.servicePlayback
         guard position?.slideID != cue.slideID || (position?.occurrence ?? 1) != cue.occurrence else { return }
-        _ = try? store.perform("take_service_slide", ["slide_id": cue.slideID])
+        ThisMac.$only.withValue(true) { _ = try? store.perform("take_service_slide", ["slide_id": cue.slideID]) }
         store.updateLive { $0.servicePlayback?.occurrence = cue.occurrence }
     }
 
