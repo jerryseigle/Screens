@@ -36,13 +36,14 @@ struct ShowSetup: Codable, Equatable {
     var stage = StageSetup()
     var sectionsAndLabels = SectionsAndLabels()
     var streamSetups: [StreamSetup] = []
+    var bible = BibleSetup()
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
         case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
-        case serviceFolders, library, stage, sectionsAndLabels, streamSetups
+        case serviceFolders, library, stage, sectionsAndLabels, streamSetups, bible
     }
 
     /// A value a newer or older copy of Screens wrote that this one cannot read falls back to its default
@@ -76,6 +77,7 @@ struct ShowSetup: Codable, Equatable {
         stage = read(.stage, StageSetup())
         sectionsAndLabels = read(.sectionsAndLabels, SectionsAndLabels())
         streamSetups = read(.streamSetups, [])
+        bible = read(.bible, BibleSetup())
     }
 
     func validate() throws {
@@ -218,7 +220,7 @@ enum ShowCommands {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
-            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands
+            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands + bibleCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

@@ -176,6 +176,10 @@ For a repeat check on this build, the main program is at `Contents/MacOS/ProPres
 
 Renewed Vision's support pages (read December 2026, not tried in the installed 21.4 app, which has no Cloud workspaces) say that **Move to Trash** in the Media Bin of a Cloud workspace removes the media from the cloud and from every computer, and that this can't be undone. Screens also deletes on every computer, so all of them match, but keeps the file in Recently Deleted for 30 days and can put it back on its slides.
 
+## Bible
+
+Renewed Vision's guide to Bibles (read December 13, 2026) describes a bar with the translation, book, chapter and verse, where a passage can also be typed, such as Matt 1 2 3, or words searched for. A theme supplies the look: its text boxes have names, and two menus choose which box takes the verse and which the reference, which can also go with the verse. Options show verse numbers, start a new slide for each verse, show the translation and say where the reference appears. Verses can be shown straight away, saved as a presentation or copied into the one that is open, and Next and Previous go on across chapters. Screens does the same on its Bible page, with the King James Version and World English Bible built in.
+
 ## Decisions and verification still open
 
 - **Scope for Screens.** The workflows in the inventory are the capability baseline. The coverage table records which a team can use today and where implementation or a real-world test remains. Jerry’s direct display controls and optional AI commands are part of the Screens design. [Feature comparison](propresenter-capabilities.md) · [Project instructions](../AGENTS.md)

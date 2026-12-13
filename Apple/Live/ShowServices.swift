@@ -32,6 +32,7 @@ enum ShowServices {
         Graphics.register(in: store)
         LibraryManager.shared.register(in: store)
         ShowWorkspaceCommands.register(in: store)
+        WebRemote.shared.register(in: store)
     }
 
     /// Starts the services that touch devices and the network. Not used by tests or the command list.
@@ -53,5 +54,7 @@ enum ShowServices {
         ]
         InputAudio.shared.start(store)
         LibraryManager.shared.start()
+        // TEMPORARY (branch remote-control-temp-dec13): the web remote on this network.
+        WebRemote.shared.restore()
     }
 }

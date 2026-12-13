@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<!-- TEMPORARY (branch remote-control-temp-dec13, never merged into main): Screens' web remote, served by the Mac on
+     the church's own network. It reads /api/state every second and runs commands through /api/run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#141416">
+<title>Screens Remote</title>
+<style>
+  :root {
+    --live: #FF5F57; --next: #4FD6A0; --accent: #5CB0FF;
+    --primary: #F5F5F7; --secondary: #A9ACB4; --quiet: #7F828B;
+    --canvas: #141416; --panel: #1C1C1F; --raised: #26262A; --edge: rgba(255,255,255,0.09);
+    --glass: rgba(40,40,44,0.72);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--canvas); color: var(--primary);
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+
+  /* Top bar */
+  .top { position: fixed; inset: 0 0 auto 0; height: 68px; display: grid; grid-template-columns: 1fr auto 1fr;
+    align-items: center; padding: 10px 14px 0; z-index: 20; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .round { width: 44px; height: 44px; border-radius: 22px; background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    display: grid; place-items: center; color: var(--secondary); transition: color .15s, background .15s; }
+  .round:active { background: rgba(70,70,76,0.8); }
+  .round svg { width: 20px; height: 20px; }
+  .tabs { display: flex; gap: 2px; padding: 4px; border-radius: 26px; background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); }
+  .tabs button { height: 38px; padding: 0 20px; border-radius: 19px; color: var(--secondary); font-weight: 500; font-size: 16px;
+    transition: background .2s, color .2s; white-space: nowrap; }
+  .tabs button.on { background: rgba(255,255,255,0.13); color: var(--primary); font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+  .status { justify-self: end; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 17px;
+    background: var(--glass); border: 1px solid var(--edge); color: var(--secondary); font-size: 13px; font-weight: 500;
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); max-width: 100%; overflow: hidden; }
+  .status .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--next); flex: none; }
+  .status.off .dot { background: var(--quiet); }
+  .status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Layout */
+  .body { position: fixed; inset: 68px 0 0 0; display: flex; }
+  .side { width: 330px; flex: none; background: var(--panel); border-right: 1px solid var(--edge); display: flex; flex-direction: column;
+    transition: margin-left .28s ease; margin-top: 10px; border-top-right-radius: 16px; overflow: hidden; }
+  .side.hidden { margin-left: -330px; }
+  .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+  .section { padding: 12px 18px; font-weight: 700; font-size: 16px; letter-spacing: .01em; }
+  .item { display: flex; align-items: center; gap: 14px; width: calc(100% - 16px); margin: 2px 8px; padding: 13px 12px; border-radius: 12px;
+    text-align: left; font-size: 17px; color: var(--primary); transition: background .15s; }
+  .item:active { background: rgba(255,255,255,0.06); }
+  .item.on { background: var(--accent); color: #0B1A2A; font-weight: 600; }
+  .item .icon { width: 26px; height: 20px; flex: none; opacity: .9; }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .live { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .08em; color: #fff; background: var(--live);
+    padding: 3px 7px; border-radius: 6px; }
+  .search { padding: 12px 14px calc(14px + var(--safe-b)); border-top: 1px solid var(--edge); }
+  .search label { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; border-radius: 23px;
+    background: var(--raised); border: 1px solid var(--edge); color: var(--quiet); }
+  .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--primary); font: inherit; font-size: 17px; }
+  .search svg { width: 18px; height: 18px; flex: none; }
+
+  .main { flex: 1; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 20px 120px; }
+  .heading { display: flex; align-items: baseline; gap: 12px; margin: 4px 4px 16px; }
+  .heading h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
+  .heading p { margin: 0; color: var(--secondary); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+  .slide { position: relative; background: var(--raised); border-radius: 14px; padding: 8px 8px 0; text-align: left;
+    box-shadow: 0 0 0 1px var(--edge), 0 6px 18px rgba(0,0,0,.25); transition: transform .12s ease, box-shadow .2s; }
+  .slide:active { transform: scale(.975); }
+  .slide img, .slide .blank { display: block; width: 100%; aspect-ratio: 16/9; border-radius: 8px; background: #000; object-fit: cover; }
+  .slide .label { display: flex; gap: 8px; align-items: center; padding: 9px 4px 10px; font-size: 13px; color: var(--secondary); font-weight: 500; }
+  .slide .label b { color: var(--primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .slide .label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slide.live { box-shadow: 0 0 0 3px var(--live), 0 10px 26px rgba(255,95,87,.25); }
+  .slide .pill { position: absolute; top: 16px; left: 16px; display: none; font-size: 10px; font-weight: 800; letter-spacing: .08em;
+    color: #fff; background: var(--live); padding: 4px 8px; border-radius: 6px; }
+  .slide.live .pill { display: block; }
+  .empty { margin: 80px auto; max-width: 420px; text-align: center; color: var(--secondary); font-size: 16px; }
+
+  /* Cards for timers, audio and Looks */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--edge); border-radius: 18px; padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+  .card .sub { color: var(--secondary); font-size: 13px; }
+  .clock { font-size: 46px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 10px 0 14px; }
+  .clock.running { color: var(--next); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { height: 44px; padding: 0 20px; border-radius: 22px; background: var(--raised); border: 1px solid var(--edge); font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .15s, opacity .15s; }
+  .btn:active { background: rgba(255,255,255,0.14); }
+  .btn.primary { background: var(--accent); color: #0B1A2A; border-color: transparent; }
+  .btn.round-btn { width: 54px; padding: 0; height: 54px; border-radius: 27px; }
+  .btn.big { width: 68px; height: 68px; border-radius: 34px; }
+  .btn svg { width: 22px; height: 22px; }
+  .btn:disabled { opacity: .35; pointer-events: none; }
+  .now { grid-column: 1 / -1; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .now .info { flex: 1; min-width: 220px; }
+  .now .track { font-size: 22px; font-weight: 650; margin: 2px 0; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); margin: 14px 0 6px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--primary); border-radius: 3px; transition: width .9s linear; }
+  .times { display: flex; justify-content: space-between; color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .look { text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 76px; }
+  .look.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .tag { font-size: 10px; font-weight: 800; letter-spacing: .08em; padding: 4px 8px; border-radius: 6px; background: rgba(92,176,255,.18); color: var(--accent); }
+  .tag.live { background: var(--live); color: #fff; }
+
+  /* Transport and eraser */
+  .transport { position: fixed; left: calc((100% - 94px) / 2); transform: translateX(-50%); bottom: calc(22px + var(--safe-b)); display: flex; gap: 4px; padding: 5px;
+    border-radius: 30px; background: var(--glass); border: 1px solid var(--edge); z-index: 15;
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .transport.beside { left: calc(330px + (100% - 330px - 94px) / 2); }
+  .transport button { height: 50px; padding: 0 22px; border-radius: 25px; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--primary); }
+  .transport button:active { background: rgba(255,255,255,0.1); }
+  .transport button.next { background: rgba(255,255,255,0.12); }
+  .transport svg { width: 18px; height: 18px; }
+  .transport button.dest { padding: 0 16px 0 14px; color: var(--secondary); font-size: 15px; max-width: 260px; }
+  .transport button.dest span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transport button.dest svg.chev { width: 12px; height: 12px; flex: none; }
+  .transport .divider { width: 1px; margin: 12px 2px; background: var(--edge); }
+  .eraser { position: fixed; right: 22px; bottom: calc(22px + var(--safe-b)); width: 72px; height: 72px; border-radius: 36px; z-index: 31;
+    background: var(--glass); border: 1px solid var(--edge); display: grid; place-items: center; color: var(--primary);
+    backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 10px 30px rgba(0,0,0,.4);
+    transition: background .2s, transform .12s; }
+  .eraser:active { transform: scale(.94); }
+  .eraser svg { width: 30px; height: 30px; }
+  .eraser.active { background: rgba(255,95,87,0.92); border-color: transparent; }
+  .eraser .count { position: absolute; top: 2px; right: 2px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--live); color: #fff;
+    font-size: 12px; font-weight: 700; display: none; place-items: center; padding: 0 6px; border: 2px solid var(--canvas); }
+  .eraser.active .count { display: none; }
+  .eraser.some .count { display: grid; }
+
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 29; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; right: 22px; bottom: calc(108px + var(--safe-b)); width: min(400px, calc(100vw - 44px)); z-index: 30;
+    background: rgba(32,32,36,0.92); border: 1px solid var(--edge); border-radius: 22px; padding: 16px;
+    backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    transform-origin: bottom right; transform: scale(.92) translateY(10px); opacity: 0; pointer-events: none; transition: transform .22s ease, opacity .18s; }
+  .sheet.open { transform: none; opacity: 1; pointer-events: auto; }
+  .sheet.dest-sheet { right: auto; left: max(22px, calc((100% - 94px) / 2 - 200px)); transform-origin: bottom center; max-height: calc(100vh - 140px); overflow-y: auto; }
+  .sheet.dest-sheet.beside { left: max(22px, calc(330px + (100% - 330px - 94px) / 2 - 200px)); }
+  .opt { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--raised);
+    border: 1px solid var(--edge); text-align: left; margin-bottom: 8px; transition: border-color .15s, box-shadow .15s; }
+  .opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .opt .radio { width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--quiet); flex: none; box-sizing: border-box; }
+  .opt.on .radio { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+  .opt .t { display: block; font-size: 16px; font-weight: 600; color: var(--primary); }
+  .opt .d { display: block; font-size: 13px; color: var(--secondary); margin-top: 2px; }
+  .follows { margin: -2px 0 12px 46px; }
+  .follow { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 4px; font-size: 15px; color: var(--primary); }
+  .switch { width: 46px; height: 28px; border-radius: 14px; background: rgba(255,255,255,0.16); position: relative; flex: none; transition: background .18s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .18s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(18px); }
+  .caption { margin: 14px 4px 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); }
+  .sheet h3 { margin: 2px 4px 12px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--secondary);
+    display: flex; justify-content: space-between; align-items: center; }
+  .sheet h3 button { color: var(--secondary); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 4px 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chips button { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--raised); border: 1px solid var(--edge); font-size: 14px; font-weight: 600; color: var(--secondary); }
+  .chips button.on { background: rgba(255,255,255,0.16); color: var(--primary); }
+  .chips .live { color: var(--live); margin-left: 4px; }
+  .layers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .layer { height: 52px; border-radius: 14px; background: var(--raised); color: var(--quiet); font-weight: 600; display: flex; align-items: center;
+    justify-content: center; gap: 8px; border: 1px solid var(--edge); transition: background .15s, color .15s; }
+  .layer.on { background: var(--live); color: #fff; border-color: transparent; }
+  .layer:disabled { pointer-events: none; }
+  .layer.on:active { filter: brightness(.9); }
+  .clearall { margin-top: 10px; width: 100%; height: 56px; border-radius: 16px; font-weight: 700; font-size: 17px;
+    background: var(--raised); color: var(--quiet); border: 1px solid var(--edge); }
+  .clearall.on { background: var(--live); color: #fff; border-color: transparent; box-shadow: 0 8px 24px rgba(255,95,87,.3); }
+  .clearall:disabled { pointer-events: none; }
+
+  .toast { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); background: rgba(40,40,44,.95); border: 1px solid var(--edge);
+    padding: 10px 18px; border-radius: 20px; font-size: 14px; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 760px) {
+    .tabs button { padding: 0 12px; font-size: 14px; }
+    .status { display: none; }
+    .side { position: absolute; inset: 0 auto 0 0; z-index: 10; width: 300px; box-shadow: 20px 0 40px rgba(0,0,0,.4); }
+    .side.hidden { margin-left: -310px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .transport button { padding: 0 16px; }
+    .transport.beside { left: calc((100% - 94px) / 2); }
+    .transport button.dest { max-width: 140px; }
+    .sheet.dest-sheet, .sheet.dest-sheet.beside { left: 22px; }
+  }
+  @media (max-width: 520px) {
+    .top { grid-template-columns: auto 1fr; gap: 8px; padding: 10px 10px 0; }
+    .tabs { min-width: 0; justify-self: stretch; }
+    .tabs button, .tabs button.on { flex: 1; padding: 0 6px; font-size: 13.5px; }
+    .transport, .transport.beside { left: 10px; transform: none; }
+    .transport button[data-step] { font-size: 0; gap: 0; padding: 0 14px; }
+    .transport button[data-step] svg { width: 22px; height: 22px; }
+    .transport button.dest { max-width: 150px; padding: 0 10px; gap: 6px; }
+    .eraser { right: 10px; width: 64px; height: 64px; }
+    .sheet { right: 10px; bottom: calc(92px + var(--safe-b)); width: calc(100vw - 20px); }
+    .sheet.dest-sheet, .sheet.dest-sheet.beside { left: 10px; }
+  }
+
+  /* Two rows on top: controls, then tabs */
+  :root { --top: 118px; }
+  .top { height: var(--top); grid-template-columns: auto 1fr; grid-template-rows: 48px 48px; gap: 4px 10px; padding: 8px 14px 0; }
+  .tabs { grid-column: 1 / -1; overflow-x: auto; scrollbar-width: none; justify-self: center; max-width: 100%; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; padding: 0 18px; }
+  .topright { justify-self: end; display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .air { display: none; height: 34px; padding: 0 12px; border-radius: 17px; background: var(--live); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .06em; align-items: center; }
+  .air.on { display: flex; }
+  .aud { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--glass); border: 1px solid var(--edge); font-weight: 600; white-space: nowrap; }
+  .aud svg { width: 18px; height: 18px; color: var(--live); }
+  .aud.on svg { color: var(--next); }
+  .body { inset: var(--top) 0 0 0; }
+  input, select, textarea { font: inherit; color: var(--primary); user-select: text; -webkit-user-select: text; }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--edge); }
+  .field:first-of-type { border-top: 0; }
+  .field > span:first-child { color: var(--secondary); font-size: 14.5px; flex: none; max-width: 55%; }
+  .field > span small { display: block; font-size: 12px; color: var(--quiet); }
+  .field input:not([type=range]), .field select, .text, .select { height: 38px; min-width: 0; padding: 0 12px; border-radius: 11px; background: var(--raised);
+    border: 1px solid var(--edge); outline: 0; max-width: 100%; }
+  .field input:not([type=range]), .field select { flex: 1; max-width: 330px; }
+  .field input:focus, .text:focus, textarea:focus, select:focus { border-color: var(--accent); }
+  select { -webkit-appearance: none; appearance: none; padding-right: 30px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A9ACB4' stroke-width='2.6'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important; background-position: right 10px center !important; background-size: 13px !important; }
+  textarea { width: 100%; min-height: 120px; padding: 12px 14px; border-radius: 14px; background: var(--raised); border: 1px solid var(--edge); outline: 0; resize: vertical; font-size: 17px; line-height: 1.4; }
+  input[type=range] { flex: 1; max-width: 260px; accent-color: var(--accent); height: 30px; }
+  .slider { display: flex; align-items: center; gap: 10px; flex: 1; justify-content: flex-end; }
+  .slider output { width: 58px; text-align: right; font-size: 13px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+  .heading { flex-wrap: wrap; align-items: center; }
+  .heading .spacer { flex: 1; }
+  .btn { white-space: nowrap; }
+  .btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
+  .btn.on { background: var(--accent); color: #0B1A2A; border-color: transparent; }
+  .btn.danger { color: var(--live); }
+  .btn.live { background: var(--live); color: #fff; border-color: transparent; }
+  .card + .card.wide, .card.wide { grid-column: 1 / -1; }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+  .card.camera { max-width: 640px; }
+  .main .problem { margin: 0 4px 14px; }
+  .card h2 .tag { margin-left: 8px; vertical-align: 2px; }
+  .card .row { margin-top: 12px; }
+  .feed { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 12px; background: #000; overflow: hidden; display: grid; place-items: center; color: var(--quiet); font-size: 13px; }
+  .feed img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
+  .feed img.has { opacity: 1; }
+  .feed.live { box-shadow: 0 0 0 3px var(--live); }
+  .feed .pill { position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; color: #fff; background: var(--live); padding: 4px 8px; border-radius: 6px; }
+  .camera { padding: 10px; }
+  .camera .feed { margin-bottom: 10px; width: 100%; }
+  .namerow { display: flex; align-items: center; gap: 8px; }
+  .namerow h2 { flex: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg { display: flex; background: var(--raised); border: 1px solid var(--edge); border-radius: 13px; padding: 3px; gap: 2px; }
+  .seg button { flex: 1; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--secondary); white-space: nowrap; }
+  .seg button.on { background: rgba(255,255,255,.17); color: var(--primary); }
+  .note { color: var(--secondary); font-size: 13.5px; margin: 8px 0 0; }
+  .problem { color: var(--live); font-size: 14px; margin: 10px 0 0; }
+  .meter { height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 6px; }
+  .meter div { height: 100%; background: linear-gradient(90deg, var(--next) 0 80%, #FFD84D 80% 98%, var(--live) 98%); background-size: var(--full, 100%) 100%; }
+  .slide.chosen { box-shadow: 0 0 0 3px var(--accent), 0 10px 26px rgba(92,176,255,.2); }
+  .slide.chosen.live { box-shadow: 0 0 0 3px var(--live), 0 10px 26px rgba(255,95,87,.25); }
+  .bible .slide { scroll-margin: 150px 0 130px; }
+  .found { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .found button { background: var(--raised); border: 1px solid var(--edge); border-radius: 14px; padding: 13px 15px; text-align: left; font-size: 15px; line-height: 1.4; display: flex; flex-direction: column; gap: 5px; }
+  .found strong { color: var(--accent); font-size: 14px; }
+  /* The pickers stay in reach while the chapter scrolls under them, as on the Mac. */
+  .biblebar { position: sticky; top: -16px; z-index: 5; margin: -16px -20px 16px; padding: 16px 20px 0; background: var(--canvas); }
+  .biblelook { display: flex; gap: 8px; align-items: center; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 20px 12px; border-bottom: 1px solid var(--edge); }
+  .biblelook::-webkit-scrollbar { display: none; }
+  .biblelook > * { flex: none; }
+  .biblelook > span { color: var(--secondary); font-size: 13.5px; margin-left: 4px; }
+  .biblelook > span:first-child { margin-left: 0; }
+  .biblelook select { height: 40px; padding: 0 14px; border-radius: 20px; background-color: var(--raised); border: 1px solid var(--edge); outline: 0; max-width: 230px; font-size: 14.5px; font-weight: 600; color: var(--accent); }
+  .biblelook .btn { height: 40px; padding: 0 16px; font-size: 14.5px; }
+  .biblelook .btn:not(.primary), .bar2 .btn:not(.primary) { color: var(--accent); }
+  .bar2 > span { color: var(--secondary); font-size: 14px; }
+  .bar2 { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .bar2 .text { flex: 1; min-width: 170px; height: 44px; border-radius: 22px; padding: 0 18px; font-size: 17px; }
+  .bar2 .select { height: 44px; border-radius: 22px; }
+  .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+  .pick.numbers { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
+  .pick button { height: 48px; border-radius: 12px; background: var(--raised); border: 1px solid var(--edge); font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; }
+  .pick button.on { background: var(--accent); color: #0B1A2A; }
+  .modal { position: fixed; inset: 0; z-index: 35; display: none; place-items: center; background: rgba(0,0,0,.5); padding: 16px; }
+  .modal.open { display: grid; }
+  .modal > div { width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; -webkit-overflow-scrolling: touch; background: #202024; border: 1px solid var(--edge); border-radius: 22px; padding: 18px 20px calc(18px + var(--safe-b)); box-shadow: 0 24px 70px rgba(0,0,0,.6); }
+  .modal header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; position: sticky; top: -18px; background: #202024; padding: 12px 0 8px; z-index: 2; }
+  .modal header h2 { flex: 1; margin: 0; font-size: 20px; }
+  .slide.off { opacity: .4; }
+  .slide.editing { box-shadow: 0 0 0 2px var(--accent); }
+  .transport.center, .transport.center.beside { left: calc((100% - 94px) / 2); }
+  .layer small { display: none; }
+  @media (max-width: 860px) { .status { display: none; } }
+  @media (max-width: 520px) {
+    .top { padding: 8px 10px 0; } .tabs { justify-self: stretch; } .tabs button, .tabs button.on { flex: none; padding: 0 14px; font-size: 14.5px; }
+    .main { padding: 12px 12px 110px; } .biblebar { display: contents; } .biblebar .bar2 { position: sticky; top: -12px; z-index: 5; margin: -12px -12px 4px; padding: 12px 12px 8px; background: var(--canvas); gap: 6px; } .biblelook { margin: 0 -12px 12px; padding: 0 12px 12px; } .bar2 .btn, .bar2 .select { padding: 0 14px; } .found { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: minmax(0, 1fr); } .aud { padding: 0 12px; }
+    .field > span:first-child { max-width: 45%; } .transport.center { left: 10px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top">
+    <button class="round" id="toggleSide" aria-label="Show or hide the service">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="18" height="15" rx="3.5"/><path d="M9 4.5v15M5.5 8h1.5M5.5 11h1.5"/></svg>
+    </button>
+    <div class="topright">
+      <button class="air" id="airStream" data-tab="live">LIVE</button>
+      <button class="air" id="airRecord" data-tab="live">REC</button>
+      <div class="status off" id="status"><span class="dot"></span><span>Connecting…</span></div>
+      <button class="aud" id="audience" aria-label="Audience screens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3.5v8M7 6.4a8 8 0 1 0 10 0"/></svg><span>Audience</span></button>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="presentation" class="on">Slides</button>
+      <button data-tab="bible">Bible</button>
+      <button data-tab="video">Video</button>
+      <button data-tab="audio">Audio</button>
+      <button data-tab="live">Live</button>
+      <button data-tab="displays">Displays</button>
+      <button data-tab="looks">Looks</button>
+      <button data-tab="timers">Timers</button>
+    </nav>
+  </header>
+
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="list" id="items"></div>
+      <div class="search">
+        <label><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="search" type="search" placeholder="Search" autocomplete="off"></label>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+
+  <div class="transport" id="transport">
+    <button class="dest" id="dest" aria-label="Where slides go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="6" width="13" height="9.5" rx="2"/><path d="M8.5 3.5h11a2 2 0 0 1 2 2v7.5"/></svg><span id="destLabel">All Displays</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m6 15 6-6 6 6"/></svg></button>
+    <span class="divider"></span>
+    <button data-step="previous_slide" aria-label="Previous slide"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 5 8 12l7.5 7z"/></svg>Previous</button>
+    <button class="next" data-step="next_slide" aria-label="Next slide">Next<svg viewBox="0 0 24 24" fill="currentColor"><path d="m8.5 5 7.5 7-7.5 7z"/></svg></button>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <section class="sheet" id="sheet" aria-label="Clear layers"></section>
+  <section class="sheet dest-sheet" id="destSheet" aria-label="Where slides go"></section>
+  <button class="eraser" id="eraser" aria-label="Clear layers">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="m14.5 4.5 5 5-8.5 8.5H6l-2-2 10.5-11.5z"/><path d="m9 10 5 5M11 18h9"/></svg>
+    <span class="count" id="eraserCount"></span>
+  </button>
+  <div class="modal" id="modal"><div id="modalBody"></div></div>
+  <div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ui = {
+  tab: localStorage.getItem("remote.tab") || "presentation",
+  itemID: localStorage.getItem("remote.item") || null,
+  outputID: null, sheet: null, search: "", modal: null, editing: false,
+  pictures: localStorage.getItem("remote.pictures") !== "off",
+  sideHidden: localStorage.getItem("remote.side") === "hidden" || innerWidth < 760,
+};
+let state = null, books = null;
+// What each tab needs besides the basics.
+const needs = {
+  bible: ["get_scripture_browser", "get_bible_setup", "list_presentation_themes"],
+  video: ["get_inputs", "list_live_sources", "list_audio_devices", "list_media", "get_permissions"],
+  audio: ["get_inputs", "list_audio_devices", "get_audio_routing"],
+  live: ["get_broadcast_settings", "get_youtube_status", "list_stream_setups"],
+  displays: ["list_presentation_themes", "list_stage_layouts"],
+};
+const read = (name) => state?.read?.[name] ?? {};
+
+// MARK: Talking to Screens
+
+async function send(command, args = {}) {
+  try {
+    const reply = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command, arguments: args }) });
+    const body = await reply.json();
+    if (!reply.ok) { if (body.needs_code) location.reload(); toast(body.error || "That didn't work."); return null; }
+    return body;
+  } catch { toast("Can't reach Screens."); return null; }
+}
+async function run(command, args = {}) { const result = await send(command, args); await refresh(); return result; }
+
+let toastTimer;
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4200); }
+
+let asked = 0;
+async function refresh() {
+  const turn = ++asked;
+  try {
+    const reply = await fetch("/api/state?with=" + (needs[ui.tab] ?? []).join(","), { cache: "no-store" });
+    const next = await reply.json();
+    if (next.needs_code) { location.reload(); return; }
+    if (turn < asked || !next.service) return;
+    state = next;
+    $("status").classList.remove("off");
+    draw();
+  } catch (error) {
+    if (error instanceof TypeError && state) console.error(error);
+    $("status").classList.add("off");
+    $("status").lastElementChild.textContent = "Can't reach Screens";
+  }
+}
+
+// MARK: Drawing. Only what changed is touched, so a button or field being used stays put while the page updates.
+
+function setHTML(id, html) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  patch(typeof id === "string" ? $(id) : id, fresh.content);
+}
+const inUse = (el) => el === document.activeElement || (el.usedUntil ?? 0) > Date.now();
+function patch(from, to) {
+  const old = [...from.childNodes], fresh = [...to.childNodes];
+  fresh.forEach((node, i) => {
+    const now = old[i];
+    if (!now) return from.append(node);
+    if (now.nodeType !== node.nodeType || now.nodeName !== node.nodeName || now.dataset?.key !== node.dataset?.key) return now.replaceWith(node);
+    if (now.nodeType !== 1) { if (now.nodeValue !== node.nodeValue) now.nodeValue = node.nodeValue; return; }
+    if (now.matches("input,select,textarea") && inUse(now)) return;
+    for (const { name } of [...now.attributes]) if (!node.hasAttribute(name) && !(now.dataset.feed && (name === "src" || name === "class"))) now.removeAttribute(name);
+    for (const { name, value } of node.attributes) if (now.getAttribute(name) !== value) now.setAttribute(name, value);
+    if (now.nodeName === "INPUT" && now.value !== (node.getAttribute("value") ?? "")) now.value = node.getAttribute("value") ?? "";
+    patch(now, node);
+    if (now.nodeName === "SELECT") { const pick = [...now.options].findIndex((o) => o.hasAttribute("selected")); if (pick >= 0 && now.selectedIndex !== pick) now.selectedIndex = pick; }
+    if (now.nodeName === "TEXTAREA" && !now.dataset.kept && now.value !== node.textContent) now.value = node.textContent;
+  });
+  old.slice(fresh.length).forEach((node) => node.remove());
+}
+
+const items = () => state?.service?.items ?? [];
+const liveItem = () => items().find((item) => item.slides.some((slide) => slide.id === state.live_slide_id));
+const outputs = () => state?.outputs ?? [];
+const fmt = (s) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const sectionTints = ["#2F4A24", "#1F3A4A", "#4A3A20", "#3E2A4F", "#4A2630", "#22443F"];
+// Where slides, cameras and media go: every following display, or only the one chosen.
+const target = () => (state.playback?.scope === "selected_output" && state.selected_output_id ? { output_id: state.selected_output_id } : {});
+
+// Controls that name their command. A click runs data-run; a change runs data-set with the new value in data-field.
+const args = (value) => esc(JSON.stringify(value));
+const act = (label, command, value = {}, kind = "", confirm = "") => `<button class="btn ${kind}" data-run="${command}" data-args="${args(value)}" ${confirm ? `data-confirm="${esc(confirm)}"` : ""}>${label}</button>`;
+const row = (name, control, help = "") => `<div class="field"><span>${esc(name)}${help ? `<small>${esc(help)}</small>` : ""}</span>${control}</div>`;
+const toggle = (name, on, command, value, field, help = "") => row(name, `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${Boolean(on)}" aria-label="${esc(name)}" data-run="${command}" data-args="${args({ ...value, [field]: !on })}"></button>`, help);
+const choose = (options, now, command, value, field, type = "text") => `<select data-set="${command}" data-args="${args(value)}" data-field="${field}" data-type="${type}">${options.map(([id, name]) => `<option value="${esc(id)}" ${String(id) === String(now ?? "") ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`;
+const text = (now, command, value, field, hint = "") => `<input type="text" value="${esc(now)}" placeholder="${esc(hint)}" data-set="${command}" data-args="${args(value)}" data-field="${field}" autocomplete="off">`;
+const slide01 = (now, command, value, field) => `<span class="slider"><input type="range" min="0" max="1" step="0.01" value="${now ?? 1}" data-set="${command}" data-args="${args(value)}" data-field="${field}" data-type="number" data-unit="percent"><output>${Math.round((now ?? 1) * 100)}%</output></span>`;
+const slideDB = (now, command, value, field = "level_db", min = -60, max = 12) => `<span class="slider"><input type="range" min="${min}" max="${max}" step="0.5" value="${now ?? 0}" data-set="${command}" data-args="${args(value)}" data-field="${field}" data-type="number" data-unit="db"><output>${now ?? 0} dB</output></span>`;
+const number = (now, command, value, field, min, max) => `<input type="number" inputmode="numeric" value="${now ?? 0}" min="${min}" max="${max}" data-set="${command}" data-args="${args(value)}" data-field="${field}" data-type="number">`;
+const seg = (options, now, command, value, field) => `<div class="seg">${options.map(([id, name]) => `<button class="${id === now ? "on" : ""}" data-run="${command}" data-args="${args({ ...value, [field]: id })}">${esc(name)}</button>`).join("")}</div>`;
+const feed = (kind, id, word, live = false) => `<div class="feed ${live ? "live" : ""}">${esc(word)}${ui.pictures ? `<img alt="" data-feed="/api/${kind}?id=${encodeURIComponent(id)}" data-kind="${kind}">` : ""}${live ? `<span class="pill">LIVE</span>` : ""}</div>`;
+
+function draw() {
+  if (!state) return;
+  $("status").lastElementChild.textContent = state.service?.title || "Screens";
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === ui.tab));
+  $("side").classList.toggle("hidden", ui.tab !== "presentation" || ui.sideHidden);
+  const steps = ui.tab === "presentation" || ui.tab === "bible";
+  $("transport").style.display = steps ? "" : "none";
+  $("transport").classList.toggle("beside", ui.tab === "presentation" && !ui.sideHidden);
+  $("transport").classList.toggle("center", ui.tab !== "presentation");
+  $("destSheet").classList.toggle("beside", ui.tab === "presentation" && !ui.sideHidden);
+  $("audience").classList.toggle("on", state.audience_on);
+  $("audience").lastElementChild.textContent = state.audience_on ? "Audience on" : "Audience off";
+  $("airStream").classList.toggle("on", Boolean(state.broadcast?.streaming));
+  $("airStream").textContent = state.broadcast?.state === "Live" || state.broadcast?.state === "Warning" ? "LIVE" : "STREAM…";
+  $("airRecord").classList.toggle("on", Boolean(state.broadcast?.recording));
+  if (!items().some((item) => item.id === ui.itemID)) ui.itemID = liveItem()?.id ?? items()[0]?.id ?? null;
+  drawItems();
+  const page = { presentation: slidesPage, bible: biblePage, video: videoPage, audio: audioPage, live: livePage, displays: displaysPage, looks: looksPage, timers: timersPage }[ui.tab] ?? slidesPage;
+  setHTML("main", `<div data-key="${ui.tab}">${page()}</div>`);
+  if (ui.tab === "bible") followVerse();
+  drawEraser();
+  drawDestination();
+  drawModal();
+  startFeeds();
+}
+
+function drawItems() {
+  const query = ui.search.trim().toLowerCase();
+  const live = liveItem()?.id;
+  let html = "", section = null, tint = -1;
+  for (const item of items()) {
+    if (query && !item.title.toLowerCase().includes(query)) continue;
+    if (item.section && item.section !== section) {
+      section = item.section; tint = (tint + 1) % sectionTints.length;
+      html += `<div class="section" style="background:${sectionTints[tint]}">${esc(section)}</div>`;
+    }
+    html += `<button class="item ${item.id === ui.itemID ? "on" : ""}" data-item="${esc(item.id)}">
+      <svg class="icon" viewBox="0 0 26 20" fill="currentColor"><path d="M2 3.5 9 1v18l-7-2.5zM24 3.5 17 1v18l7-2.5z"/><rect x="10.5" y="3" width="5" height="14" rx="1"/></svg>
+      <span class="name">${esc(item.title)}</span>${item.id === live ? `<span class="live">LIVE</span>` : ""}</button>`;
+  }
+  setHTML("items", html || `<p class="empty" style="margin:40px 20px">${query ? "Nothing matches." : "The service is empty."}</p>`);
+}
+
+// MARK: Slides
+
+function slidesPage() {
+  const item = items().find((entry) => entry.id === ui.itemID);
+  if (!item) return `<p class="empty">Open a service in Screens to see its slides here.</p>`;
+  return `<div class="heading"><h1>${esc(item.title)}</h1><p>${item.slides.length} slide${item.slides.length === 1 ? "" : "s"}</p><span class="spacer"></span>
+      ${ui.editing ? act("Add slide", "add_slide", { item_id: item.id }, "small") + act("Undo", "undo", {}, "small") : ""}
+      <button class="btn small ${ui.editing ? "on" : ""}" data-edit>${ui.editing ? "Done editing" : "Edit slides"}</button></div>
+    ${ui.editing ? `<p class="note" style="margin:-6px 4px 14px">Tap a slide to edit it. Nothing goes live until you show it.</p>` : ""}
+    <div class="grid">${item.slides.map((slide, i) => `
+      <button class="slide ${slide.id === state.live_slide_id ? "live" : ""} ${slide.disabled ? "off" : ""} ${ui.editing ? "editing" : ""}" data-key="${esc(slide.id)}" data-slide="${esc(slide.id)}">
+        <img src="/api/thumbnail?slide=${encodeURIComponent(slide.id)}&v=${slide.version}" alt="" loading="lazy">
+        <span class="pill">LIVE</span>
+        <div class="label"><b>${i + 1}.</b><span>${esc(slide.label)}</span></div>
+      </button>`).join("")}</div>`;
+}
+
+function show(slideID) {
+  state.live_slide_id = slideID; draw();
+  const one = target().output_id;
+  return one ? run("show_slide", { output_id: one, slide_id: slideID }) : run("take_service_slide", { slide_id: slideID });
+}
+
+async function editSlide(id) {
+  const reply = await fetch("/api/slide?id=" + encodeURIComponent(id));
+  const slide = await reply.json();
+  if (!reply.ok) return toast(slide.error);
+  ui.modal = { kind: "slide", slide }; drawModal(true);
+}
+
+function slideModal({ slide }) {
+  const version = items().flatMap((i) => i.slides).find((s) => s.id === slide.id)?.version ?? "";
+  return [`Edit slide`, `<div class="feed" style="max-width:420px;margin:0 auto 14px"><img class="has" alt="" src="/api/thumbnail?slide=${encodeURIComponent(slide.id)}&v=${version}"></div>
+    ${slide.boxes.length ? slide.boxes.map((b) => `<div class="caption">${esc(b.name || "Words")}</div><textarea data-kept="1" data-box="${esc(b.id)}" rows="4">${esc(b.text)}</textarea>
+      ${row("Size", `<input type="number" data-size="${esc(b.id)}" data-kept="1" inputmode="numeric" min="8" max="400" value="${Math.round(b.font_size)}">`)}
+      ${row("Color", `<input type="color" data-color="${esc(b.id)}" value="${esc(String(b.color).slice(0, 7))}" style="flex:none;width:70px;padding:3px">`)}`).join("")
+      : `<div class="caption">Words</div><textarea data-kept="1" data-box="" rows="4"></textarea>`}
+    <div class="row"><button class="btn primary" data-save="show">Save and show</button><button class="btn" data-save="save">Save</button>
+      <button class="btn" data-slide-do="duplicate_slide">Duplicate</button><button class="btn danger" data-slide-do="delete_slide">Delete</button></div>`];
+}
+
+async function saveSlide(andShow) {
+  const { slide } = ui.modal;
+  for (const area of document.querySelectorAll("#modalBody textarea[data-box]")) {
+    const box = slide.boxes.find((b) => b.id === area.dataset.box);
+    if (!box) { if (area.value.trim() && !await send("set_slide_words", { slide_id: slide.id, text: area.value })) return; continue; }
+    const change = { object_id: box.id };
+    const size = Number(document.querySelector(`[data-size="${CSS.escape(box.id)}"]`).value), color = document.querySelector(`[data-color="${CSS.escape(box.id)}"]`).value;
+    if (area.value !== box.text) change.text = area.value;
+    if (size && size !== Math.round(box.font_size)) change.font_size = size;
+    if (color.toLowerCase() !== String(box.color).slice(0, 7).toLowerCase()) change.color = color.toUpperCase();
+    if (Object.keys(change).length > 1 && !await send("edit_text", change)) return;
+  }
+  ui.modal = null;
+  if (andShow) await show(slide.id); else { await refresh(); toast("Saved."); }
+}
+
+// MARK: Bible
+
+const place = () => { const m = /^(.*) (\d+)(?::(\d+))?(?:–(?:(\d+):)?(\d+))?$/.exec(read("get_scripture_browser").reference ?? ""); return m && { book: m[1], chapter: +m[2], verse: m[3] ? +m[3] : null, last: m[4] ? null : m[5] ? +m[5] : m[3] ? +m[3] : null }; };
+const bookNames = (b) => (b.name === "Psalms" ? "Psalm" : b.name);
+async function loadBooks() { const translation = read("get_bible_setup").translation; if (books?.translation === translation) return; books = { translation, list: [], translations: [] }; const r = await send("list_bible_books"); if (r) { books = { translation, list: r.books, translations: r.translations }; draw(); } }
+const open = (reference) => run("set_scripture_browser", { action: "preview", reference });
+
+// The whole chapter as slides, as on the Mac: the chosen passage ringed in blue, the live slide in red.
+function biblePage() {
+  loadBooks();
+  const b = read("get_scripture_browser"), setup = read("get_bible_setup"), at = place(), boxes = setup.boxes ?? [];
+  const slides = b.slides ?? [], rings = slides.some((s) => !s.chosen);
+  const last = at?.last ?? books?.list.find((x) => bookNames(x) === at?.book || x.name === at?.book)?.verse_counts[at.chapter - 1] ?? "";
+  const found = `<div class="heading"><h1>${b.matches?.length ? `Verses with “${esc(b.query)}”` : "No verses found"}</h1><span class="spacer"></span><button class="btn small" data-open="${esc(b.reference ?? "John 3:16")}">Done</button></div>
+    ${b.matches?.length ? "" : `<p class="note">Try fewer words, or another spelling.</p>`}
+    <div class="found">${(b.matches ?? []).map((v) => `<button data-open="${esc(v.reference)}" data-key="${esc(v.reference)}"><strong>${esc(v.reference)}</strong><span>${esc(v.text)}</span></button>`).join("")}</div>
+    ${b.has_more || b.offset ? `<div class="row" style="margin-top:14px">${b.offset ? act("Previous results", "set_scripture_browser", { action: "search", offset: b.previous_offset }, "small") : ""}${b.has_more ? act("More results", "set_scripture_browser", { action: "search", offset: b.next_offset }, "small") : ""}</div>` : ""}`;
+  const chapter = `${b.searched ? `<div class="row" style="margin:0 0 14px">${act("‹ Back to results", "set_scripture_browser", { action: "back_to_matches" }, "small")}</div>` : ""}
+    <div class="grid">${slides.map((s, i) => `
+      <button class="slide ${s.live ? "live" : ""} ${s.chosen && rings ? "chosen" : ""}" data-run="show_scripture" data-args="${args({ slide_id: s.slide_id })}" data-key="${esc(s.slide_id)}">
+        <img src="/api/bible?id=${encodeURIComponent(s.slide_id)}&v=${state.bible_versions?.[i] ?? ""}" loading="lazy" alt=""><span class="pill">LIVE</span><div class="label"><span>${esc(s.label)}</span></div></button>`).join("")}</div>
+    ${slides.length ? "" : `<p class="note">Choose a passage above, then tap a slide to show it.</p>`}`;
+  return `<div class="biblebar"><div class="bar2">
+      ${choose((books?.translations ?? []).map((t) => [t.id, t.abbreviation]), setup.translation, "set_bible_setup", {}, "translation").replace("<select", `<select class="select" aria-label="Translation"`)}
+      <button class="btn" data-pick="books">${at ? esc(at.book) : "Choose a book"}</button>
+      ${at ? `<button class="btn" data-pick="chapters" aria-label="Chapter">${at.chapter}</button>
+        <button class="btn" data-pick="verses" aria-label="First verse">${at.verse ?? "All"}</button><span>to</span>
+        <button class="btn" data-pick="last" aria-label="Last verse">${last}</button>` : ""}
+      <input class="text" id="passage" type="search" enterkeyhint="search" placeholder="John 3 16, or words to find" autocomplete="off" autocapitalize="words">
+      <button class="btn primary" data-search>Search</button>
+    </div>
+    <div class="biblelook"><span>Template</span>
+      ${choose([["", "Screens' design"], ...(read("list_presentation_themes").themes ?? []).map((t) => [t.theme_id, t.name])], setup.theme_id, "set_bible_setup", {}, "theme_id")}
+      <span>Verse</span>${choose(boxes.map((x) => [x.element_id, x.name]), setup.verse_box, "set_bible_setup", {}, "verse_box")}
+      <span>Reference</span>${choose([["with_verse", "With verse"], ...boxes.filter((x) => x.element_id !== setup.verse_box).map((x) => [x.element_id, x.name])], setup.reference_box, "set_bible_setup", {}, "reference_box")}
+      ${choose([["each_verse", "Verse on each slide"], ["passage_each", "Passage on each slide"], ["passage_last", "Passage on last slide"], ["none", "No reference"]], setup.reference, "set_bible_setup", {}, "reference")}
+      <button class="btn" data-modal="bible">Options</button>
+      ${act("Add to service", "add_previewed_scripture")}</div></div>
+    ${b.issue ? `<p class="problem">${esc(b.issue)}</p>` : ""}
+    <div class="bible" data-key="${b.shows_matches ? "found" : `${at?.book} ${at?.chapter}`}">${b.shows_matches ? found : chapter}</div>`;
+}
+
+function bibleOptions() {
+  const setup = read("get_bible_setup");
+  return ["Bible options", `${toggle("New slide for each verse", setup.break_on_verse, "set_bible_setup", {}, "break_on_verse")}
+    ${toggle("Show verse numbers", setup.verse_numbers, "set_bible_setup", {}, "verse_numbers")}
+    ${toggle("Show translation", setup.show_translation, "set_bible_setup", {}, "show_translation")}
+    <div class="row" style="margin-top:14px">${act("New full screen template", "create_bible_template", { design: "full_screen" }, "small")}${act("New lower third template", "create_bible_template", { design: "lower_third" }, "small")}</div>`];
+}
+
+// A passage chosen by name comes to the middle. A tapped slide, or the next one, moves the page only when it is out of view.
+function followVerse() {
+  const b = read("get_scripture_browser"), slides = b.slides ?? [], live = slides.find((s) => s.live)?.slide_id;
+  const now = b.shows_matches ? "found" : b.reference, before = ui.verse;
+  ui.verse = { now, live };
+  if (b.shows_matches) { if (before?.now !== "found") $("main").scrollTop = 0; return; }
+  if (before && before.now === now && before.live === live) return;
+  const picked = before?.now !== now && !(live && live !== before?.live && slides.find((s) => s.live)?.chosen);
+  const tile = document.querySelector(picked ? ".slide.chosen" : ".bible .slide.live");
+  if (tile) tile.scrollIntoView({ block: picked ? "center" : "nearest" }); else if (picked) $("main").scrollTop = 0;
+}
+
+function pickModal({ step, book, chapter, first }) {
+  if (step === "books") return ["Book", `<div class="caption">Old Testament</div><div class="pick">${(books?.list ?? []).slice(0, 39).map((x, i) => `<button data-choose-book="${i}">${esc(x.name)}</button>`).join("")}</div>
+    <div class="caption">New Testament</div><div class="pick">${(books?.list ?? []).slice(39).map((x, i) => `<button data-choose-book="${i + 39}">${esc(x.name)}</button>`).join("")}</div>`];
+  const entry = books.list[book];
+  if (step === "chapters") return [entry.name, `<div class="caption">Chapter</div><div class="pick numbers">${entry.verse_counts.map((_, i) => `<button data-choose-chapter="${i + 1}">${i + 1}</button>`).join("")}</div>`];
+  return [`${entry.name} ${chapter}`, `<div class="caption">${first ? `From verse ${first}. Tap the last verse, or show just this one.` : "First verse"}</div>
+    <div class="row" style="margin:0 0 12px">${first ? `<button class="btn primary small" data-choose-verse="${first}">Only verse ${first}</button>` : `<button class="btn small" data-open="${esc(bookNames(entry))} ${chapter}">Whole chapter</button>`}</div>
+    <div class="pick numbers">${[...Array(entry.verse_counts[chapter - 1])].map((_, i) => `<button class="${i + 1 === first ? "on" : ""}" data-choose-verse="${i + 1}">${i + 1}</button>`).join("")}</div>`];
+}
+
+function pick(step) {
+  const at = place(), index = books?.list.findIndex((x) => bookNames(x) === at?.book || x.name === at?.book) ?? -1;
+  // The last verse is chosen from the first one, which stays.
+  const first = step === "last" ? at?.verse ?? 1 : undefined;
+  ui.modal = { kind: "pick", step: index < 0 ? "books" : step === "last" ? "verses" : step, book: index, chapter: at?.chapter, first };
+  drawModal(true);
+}
+
+// MARK: Video
+
+const planes = [["auto", "Automatic"], ["stream", "Stream only"], ["room_and_stream", "Room and stream"]];
+const devices = (kind = "inputs") => (read("list_audio_devices")[kind] ?? []).map((d) => [d.uid, d.name]);
+
+function videoPage() {
+  const inputs = read("get_inputs").inputs?.video_inputs ?? [];
+  const camera = (read("get_permissions").permissions ?? []).find((p) => p.kind === "camera");
+  const media = read("list_media").media ?? [];
+  return `<div class="heading"><h1>Video</h1><span class="spacer"></span>
+      <button class="btn small ${ui.pictures ? "on" : ""}" data-pictures>${ui.pictures ? "Live pictures on" : "Live pictures off"}</button>
+      <button class="btn small" data-modal="new-video">Add input</button></div>
+    ${["denied", "restricted", "not_determined"].includes(camera?.status) ? `<p class="problem">Screens can't use cameras yet. On the Mac, allow them in Settings › General › Permissions.</p>` : ""}
+    ${inputs.length ? `<div class="cards">${inputs.map((v) => {
+      const on = outputs().filter((o) => o.video === v.video_input_id), here = (state.connected_inputs ?? []).includes(v.video_input_id);
+      return `<div class="card camera" data-key="${esc(v.video_input_id)}"><button style="display:block;width:100%" aria-label="Show ${esc(v.name)}" data-run="show_video_input" data-args="${args({ video_input_id: v.video_input_id, ...target() })}">${feed("input", v.video_input_id, here ? "Waiting for a picture" : "Not connected", on.length > 0)}</button>
+        <div class="namerow"><h2>${esc(v.name)}</h2>${on.length ? `<button class="btn small live" data-clear-video="${esc(v.video_input_id)}">Take off</button>` : act("Show", "show_video_input", { video_input_id: v.video_input_id, ...target() }, "small primary")}
+          <button class="btn small" data-modal="video" data-id="${esc(v.video_input_id)}">Set up</button></div>
+        ${on.length ? `<p class="note">On ${esc(on.map((o) => o.name).join(", "))}</p>` : ""}</div>`; }).join("")}</div>`
+      : `<p class="empty">No cameras yet. Tap Add input to choose a camera, capture card or NDI source connected to the Mac.</p>`}
+    ${media.length ? `<div class="heading" style="margin-top:28px"><h1>Media</h1><p>Tap to play</p></div><div class="grid">${media.map((m) => { const id = m.media_id ?? m.id; return `
+      <button class="slide" data-key="${esc(id)}" data-media="${esc(id)}"><img src="/api/media?id=${encodeURIComponent(id)}" alt="" loading="lazy"><div class="label"><span>${esc(m.name)}</span></div></button>`; }).join("")}</div>` : ""}`;
+}
+
+function soundFields(kind, item) {
+  const update = `update_${kind}_input`, id = { [`${kind}_input_id`]: item[`${kind}_input_id`] }, sound = item.sound ?? {};
+  const uids = devices(); if (sound.device_uid && !uids.some(([u]) => u === sound.device_uid)) uids.push([sound.device_uid, (sound.device_name || "Device") + " (not connected)"]);
+  const input = item[`${kind}_input_id`];
+  return `${row("Sound device", choose([["", "None"], ...uids], sound.device_uid, update, id, "audio_device_uid"))}
+    ${row("Level", slideDB(sound.level_db, update, id))}
+    ${row("Plays in", choose(kind === "audio" ? planes.slice(1) : planes, sound.plays_in, update, id, "plays_in"), "Stream only keeps a mixer feed out of the speakers.")}
+    ${row("Delay in ms", number(sound.delay_ms, update, id, "delay_ms", 0, 1000))}
+    ${(sound.channels ?? []).length ? `<div class="caption">Channels</div>${sound.channels.map((c) => `<div class="field"><span>Channel ${c.channel}</span><div class="slider">
+        ${choose([["", "Nowhere"], ["1,2", "Left and right"], ["1", "Left"], ["2", "Right"], ...[...Array(Math.max(0, (read("get_audio_routing").routing?.channel_count ?? 2) - 2))].map((_, i) => [i + 3, "Channel " + (i + 3)])], (c.screens_channels ?? []).join(","), "set_input_channel", { input_id: input, channel: c.channel }, "screens_channels", "channels")}
+        <button class="switch ${c.on ? "on" : ""}" aria-label="Channel ${c.channel}" data-run="set_input_channel" data-args="${args({ input_id: input, channel: c.channel, on: !c.on })}"></button></div></div>`).join("")}
+      <div class="row">${act("Automatic routing", "set_input_channels", { input_id: input, preset: "auto" }, "small")}</div>` : ""}`;
+}
+
+function videoModal({ id }) {
+  const v = read("get_inputs").inputs?.video_inputs?.find((x) => x.video_input_id === id);
+  if (!v) return null;
+  const key = { video_input_id: id }, sources = (read("list_live_sources").sources ?? []).map((x) => [x.source_id, x.name]);
+  const now = v.source_id ?? v.source?.source_id; if (now && !sources.some(([s]) => s === now)) sources.unshift([now, (v.source_name || v.name) + " (not connected)"]);
+  return [v.name, `${feed("input", id, "No picture")}
+    ${row("Name", text(v.name, "update_video_input", key, "name"))}
+    ${row("Source", choose(sources, now, "update_video_input", key, "source_id"))}
+    ${toggle("Show the whole picture", v.fit, "update_video_input", key, "fit", "Off fills the screen and may trim the edges.")}
+    ${toggle("Mirror", v.mirrored, "update_video_input", key, "mirrored")}
+    ${soundFields("video", v)}
+    <div class="row">${act("Delete input", "delete_video_input", key, "danger", `Delete ${v.name}?`)}</div>`];
+}
+
+function newVideoModal() {
+  const sources = read("list_live_sources").sources ?? [], notes = read("list_live_sources").notes ?? [];
+  return ["Add a video input", `${sources.map((x) => `<button class="opt" data-new-video="${esc(x.source_id)}" data-name="${esc(x.name)}"><span><span class="t">${esc(x.name)}</span><span class="d">${esc({ camera: "Camera or capture card", ndi: "NDI on the network", window: "App window" }[x.kind] ?? x.kind)}</span></span></button>`).join("") || `<p class="empty" style="margin:30px auto">No cameras, capture cards or NDI sources are connected to the Mac.</p>`}
+    ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}`];
+}
+
+// MARK: Audio
+
+const icon = {
+  prev: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14l-10-7z"/></svg>`,
+  next: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l10-7z"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>`,
+  pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`,
+  stop: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
+};
+
+function audioPage() {
+  const m = state.music ?? {}, playlists = state.playlists ?? [], has = Boolean(m.track_id);
+  const pct = m.duration ? Math.min(100, (m.elapsed / m.duration) * 100) : 0;
+  const inputs = read("get_inputs").inputs ?? {}, routing = read("get_audio_routing").routing ?? {};
+  const outs = read("list_audio_devices").outputs ?? [], device = outs.find((d) => d.uid === routing.output_device_uid);
+  const outUIDs = outs.map((d) => [d.uid, d.name]); if (routing.output_device_uid && !device) outUIDs.push([routing.output_device_uid, (routing.output_device_name || "Device") + " (not connected)"]);
+  const channels = [...Array(device?.output_channels ?? 2)].map((_, i) => i + 1), map = routing.output_map ?? channels.map((c) => (c <= (routing.channel_count ?? 2) ? c : 0));
+  const level = (name, field) => row(name, slide01(routing[field], "set_audio_routing", {}, field));
+  return `<div class="heading"><h1>Audio</h1></div><div class="cards">
+    <div class="card now"><div class="info"><div class="sub">${m.playing ? "Playing" : has ? "Paused" : "Nothing playing"}</div>
+      <div class="track">${esc(m.track || "Choose a playlist")}</div>
+      <div class="sub">${m.next_track ? "Up next: " + esc(m.next_track) : ""}</div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+      <div class="times"><span>${fmt(m.elapsed)}</span><span>-${fmt(m.remaining)}</span></div></div>
+      <div class="row" style="align-items:center">
+        <button class="btn round-btn" data-run="previous_music_track" ${has ? "" : "disabled"} aria-label="Previous">${icon.prev}</button>
+        <button class="btn big primary" data-run="${m.playing ? "pause_music" : "resume_music"}" ${has ? "" : "disabled"} aria-label="Play or pause">${m.playing ? icon.pause : icon.play}</button>
+        <button class="btn round-btn" data-run="next_music_track" ${has ? "" : "disabled"} aria-label="Next">${icon.next}</button>
+        <button class="btn round-btn" data-run="stop_music" ${has ? "" : "disabled"} aria-label="Stop">${icon.stop}</button>
+        <button class="btn" data-run="fade_out_music" ${m.playing ? "" : "disabled"}>${m.fading ? "Fading…" : "Fade out"}</button>
+      </div></div>
+    ${playlists.map((p) => { const id = p.playlist_id ?? p.id; return `<div class="card"><h2>${esc(p.name)}</h2><div class="sub">${(p.track_ids ?? []).length} tracks</div>
+      <div class="row">${act(icon.play + (m.playlist_id === id ? "Play again" : "Play"), "play_music_playlist", { playlist_id: id }, m.playlist_id === id ? "" : "primary")}</div></div>`; }).join("")}
+    </div>
+    <div class="heading" style="margin-top:28px"><h1>Audio inputs</h1><p>Mixers and microphones</p><span class="spacer"></span>${act("Add input", "create_audio_input", {}, "small")}</div>
+    <div class="cards">${(inputs.audio_inputs ?? []).map((a) => `<div class="card" data-key="${esc(a.audio_input_id)}"><div class="namerow"><h2>${esc(a.name)}</h2><button class="btn small" data-modal="audio" data-id="${esc(a.audio_input_id)}">Set up</button></div>
+        <p class="note" style="margin:2px 0 12px">${a.sound?.device_uid ? esc(a.sound.device_name) : "Choose its device in Set up"}</p>
+        ${seg([["off", "Off"], ["on", "On"], ["auto_off", "Auto off"], ["auto_on", "Auto on"]], a.mode, "update_audio_input", { audio_input_id: a.audio_input_id }, "mode")}
+        ${row("Level", slideDB(a.sound?.level_db, "update_audio_input", { audio_input_id: a.audio_input_id }))}</div>`).join("") || `<p class="note" style="padding:0 4px">None yet. Add one for the sound desk's feed to the stream.</p>`}</div>
+    <div class="cards" style="margin-top:28px"><div class="card"><h2>Levels</h2>${level("Everything", "master_level")}${level("Music", "music_level")}${level("Videos", "video_level")}${level("Clips", "clip_level")}
+      ${toggle("Lower music under videos", routing.duck_music_for_video, "set_audio_routing", {}, "duck_music_for_video")}
+      ${row("Input fade, seconds", number(inputs.fade_seconds, "set_input_settings", {}, "fade_seconds", 0, 10))}</div>
+    <div class="card"><h2>Main output</h2>${row("Plays through", choose([["", "The Mac's own output"], ...outUIDs], routing.output_device_uid, "set_audio_routing", {}, "output_device_uid"))}
+      ${row("Delay in ms", number(routing.output_delay_ms, "set_audio_routing", {}, "output_delay_ms", 0, 2000))}
+      ${row("Channels in Screens", choose([2, 4, 6, 8, 10, 12, 14, 16].map((n) => [n, n]), routing.channel_count, "set_audio_routing", {}, "channel_count", "integer"))}
+      <div class="caption">Device channel plays</div>
+      ${channels.map((c) => row("Channel " + c, choose([[0, "Nothing"], ...[...Array(routing.channel_count ?? 2)].map((_, i) => [i + 1, i === 0 ? "1 (left)" : i === 1 ? "2 (right)" : i + 1])], map[c - 1] ?? 0, "set_audio_output_routing", { target: "main", device_channel: c }, "screens_channel", "integer"))).join("")}
+      <div class="row">${act("Automatic", "set_audio_output_routing", { target: "main", preset: "auto" }, "small")}</div></div></div>`;
+}
+
+function audioModal({ id }) {
+  const inputs = read("get_inputs").inputs ?? {}, a = inputs.audio_inputs?.find((x) => x.audio_input_id === id);
+  if (!a) return null;
+  const key = { audio_input_id: id }, linked = a.linked_video_input_ids ?? [];
+  return [a.name, `${row("Name", text(a.name, "update_audio_input", key, "name"))}
+    ${seg([["off", "Off"], ["on", "On"], ["auto_off", "Auto off"], ["auto_on", "Auto on"]], a.mode, "update_audio_input", key, "mode")}
+    <p class="note" style="margin-bottom:10px">${{ off: "Silent.", on: "Always heard.", auto_off: "Fades out while a video with sound plays, then comes back.", auto_on: "Heard only while one of these cameras is on an audience screen." }[a.mode] ?? ""}</p>
+    ${a.mode === "auto_on" ? `<div class="chips">${(inputs.video_inputs ?? []).map((v) => { const on = linked.includes(v.video_input_id); return `<button class="${on ? "on" : ""}" data-run="update_audio_input" data-args="${args({ ...key, linked_video_input_ids: on ? linked.filter((x) => x !== v.video_input_id) : [...linked, v.video_input_id] })}">${esc(v.name)}</button>`; }).join("")}</div>` : ""}
+    ${soundFields("audio", a)}
+    ${toggle("Already has Screens' sound", a.has_screens_sound, "update_audio_input", key, "has_screens_sound", "The mixer sends music and videos back, so the stream doesn't double them.")}
+    <div class="row">${act("Delete input", "delete_audio_input", key, "danger", `Delete ${a.name}?`)}</div>`];
+}
+
+// MARK: Streaming and recording
+
+function livePage() {
+  const b = state.broadcast ?? {}, s = read("get_broadcast_settings"), y = read("get_youtube_status"), setups = read("list_stream_setups").setups ?? [];
+  const youtube = s.destination === "youtube", details = y.details ?? {}, busy = !b.settings_editable;
+  const source = outputs().find((o) => o.id === (b.output_id || s.output_id)) ?? outputs().find((o) => o.id === state.selected_output_id) ?? outputs()[0];
+  const ready = youtube ? y.signed_in && details.made_for_kids !== undefined : s.server && s.has_stream_key;
+  const waiting = b.configuring || ["preparing", "starting", "ending"].includes(y.phase);
+  const meter = (b.sound_levels ?? []).map((l) => { const db = typeof l === "number" ? l : l.peak ?? l.level ?? -60, pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100)); return `<div class="meter"><div style="width:${pct}%;--full:${pct ? 10000 / pct : 100}%"></div></div>`; }).join("");
+  const set = (name, control, help) => row(name, control, help);
+  return `<div class="heading"><h1>Live</h1><p>${esc(b.streaming ? (b.state === "Live" ? "Streaming" : b.state) : "Not streaming")}${b.recording ? " · Recording" : ""}</p></div>
+    <div class="cards"><div class="card">${source ? feed("display", source.id, "Waiting for a picture", b.streaming) : ""}<div class="namerow" style="margin-top:10px"><h2>${esc(source?.name ?? "No display")}</h2></div>${meter}
+      <div class="row">${b.streaming || y.phase === "live" || y.phase === "starting" ? `<button class="btn live" data-run="stop_stream" data-confirm="${youtube ? "End the stream for everyone watching? It can't be started again on YouTube." : "End the stream?"}">End stream</button>`
+        : `<button class="btn primary" data-start-stream ${ready && !waiting ? "" : "disabled"}>${waiting ? "Getting ready…" : "Start stream"}</button>`}
+        ${b.recording ? `<button class="btn live" data-run="stop_recording">Stop recording</button>` : `<button class="btn" data-run="start_recording" ${b.configuring ? "disabled" : ""}>Start recording</button>`}</div>
+      ${b.streaming ? `<p class="note">${b.encoded_fps} frames a second · ${(b.send_kbps / 1000).toFixed(1)} Mbps${b.dropped_frames ? ` · ${b.dropped_frames} dropped` : ""}${b.reconnect_attempts ? ` · ${b.reconnect_attempts} reconnects` : ""}${y.viewers !== undefined ? ` · ${y.viewers} watching` : ""}</p>` : ""}
+      ${!b.recording && b.last_recording ? `<p class="note">Last recording: ${esc(b.last_recording.split("/").pop())}, in Movies › Screens Recordings</p>` : ""}
+      ${b.studio_issue || b.issue ? `<p class="problem">${esc(b.studio_issue || b.issue)}</p>` : ""}${y.note ? `<p class="problem">${esc(y.note)}</p>` : ""}
+      ${!ready && !b.streaming ? `<p class="note">${youtube ? (y.signed_in ? "Answer Made for kids to start." : "Sign in to YouTube on the Mac, in Settings › Streaming.") : "Enter the server here and the stream key on the Mac, in Settings › Streaming."}</p>` : ""}</div>
+    ${youtube ? `<div class="card"><h2>YouTube${y.signed_in ? ` <span class="tag">${esc(y.channel || "Signed in")}</span>` : ""}</h2>
+      ${y.unfinished ? `<p class="problem">An earlier stream is still open on YouTube.</p><div class="row">${act("End it on YouTube", "finish_youtube_broadcast", {}, "small", "End the earlier stream on YouTube?")}</div>` : ""}
+      ${setups.length ? `<div class="chips" style="margin:10px 0 4px">${setups.map((x) => `<button data-run="set_stream_details" data-args="${args({ setup_id: x.id })}">${esc(x.name)}</button>`).join("")}</div>` : ""}
+      ${set("Title", text(details.title, "set_stream_details", {}, "title"), details.title_today !== details.title ? details.title_today : "")}
+      ${set("Description", text(details.description, "set_stream_details", {}, "description"))}
+      ${set("Who can watch", choose([["public", "Everyone"], ["unlisted", "Anyone with the link"], ["private", "Only you"]], details.privacy, "set_stream_details", {}, "privacy"))}
+      ${set("Made for kids", choose([...(details.made_for_kids === undefined ? [["", "Choose…"]] : []), ["false", "No"], ["true", "Yes"]], details.made_for_kids ?? "", "set_stream_details", {}, "made_for_kids", "boolean"))}
+      ${set("Delay", choose([["normal", "Normal"], ["low", "Low"], ["ultraLow", "Very low"]], details.latency, "set_stream_details", {}, "latency"))}
+      ${toggle("Viewers can go back", details.dvr, "set_stream_details", {}, "dvr")}
+      <div class="row"><button class="btn small" data-broadcasts>Use a stream already on YouTube</button><button class="btn small" data-save-setup>Save as a setup</button>
+        ${y.chat_available ? `<button class="btn small" data-chat>${ui.chat ? "Update chat" : "Show chat"}</button>` : ""}</div>
+      ${y.broadcast?.watch_url ? `<p class="note">${esc(y.broadcast.watch_url)}</p>` : ""}
+      ${(ui.chat ?? []).map((c) => `<p class="note"><b>${esc(c.author)}</b> ${esc(c.text)}</p>`).join("")}</div>` : ""}
+    <div class="card"><h2>Setup</h2>${busy ? `<p class="note">These can change once the stream and recording stop.</p>` : ""}
+      ${set("Goes to", choose([["youtube", "YouTube"], ["custom", "A server and stream key"]], s.destination, "set_broadcast_settings", {}, "destination"))}
+      ${youtube ? "" : set("Server", text(s.server, "set_broadcast_settings", {}, "server", "rtmp://")) + set("Stream key", `<span>${s.has_stream_key ? "Saved" : "Not set"}</span>`, "Typed only on the Mac, to keep it private.")}
+      ${set("Display to send", choose([["", "The selected display"], ...outputs().map((o) => [o.id, o.name])], s.output_id, "set_broadcast_settings", {}, "output_id"))}
+      ${set("Picture", choose([["720p", "720p"], ["1080p", "1080p"], ["4K", "4K"]], s.resolution, "set_broadcast_settings", {}, "resolution"))}
+      ${set("Frames a second", choose([24, 30, 60].map((n) => [n, n]), s.fps, "set_broadcast_settings", {}, "fps", "integer"))}
+      ${set("Bitrate in kbps", number(s.bitrate_kbps, "set_broadcast_settings", {}, "bitrate_kbps", 500, 60000).replace(`data-type="number"`, `data-type="integer"`))}
+      ${set("Sound", choose([["program", "Screens and its inputs"], ["microphone", "One device only"], ["none", "None"]], s.audio_source, "set_broadcast_settings", {}, "audio_source"))}
+      ${set("Sound level", slide01(s.audio_level, "set_broadcast_settings", {}, "audio_level"))}
+      ${set("Sound delay in ms", number(s.audio_delay_ms, "set_broadcast_settings", {}, "audio_delay_ms", 0, 2000))}
+      ${toggle("Reconnect by itself", s.reconnect, "set_broadcast_settings", {}, "reconnect")}</div></div>`;
+}
+
+function broadcastsModal({ list }) {
+  return ["Streams on YouTube", !list ? `<p class="note">Looking…</p>` : list.map((b) => `<button class="opt" data-stream-to="${esc(b.id)}"><span><span class="t">${esc(b.title)}</span><span class="d">${esc(b.starts ? new Date(b.starts).toLocaleString() : b.status)} · ${esc(b.privacy)}</span></span></button>`).join("") || `<p class="note">None are scheduled or live.</p>`];
+}
+
+// MARK: Displays
+
+function displaysPage() {
+  const themes = read("list_presentation_themes").themes ?? [], layouts = read("list_stage_layouts").layouts ?? [], screens = state.screens ?? [];
+  return `<div class="heading"><h1>Displays</h1><span class="spacer"></span>${act("Identify", "identify_displays", {}, "small")}<button class="btn small primary" data-add-display>Add display</button></div>
+    <div class="card" style="margin-bottom:16px"><div class="namerow"><h2>Audience screens are ${state.audience_on ? "on" : "off"}</h2>${act(state.audience_on ? "Turn off" : "Turn on", "set_audience_screens", { on: !state.audience_on }, state.audience_on ? "" : "primary")}</div>
+      <p class="note">${screens.length > 1 ? `${screens.length} screens are connected to the Mac.` : "The Mac has one screen, so the audience picture covers it. Keep running the service from here."}</p></div>
+    <div class="cards">${outputs().map((o) => { const key = { output_id: o.id }; return `<div class="card camera" data-key="${esc(o.id)}">${feed("display", o.id, "Waiting for a picture", o.active.length > 0 && !o.stage)}
+      <div class="namerow"><h2>${esc(o.name)}</h2>${o.on_screen ? act("Take off screen", "close_output", key, "small") : ""}${act("Clear All", "clear_output", key, "small " + (o.can_clear_all ? "live" : ""))}</div>
+      <div style="padding:6px 6px 0">${row("Name", text(o.name, "rename_output", key, "name"))}
+      ${row("Used for", choose([["audience", "Audience"], ["stage", "Stage screen"]], o.stage ? "stage" : "audience", "set_display_role", key, "role"))}
+      ${row("Screen", choose([["", "Choose automatically"], ...screens.map((x) => [x.id, `${x.name}${x.operator ? " (this Mac's main window)" : ""} ${x.size}`])], o.screen, "set_output_screen", key, "screen_id", "optional"))}
+      ${o.stage ? row("Stage layout", choose([["", "Choose…"], ...layouts.map((l) => [l.layout_id ?? l.theme_id ?? l.id, l.name])], o.stage_layout_id, "set_output_stage_layout", key, "layout_id"))
+        : `${row("Theme", choose([["", "Each slide's own design"], ...themes.map((t) => [t.theme_id, t.name])], o.theme_id, "set_output_look", key, "theme_id", "theme"))}
+      ${toggle("Follows the service", o.follows, "set_output_look", key, "follows_service", "Slides go here when they are shown everywhere.")}
+      ${toggle("Only words during songs", o.words_only, "set_output_look", key, "words_only_for_songs", "For a stream or lower third.")}
+      <div class="caption">Shows these layers</div><div class="chips" style="margin-bottom:6px">${state.channels.map((c) => { const on = o.layers.includes(c.id); return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-run="set_output_look" data-args="${args({ ...key, visible_layers: on ? o.layers.filter((x) => x !== c.id) : [...o.layers, c.id] })}">${esc(c.title)}</button>`; }).join("")}</div>`}
+      <div class="row" style="margin-bottom:8px">${screens.length ? `<button class="btn small" data-modal="screen" data-id="${esc(o.id)}">Put on a screen now</button>` : ""}${outputs().length > 1 ? act("Delete", "remove_output", key, "small danger", `Delete the display ${o.name}?`) : ""}</div></div></div>`; }).join("")}</div>`;
+}
+
+function screenModal({ id }) {
+  const o = outputs().find((x) => x.id === id);
+  return o && [o.name, `${(state.screens ?? []).map((x) => `<button class="opt" data-run="open_output" data-args="${args({ output_id: id, destination_id: x.destination_id })}" data-close="1"><span><span class="t">${esc(x.name)}</span><span class="d">${esc(x.size)}${x.operator ? " · covers Screens' window on the Mac" : ""}</span></span></button>`).join("")}`];
+}
+
+// MARK: Looks and timers
+
+function looksPage() {
+  const looks = state.looks?.presets ?? [], active = state.looks?.active_id;
+  return `<div class="heading"><h1>Looks</h1><p>${active ? "" : looks.length ? "The displays have changes that aren't saved in a Look" : ""}</p><span class="spacer"></span><button class="btn small" data-save-look>Save current as a Look</button></div>
+    ${looks.length ? `<div class="cards">${looks.map((l) => `<div class="card look ${l.id === active ? "on" : ""}" data-key="${esc(l.id)}"><button style="flex:1;text-align:left;min-height:44px" data-run="apply_look_preset" data-args="${args({ preset_id: l.id })}"><h2>${esc(l.name)}</h2>${l.id === active ? `<span class="tag">ACTIVE</span>` : `<span class="sub">Tap to use</span>`}</button>
+        ${l.id === active ? "" : act("Update", "save_look_preset", { preset_id: l.id, name: l.name }, "small", `Replace ${l.name} with how the displays are set now?`)}${act("Delete", "delete_look_preset", { preset_id: l.id }, "small danger", `Delete the Look ${l.name}?`)}</div>`).join("")}</div>`
+    : `<p class="empty">No saved Looks yet. Set up the displays in the Displays tab, then save them here.</p>`}`;
+}
+
+function timersPage() {
+  const timers = state.timers ?? [];
+  return `<div class="heading"><h1>Timers</h1></div>` + (timers.length ? `<div class="cards">${timers.map((t) => `
+    <div class="card" data-key="${esc(t.id)}"><h2>${esc(t.name)}</h2><div class="sub">${esc(t.kind.replace(/_/g, " "))}</div>
+      <div class="clock ${t.running ? "running" : ""}">${esc(t.display)}</div>
+      <div class="row">${act(t.running ? "Pause" : "Start", "toggle_timer", { timer_id: t.id }, t.running ? "" : "primary")}${act("Reset", "reset_timer", { timer_id: t.id })}</div></div>`).join("")}</div>`
+    : `<p class="empty">No timers yet. Make one in Screens' Controls drawer.</p>`);
+}
+
+// MARK: Clearing and where slides go
+
+function drawEraser() {
+  if (!outputs().some((o) => o.id === ui.outputID)) ui.outputID = state.selected_output_id ?? outputs()[0]?.id ?? null;
+  const output = outputs().find((o) => o.id === ui.outputID);
+  const anyActive = outputs().reduce((n, o) => n + o.active.length, 0);
+  $("eraser").classList.toggle("some", anyActive > 0);
+  $("eraserCount").textContent = anyActive;
+  setHTML("sheet", `<h3>Clear layers <button id="closeSheet">Done</button></h3>
+    ${outputs().length > 1 ? `<div class="caption" style="margin-top:0">Display</div><div class="chips">${outputs().map((o) => `<button data-output="${esc(o.id)}" class="${o.id === ui.outputID ? "on" : ""}">${esc(o.name)}${o.active.length ? `<span class="live">●</span>` : ""}</button>`).join("")}</div>` : ""}
+    ${output ? `<div class="caption">Layers on ${esc(output.name)}</div><div class="layers">${state.channels.map((c) => {
+      const on = output.active.includes(c.id);
+      return `<button class="layer ${on ? "on" : ""}" data-run="clear_output_channel" data-args="${args({ output_id: output.id, channel: c.id })}" ${on ? "" : "disabled"}>${esc(c.title)}</button>`;
+    }).join("")}</div>
+    <button class="clearall ${output.can_clear_all ? "on" : ""}" data-run="clear_output" data-args="${args({ output_id: output.id })}" ${output.can_clear_all ? "" : "disabled"}>Clear All on ${esc(output.name)}</button>`
+    : `<p class="sub">No displays are set up in Screens.</p>`}`);
+}
+
+// Where slide taps and Previous and Next go: every display that follows the service, or only one display, as Send to
+// does at the foot of Screens' Display panel.
+function drawDestination() {
+  const playback = state.playback ?? {}, all = outputs();
+  const one = playback.scope === "selected_output";
+  const following = all.filter((o) => o.follows).length;
+  const name = all.find((o) => o.id === state.selected_output_id)?.name;
+  $("destLabel").textContent = one ? (name || "No display") : following === all.length ? "All Displays" : following ? `${following} of ${all.length} Displays` : "No Displays";
+  setHTML("destSheet", `<h3>Slides go to <button id="closeDest">Done</button></h3>
+    <button class="opt ${one ? "" : "on"}" data-run="set_playback_scope" data-args="${args({ scope: "service" })}"><span class="radio"></span>
+      <span><span class="t">Following displays</span><span class="d">${following === all.length ? "All displays" : `${following} of ${all.length} displays`} move together</span></span></button>
+    <div class="follows">${all.map((o) => `<button class="follow" data-run="set_output_look" data-args="${args({ output_id: o.id, follows_service: !o.follows })}" aria-pressed="${o.follows}">
+      <span>${esc(o.name)}</span><span class="switch ${o.follows ? "on" : ""}"></span></button>`).join("")}</div>
+    ${all.length ? `<div class="caption">Send only to</div>` : ""}
+    ${all.map((o) => `<button class="opt ${one && o.id === state.selected_output_id ? "on" : ""}" data-only="${esc(o.id)}"><span class="radio"></span>
+      <span><span class="t">${esc(o.name)}</span><span class="d">${o.follows ? "Follows the service" : "Independent"}</span></span></button>`).join("")}`);
+}
+
+// Only one menu is open at a time. Choosing in a menu keeps it open; Done, Escape or a tap outside closes it.
+function openSheet(name) {
+  ui.sheet = name;
+  $("sheet").classList.toggle("open", name === "clear");
+  $("destSheet").classList.toggle("open", name === "dest");
+  $("backdrop").classList.toggle("open", Boolean(name));
+}
+
+const modals = { slide: slideModal, pick: pickModal, bible: bibleOptions, video: videoModal, "new-video": newVideoModal, audio: audioModal, broadcasts: broadcastsModal, screen: screenModal };
+function drawModal(fresh = false) {
+  const made = ui.modal && modals[ui.modal.kind](ui.modal);
+  if (!made) ui.modal = null;
+  $("modal").classList.toggle("open", Boolean(made));
+  if (fresh || !made) $("modalBody").innerHTML = "";
+  if (made) setHTML("modalBody", `<header><h2>${esc(made[0])}</h2><button class="btn small" data-close="1">Done</button></header><div data-key="${ui.modal.kind}-${ui.modal.step ?? ui.modal.id ?? ""}">${made[1]}</div>`);
+  if (fresh) $("modalBody").scrollTop = 0;
+  startFeeds();
+}
+const closeModal = () => { ui.modal = null; drawModal(); };
+
+// MARK: Live pictures. Each asks for its next picture when the last one has arrived, so a slow network only slows them.
+
+function startFeeds() { document.querySelectorAll("img[data-feed]").forEach((img) => { if (!img.pumping) { img.pumping = true; pump(img); } }); }
+async function pump(img) {
+  while (img.isConnected) {
+    const box = img.getBoundingClientRect(), seen = !document.hidden && box.bottom > 0 && box.top < innerHeight;
+    let wait = 500;
+    if (seen) {
+      const url = img.dataset.feed;
+      try {
+        const reply = await fetch(url, { cache: "no-store" });
+        if (reply.ok) {
+          const picture = URL.createObjectURL(await reply.blob()), last = img.src;
+          if (img.dataset.feed === url) { img.src = picture; await img.decode().catch(() => {}); img.classList.add("has"); }
+          if (last.startsWith("blob:")) URL.revokeObjectURL(last);
+          wait = img.dataset.kind === "display" ? 250 : 50 * Math.min(6, document.querySelectorAll("img[data-kind=input]").length);
+        } else { img.classList.remove("has"); wait = 1200; }
+      } catch { img.classList.remove("has"); wait = 2000; }
+    }
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
+// MARK: Taps and changes
+
+const step = (action) => (ui.tab === "bible" ? run("step_scripture", { action: action === "next_slide" ? "next" : "previous" }) : run("step_workspace_playback", { action }));
+const bibleOpen = (reference) => { ui.modal = null; drawModal(); return open(reference); };
+
+// Words with a number are a passage, such as John 3 16; words alone are looked for in every verse.
+function findVerses() {
+  const field = $("passage"), query = field.value.trim();
+  if (!query) return field.focus();
+  field.value = ""; field.blur();
+  run("set_scripture_browser", { mode: /\d/.test(query) ? "reference" : "words", query, action: "search" });
+}
+
+document.addEventListener("click", async (event) => {
+  if (event.target === $("modal")) return closeModal();
+  const el = event.target.closest("button");
+  if (!el || el.disabled) return;
+  const d = el.dataset;
+  if (d.confirm && !confirm(d.confirm)) return;
+  if (d.run) {
+    const given = JSON.parse(d.args || "{}");
+    if (d.close) closeModal();
+    const result = await run(d.run, given);
+    if (result && d.run === "create_audio_input") { ui.modal = { kind: "audio", id: result.audio_input_id }; drawModal(true); }
+    if (result && d.run === "add_previewed_scripture") toast("Added to the service.");
+    if (result && d.run === "stop_recording") toast("Recording saved on the Mac.");
+  }
+  else if (d.close) closeModal();
+  else if (d.tab) { ui.tab = d.tab; ui.verse = null; localStorage.setItem("remote.tab", ui.tab); $("main").scrollTop = 0; document.querySelector(`#tabs [data-tab=${ui.tab}]`).scrollIntoView({ inline: "center", block: "nearest" }); draw(); refresh(); }
+  else if (el.id === "toggleSide") {
+    if (ui.tab !== "presentation") { ui.tab = "presentation"; ui.sideHidden = false; }
+    else ui.sideHidden = !ui.sideHidden;
+    localStorage.setItem("remote.side", ui.sideHidden ? "hidden" : "shown"); draw();
+  }
+  else if (el.id === "audience") run("set_audience_screens", { on: !state.audience_on });
+  else if (d.item) {
+    ui.itemID = d.item; localStorage.setItem("remote.item", ui.itemID); $("main").scrollTop = 0;
+    if (innerWidth < 760) ui.sideHidden = true;
+    draw();
+  }
+  else if (d.slide) { if (ui.editing) editSlide(d.slide); else show(d.slide); }
+  else if ("edit" in d) { ui.editing = !ui.editing; draw(); }
+  else if (d.save) saveSlide(d.save === "show");
+  else if (d.slideDo) { const id = ui.modal.slide.id; if (d.slideDo === "delete_slide" && !confirm("Delete this slide? Undo brings it back.")) return; closeModal(); run(d.slideDo, { slide_id: id }); }
+  else if (d.step) step(d.step);
+  else if (d.pick) pick(d.pick);
+  else if ("search" in d) findVerses();
+  else if (d.chooseBook) { ui.modal = { kind: "pick", book: +d.chooseBook, step: "chapters" }; if (books.list[ui.modal.book].verse_counts.length === 1) Object.assign(ui.modal, { step: "verses", chapter: 1 }); drawModal(true); }
+  else if (d.chooseChapter) { Object.assign(ui.modal, { step: "verses", chapter: +d.chooseChapter }); drawModal(true); }
+  else if (d.chooseVerse) {
+    const { book, chapter, first } = ui.modal, verse = +d.chooseVerse, name = bookNames(books.list[book]);
+    if (!first) { ui.modal.first = verse; drawModal(); return; }
+    const [from, to] = [Math.min(first, verse), Math.max(first, verse)];
+    bibleOpen(`${name} ${chapter}:${from}${to > from ? "-" + to : ""}`);
+  }
+  else if (d.open) bibleOpen(d.open);
+  else if (d.media) { const one = target().output_id; run(one ? "show_media" : "play_service_media", { media_id: d.media, ...target() }); }
+  else if (d.clearVideo) { for (const o of outputs().filter((x) => x.video === d.clearVideo)) await send("clear_output_channel", { output_id: o.id, channel: "video" }); refresh(); }
+  else if ("pictures" in d) { ui.pictures = !ui.pictures; localStorage.setItem("remote.pictures", ui.pictures ? "on" : "off"); draw(); }
+  else if (d.modal) { ui.modal = { kind: d.modal, id: d.id }; drawModal(true); }
+  else if (d.newVideo) { const made = await run("create_video_input", { source_id: d.newVideo, name: d.name.slice(0, 60) }); if (made) { ui.modal = { kind: "video", id: made.video_input_id }; drawModal(true); } }
+  else if ("startStream" in d) { if (confirm(read("get_broadcast_settings").destination === "youtube" ? `Start streaming to YouTube as “${read("get_youtube_status").details?.title_today ?? ""}”?` : "Start streaming?")) { toast("Starting…"); run("start_stream"); } }
+  else if ("broadcasts" in d) { ui.modal = { kind: "broadcasts" }; drawModal(true); const r = await send("list_youtube_broadcasts"); if (ui.modal?.kind === "broadcasts") { ui.modal.list = r?.broadcasts ?? []; drawModal(); } }
+  else if (d.streamTo) { if (!confirm("Start streaming to this one now?")) return; closeModal(); toast("Starting…"); run("start_stream", { broadcast_id: d.streamTo }); }
+  else if ("saveSetup" in d) { const name = prompt("Name this setup"); if (name) run("save_stream_setup", { name }); }
+  else if ("chat" in d) { const r = await send("get_stream_chat"); if (r) { ui.chat = r.messages.slice(-30).reverse(); draw(); } }
+  else if ("addDisplay" in d) { const name = prompt("Name this display", `Display ${outputs().length + 1}`); if (name) run("add_output", { name }); }
+  else if ("saveLook" in d) { const name = prompt("Name this Look"); if (name) run("save_look_preset", { name }); }
+  else if (el.id === "eraser") openSheet(ui.sheet === "clear" ? null : "clear");
+  else if (el.id === "dest") openSheet(ui.sheet === "dest" ? null : "dest");
+  else if (el.id === "closeSheet" || el.id === "closeDest") openSheet(null);
+  else if (d.only) { if (await send("select_output", { output_id: d.only })) await send("set_playback_scope", { scope: "selected_output" }); refresh(); }
+  else if (d.output) { ui.outputID = d.output; drawEraser(); }
+});
+
+// While a slider moves, its number follows; it is saved once when let go.
+document.addEventListener("input", (event) => {
+  const el = event.target;
+  el.usedUntil = Date.now() + 1500;
+  if (el.type === "range") el.nextElementSibling.textContent = el.dataset.unit === "db" ? el.value + " dB" : Math.round(el.value * 100) + "%";
+  if (el.id === "search") { ui.search = el.value; drawItems(); }
+});
+document.addEventListener("change", async (event) => {
+  const el = event.target, d = el.dataset;
+  if (!d.set) return;
+  const given = JSON.parse(d.args || "{}");
+  let value = el.value;
+  if (d.type === "number" || d.type === "integer") { value = Number(value); if (!Number.isFinite(value) || el.value === "") return refresh(); if (el.min !== undefined && el.min !== "") value = Math.min(Number(el.max), Math.max(Number(el.min), value)); if (d.type === "integer") value = Math.round(value); }
+  if (d.type === "boolean") { if (value === "") return; value = value === "true"; }
+  if (d.type === "channels") value = value ? value.split(",").map(Number) : [];
+  if (d.type === "theme" && !value) given.use_slide_design = true;
+  else if (!(d.type === "optional" && !value)) given[d.field] = value;
+  el.usedUntil = 0;
+  if (el.nodeName === "SELECT") el.blur();
+  await run(d.set, given);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.target.id === "passage" && event.key === "Enter") {
+    findVerses();
+    return;
+  }
+  if (event.target.matches("input,textarea,select")) { if (event.key === "Enter" && event.target.nodeName === "INPUT") event.target.blur(); return; }
+  if (event.key === "Escape") { openSheet(null); closeModal(); }
+  if (ui.modal || (ui.tab !== "presentation" && ui.tab !== "bible")) return;
+  if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); step("next_slide"); }
+  if (event.key === "ArrowLeft") step("previous_slide");
+});
+$("backdrop").addEventListener("click", () => openSheet(null));
+
+refresh();
+(async () => { for (;;) { await new Promise((done) => setTimeout(done, 1000)); if (!document.hidden) await refresh(); } })();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

@@ -26,7 +26,8 @@ struct SidebarDropChecks {
         ServiceFiles.shared.registerCommands(in: store, exchangeDirectory: exchange)
         LyricImportDraft.shared.register(in: store)
         EditorWorkspaceState.shared.register(in: store)
-        ScriptureLibrary.registerCommands(in: store, databaseURL: URL(fileURLWithPath: "Apple/Integrations/Scripture/WorldEnglishBible.sqlite"))
+        Bibles.folder = URL(fileURLWithPath: "Apple/Integrations/Scripture")
+        ScriptureLibrary.registerCommands(in: store)
         ScriptureBrowser.shared.register(in: store)
         try store.perform("show_slide", ["output_id":"main", "slide_id":"amazing-grace-1"])
         let onAir = store.outputs
@@ -149,7 +150,7 @@ struct SidebarDropChecks {
         precondition(store.selectedItem?.section == "Message" && store.outputs == onAir)
         try store.perform("undo")
         try store.perform("set_scripture_browser", ["action": "back_to_matches"])
-        precondition(ScriptureBrowser.shared.state.offset == 25 && ScriptureBrowser.shared.state.reference == nil)
+        precondition(ScriptureBrowser.shared.state.offset == 25 && ScriptureBrowser.shared.state.showsMatches)
 
         let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQdGoHAAFyAOsxvdBBAAAAAElFTkSuQmCC")!
         let imageURL = folder.appendingPathComponent("image.png")
