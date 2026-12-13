@@ -174,7 +174,9 @@ final class ScreenChoices: ObservableObject {
         "control": ["test_command": "A text command to try, such as next or macro Worship (run_text_command)."],
         "messages": ["quick_text": "Words typed into the Quick message box (show_quick_message shows them).",
                      "quick_position": "Where the quick message will sit: bottom, top, center or banner."],
-        "broadcast": ["destination_name": "Name for a new extra stream destination.", "destination_server": "Its RTMP or RTMPS server address."],
+        "broadcast": ["destination_name": "Name for a new extra stream destination.", "destination_server": "Its RTMP or RTMPS server address.",
+                      "setup_name": "Name for the stream setup Save makes in the start sheet (save_stream_setup).",
+                      "chat_message": "Words typed under the stream's chat (send_stream_chat_message sends them)."],
         "stage": ["message_text": "Words typed into the Stage tab's stage message box (show_stage_message shows them).",
                   "flash": "on or off: whether Show makes the stage message flash."]
     ]

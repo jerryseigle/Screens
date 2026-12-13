@@ -44,7 +44,7 @@ final class TimelinePlayer: ObservableObject {
         engine.attach(audioPlayer)
         engine.attach(audioBus)
         engine.connect(audioPlayer, to: audioBus, format: nil)
-        engine.connect(audioBus, to: engine.mainMixerNode, format: nil)
+        engine.connect(audioBus, to: ScreensAudio.shared.ownMix, format: nil)
     }
 
     private var item: ServiceItem? { store?.service.items.first { $0.id == itemID } }

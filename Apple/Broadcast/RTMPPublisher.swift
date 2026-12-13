@@ -15,6 +15,8 @@ final class RTMPPublisher {
             profileLevel: kVTProfileLevel_H264_High_AutoLevel as String, maxKeyFrameIntervalDuration: 2,
             allowFrameReordering: false, expectedFrameRate: Double(fps))
         try await stream.setVideoSettings(settings)
+        // Stereo AAC. The sound arrives as two channels at 48 kHz, which the encoder follows.
+        try await stream.setAudioSettings(AudioCodecSettings(bitRate: 160_000, sampleRate: StreamSound.rate))
         _ = try await connection.connect(server)
         try Task.checkCancellation()
         _ = try await stream.publish(key)

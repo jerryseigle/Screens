@@ -207,6 +207,12 @@ struct InputsSettingsPage: View {
             .id(input.id)
             Section {
                 InputSoundRows(inputID: input.id, sound: input.sound, devices: soundDevices, screensChannels: screensChannels, run: run) { updateAudio(input, $0) }
+                if !input.sound.deviceUID.isEmpty {
+                    Toggle(isOn: Binding(get: { input.hasScreensSound }, set: { updateAudio(input, ["has_screens_sound": $0]) })) {
+                        Text("Already has Screens' sound")
+                        Text("Turn on if this Mac plays into the mixer and the mixer sends everything back. The stream then uses the mixer's copy, so music and videos aren't heard twice.")
+                    }
+                }
             }
             .id(input.id + "-sound")
         }

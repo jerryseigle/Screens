@@ -398,7 +398,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 8;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
@@ -406,6 +406,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUD_ADDRESS = "https://cloud.churchsimply.com";
+				SCREENS_YOUTUBE_CLIENT_ID = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -416,7 +417,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.4;
+				MARKETING_VERSION = 0.2.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
@@ -467,7 +468,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Config/macOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 8;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
@@ -475,6 +476,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUD_ADDRESS = "https://cloud.churchsimply.com";
+				SCREENS_YOUTUBE_CLIENT_ID = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -485,7 +487,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.4;
+				MARKETING_VERSION = 0.2.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;

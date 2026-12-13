@@ -6,16 +6,28 @@ import AudioToolbox
 import CoreAudio
 #endif
 
-/// The one sound engine every Screens sound plays through. Music, video sound, clips, audio inputs and the test tone
-/// mix onto Screens' own channels here. Settings › Audio then sends those channels to the main output's device
-/// channels with its level and delay, to headphones at the desk (Listen), and with the picture to NDI and SDI.
-/// Mute, solo and the test tone are for checking the room's wiring and are never saved.
+/// The one sound engine every Screens sound plays through. It makes two mixes on Screens' own channels.
+///
+/// The **room mix** is what the main output plays: music, videos, clips, the inputs that play in the room and the test
+/// tone. Settings › Audio sends it to the main device's channels with its level and delay, and to headphones at the
+/// desk (Listen). The **stream mix** goes to streams, recordings, NDI and SDI. It has Screens' own sound and every
+/// input that is on, so a mixer feed reaches the stream without coming back out of the speakers, where it could loop.
+/// The main level, delay, mute, solo and test tone change only the room.
 @MainActor
 final class ScreensAudio: ObservableObject {
     static let shared = ScreensAudio()
 
     let engine = AVAudioEngine()
     private let delay = AVAudioUnitDelay()
+    /// Where music, video sound and clips connect. It feeds both mixes.
+    let ownMix = AVAudioMixerNode()
+    /// Screens' own sound on its way to the stream, turned down while a mixer feed that already carries it is on.
+    private let ownToStream = AVAudioMixerNode()
+    /// The stream mix. Every input that is on connects here, and those that play in the room also connect to `roomMix`.
+    let streamMix = AVAudioMixerNode()
+    /// The engine only runs what its output asks for, so the stream mix passes through here, silent, to the room.
+    private let streamSink = AVAudioMixerNode()
+    var roomMix: AVAudioMixerNode { engine.mainMixerNode }
     private var tone: AVAudioSourceNode?
     private let toneChannel = OSAllocatedUnfairLock(initialState: 0)
     /// Screens' channels at the main device's rate.
@@ -30,6 +42,10 @@ final class ScreensAudio: ObservableObject {
     /// Changes Screens makes itself can announce a new configuration; those are ignored for a moment.
     private var quietUntil = Date.distantPast
     private let mixPeaks = PeakMeter(channels: 16)
+    private let streamPeaks = PeakMeter(channels: 16)
+    /// Streams and recordings take their sound from here.
+    let streamSound = StreamSound()
+    private var ownFade: Timer?
     private let listen = ListenOutput()
     private let broadcast = BroadcastAudio()
 
@@ -48,6 +64,8 @@ final class ScreensAudio: ObservableObject {
         delay.lowPassCutoff = 20000
         delay.bypass = true
         engine.attach(delay)
+        for node in [ownMix, ownToStream, streamMix, streamSink] { engine.attach(node) }
+        streamSink.outputVolume = 0
     }
 
     var channelCount: Int { Int(format.channelCount) }
@@ -108,12 +126,19 @@ final class ScreensAudio: ObservableObject {
         engine.disconnectNodeOutput(delay)
         engine.connect(engine.mainMixerNode, to: delay, format: format)
         engine.connect(delay, to: engine.outputNode, format: format)
+        streamMix.removeTap(onBus: 0)
+        for node in [ownMix, ownToStream, streamMix, streamSink] { engine.disconnectNodeOutput(node) }
+        engine.connect(ownMix, to: [AVAudioConnectionPoint(node: roomMix, bus: roomMix.nextAvailableInputBus),
+                                    AVAudioConnectionPoint(node: ownToStream, bus: 0)], fromBus: 0, format: format)
+        engine.connect(ownToStream, to: streamMix, format: format)
+        engine.connect(streamMix, to: streamSink, format: format)
+        engine.connect(streamSink, to: roomMix, format: format)
         if let tone { engine.detach(tone) }
         let tone = makeTone(format)
         engine.attach(tone)
         engine.connect(tone, to: engine.mainMixerNode, format: format)
         self.tone = tone
-        installMixTap()
+        installMixTaps()
         built = true
         observeChanges()
         rebuildHandlers.forEach { $0() }
@@ -199,20 +224,56 @@ final class ScreensAudio: ObservableObject {
         }
     }
 
-    /// One tap on the mix feeds the meters, the Listen output and NDI and SDI sound.
-    private func installMixTap() {
-        let peaks = mixPeaks
-        let listen = listen
-        let broadcast = broadcast
-        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            guard let data = buffer.floatChannelData else { return }
+    /// The room mix feeds its meters and the Listen output. The stream mix feeds its meters, streams, recordings, NDI and SDI.
+    private func installMixTaps() {
+        let (roomPeaks, listen) = (mixPeaks, listen)
+        roomMix.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            guard let planar = Self.channels(buffer) else { return }
             let frames = Int(buffer.frameLength)
-            let channels = Int(buffer.format.channelCount)
-            let planar = (0..<channels).map { UnsafePointer(data[$0]) }
-            for (index, samples) in planar.enumerated() { peaks.record(index, samples, frames: frames) }
+            for (index, samples) in planar.enumerated() { roomPeaks.record(index, samples, frames: frames) }
             listen.push(planar, frames: frames, rate: buffer.format.sampleRate)
-            broadcast.push(planar, frames: frames, rate: buffer.format.sampleRate)
         }
+        let (streamPeaks, broadcast, streamSound) = (streamPeaks, broadcast, streamSound)
+        streamMix.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, time in
+            guard let planar = Self.channels(buffer) else { return }
+            let frames = Int(buffer.frameLength)
+            for (index, samples) in planar.enumerated() { streamPeaks.record(index, samples, frames: frames) }
+            broadcast.push(planar, frames: frames, rate: buffer.format.sampleRate)
+            streamSound.push(planar, frames: frames, rate: buffer.format.sampleRate, hostTime: time.isHostTimeValid ? time.hostTime : mach_absolute_time())
+        }
+    }
+
+    nonisolated private static func channels(_ buffer: AVAudioPCMBuffer) -> [UnsafePointer<Float>]? {
+        guard let data = buffer.floatChannelData else { return nil }
+        return (0..<Int(buffer.format.channelCount)).map { UnsafePointer(data[$0]) }
+    }
+
+    /// Whether Screens' own music, videos and clips go to the stream. They step out while an input that already
+    /// carries them, such as a mixer Screens plays into, is on, so the stream never hears them twice.
+    private(set) var ownSoundInStream = true
+
+    func setOwnSoundInStream(_ on: Bool) {
+        guard on != ownSoundInStream else { return }
+        ownSoundInStream = on
+        ownFade?.invalidate()
+        // A short fade, so the change never clicks.
+        ownFade = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let next = self.ownToStream.outputVolume + (self.ownSoundInStream ? 0.05 : -0.05)
+                self.ownToStream.outputVolume = min(1, max(0, next))
+                if next <= 0 || next >= 1 { timer.invalidate() }
+            }
+        }
+    }
+
+    /// The main output's device, whether chosen or the Mac's default.
+    var outputDeviceUID: String {
+        #if os(macOS)
+        routing.outputDeviceUID.isEmpty ? AudioDevices.defaultOutputUID() : routing.outputDeviceUID
+        #else
+        routing.outputDeviceUID
+        #endif
     }
 
     private func startMeters() {
@@ -249,6 +310,12 @@ final class ScreensAudio: ObservableObject {
     /// The loudest of Screens' channels, as the meter under the main Level shows.
     var mixMeter: MeterReading { mixPeaks.read().prefix(channelCount).reduce(MeterReading.silent) { $0.louder($1) } }
 
+    /// What one channel of the stream mix (from 1) reads now.
+    func streamMeter(_ channel: Int) -> MeterReading {
+        let readings = streamPeaks.read()
+        return channel >= 1 && channel <= min(channelCount, readings.count) ? readings[channel - 1] : .silent
+    }
+
     func setMonitor(channel: Int, mute: Bool?, solo: Bool?) throws {
         guard (1...channelCount).contains(channel) else { throw StudioError("Screens mixes on \(channelCount) channels. Choose one from 1 to \(channelCount).") }
         if let mute { if mute { muted.insert(channel) } else { muted.remove(channel) } }
@@ -269,6 +336,7 @@ final class ScreensAudio: ObservableObject {
                                   "clipping": mixPeaks.read().prefix(channelCount).map(\.clipped),
                                   "muted": muted.sorted(), "soloed": soloed.sorted(), "test_tone_channel": testToneChannel,
                                   "device_routes": routing.outputRoutes(deviceChannels: deviceChannels),
+                                  "stream_meters": streamPeaks.read().prefix(channelCount).map(\.decibels), "own_sound_in_stream": ownSoundInStream,
                                   "listen_running": listen.running, "broadcast_receivers": NDIAudioFeed.shared.count]
         result["issue"] = issue ?? listen.issue
         return result
@@ -287,6 +355,8 @@ final class ScreensAudio: ObservableObject {
             CommandField("muted", "array", "Muted Screens channels.", items: ["type": "integer"]),
             CommandField("soloed", "array", "Soloed Screens channels. While any is soloed only they play.", items: ["type": "integer"]),
             CommandField("test_tone_channel", "integer", "The Screens channel playing the test tone, or 0."),
+            CommandField("stream_meters", "array", "Each Screens channel's meter in the stream mix, which goes to streams, recordings, NDI and SDI. It has every input that is on, including those kept out of the room.", items: ["type": "number"]),
+            CommandField("own_sound_in_stream", "boolean", "Screens' own music, videos and clips are in the stream mix. They step out while an audio input marked as already having Screens' sound is on."),
             CommandField("listen_running", "boolean", "Headphones at the desk are hearing the mix."),
             CommandField("broadcast_receivers", "integer", "NDI outputs receiving sound."),
             CommandField("issue", "string", "Why sound cannot play.", required: false)

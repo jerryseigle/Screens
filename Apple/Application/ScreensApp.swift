@@ -144,6 +144,12 @@ struct ScreensApp: App {
         }
         .defaultSize(width: 940, height: 680)
         .windowToolbarStyle(.unified)
+
+        // The stream's chat beside the slides, opened from the Live page.
+        Window("Stream Chat", id: "stream-chat") {
+            StreamChatWindow(store: store)
+        }
+        .defaultSize(width: 380, height: 620)
     }
 
     private func openView(_ name: String) { execute("open_workspace_view", ["view":name]) }

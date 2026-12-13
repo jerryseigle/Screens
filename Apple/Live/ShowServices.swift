@@ -46,6 +46,7 @@ enum ShowServices {
             setup.map(\.inputs.timecode).removeDuplicates().sink { TimecodeInput.shared.apply($0) },
             setup.map(\.audio).removeDuplicates().sink { audio in
                 ScreensAudio.shared.apply(audio)
+                InputAudio.shared.evaluate()
                 MovieFrames.shared.refreshSound()
                 OutputAudio.shared.refreshLevels()
             }

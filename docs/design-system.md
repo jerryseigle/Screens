@@ -55,7 +55,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 |---|---|
 | (top) | The Screens row, which opens About |
 | 1 | General, Appearance, Sections & Labels, Key Mappings |
-| 2 | Displays, Inputs, Audio, Network, Devices |
+| 2 | Displays, Inputs, Audio, Streaming, Network, Devices |
 | 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
 | 4 | AI, Show Mode, Library & Backups |
 
@@ -255,7 +255,8 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - The Display panel shows the displays of the Mac chosen at its top, and only those. A Mac that is off can be chosen to prepare its displays, which says Preparing; what is shown then is a preview and goes nowhere.
 - While the operator runs another Mac, the main window shows what is live there and says so in blue at the top of the Display panel. Settings stay this Mac's. A live picture from there never opens a camera here.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
-- Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. Cameras are on the Video layer, under Media.
+- Streaming is set up in Settings › Streaming and run from the Live page, which shows the picture, the stream's left and right meters, YouTube and the chat. Starting on YouTube opens a sheet already filled in from last time. Ending there asks first, because it can't be undone. The chat can sit in its own window beside the slides.
+- Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. A new one starts on Auto Off, which fades it out while a video with sound plays. Cameras are on the Video layer, under Media.
 
 ### Creating things
 - A **New** button or a dashed placeholder tile sits at the end of a list or grid. A new item opens its editor right away, named uniquely ("New message 2"), never a fixed sample name.

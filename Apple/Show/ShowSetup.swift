@@ -35,13 +35,14 @@ struct ShowSetup: Codable, Equatable {
     var library = LibrarySettings()
     var stage = StageSetup()
     var sectionsAndLabels = SectionsAndLabels()
+    var streamSetups: [StreamSetup] = []
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
         case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
-        case serviceFolders, library, stage, sectionsAndLabels
+        case serviceFolders, library, stage, sectionsAndLabels, streamSetups
     }
 
     /// A value a newer or older copy of Screens wrote that this one cannot read falls back to its default
@@ -74,6 +75,7 @@ struct ShowSetup: Codable, Equatable {
         library = read(.library, LibrarySettings())
         stage = read(.stage, StageSetup())
         sectionsAndLabels = read(.sectionsAndLabels, SectionsAndLabels())
+        streamSetups = read(.streamSetups, [])
     }
 
     func validate() throws {
@@ -98,6 +100,7 @@ struct ShowSetup: Codable, Equatable {
         try unique(inputs.audioInputs, \.id, "audio input")
         try unique(sectionsAndLabels.sections, \.id, "saved section")
         try unique(sectionsAndLabels.labels, \.id, "saved label")
+        try unique(streamSetups, \.id, "stream setup")
         try timers.forEach { try $0.validate() }
         try serviceTimes.forEach { try $0.validate() }
         try macros.forEach { try $0.validate() }
@@ -215,7 +218,7 @@ enum ShowCommands {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
-            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands
+            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

@@ -114,7 +114,7 @@ final class FeedRecording {
     private(set) var frameCount = 0
     var error: Error? { writer.error }
 
-    init(file: URL, size: FeedSize, fps: Int, rate: Int, microphone: Bool) throws {
+    init(file: URL, size: FeedSize, fps: Int, rate: Int, sound: Bool) throws {
         self.file = file
         writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
@@ -130,12 +130,12 @@ final class FeedRecording {
         video.expectsMediaDataInRealTime = true
         guard writer.canAdd(video) else { throw StudioError("The video encoder does not support this preset.") }
         writer.add(video)
-        if microphone {
+        if sound {
             let track = AVAssetWriterInput(
                 mediaType: .audio,
                 outputSettings: [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1,
-                    AVEncoderBitRateKey: 96000
+                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
+                    AVEncoderBitRateKey: 192_000
                 ])
             track.expectsMediaDataInRealTime = true
             guard writer.canAdd(track) else { throw StudioError("The audio encoder is unavailable.") }

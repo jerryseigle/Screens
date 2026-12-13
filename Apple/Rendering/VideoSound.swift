@@ -91,16 +91,28 @@ final class VideoSound: @unchecked Sendable {
         do { try ScreensAudio.shared.start() } catch { useDirect(); return }
         let reader = AudioRing.Reader()
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: AVAudioChannelCount(min(channels, 2)))!
+        // Changes of level glide, so clearing a video or dragging its volume never clicks.
+        let step = Float(1 / (0.08 * rate))
+        let level = OSAllocatedUnfairLock(initialState: lock.withLockUnchecked { gain })
         let node = AVAudioSourceNode(format: format) { [weak self] _, _, frames, data -> OSStatus in
             let targets = UnsafeMutableAudioBufferListPointer(data).compactMap { $0.mData?.assumingMemoryBound(to: Float.self) }
             ring.read(reader, into: targets, frames: Int(frames), cushion: 1024, delay: 0)
             let gain = self?.lock.withLockUnchecked { self?.gain ?? 0 } ?? 0
-            for target in targets { for frame in 0..<Int(frames) { target[frame] *= gain } }
+            level.withLock { level in
+                let from = level
+                for target in targets {
+                    level = from
+                    for frame in 0..<Int(frames) {
+                        if level != gain { level += max(-step, min(step, gain - level)) }
+                        target[frame] *= level
+                    }
+                }
+            }
             return noErr
         }
         let engine = ScreensAudio.shared.engine
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+        engine.connect(node, to: ScreensAudio.shared.ownMix, format: format)
         lock.withLockUnchecked {
             self.node = node
             route = .engine

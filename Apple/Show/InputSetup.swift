@@ -93,6 +93,9 @@ struct InputSound: Codable, Equatable {
     /// Holds the sound back to line it up with a camera's picture, in milliseconds.
     var delayMS = 0.0
     var channels: [InputChannel] = []
+    /// Whether it also comes out of the main output. Every input that is on goes to streams and recordings either way.
+    /// Nil has never been chosen: it plays in the room unless that would make a loop.
+    var inRoom: Bool?
 
     static let levelRange = -60.0...12.0
     static let gainRange = -60.0...24.0
@@ -114,7 +117,7 @@ struct InputSound: Codable, Equatable {
         return (1...count).map { InputChannel(number: $0, on: $0 <= 2, to: [$0]) }
     }
 
-    private enum CodingKeys: String, CodingKey { case deviceUID, deviceName, levelDB, delayMS, channels }
+    private enum CodingKeys: String, CodingKey { case deviceUID, deviceName, levelDB, delayMS, channels, inRoom }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -123,10 +126,12 @@ struct InputSound: Codable, Equatable {
         levelDB = values.value(.levelDB, 0.0)
         delayMS = values.value(.delayMS, 0.0)
         channels = values.value(.channels, [])
+        inRoom = values.value(.inRoom, nil)
     }
 
     var record: JSONRecord {
-        ["device_uid": deviceUID, "device_name": deviceName, "level_db": levelDB, "delay_ms": delayMS, "channels": channels.map(\.record)]
+        ["device_uid": deviceUID, "device_name": deviceName, "level_db": levelDB, "delay_ms": delayMS, "channels": channels.map(\.record),
+         "plays_in": inRoom.map { $0 ? "room_and_stream" : "stream" } ?? "auto"]
     }
 
     /// Applies the sound fields of a create or update command.
@@ -145,6 +150,12 @@ struct InputSound: Codable, Equatable {
         if let delay = args.optionalNumber("delay_ms") {
             guard Self.delayRange.contains(delay) else { throw StudioError("Choose a delay from 0 to 1,000 milliseconds.") }
             delayMS = delay
+        }
+        switch args.optionalString("plays_in") {
+        case "stream": inRoom = false
+        case "room_and_stream": inRoom = true
+        case "auto": inRoom = nil
+        default: break
         }
     }
 
@@ -228,8 +239,8 @@ struct VideoInput: Identifiable, Codable, Equatable {
     }
 }
 
-/// A sound feed, such as a mixer or audio interface, that plays through the main output. Like ProPresenter's audio
-/// inputs it sits on no layer: its mode alone turns it on and off.
+/// A sound feed, such as a mixer or audio interface, for streams and recordings and, when the operator wants it, the
+/// room. Like ProPresenter's audio inputs it sits on no layer: its mode alone turns it on and off.
 struct AudioInput: Identifiable, Codable, Equatable {
     enum Mode: String, Codable, CaseIterable {
         case off, on
@@ -249,8 +260,8 @@ struct AudioInput: Identifiable, Codable, Equatable {
         var detail: String {
             switch self {
             case .off: "Silent until someone turns it on."
-            case .on: "Plays until someone turns it off."
-            case .autoOff: "Plays, but steps aside while a video with sound plays."
+            case .on: "Plays until someone turns it off, even during videos."
+            case .autoOff: "Plays, and fades out by itself while a video with sound plays."
             case .autoOn: "Plays only while a linked camera is on an audience screen."
             }
         }
@@ -262,13 +273,16 @@ struct AudioInput: Identifiable, Codable, Equatable {
     /// The video inputs whose appearance turns this input on in Auto On.
     var linkedVideoInputIDs: [String] = []
     var sound = InputSound()
+    /// The mixer sends Screens' own music and videos back with everything else. While this input is on, streams use the
+    /// mixer's copy, so nothing is heard twice.
+    var hasScreensSound = false
 
     init(name: String, sound: InputSound) {
         self.name = name
         self.sound = sound
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, mode, linkedVideoInputIDs, sound }
+    private enum CodingKeys: String, CodingKey { case id, name, mode, linkedVideoInputIDs, sound, hasScreensSound }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -277,10 +291,12 @@ struct AudioInput: Identifiable, Codable, Equatable {
         mode = values.value(.mode, .off)
         linkedVideoInputIDs = values.value(.linkedVideoInputIDs, [])
         sound = values.value(.sound, InputSound())
+        hasScreensSound = values.value(.hasScreensSound, false)
     }
 
     var record: JSONRecord {
-        ["audio_input_id": id, "name": name, "mode": mode.rawValue, "linked_video_input_ids": linkedVideoInputIDs, "sound": sound.record]
+        ["audio_input_id": id, "name": name, "mode": mode.rawValue, "linked_video_input_ids": linkedVideoInputIDs, "sound": sound.record,
+         "has_screens_sound": hasScreensSound]
     }
 }
 
@@ -314,8 +330,11 @@ extension ShowCommands {
     static let soundFields = [
         CommandField("audio_device_uid", "string", "Sound device from list_audio_devices' inputs. Empty plays no sound. Choosing a device sets up its channels.", required: false),
         CommandField("level_db", "number", "The input's level in decibels. 0 plays it as it comes in.", required: false, min: InputSound.levelRange.lowerBound, max: InputSound.levelRange.upperBound),
-        CommandField("delay_ms", "number", "Hold the sound back this many milliseconds, to line it up with a camera's picture.", required: false, min: 0, max: 1000)
+        CommandField("delay_ms", "number", "Hold the sound back this many milliseconds, to line it up with a camera's picture.", required: false, min: 0, max: 1000),
+        CommandField("plays_in", "string", "Where it is heard while it is on: stream sends it only to streams, recordings, NDI and SDI, which keeps a mixer feed from looping back through the speakers; room_and_stream also plays it on the main output; auto plays it in the room unless it comes from the device the room's sound goes to.",
+                     required: false, choices: ["auto", "stream", "room_and_stream"])
     ]
+    static let hasScreensSound = CommandField("has_screens_sound", "boolean", "The mixer sends Screens' own music and videos back with everything else. While this input is on, streams and recordings use the mixer's copy, so nothing is heard twice.", required: false)
 
     static let inputResult = CommandField.structure([CommandField("inputs", "object", "Every video input, audio input and input setting, as get_inputs returns them.")])
 
@@ -389,22 +408,27 @@ extension ShowCommands {
             for index in indices { state.session.outputs[index].playVideo(LiveCue.video(input.source)) }
             return ["output_ids": indices.map { state.session.outputs[$0].id }]
         },
-        CommandDefinition("create_audio_input", "Add an audio input in Settings › Inputs › Audio: a mixer, audio interface or other sound device that plays through the main output. It starts Off. Its mode, not any layer, turns it on, so Clear All never silences it.",
+        CommandDefinition("create_audio_input", "Add an audio input in Settings › Inputs › Audio: a mixer, audio interface or other sound device for streams and recordings. It starts on Auto Off unless mode says otherwise, so it steps aside while a video with sound plays and nothing is heard twice, and, unless plays_in says otherwise, stays out of the room so a mixer feed can never loop back through the speakers. Its mode, not any layer, turns it on, so Clear All never silences it.",
                           [CommandField("name", "string", "Name volunteers see, such as Sound desk.", required: false)] + soundFields
-                            + [CommandField("mode", "string", "How it turns on.", required: false, choices: AudioInput.Mode.allCases.map(\.rawValue))],
+                            + [CommandField("mode", "string", "How it turns on.", required: false, choices: AudioInput.Mode.allCases.map(\.rawValue)), hasScreensSound],
                           result: CommandField.structure([audioInputID]), draftEdit: true) { state, args in
             let named = args.optionalString("name").map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             let name = named.isEmpty ? uniqueName("Audio input", taken: state.session.inputs.audioInputs.map(\.name)) : named
             try StudioValidation.name(name, "Audio input name")
             var input = AudioInput(name: name, sound: InputSound())
+            // The room already hears its mixer.
+            input.sound.inRoom = false
+            // Adding a mixer is the choice to hear it, and a video it sends back would be heard twice.
+            input.mode = .autoOff
             try input.sound.apply(args)
+            if let has = args.optionalFlag("has_screens_sound") { input.hasScreensSound = has }
             if let mode = args.optionalString("mode").flatMap(AudioInput.Mode.init(rawValue:)) { input.mode = mode }
             state.session.inputs.audioInputs.append(input)
             return ["audio_input_id": input.id]
         },
-        CommandDefinition("update_audio_input", "Change an audio input in Settings › Inputs › Audio or the Controls drawer's Video tab: its name, sound device, level and delay, its mode (off, on, auto_off, which steps aside while a video with sound plays, or auto_on, which plays only while a linked camera is on an audience screen) and the linked cameras. Changing the mode is how an operator turns the feed on or off during a service.",
+        CommandDefinition("update_audio_input", "Change an audio input in Settings › Inputs › Audio or the Controls drawer's Video tab: its name, sound device, level, delay and where it plays, whether it already has Screens' sound, its mode (off, on, auto_off, which steps aside while a video with sound plays, or auto_on, which plays only while a linked camera is on an audience screen) and the linked cameras. Changing the mode is how an operator turns the feed on or off during a service.",
                           [audioInputID, CommandField("name", "string", "New name.", required: false)] + soundFields
-                            + [CommandField("mode", "string", "How it turns on.", required: false, choices: AudioInput.Mode.allCases.map(\.rawValue)),
+                            + [CommandField("mode", "string", "How it turns on.", required: false, choices: AudioInput.Mode.allCases.map(\.rawValue)), hasScreensSound,
                                CommandField("linked_video_input_ids", "array", "Video inputs whose appearance turns it on in auto_on.", required: false, items: ["type": "string"])],
                           result: inputResult, draftEdit: true) { state, args in
             let index = try state.session.inputs.audioInputs.index(of: args.string("audio_input_id"), "Audio input")
@@ -415,6 +439,7 @@ extension ShowCommands {
                 input.name = trimmed
             }
             try input.sound.apply(args)
+            if let has = args.optionalFlag("has_screens_sound") { input.hasScreensSound = has }
             if let mode = args.optionalString("mode").flatMap(AudioInput.Mode.init(rawValue:)) { input.mode = mode }
             if let linked = args.strings("linked_video_input_ids") {
                 let known = Set(state.session.inputs.videoInputs.map(\.id))

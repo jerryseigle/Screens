@@ -28,7 +28,7 @@ struct WorkspaceMenuAction: Identifiable {
          Self("Controls drawer", "slider.horizontal.3", .command("toggle_controls_drawer")),
          Self("Song and slide tools…", "music.note.list", .view(.song))],
         [Self("Edit Looks…", "rectangle.3.group", .view(.looks)),
-         Self("Broadcast studio…", "dot.radiowaves.left.and.right", .view(.broadcast))],
+         Self("Live…", "dot.radiowaves.left.and.right", .view(.broadcast))],
         [Self("Undo edit", "arrow.uturn.backward", .command("undo")),
          Self("Redo edit", "arrow.uturn.forward", .command("redo"))],
         [Self("Settings…", "gearshape", .command("open_settings"))]
@@ -46,7 +46,7 @@ struct WorkspaceMenuAction: Identifiable {
          Self("Library, imports and backups…", "books.vertical", .view(.library))],
         [Self("Display setup…", "display.2", .view(.displays)),
          Self("Edit Looks…", "rectangle.3.group", .view(.looks)),
-         Self("Broadcast studio…", "dot.radiowaves.left.and.right", .view(.broadcast))],
+         Self("Live…", "dot.radiowaves.left.and.right", .view(.broadcast))],
         [Self("Undo edit", "arrow.uturn.backward", .command("undo")),
          Self("Redo edit", "arrow.uturn.forward", .command("redo"))],
         [Self("Appearance…", "paintpalette", .view(.appearance)),

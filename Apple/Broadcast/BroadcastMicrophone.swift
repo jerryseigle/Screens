@@ -1,12 +1,10 @@
 import AVFoundation
 
-/// Captures only the system input explicitly enabled by the operator in Broadcast Studio.
+/// Captures the Mac's own microphone or default sound input, when the operator chose it for streams and recordings.
 final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "com.churchsimply.screens.broadcast.microphone")
-    private let deliver: @Sendable (CMSampleBuffer) -> Void
-
-    init(deliver: @escaping @Sendable (CMSampleBuffer) -> Void) { self.deliver = deliver }
+    let sound = StreamSound()
 
     enum Access: String, CaseIterable {
         case authorized, denied, restricted
@@ -58,7 +56,23 @@ final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferD
     }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection)
-    { deliver(sampleBuffer) }
+    {
+        guard let (buffer, when) = Self.pcm(sampleBuffer), let float = Self.planar(buffer), let data = float.floatChannelData else { return }
+        sound.push((0..<Int(float.format.channelCount)).map { UnsafePointer(data[$0]) }, frames: Int(float.frameLength),
+                   rate: float.format.sampleRate, hostTime: when.hostTime)
+    }
+
+    /// Microphones deliver whole numbers or floats, side by side or apart. The stream takes separate floats.
+    private static func planar(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        if buffer.format.commonFormat == .pcmFormatFloat32, !buffer.format.isInterleaved { return buffer }
+        let source = buffer.format
+        let format = source.channelLayout.map { AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: source.sampleRate, interleaved: false, channelLayout: $0) }
+            ?? AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: source.sampleRate, channels: source.channelCount, interleaved: false)
+        guard let format, let converter = AVAudioConverter(from: source, to: format),
+              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength) else { return nil }
+        guard (try? converter.convert(to: output, from: buffer)) != nil else { return nil }
+        return output
+    }
 
     static func pcm(_ sample: CMSampleBuffer) -> (AVAudioPCMBuffer, AVAudioTime)? {
         guard let description = sample.formatDescription else { return nil }
@@ -76,7 +90,7 @@ final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferD
         guard hostTime.isFinite, hostTime >= 0 else { return nil }
         let when = AVAudioTime(
             hostTime: AVAudioTime.hostTime(forSeconds: hostTime),
-            sampleTime: AVAudioFramePosition(hostTime * format.sampleRate), atRate: format.sampleRate)
+            sampleTime: AVAudioFramePosition((hostTime * format.sampleRate).rounded()), atRate: format.sampleRate)
         return (buffer, when)
     }
 }

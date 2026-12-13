@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The sound group a video input and an audio input share in Settings › Inputs: Audio source, Audio delay, Volume and
+/// The sound group a video input and an audio input share in Settings › Inputs: Audio source, Plays in, Audio delay, Volume and
 /// Channels, with a row for each of the device's channels and a Routing… sheet. Every control runs update_video_input,
 /// update_audio_input, set_input_channel, set_input_channels, set_inputs_page or request_audio_input_access.
 struct InputSoundRows: View {
@@ -16,6 +16,7 @@ struct InputSoundRows: View {
     private var inputDevices: [AudioDevices.Device] { devices.filter { $0.inputChannels > 0 } }
     private var connected: Bool { inputDevices.contains { $0.id == sound.deviceUID } }
     private var playing: Bool { audio.states[inputID]?.on == true }
+    private var inRoom: Bool { audio.states[inputID]?.inRoom ?? sound.inRoom ?? true }
 
     var body: some View {
         if audio.access != "authorized" && !sound.deviceUID.isEmpty {
@@ -40,6 +41,23 @@ struct InputSoundRows: View {
             }
         }
         if !sound.deviceUID.isEmpty {
+            LabeledContent {
+                Picker("Plays in", selection: Binding(get: { inRoom ? "room_and_stream" : "stream" }, set: { update(["plays_in": $0]) })) {
+                    Text("Stream only").tag("stream")
+                    Text("Room and stream").tag("room_and_stream")
+                }
+                .labelsHidden()
+                .fixedSize()
+            } label: {
+                Text("Plays in")
+                if audio.states[inputID]?.canLoop == true {
+                    Label("This input and the room's sound use the same device. If its feed includes Screens' sound, it will loop.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text(inRoom ? "Comes out of the main output, and goes to streams and recordings."
+                         : "Goes to streams, recordings, NDI and SDI. It stays out of the speakers, so it can't loop.")
+                }
+            }
             LabeledContent("Audio delay") {
                 StepperField(value: sound.delayMS, range: InputSound.delayRange, step: 5, unit: "ms") { update(["delay_ms": $0]) }
             }

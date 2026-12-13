@@ -287,16 +287,15 @@ struct WorkspaceCommandChecks {
         precondition(preview["progress"] as? Double == 0.65 && preview["playing"] as? Bool == false)
         try checked("close_transition_controls")
 
-        try checked("set_broadcast_draft", ["fps": 24, "server": "still typing", "stream_key": "fixture-secret"])
-        let before = try checked("get_broadcast_settings")
-        let staged = try checked("get_broadcast_draft")
-        precondition(before["fps"] as? Int == 30 && staged["fps"] as? Int == 24)
-        precondition(staged["has_stream_key"] as? Bool == true && staged["stream_key"] == nil)
-        expectError("save_broadcast_draft", [:])
-        precondition(broadcast.settings.server == "" && broadcast.key == "")
-        try checked("set_broadcast_draft", ["server": "rtmps://example.invalid/live"])
-        try checked("save_broadcast_draft")
-        precondition(broadcast.settings.fps == 24 && broadcast.key == "fixture-secret" && !broadcast.busy)
+        expectError("set_broadcast_settings", ["fps": 24, "server": "still typing", "stream_key": "fixture-secret"])
+        precondition(broadcast.settings.fps == 30 && broadcast.settings.server == "" && broadcast.key == "")
+        try checked("set_broadcast_settings", ["fps": 24, "server": "rtmps://example.invalid/live", "stream_key": "fixture-secret"])
+        let saved = try checked("get_broadcast_settings")
+        precondition(saved["fps"] as? Int == 24 && saved["has_stream_key"] as? Bool == true && saved["stream_key"] == nil)
+        // The key is kept for the next time Screens opens, and never follows to another server.
+        precondition(BroadcastCoordinator(defaults: UserDefaults(suiteName: "screens-unused-broadcast")!).key == "fixture-secret")
+        try checked("set_broadcast_settings", ["server": "rtmps://elsewhere.invalid/live"])
+        precondition(broadcast.key == "" && !broadcast.busy)
         expectError("set_recording_share_picker", ["open": true])
 
         func expectDestination(_ result: JSONRecord, _ scope: String, _ label: String, _ outputIDs: [String]) {

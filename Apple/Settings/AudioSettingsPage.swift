@@ -220,7 +220,7 @@ struct AudioSettingsPage: View {
         Section {
             Toggle(isOn: Binding(get: { routing.broadcastAudio }, set: { set(["broadcast_audio": $0]) })) {
                 Text("Send sound with the picture")
-                Text("NDI outputs and Blackmagic SDI outputs carry Screens' sound with their picture.")
+                Text("NDI outputs and Blackmagic SDI outputs carry the same sound as streams: Screens' own and every input that is on.")
             }
             if routing.broadcastAudio {
                 LabeledContent {

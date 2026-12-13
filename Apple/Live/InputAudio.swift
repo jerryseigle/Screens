@@ -5,7 +5,9 @@ import os
 import AppKit
 #endif
 
-/// Plays the sound coming into Screens through the main output. A video input's sound plays while that input is on an
+/// Sends the sound coming into Screens to streams and recordings and, for the inputs that play in the room, the main
+/// output. A mixer feed stays out of the room unless the operator asks for it, because the room already hears the
+/// mixer and a feed coming back out of the speakers would loop. A video input's sound plays while that input is on an
 /// audience screen. An audio input follows its mode alone (Off, On, Auto Off or Auto On), as ProPresenter's audio
 /// inputs do, so clearing the Audio layer or pressing Clear All never cuts a mixer feed. Sound fades in and out over
 /// the fade time in Settings › Inputs. Devices are opened only while something plays or a page shows their meters.
@@ -18,6 +20,10 @@ final class InputAudio: ObservableObject {
         var on: Bool
         /// Why, in words the Inputs page and the Video tab show.
         var reason: String
+        /// It is also heard on the main output.
+        var inRoom = true
+        /// It plays in the room from the same device the room's sound goes to, so the sound can go round and round.
+        var canLoop = false
     }
 
     @Published private(set) var states: [String: State] = [:]
@@ -29,6 +35,8 @@ final class InputAudio: ObservableObject {
     private weak var store: StudioStore?
     private var setup = InputSetup()
     private var outputs: [StudioOutput] = []
+    /// A video's sound is playing, so inputs on Auto Off step aside.
+    private var videoSound = false
     private var feeds: [String: Feed] = [:]
     private var meterWatchers = 0
     private var timer: Timer?
@@ -57,6 +65,8 @@ final class InputAudio: ObservableObject {
             CommandField("name", "string", "The input's name."),
             CommandField("on", "boolean", "It should be heard now."),
             CommandField("reason", "string", "Why it is on or off, as the Inputs page says."),
+            CommandField("in_room", "boolean", "It plays on the main output as well as in streams and recordings."),
+            CommandField("can_loop", "boolean", "It plays in the room and comes from the same sound device the room's sound goes to, or is the Mac's own microphone near its own speakers, so the sound could feed back."),
             CommandField("device_open", "boolean", "Its sound device is open."),
             CommandField("meters", "array", "Each of its channels' meter in dBFS as it comes in, while the device is open: 0 is the loudest a sample can be, -120 is silence.", items: ["type": "number"]),
             CommandField("clipping", "array", "For each of its channels, whether its red clip light is on: the sound reached 0 dBFS in the last moment and distorted.", items: ["type": "boolean"]),
@@ -98,6 +108,11 @@ final class InputAudio: ObservableObject {
             store.rawOutputChanges.sink { [weak self] outputs in
                 self?.outputs = outputs
                 self?.evaluate()
+            },
+            // Published just before it changes, so the value comes with it.
+            MovieFrames.shared.$soundPlaying.removeDuplicates().sink { [weak self] in
+                self?.videoSound = $0
+                self?.evaluate()
             }
         ]
     }
@@ -130,7 +145,6 @@ final class InputAudio: ObservableObject {
             next[input.id] = State(on: !screens.isEmpty, reason: screens.isEmpty ? "Plays while it is on screen" : "On " + screens.joined(separator: ", "))
         }
         if live != showing { showing = live }
-        let videoSound = videoWithSoundPlaying
         for input in setup.audioInputs {
             switch input.mode {
             case .off: next[input.id] = State(on: false, reason: "Off")
@@ -150,11 +164,33 @@ final class InputAudio: ObservableObject {
             else if access != "authorized" { next[id]?.reason = "Needs microphone access" }
             else if AudioDevices.name(for: sound.deviceUID) == nil { next[id]?.reason = "Sound device not connected" }
             if state.on { lastNeeded[id] = Date() }
+            let shared = comesFromRoom(sound.deviceUID)
+            next[id]?.inRoom = sound.inRoom ?? !shared
+            next[id]?.canLoop = shared && sound.inRoom == true
         }
         if next != states { states = next }
+        ScreensAudio.shared.setOwnSoundInStream(!setup.audioInputs.contains { $0.hasScreensSound && next[$0.id]?.on == true && canHear($0.sound) })
         for (id, state) in next { setTarget(id, on: state.on) }
         for id in feeds.keys where next[id] == nil { feeds[id]?.setTarget(false) }
         manageDevices()
+    }
+
+    /// The input comes from the device the room's sound goes to, such as a mixer connected both ways by one cable, or is
+    /// the Mac's own microphone near the Mac's own sound output.
+    private func comesFromRoom(_ uid: String) -> Bool {
+        let room = ScreensAudio.shared.outputDeviceUID
+        guard !uid.isEmpty, !room.isEmpty else { return false }
+        #if os(macOS)
+        return uid == room || (AudioDevices.isBuiltIn(uid) && AudioDevices.isBuiltIn(room))
+        #else
+        return uid == room
+        #endif
+    }
+
+    /// The input's device is there, allowed and has a channel switched on, so its sound really arrives.
+    private func canHear(_ sound: InputSound) -> Bool {
+        access == "authorized" && AudioDevices.name(for: sound.deviceUID) != nil && sound.levelDB > InputSound.levelRange.lowerBound
+            && sound.channels.contains { $0.on && !$0.to.isEmpty }
     }
 
     /// Audience displays showing a video input, on the Video layer or in a live video object on the slide.
@@ -173,14 +209,6 @@ final class InputAudio: ObservableObject {
         }.map(\.name)
     }
 
-    /// A video with its sound on is playing on some display, as Auto Off and music ducking listen for.
-    private var videoWithSoundPlaying: Bool {
-        outputs.contains { output in
-            if output.visibleMedia?.backgroundMedia?.adjustments?.volume != nil { return true }
-            return output.visibleForeground?.slide.objects.contains { $0.elementKind == .video && $0.hidden != true && $0.styling.flag("video_sound") } == true
-        }
-    }
-
     // MARK: Devices and feeds
 
     /// Pages showing meters open the devices while they are visible.
@@ -191,18 +219,21 @@ final class InputAudio: ObservableObject {
 
     private func setTarget(_ id: String, on: Bool) {
         guard let sound = sound(for: id), !sound.deviceUID.isEmpty else { feeds[id]?.setTarget(false); return }
+        let inRoom = states[id]?.inRoom ?? true
         if on, feeds[id] == nil {
-            guard let feed = makeFeed(id, sound) else { return }
+            guard let feed = makeFeed(id, sound, inRoom: inRoom) else { return }
             feeds[id] = feed
+        } else if let feed = feeds[id], feed.inRoom != inRoom {
+            replaceFeed(id, feed, sound, inRoom: inRoom)
         }
         feeds[id]?.setTarget(on, level: Float(pow(10, sound.levelDB / 20)))
     }
 
-    private func makeFeed(_ id: String, _ sound: InputSound) -> Feed? {
+    private func makeFeed(_ id: String, _ sound: InputSound, inRoom: Bool) -> Feed? {
         #if os(macOS)
         guard access == "authorized", let capture = capture(sound.deviceUID) else { return nil }
         do { try ScreensAudio.shared.start() } catch { return nil }
-        let feed = Feed(deviceUID: sound.deviceUID, ring: capture.ring, outputChannels: ScreensAudio.shared.channelCount)
+        let feed = Feed(deviceUID: sound.deviceUID, ring: capture.ring, outputChannels: ScreensAudio.shared.channelCount, inRoom: inRoom)
         feed.configure(sound, outputChannels: ScreensAudio.shared.channelCount, fade: setup.fadeSeconds)
         attach(feed)
         startTimer()
@@ -213,9 +244,11 @@ final class InputAudio: ObservableObject {
     }
 
     private func attach(_ feed: Feed) {
-        let engine = ScreensAudio.shared.engine
-        engine.attach(feed.node)
-        engine.connect(feed.node, to: engine.mainMixerNode, format: feed.node.outputFormat(forBus: 0))
+        let audio = ScreensAudio.shared
+        audio.engine.attach(feed.node)
+        let mixes = feed.inRoom ? [audio.streamMix, audio.roomMix] : [audio.streamMix]
+        audio.engine.connect(feed.node, to: mixes.map { AVAudioConnectionPoint(node: $0, bus: $0.nextAvailableInputBus) },
+                             fromBus: 0, format: feed.node.outputFormat(forBus: 0))
     }
 
     private func removeFeed(_ id: String) {
@@ -227,13 +260,19 @@ final class InputAudio: ObservableObject {
     private func rebuildFeeds() {
         for (id, feed) in feeds {
             guard let sound = sound(for: id) else { continue }
-            ScreensAudio.shared.engine.detach(feed.node)
-            let fresh = Feed(deviceUID: feed.deviceUID, ring: feed.ring, outputChannels: ScreensAudio.shared.channelCount)
-            fresh.configure(sound, outputChannels: ScreensAudio.shared.channelCount, fade: setup.fadeSeconds)
-            fresh.resume(from: feed)
-            feeds[id] = fresh
-            attach(fresh)
+            replaceFeed(id, feed, sound, inRoom: feed.inRoom)
         }
+        // A new main output can be the device an input comes from.
+        Task { evaluate() }
+    }
+
+    private func replaceFeed(_ id: String, _ feed: Feed, _ sound: InputSound, inRoom: Bool) {
+        ScreensAudio.shared.engine.detach(feed.node)
+        let fresh = Feed(deviceUID: feed.deviceUID, ring: feed.ring, outputChannels: ScreensAudio.shared.channelCount, inRoom: inRoom)
+        fresh.configure(sound, outputChannels: ScreensAudio.shared.channelCount, fade: setup.fadeSeconds)
+        fresh.resume(from: feed)
+        feeds[id] = fresh
+        attach(fresh)
     }
 
     #if os(macOS)
@@ -297,7 +336,7 @@ final class InputAudio: ObservableObject {
         open = captures[sound.deviceUID] != nil
         #endif
         return ["input_id": id, "kind": kind, "name": name, "on": states[id]?.on ?? false, "reason": states[id]?.reason ?? "Off",
-                "device_open": open, "meters": channelMeters(id).map(\.decibels), "clipping": channelMeters(id).map(\.clipped),
+                "in_room": states[id]?.inRoom ?? true, "can_loop": states[id]?.canLoop ?? false, "device_open": open, "meters": channelMeters(id).map(\.decibels), "clipping": channelMeters(id).map(\.clipped),
                 "level": meter(id).decibels, "level_clipping": meter(id).clipped]
     }
 
@@ -334,10 +373,12 @@ final class InputAudio: ObservableObject {
         return result
     }
 
-    /// One input's sound on its way to the main output: its device's ring, its channels, routing, level, delay and fade.
+    /// One input's sound on its way to the mixes: its device's ring, its channels, routing, level, delay and fade.
     private final class Feed: @unchecked Sendable {
         let deviceUID: String
         let ring: AudioRing
+        /// It connects to the room mix as well as the stream mix.
+        let inRoom: Bool
         private let reader = AudioRing.Reader()
         private(set) var node: AVAudioSourceNode!
         private let lock = OSAllocatedUnfairLock()
@@ -351,7 +392,8 @@ final class InputAudio: ObservableObject {
         private let scratch: [UnsafeMutablePointer<Float>]
         private static let scratchFrames = 8192
 
-        init(deviceUID: String, ring: AudioRing, outputChannels: Int) {
+        init(deviceUID: String, ring: AudioRing, outputChannels: Int, inRoom: Bool) {
+            self.inRoom = inRoom
             self.deviceUID = deviceUID
             self.ring = ring
             scratch = (0..<ring.channels).map { _ in

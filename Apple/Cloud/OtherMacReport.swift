@@ -140,7 +140,7 @@ extension OtherMacReport {
         }
         let live = BroadcastCoordinator.shared
         broadcast = .init(state: live.state.rawValue, recording: live.recording, recordingStartedAt: live.recordingStartedAt,
-                          streaming: live.streaming, streamStartedAt: live.streamStartedAt, onAirOutputID: live.onAirOutputID, outputID: live.draft.outputID)
+                          streaming: live.streaming, streamStartedAt: live.streamStartedAt, onAirOutputID: live.onAirOutputID, outputID: live.current.outputID)
         self.sharesVideo = sharesVideo
     }
 

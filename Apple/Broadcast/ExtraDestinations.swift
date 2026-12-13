@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Streaming to more than one place at once: the main stream in Broadcast Studio, plus any number of extra
+/// Streaming to more than one place at once: the main stream in Settings › Streaming, plus any number of extra
 /// destinations (YouTube, Facebook, a church website's server). Each gets its own connection and the same picture
 /// and sound, and one that drops reconnects by itself without touching the others. Stream keys stay in the keychain.
 @MainActor
@@ -39,7 +39,7 @@ final class ExtraDestinations: ObservableObject {
                 return record
             }]
         }
-        store.registerNativeTool(name: "list_stream_destinations", description: "List the extra places the stream also goes to, besides the main server in Broadcast Studio, and whether each is connected.",
+        store.registerNativeTool(name: "list_stream_destinations", description: "List the extra places the stream also goes to, besides the main server in Settings › Streaming, and whether each is connected.",
                                  inputs: CommandField.structure([]), outputSchema: list, readOnly: true) { _ in snapshot() }
         store.registerNativeTool(name: "add_stream_destination", description: "Also stream to another RTMP server, such as YouTube or Facebook, whenever the main stream runs. The stream key is kept in the keychain.",
                                  inputs: CommandField.structure([CommandField("name", "string", "Such as YouTube."), CommandField("server", "string", "RTMP or RTMPS server address."),

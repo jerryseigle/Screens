@@ -8,7 +8,7 @@ import AppKit
 /// The main window keeps the live controls. Every page reuses the same controls and commands as before.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case about, general, appearance, sectionsLabels = "sections_labels", keyMappings = "key_mappings"
-    case displays, inputs, audio, network, devices
+    case displays, inputs, audio, streaming, network, devices
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
     /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
@@ -26,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .displays: "Displays"
         case .inputs: "Inputs"
         case .audio: "Audio"
+        case .streaming: "Streaming"
         case .network: "Network"
         case .devices: "Devices"
         case .media: "Media"
@@ -52,6 +53,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .displays: "rectangle.on.rectangle"
         case .inputs: "camera.on.rectangle"
         case .audio: "waveform"
+        case .streaming: "dot.radiowaves.left.and.right"
         case .network: "network"
         case .devices: "pianokeys"
         case .media: "photo.on.rectangle"
@@ -78,6 +80,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .displays: Color(red: 0.96, green: 0.36, blue: 0.29)
         case .inputs: Color(red: 0.93, green: 0.66, blue: 0.13)
         case .audio: Color(red: 0.96, green: 0.42, blue: 0.24)
+        case .streaming: Color(red: 0.90, green: 0.24, blue: 0.42)
         case .network: Color(red: 0.24, green: 0.48, blue: 0.97)
         case .devices: Color(red: 0.42, green: 0.36, blue: 0.95)
         case .media: Color(red: 0.24, green: 0.72, blue: 0.47)
@@ -105,6 +108,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .displays: "outputs screens projectors monitors canvas ndi sdi decklink test pattern screen shape edge blend"
         case .inputs: "cameras capture cards video inputs ndi sources discovery groups audio inputs mixer interface microphone feed auto on off fade sound channels"
         case .audio: "sound output device levels music video clips main duck routing channels delay mute solo test tone listen headphones monitor ndi sdi"
+        case .streaming: "youtube live stream record recording broadcast rtmp server stream key channel sign in facebook bitrate resolution frame rate sound level delay reconnect"
         case .network: "tcp udp osc http rosstalk ports remote companion stream deck propresenter api follow propresenter"
         case .devices: "midi controller note map mappings learn lightkey lighting"
         case .media: "folders media bin pictures videos"
@@ -127,7 +131,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
         [.general, .appearance, .sectionsLabels, .keyMappings],
-        [.displays, .inputs, .audio, .network, .devices],
+        [.displays, .inputs, .audio, .streaming, .network, .devices],
         [.media, .imports, .integrations, .cloud, .remoteControl, .sync],
         [.ai, .showMode, .library]
     ]
@@ -277,6 +281,7 @@ struct SettingsWindowBridge: View {
         Color.clear.frame(width: 0, height: 0)
             .onAppear {
                 SettingsWindowState.shared.opener = { openWindow(id: "settings") }
+                YouTubeLive.shared.openChatWindow = { openWindow(id: "stream-chat") }
                 if ShowSetup.defaultLogo == nil { ShowSetup.defaultLogo = AppIconLogo.make() }
             }
     }
@@ -392,6 +397,7 @@ struct SettingsWindowView: View {
             case .displays: DisplaySetupDesk(store: store, run: run, show: { run("open_workspace_form", $0.commandFields) }, done: {})
             case .inputs: InputsSettingsPage(store: store, run: run)
             case .audio: AudioSettingsPage(store: store, run: run)
+            case .streaming: StreamingSettingsPage(store: store, run: run)
             case .network: ControlDesk(store: store, run: run, done: {}, parts: [.network, .propresenter])
             case .devices: ControlDesk(store: store, run: run, done: {}, parts: [.midi, .noteMap, .mappings, .lightkey])
             case .media: LibraryDesk(store: store, run: run, done: {}, parts: [.mediaFolders])

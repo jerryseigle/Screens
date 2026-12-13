@@ -185,7 +185,7 @@ final class ClipPlayer {
         try ScreensAudio.shared.start()
         let engine = ScreensAudio.shared.engine
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+        engine.connect(node, to: ScreensAudio.shared.ownMix, format: file.processingFormat)
         node.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.stopped else { return }

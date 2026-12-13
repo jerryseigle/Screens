@@ -51,7 +51,7 @@ final class MusicPlayer: ObservableObject {
 
     init() {
         engine.attach(bus)
-        engine.connect(bus, to: engine.mainMixerNode, format: nil)
+        engine.connect(bus, to: ScreensAudio.shared.ownMix, format: nil)
         for _ in 0..<2 {
             let deck = Deck()
             engine.attach(deck.player)
@@ -86,7 +86,7 @@ final class MusicPlayer: ObservableObject {
     private var targetVolume: Float {
         // The main level applies to the whole mix in ScreensAudio.
         var volume = Float(AudioRouting.loudness(playlist?.volume ?? 0.8) * AudioRouting.loudness(draggedLevel ?? routing.musicLevel))
-        if routing.duckMusicForVideo, store?.session.outputs.contains(where: { $0.visibleMedia?.backgroundMedia?.adjustments?.volume != nil }) == true { volume *= 0.3 }
+        if routing.duckMusicForVideo, MovieFrames.shared.soundPlaying { volume *= 0.3 }
         return volume
     }
 

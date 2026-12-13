@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreImage
 import SwiftUI
 
@@ -48,8 +49,12 @@ struct MoviePlayback: Equatable {
 
 /// The audience and the broadcast sample the same clock. Thumbnails only request a poster.
 @MainActor
-final class MovieFrames {
+final class MovieFrames: ObservableObject {
     static let shared = MovieFrames()
+    /// A video on the displays can be heard right now, as Auto Off and music ducking follow. A video set to have sound but
+    /// with none in its file, turned all the way down, or stopped on its last frame doesn't count.
+    @Published private(set) var soundPlaying = false
+    private var quieting: Task<Void, Never>?
     private final class Playback {
         var player: AVPlayer
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -70,11 +75,15 @@ final class MovieFrames {
             let start = options.startTime
             if options.start > 0 { player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) }
             // Without looping, the player pauses on the last frame by itself.
-            if options.loops {
-                endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak player] _ in
-                    player?.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
-                    player?.play()
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                guard self.options.loops else {
+                    ended = true
+                    MainActor.assumeIsolated { MovieFrames.shared.checkSound() }
+                    return
                 }
+                player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
+                player.play()
             }
             player.play()
         }
@@ -98,20 +107,45 @@ final class MovieFrames {
         private var tapped = false
         /// The engine could not take the sound, so the player plays it itself.
         private var direct = false
+        private var ended = false
+        private var heard = false
+        /// Checks in a row with no display asking for a frame. Counting checks, rather than time, means a busy moment in
+        /// the app never cuts the sound of a video that is still showing.
+        private var missed = 0
+        private var offScreen: Bool { missed > 1 }
+        /// Its file has sound, which is turned up and still playing.
+        var audible: Bool { heard && !ended && (tapped || direct) }
+
+        func requested() {
+            lastRequest = Date()
+            let returned = offScreen
+            missed = 0
+            if returned { applySound() }
+        }
+
+        /// Called several times a second: a video that was cleared goes quiet, even though its player stays ready a while.
+        func checkShowing() {
+            missed += 1
+            if missed == 2 { applySound() }
+        }
 
         private func applySound() {
+            defer { Task { @MainActor in MovieFrames.shared.checkSound() } }
             // Video sound follows Settings › Audio: through the engine at the Video sound level, with the main level,
             // routing and delay applied in the mix. The player stays on the main device so both share one clock.
             let routing = MainActor.assumeIsolated { ScreensSessionAccess.store?.showSetup.audio } ?? AudioRouting()
             #if os(macOS)
             player.audioOutputDeviceUniqueID = routing.outputDeviceUID.isEmpty ? nil : routing.outputDeviceUID
             #endif
-            guard let volume = options.volume else {
-                player.isMuted = true
+            guard !offScreen, let volume = options.volume else {
+                // The engine's sound fades out by itself, so only a player playing its own is muted.
+                if direct || !tapped { player.isMuted = true }
                 sound?.setGain(0)
+                heard = false
                 return
             }
             let gain = AudioRouting.loudness(Double(volume)) * AudioRouting.loudness(routing.videoLevel)
+            heard = gain > 0
             if sound == nil, !direct, let item = player.currentItem {
                 player.isMuted = true
                 let sound = MainActor.assumeIsolated { VideoSound.attach(to: item, player: player) }
@@ -157,6 +191,20 @@ final class MovieFrames {
         return (elapsed, duration)
     }
 
+    /// Says at once when a video is heard, and a moment after the last one stops, so a video that follows another or
+    /// switches to its soft loop doesn't let the inputs back in between.
+    private func checkSound() {
+        guard playing.values.contains(where: \.audible) != soundPlaying else { quieting?.cancel(); quieting = nil; return }
+        guard soundPlaying else { soundPlaying = true; return }
+        guard quieting == nil else { return }
+        quieting = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            quieting = nil
+            if !playing.values.contains(where: \.audible) { soundPlaying = false }
+        }
+    }
+
     /// Applies a change of sound device or level to every playing video.
     func refreshSound() { playing.values.forEach { $0.refreshSound() } }
     func frame(asset: MediaAsset, moving: Bool, playbackID: String? = nil, options: MoviePlayback = .background) -> CGImage? {
@@ -166,10 +214,12 @@ final class MovieFrames {
         guard (try? asset.prepareMovie()) != nil else { return nil }
         if moving {
             if cleanup == nil {
-                cleanup = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                cleanup = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
                     Task { @MainActor in
                         guard let self else { return }
                         self.playing = self.playing.filter { Date().timeIntervalSince($0.value.lastRequest) < 3 }
+                        self.playing.values.forEach { $0.checkShowing() }
+                        self.checkSound()
                         if self.playing.isEmpty { self.cleanup?.invalidate(); self.cleanup = nil }
                     }
                 }
@@ -198,7 +248,7 @@ final class MovieFrames {
                 playback = Playback(url: SoftLoops.shared.playableURL(for: asset, loops: options.loops), options: options)
                 playing[key] = playback
             }
-            playback.lastRequest = Date()
+            playback.requested()
             let time = playback.output.itemTime(forHostTime: CACurrentMediaTime())
             if playback.output.hasNewPixelBuffer(forItemTime: time), let buffer = playback.output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
                 let image = CIImage(cvPixelBuffer: buffer)

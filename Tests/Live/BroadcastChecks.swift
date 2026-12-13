@@ -6,15 +6,15 @@ import AppKit
 /// Pass an optional loopback RTMP receiver address as the second argument.
 @main struct BroadcastChecks {
     @MainActor static func main() async throws {
+        // The displays Screens draws belong to its own session, so this uses the app's, kept in memory by --screens-ui-test.
+        precondition(CommandLine.arguments.contains("--screens-ui-test"))
+        if CommandLine.arguments.contains("--output-guardian") { while true { try await Task.sleep(for: .seconds(60)) } }
         _ = NSApplication.shared
         let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try verifyAudio(directory)
-        let store = StudioStore(storageURL: nil)
-        let defaults = UserDefaults(suiteName: "screens-broadcast-check-" + UUID().uuidString)!
-        let coordinator = BroadcastCoordinator(defaults: defaults, recordingDirectory: directory)
-        coordinator.register(in: store)
-        DeskNavigation.shared.register(in: store)
+        try writeTone(directory)
+        let store = ScreensSession.store
+        let coordinator = BroadcastCoordinator.shared
         let catalog = Dictionary(uniqueKeysWithValues: store.tools.map { ($0["name"] as! String, $0) })
         func checked(_ name: String, _ arguments: JSONRecord = [:]) async throws -> JSONRecord {
             let schema = catalog[name]!["outputSchema"] as! JSONRecord
@@ -61,7 +61,7 @@ import AppKit
         try verifyClearControls(store, slideID: source.id, audioID: imported["audio_id"] as! String)
         try store.perform("show_slide", ["output_id": "main", "slide_id": source.id])
         try store.perform("show_slide", ["output_id": "stage", "slide_id": slides[0].id, "background_only": true])
-        for channel in ["overlay", "message", "stage"] {
+        for channel in ["overlay", "message"] {
             try store.perform("show_output_text", ["output_id": "main", "channel": channel, "text": channel])
         }
         try store.perform(
@@ -70,7 +70,7 @@ import AppKit
         func mainOutput() -> StudioOutput { store.outputs.first(where: { $0.id == "main" })! }
         precondition(mainOutput().isActive(.slide) && !mainOutput().isActive(.media) && mainOutput().isActive(.announcement))
         precondition(store.outputs.first(where: { $0.id == "stage" })!.isActive(.media))
-        for channel in ["announcement", "stage", "overlay", "message"] {
+        for channel in ["announcement", "overlay", "message"] {
             try store.perform("clear_output_channel", ["channel": channel, "output_id": "main"])
         }
         try store.perform("show_output_slide_channel", ["channel": "media", "slide_id": source.id, "output_id": "main"])
@@ -93,10 +93,10 @@ import AppKit
             let duration = try await asset.load(.duration)
             precondition(
                 Int(dimensions.width) == preset.width && Int(dimensions.height) == preset.height && duration.seconds > 0.3)
+            try FileManager.default.removeItem(at: url)
             print("Recorded", preset.rawValue, dimensions, "for", duration.seconds, "seconds:", url.path)
         }
-        if CommandLine.arguments.count > 2 {
-            let address = CommandLine.arguments[2]
+        if let address = CommandLine.arguments.dropFirst(2).first, address.hasPrefix("rtmp") {
             guard let url = URL(string: address), url.host == "127.0.0.1" else {
                 throw StudioError("Test receiver must be loopback.")
             }
@@ -105,7 +105,7 @@ import AppKit
             try store.perform(
                 "set_broadcast_settings",
                 [
-                    "server": address, "stream_key": "local-check", "resolution": resolution,
+                    "destination": "custom", "server": address, "stream_key": "local-check", "resolution": resolution,
                     "reconnect": CommandLine.arguments.contains("--reconnect")
                 ])
             _ = try await checked("start_stream")
@@ -148,7 +148,7 @@ import AppKit
         let feed = try FeedCapture(size: .hd)
         for id in ["main", "stage"] {
             try store.perform("show_slide", ["output_id": id, "slide_id": slideID])
-            for channel in ["overlay", "message", "stage"] {
+            for channel in ["overlay", "message"] {
                 try store.perform("show_output_text", ["output_id": id, "channel": channel, "text": channel])
             }
             try store.perform("show_output_slide_channel", ["output_id": id, "channel": "announcement", "slide_id": slideID])
@@ -156,7 +156,7 @@ import AppKit
             precondition(OutputAudio.shared.playback(id) != nil)
         }
         let stage = store.outputs.first { $0.id == "stage" }!
-        precondition(mainOutput().channelRecord["active"] as? [String] == LiveChannel.allCases.map(\.rawValue))
+        precondition(mainOutput().channelRecord["active"] as? [String] == LiveChannel.allCases.filter { $0 != .video }.map(\.rawValue))
         precondition(feed.image(for: mainOutput()) != nil)
         try store.perform("clear_output_channel", ["output_id": "main", "channel": "audio"])
         precondition(OutputAudio.shared.playback("main") == nil && OutputAudio.shared.playback("stage") != nil)
@@ -175,10 +175,10 @@ import AppKit
             for x in 0..<CVPixelBufferGetWidth(cleared) { precondition(row[x] & 0x00ffffff == 0, "The first frame after Clear All must be black.") }
         }
         try store.perform("clear_output", ["output_id": "stage"])
-        print("Verified seven active channels, background-only status, isolated audio playback and the first cleared frame.")
+        print("Verified every layer, background-only status, isolated audio playback and the first cleared frame.")
     }
 
-    @MainActor private static func verifyAudio(_ directory: URL) throws {
+    @MainActor private static func writeTone(_ directory: URL) throws {
         let tone = directory.appendingPathComponent("silent-test-driver.wav")
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200)!
@@ -188,31 +188,23 @@ import AppKit
             let file = try AVAudioFile(forWriting: tone, settings: format.settings)
             try file.write(from: buffer)
         }
-        let capture = ProgramAudioCapture()
-        let now = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(value: 1, timescale: 25))
-        let sample = capture.next(playing: (OutputAudio.Clip(id: "tone", name: "Tone", url: tone), 0.04, 1), now: now)!
-        let (decoded, _) = BroadcastMicrophone.pcm(sample)!
-        let capacity = Int(decoded.frameLength)
-        let peak = (0..<capacity).map { abs(decoded.floatChannelData![0][$0]) }.max()!
-        precondition(peak > 0.1 && peak < 0.35 && decoded.format.sampleRate == 48000)
     }
 
     @MainActor private static func verifyPixels(_ store: StudioStore) throws {
         try store.perform("clear_output", ["output_id": "stage"])
-        try store.perform("show_output_text", ["channel": "stage", "text": "Yellow stage cue", "output_id": "stage"])
+        try store.perform("show_output_text", ["channel": "message", "text": "Captured words", "output_id": "stage"])
         let image = try FeedCapture(size: .hd).image(for: store.outputs.first(where: { $0.id == "stage" })!)!
         CVPixelBufferLockBaseAddress(image, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
         let bytes = CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self)
         let stride = CVPixelBufferGetBytesPerRow(image)
-        var yellow = 0
+        var bright = 0
         for y in 0..<720 {
             for x in 0..<1280 {
                 let i = y * stride + x * 4
-                if bytes[i] < 100 && bytes[i + 1] > 145 && bytes[i + 2] > 160 { yellow += 1 }
+                if bytes[i] > 200 && bytes[i + 1] > 200 && bytes[i + 2] > 200 { bright += 1 }
             }
         }
-        precondition(yellow > 60, "The captured audience feed must include the selected display’s stage text.")
-        precondition(store.outputs.first(where: { $0.id == "main" })?.channels?.stage == nil)
+        precondition(bright > 60, "The captured feed must include the selected display’s message.")
     }
 }

@@ -47,6 +47,15 @@ enum AudioDevices {
     #endif
 
     #if os(macOS)
+    /// Whether a device is the Mac's own microphone, speakers or headphone jack.
+    static func isBuiltIn(_ uid: String) -> Bool {
+        guard let id = deviceID(for: uid) else { return false }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var transport: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &transport) == noErr && transport == kAudioDeviceTransportTypeBuiltIn
+    }
+
     static func deviceID(for uid: String) -> AudioDeviceID? {
         var size: UInt32 = 0
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)

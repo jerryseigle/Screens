@@ -36,7 +36,7 @@ macOS controls the green camera and orange microphone indicators. Apple provides
 
 The row beside **Next** shows which layers are active on the named display. Red means you can click once to clear that layer. Gray means the layer is empty and its button is disabled. Clearing **Slide** takes the lyrics down while the media and church logo continue. **Clear All** clears every layer on the selected display, including audio. To prepare a message, logo, audio clip or other content, open the content menu beneath that display’s preview and choose **Prepare content**.
 
-Set up cameras, capture cards, NDI sources and windows in **Settings › Inputs › Video**, then put one on a display's **Video** layer, beneath media, from the **Video** tab of the Controls drawer. Its tiles show each input's name; turn on **Live Preview** there to see the moving pictures. Mixers and audio interfaces go under **Settings › Inputs › Audio**. Like ProPresenter's audio inputs they are on no layer, so **Clear All** never silences them: choose Off, On, Auto Off (steps aside while a video with sound plays) or Auto On (plays while a linked camera is on screen). **Settings › Audio** chooses the main output device, its level, delay and channel routing, with mute, solo and a test tone for each channel, plus Listen for headphones at the desk and sound for SDI and NDI outputs.
+Set up cameras, capture cards, NDI sources and windows in **Settings › Inputs › Video**, then put one on a display's **Video** layer, beneath media, from the **Video** tab of the Controls drawer. Its tiles show each input's name; turn on **Live Preview** there to see the moving pictures. Mixers and audio interfaces go under **Settings › Inputs › Audio**. Like ProPresenter's audio inputs they are on no layer, so **Clear All** never silences them: choose Off, On, Auto Off (fades out while a video with sound plays, and where a new one starts) or Auto On (plays while a linked camera is on screen). **Settings › Audio** chooses the main output device, its level, delay and channel routing, with mute, solo and a test tone for each channel, plus Listen for headphones at the desk and sound for SDI and NDI outputs.
 
 ## Play announcements and time slides
 
@@ -123,11 +123,11 @@ NDI is built into the app when the NDI SDK for Apple is installed on the Mac tha
 
 ## Stream or record a display
 
-Broadcast studio's **Also stream to** list sends the same stream to more destinations at once. Each one reconnects on its own.
+Set up streaming once in **Settings › Streaming**: sign in to YouTube, or enter a server address and stream key, which stays in this Mac's Keychain. Choose the display, 720p, 1080p or 4K, frame rate, bitrate and sound there too. **Also stream to** sends the same stream to more places at once. Each one reconnects on its own.
 
-Open **Broadcast Studio** from the broadcast indicator or workspace menu. Choose a display, 720p, 1080p or 4K resolution, frame rate, bitrate and audio source. For a stream, enter the destination’s RTMP or RTMPS server address and stream key. Streaming and recording have separate start and stop controls. The key stays in memory. Choose the system microphone or mixer for a room feed, or use the selected display’s audio.
+Open **Live** in the toolbar to start and end a stream or recording. With YouTube, Start stream asks for the title and the other details, and the chat shows on the page. Streams and recordings carry Screens' mix in stereo: its music and videos with every input that is on. The [streaming guide](docs/streaming.md) explains the sound, keeping a mixer from looping, and setting up YouTube sign-in for a build.
 
-The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The studio shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings** on Mac and **Documents/Screens Recordings** in the app on iPhone and iPad.
+The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The page shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings** on Mac and **Documents/Screens Recordings** in the app on iPhone and iPad.
 
 ## Connect a chatbot
 
