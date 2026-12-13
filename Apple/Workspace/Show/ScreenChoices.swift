@@ -12,7 +12,6 @@ final class ScreenChoices: ObservableObject {
         var slideID: String?
         var nashville = false
         var findWords = ""
-        var arrangementName = "Sunday"
     }
 
     /// The New playlist form in the Music tab: a name and the playing options, chosen before the playlist exists.
@@ -155,7 +154,10 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var selectedMessageID: String?
     @Published private(set) var selectedPlaylistID: String?
     @Published private(set) var newPlaylist = NewPlaylist()
-    @Published private(set) var serviceTimesOpen = false
+    /// Where the service times editor is open: the Timers tab or Settings › General.
+    @Published private(set) var serviceTimesPlace: String?
+    /// The tab Settings › AI shows.
+    @Published private(set) var aiTab = "assistant"
     @Published private(set) var canvasDisplayIDs: [String] = []
     @Published private(set) var exitPromptOpen = false
     @Published private(set) var learningMapping: String?
@@ -264,12 +266,14 @@ final class ScreenChoices: ObservableObject {
             CommandField("custom_text", "string", "For any command: its name, a space, then its inputs as JSON.")
         ])
         let state = CommandField.structure([
-            CommandField("song_tools", "object", "Song and slide tools: slide_id, nashville, find_words and arrangement_name."),
+            CommandField("song_tools", "object", "Song and slide tools: slide_id, nashville and find_words."),
             CommandField("step_composer", "object", "The step being built, if the composer is open.", required: false),
             CommandField("selected_message_id", "string", "The message chosen in the Messages tab.", required: false),
             CommandField("selected_playlist_id", "string", "The playlist whose tracks the Music tab shows.", required: false),
             CommandField("new_playlist", "object", "The New playlist form in the Music tab: open, name, shuffle, loop and crossfade."),
-            CommandField("service_times_open", "boolean", "The service times editor is open in the Timers tab."),
+            CommandField("service_times_open", "boolean", "The service times editor is open."),
+            CommandField("service_times_place", "string", "Where it is open: timers (the Timers tab) or settings (Settings › General).", required: false, choices: ["timers", "settings"]),
+            CommandField("ai_tab", "string", "The tab Settings › AI shows.", choices: ["assistant", "pictures"]),
             CommandField("canvas_display_ids", "array", "Displays chosen, left to right, for a new canvas.", items: ["type": "string"]),
             CommandField("exit_code_prompt_open", "boolean", "Show mode is asking for its exit code."),
             CommandField("learning_mapping", "string", "The mapping waiting for a controller button: a mapping ID, or new.", required: false),
@@ -287,9 +291,10 @@ final class ScreenChoices: ObservableObject {
         func snapshot() -> JSONRecord {
             var result: JSONRecord = [
                 "song_tools": songRecord(store),
-                "service_times_open": serviceTimesOpen, "canvas_display_ids": canvasDisplayIDs, "exit_code_prompt_open": exitPromptOpen,
+                "service_times_open": serviceTimesPlace != nil, "ai_tab": aiTab, "canvas_display_ids": canvasDisplayIDs, "exit_code_prompt_open": exitPromptOpen,
                 "fields": fields, "lists": lists, "notices": notices
             ]
+            result["service_times_place"] = serviceTimesPlace
             result["step_composer"] = composer?.record
             result["selected_message_id"] = selectedMessageID ?? store.showSetup.messages.first?.id
             result["selected_playlist_id"] = shownPlaylistID(in: store)
@@ -307,7 +312,7 @@ final class ScreenChoices: ObservableObject {
         store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the Hot key… popover of a slide's menu, Settings › Key Mappings' tab, search and switches, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
-        store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, the words Format words looks for, and the name typed for a new or renamed arrangement in the arrangement bar.",
+        store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, and the words Format words looks for. arrangement_name types into the New arrangement or Rename prompt, as set_workspace_prompt does.",
                                  inputs: CommandField.structure([CommandField("slide_id", "string", "Slide of the selected presentation. Empty follows the selected slide.", required: false),
                                                                  CommandField("nashville", "boolean", "Show the chord preview as Nashville numbers.", required: false),
                                                                  CommandField("find_words", "string", "Words for the format buttons to find.", required: false),
@@ -320,7 +325,7 @@ final class ScreenChoices: ObservableObject {
             }
             if let on = args["nashville"] as? Bool { songTools.nashville = on }
             if let words = args["find_words"] as? String { songTools.findWords = words }
-            if let name = args["arrangement_name"] as? String { songTools.arrangementName = name }
+            if let name = args["arrangement_name"] as? String { try store.perform("set_workspace_prompt", ["text": name]) }
             return snapshot()
         }
 
@@ -622,9 +627,19 @@ final class ScreenChoices: ObservableObject {
             }
             return snapshot()
         }
-        store.registerNativeTool(name: "show_service_times", description: "Open or close the service times editor in the Timers tab. set_service_times changes the times.",
-                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the editor.")]), outputSchema: state) { [self] args in
-            serviceTimesOpen = args["visible"] as? Bool ?? true
+        store.registerNativeTool(name: "show_service_times", description: "Open or close the service times editor, in the Timers tab or over Settings › General as its Edit… does. set_service_times changes the times.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open the editor."),
+                                                                 CommandField("place", "string", "Where to open it. Defaults to the Timers tab.", required: false, choices: ["timers", "settings"])]), outputSchema: state) { [self, weak store] args in
+            guard args["visible"] as? Bool ?? true else { serviceTimesPlace = nil; return snapshot() }
+            let place = args["place"] as? String ?? "timers"
+            if place == "settings" { try store?.perform("open_settings", ["page": "general"]) }
+            else { try store?.perform("show_controls_drawer", ["visible": true, "tab": "timers"]) }
+            serviceTimesPlace = place
+            return snapshot()
+        }
+        store.registerNativeTool(name: "set_ai_page", description: "Choose the tab Settings › AI shows: assistant (the chat app and direct control) or pictures (image generation).",
+                                 inputs: CommandField.structure([CommandField("tab", "string", "The tab.", choices: ["assistant", "pictures"])]), outputSchema: state) { [self] args in
+            aiTab = args["tab"] as? String ?? aiTab
             return snapshot()
         }
         store.registerNativeTool(name: "set_canvas_displays", description: "Choose the displays, left to right, for a new canvas in Display setup, as the display menu beside Make canvas does. create_canvas makes it.",
@@ -686,7 +701,7 @@ final class ScreenChoices: ObservableObject {
     }
 
     private func songRecord(_ store: StudioStore) -> JSONRecord {
-        var record: JSONRecord = ["nashville": songTools.nashville, "find_words": songTools.findWords, "arrangement_name": songTools.arrangementName]
+        var record: JSONRecord = ["nashville": songTools.nashville, "find_words": songTools.findWords]
         record["slide_id"] = songTools.slideID ?? store.selectedSlide?.id ?? store.selectedItem?.slides.first?.id
         return record
     }

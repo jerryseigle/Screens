@@ -12,7 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
     /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
-    case ndiDiscovery = "ndi_discovery", timecode
+    case ndiDiscovery = "ndi_discovery", timecode, permissions
 
     var id: String { rawValue }
 
@@ -40,6 +40,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .library: "Library & Backups"
         case .ndiDiscovery: "NDI Input Discovery"
         case .timecode: "Timecode"
+        case .permissions: "Permissions"
         }
     }
 
@@ -67,6 +68,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .library: "externaldrive"
         case .ndiDiscovery: "magnifyingglass"
         case .timecode: "clock.arrow.2.circlepath"
+        case .permissions: "hand.raised"
         }
     }
 
@@ -94,6 +96,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .library: Color(red: 0.30, green: 0.58, blue: 0.95)
         case .ndiDiscovery: Color(red: 0.55, green: 0.56, blue: 0.60)
         case .timecode: Color(red: 0.93, green: 0.66, blue: 0.13)
+        case .permissions: Color(red: 0.25, green: 0.47, blue: 0.96)
         }
     }
 
@@ -101,7 +104,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .about: "version license acknowledgments create it for church"
-        case .general: "service times crash protection guardian"
+        case .general: "service times crash protection guardian logo permissions privacy allow"
         case .appearance: "glass solid colors corners spacing glow typeface theme operator"
         case .sectionsLabels: "groups slide labels song parts verse chorus bridge tag point colors hot keys shortcuts go to section instrumental spoken word blank repeat"
         case .keyMappings: "keyboard shortcuts hot keys hotkeys keys key equivalents menu commands macros overlays props clear function keys f1 export import reset conflicts customized"
@@ -122,11 +125,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .library: "backups restore library folder changes undo crash media check collect"
         case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"
         case .timecode: "timecode ltc smpte mtc midi time code frame rate offset timeline playback rig follow chase"
+        case .permissions: "permissions privacy security allow camera microphone screen recording speech recognition local network accessibility files folders"
         }
     }
 
     /// The sidebar page a subpage belongs to, which stays highlighted while it is open.
-    var parent: SettingsPage? { self == .ndiDiscovery || self == .timecode ? .inputs : nil }
+    var parent: SettingsPage? {
+        switch self {
+        case .ndiDiscovery, .timecode: .inputs
+        case .permissions: .general
+        default: nil
+        }
+    }
 
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
@@ -214,7 +224,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general, appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -407,6 +417,7 @@ struct SettingsWindowView: View {
             case .remoteControl: RemoteControlSettingsPage(store: store, run: run)
             case .ndiDiscovery: NDIDiscoverySettingsPage(store: store, run: run)
             case .timecode: TimecodeSettingsPage(store: store, run: run)
+            case .permissions: PermissionsSettingsPage(run: run)
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)
             case .showMode: ShowModeSettingsPage(store: store, run: run, showModeActive: show.showModeActive)
@@ -448,7 +459,7 @@ private struct AboutSettingsPage: View {
 private struct GeneralSettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
-    @State private var editingTimes = false
+    @ObservedObject private var choices = ScreenChoices.shared
 
     var body: some View {
         Form {
@@ -460,7 +471,7 @@ private struct GeneralSettingsPage: View {
             } header: { Text("Reliability") }
             Section {
                 LabeledContent {
-                    Button("Edit…") { editingTimes = true }
+                    Button("Edit…") { run("show_service_times", ["visible": true, "place": "settings"]) }
                 } label: {
                     Text("Service times")
                     Text(store.showSetup.serviceTimes.isEmpty ? "None yet. Countdowns to the next service use these." : store.showSetup.serviceTimes.map(\.name).joined(separator: ", "))
@@ -471,7 +482,7 @@ private struct GeneralSettingsPage: View {
                     HStack(spacing: 10) {
                         logoPreview
                         Menu("Choose…") {
-                            Button("A Picture or Video on This Mac…") { chooseLogoFile() }
+                            Button("A Picture or Video on This Mac…") { run("open_file_chooser", ["purpose": "logo"]) }
                             let media = store.service.media
                             if !media.isEmpty {
                                 Divider()
@@ -488,16 +499,19 @@ private struct GeneralSettingsPage: View {
                     Text(store.showSetup.logo.map { "\($0.name). Clear to Logo (F6) clears every layer and shows it." } ?? "The Screens icon, until you choose your church's logo. Clear to Logo (F6) clears every layer and shows it.")
                 }
             } header: { Text("Logo") }
+            Section { SettingsLinkRow(page: .permissions, run: run) }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $editingTimes) {
-            ServiceTimesEditor(store: store, run: run, close: { editingTimes = false })
+        .sheet(isPresented: Binding(get: { choices.serviceTimesPlace == "settings" }, set: { if !$0 { close() } })) {
+            ServiceTimesEditor(store: store, run: run, close: close)
                 .frame(minWidth: 560, minHeight: 360).padding()
         }
     }
 }
 
 extension GeneralSettingsPage {
+    private func close() { run("show_service_times", ["visible": false]) }
+
     private var logoPreview: some View {
         ZStack {
             Color.black
@@ -508,35 +522,21 @@ extension GeneralSettingsPage {
         .overlay { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1) }
         .accessibilityLabel(store.showSetup.logo.map { "Logo: " + $0.name } ?? "Logo: the Screens icon")
     }
-
-    /// Brings a picture or video from this Mac into the service's media, then makes it the logo.
-    private func chooseLogoFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = DeskMediaFiles.allowed
-        panel.message = "Choose the church logo"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let record = try DeskMediaFiles.record(file: url)
-            let placed = try store.perform("place_media", ["target": "library", "assets": [record]])
-            guard let id = (placed["media_ids"] as? [String])?.first else { return }
-            run("set_logo", ["media_id": id])
-        } catch { ServiceFiles.shared.issue = error.localizedDescription }
-    }
 }
 
 private struct AISettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
-    @State private var part = 0
+    @ObservedObject private var choices = ScreenChoices.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $part) {
-                Text("Chat assistant").tag(0)
-                Text("Pictures").tag(1)
+            Picker("", selection: Binding(get: { choices.aiTab }, set: { run("set_ai_page", ["tab": $0]) })) {
+                Text("Chat assistant").tag("assistant")
+                Text("Pictures").tag("pictures")
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 14).padding(.bottom, 4)
-            if part == 0 { AssistantSettingsView(store: store) }
+            if choices.aiTab == "assistant" { AssistantSettingsView(store: store) }
             else { LibraryDesk(store: store, run: run, done: {}, parts: [.graphics]) }
         }
     }

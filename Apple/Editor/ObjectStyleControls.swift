@@ -520,8 +520,13 @@ struct VideoInputControls: View {
                         Task { try? await ScreensSession.store.performAsync("request_video_input_access") }
                     }.buttonStyle(DeskControl())
                 } else {
-                    Text("Camera access is off. Turn it on in System Settings › Privacy & Security › Camera.")
+                    #if os(macOS)
+                    Button("Open Privacy Settings") { _ = try? ScreensSession.store.perform("open_privacy_settings", ["kind": "camera"]) }
+                        .buttonStyle(DeskControl()).help("Camera access is off. Turn on Screens in System Settings to see this input.")
+                    #else
+                    Text("Camera access is off. Turn it on in Settings › Privacy & Security › Camera.")
                         .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                    #endif
                 }
             }
         }
@@ -551,7 +556,10 @@ struct LinkedSourceControls: View {
                 EditorWritingField(name: "Ticker feed", value: source, emptyHint: "RSS address or text file") { apply(["ticker_source": $0]) }
                     .frame(minWidth: 180, maxWidth: 260)
                 #if os(macOS)
-                Button { chooseFile() } label: { Image(systemName: "doc.text") }
+                Button {
+                    do { try ScreensSession.store.perform("open_file_chooser", ["purpose": "ticker_file"]) }
+                    catch { ServiceFiles.shared.issue = error.localizedDescription }
+                } label: { Image(systemName: "doc.text") }
                     .buttonStyle(DeskIconButton(size: 26)).deskIcon("Choose a text file to scroll, one item per line")
                 #endif
             }
@@ -580,16 +588,6 @@ struct LinkedSourceControls: View {
         }
     }
 
-    #if os(macOS)
-    private func chooseFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText, .text]
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose a text file. Each line becomes one ticker item, and edits to the file show up on its own."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        apply(["ticker_source": url.path])
-    }
-    #endif
 }
 
 struct WebPageControls: View {

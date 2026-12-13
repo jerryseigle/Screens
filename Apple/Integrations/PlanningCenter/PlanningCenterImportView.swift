@@ -2,8 +2,7 @@ import SwiftUI
 
 struct PlanningCenterImportView: View {
     @ObservedObject var store: StudioStore
-    var onFinish: (() -> Void)? = nil
-    @Environment(\.dismiss) private var dismiss
+    let onFinish: () -> Void
     @ObservedObject private var connection = PlanningCenterConnection.shared
     @State private var task: Task<Void, Never>?
 
@@ -17,7 +16,6 @@ struct PlanningCenterImportView: View {
                 }
                     .buttonStyle(DeskRowButton(radius: 13))
                 Spacer()
-                if onFinish == nil { Button("Close") { dismiss() }.buttonStyle(DeskControl()).keyboardShortcut(.cancelAction) }
             }.padding(.horizontal, 14).padding(.bottom, 6)
             if connection.browserLoading { ProgressView().progressViewStyle(.linear) }
             ScrollView {
@@ -69,7 +67,7 @@ struct PlanningCenterImportView: View {
                     Button("Import \(preview.items.count) items") {
                         do {
                             try store.perform("import_planning_plan", ["preview_id": preview.preview_id])
-                            if let onFinish { onFinish() } else { dismiss() }
+                            onFinish()
                         } catch { connection.browserIssue = error.localizedDescription }
                     }.buttonStyle(DeskControl(primary: true))
                 }

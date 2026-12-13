@@ -37,12 +37,23 @@ final class TickerFeeds {
         Task { [weak self] in
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             request.setValue("ChurchSimply Screens", forHTTPHeaderField: "User-Agent")
-            let data = try? await URLSession.shared.data(for: request).0
+            var data = try? await URLSession.shared.data(for: request).0
+            var secure = url.scheme?.lowercased() == "https"
+            // macOS refuses plain http from the internet, and nearly every feed also answers at its https address.
+            if data == nil, !secure, var address = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                address.scheme = "https"
+                if address.port == 80 { address.port = nil }
+                if let next = address.url {
+                    request.url = next
+                    data = try? await URLSession.shared.data(for: request).0
+                    secure = data != nil
+                }
+            }
             let headlines = data.map(FeedHeadlines.parse) ?? []
             guard let self else { return }
             self.reading.remove(source)
             let previous = self.entries[source]?.words
-            let words = headlines.isEmpty ? (previous ?? "The feed could not be read.") : headlines.joined(separator: Self.separator)
+            let words = headlines.isEmpty ? (previous ?? (secure ? "The feed could not be read." : "The feed could not be read. Use its https address.")) : headlines.joined(separator: Self.separator)
             self.entries[source] = Entry(words: words, readAt: Date())
         }
     }

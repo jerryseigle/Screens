@@ -106,6 +106,7 @@ struct OperatorCoverageChecks {
         guard ambiguous["isError"] as? Bool == true,
               try await call("get_chat_app")["app_path"] as? String == path else { throw StudioError("Exact app selection or validation failed.") }
         try await verifyWorkspaceCommands(store: store, call: call)
+        try await verifyPromptsAndPermissions(store: store, call: call)
         try await verifyTimelineCommands(store: store, call: call)
         try await verifyTimecode(store: store, call: call)
         try await verifySlideHotKeys(store: store, call: call)
@@ -187,6 +188,48 @@ extension OperatorCoverageChecks {
               origin["x"] as? Double == current["x"] as? Double else { throw StudioError("Missing About window position.") }
         _ = try await call("show_about_window", ["visible": false])
         guard try await call("get_about_window", [:])["visible"] as? Bool == false else { throw StudioError("About window stayed open.") }
+    }
+}
+
+extension OperatorCoverageChecks {
+    /// The prompts over the slides, the small pages that were once only clickable, and permissions, which a command can
+    /// read and ask for but never grant.
+    @MainActor static func verifyPromptsAndPermissions(store: StudioStore, call: (String, JSONRecord) async throws -> JSONRecord) async throws {
+        func refused(_ name: String, _ args: JSONRecord) async -> Bool { do { _ = try await call(name, args); return false } catch { return true } }
+        let item = store.selectedItem!, slide = store.selectedSlide!
+        _ = try await call("open_workspace_prompt", ["kind": "slide_timing", "slide_id": slide.id])
+        guard try await call("set_workspace_prompt", ["text": "0"])["ready"] as? Bool == false, await refused("finish_workspace_prompt", ["save": true]) else { throw StudioError("The timing prompt took a time of 0.") }
+        _ = try await call("set_workspace_prompt", ["text": "7.5"])
+        guard try await call("finish_workspace_prompt", ["save": true])["open"] as? Bool == false,
+              store.service.items.flatMap(\.slides).first(where: { $0.id == slide.id })?.autoAdvanceSeconds == 7.5 else { throw StudioError("The timing prompt did not set the slide's time.") }
+        _ = try await call("set_slide_auto_advance", ["slide_id": slide.id, "seconds": slide.autoAdvanceSeconds ?? 0])
+
+        _ = try await call("start_section", ["slide_id": slide.id, "section": "Verse 1"])
+        let named = try await call("open_workspace_prompt", ["kind": "new_arrangement", "item_id": item.id])
+        guard named["text"] as? String == "New arrangement" else { throw StudioError("The arrangement prompt did not suggest a name.") }
+        _ = try await call("set_song_tools", ["arrangement_name": "Acoustic"])
+        _ = try await call("finish_workspace_prompt", ["save": true])
+        guard let made = store.service.items.first(where: { $0.id == item.id })?.arrangements?.first(where: { $0.name == "Acoustic" }) else { throw StudioError("The arrangement prompt made nothing.") }
+        _ = try await call("open_workspace_prompt", ["kind": "rename_arrangement", "item_id": item.id, "arrangement_id": made.id, "text": "Unplugged"])
+        _ = try await call("finish_workspace_prompt", ["save": false])
+        guard store.service.items.first(where: { $0.id == item.id })?.arrangements?.first(where: { $0.id == made.id })?.name == "Acoustic" else { throw StudioError("Cancel renamed the arrangement.") }
+        for _ in 0..<4 { _ = try await call("undo", [:]) }
+
+        guard try await call("set_ai_page", ["tab": "pictures"])["ai_tab"] as? String == "pictures",
+              try await call("show_service_times", ["visible": true])["service_times_place"] as? String == "timers",
+              try await call("show_service_times", ["visible": false])["service_times_open"] as? Bool == false,
+              try await call("show_overlay_starts", ["visible": true])["overlay_starts_open"] as? Bool == true,
+              try await call("show_overlay_starts", ["visible": false])["overlay_starts_open"] as? Bool == false else { throw StudioError("A page did not follow its command.") }
+        _ = try await call("set_ai_page", ["tab": "assistant"])
+
+        let permissions = try await call("get_permissions", [:])["permissions"] as? [JSONRecord] ?? []
+        guard Set(permissions.compactMap { $0["kind"] as? String }) == Set(SystemPermission.allCases.map(\.rawValue)) else { throw StudioError("get_permissions left one out.") }
+        guard await refused("request_permission", ["kind": "everything"]), await refused("close_file_chooser", [:]), await refused("answer_quit_prompt", ["quit": true]),
+              await refused("open_file_chooser", ["purpose": "moved_video", "media_id": "missing"]), await refused("show_media_in_finder", ["path": "/no/such/file"]),
+              await refused("set_app_window", ["window": "settings", "x": 10]) else { throw StudioError("A command ran with nothing to act on.") }
+        for name in ["quit_screens", "answer_quit_prompt", "request_permission", "open_privacy_settings", "open_file_chooser"] where WorkspaceSync.remoteAllowed(name) {
+            throw StudioError("Someone elsewhere could run \(name) on this Mac.")
+        }
     }
 }
 

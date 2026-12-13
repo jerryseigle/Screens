@@ -11,17 +11,8 @@ struct ArrangementBar: View {
     let item: ServiceItem
     let cues: CueHighlights
     let run: DeskRun
-    @ObservedObject private var choices = ScreenChoices.shared
-    @State private var naming: Naming?
     @State private var dropSpot: DropSpot?
     @State private var hovered: Int?
-
-    /// The name prompt that is open: a new arrangement, or renaming one.
-    private enum Naming: Identifiable {
-        case new
-        case rename(String)
-        var id: String { if case .rename(let id) = self { return id }; return "new" }
-    }
 
     /// The two rows a section can be dropped on.
     enum BarRow { case sections, arrangement }
@@ -49,16 +40,6 @@ struct ArrangementBar: View {
         .background(Desk.inset.opacity(0.55), in: Desk.cardShape)
         .overlay { Desk.cardShape.strokeBorder(Desk.edge).allowsHitTesting(false) }
         .padding(.horizontal, 16).padding(.bottom, 6)
-        .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { mode in
-            TextField("Arrangement name", text: Binding(get: { choices.songTools.arrangementName },
-                                                         set: { run("set_song_tools", ["arrangement_name": $0]) }))
-            Button("Cancel", role: .cancel) {}
-            Button(mode.id == "new" ? "Create" : "Rename") { finishNaming(mode) }
-                .disabled(choices.songTools.arrangementName.trimmingCharacters(in: .whitespaces).isEmpty)
-        } message: { mode in
-            Text(mode.id == "new" ? "It starts with the master's order. Drag sections to change it; the slides stay where they are."
-                                  : "Choose a name the band will recognize, such as Sunday or Acoustic.")
-        }
     }
 
     // MARK: Rows
@@ -119,9 +100,9 @@ struct ArrangementBar: View {
                 Toggle(option.name, isOn: Binding(get: { option.id == arrangement?.id }, set: { if $0 { choose(option.id) } }))
             }
             Divider()
-            Button { startNaming(.new) } label: { MenuPictureLabel("New arrangement…", systemImage: "plus") }
+            Button { run("open_workspace_prompt", ["kind": "new_arrangement", "item_id": item.id]) } label: { MenuPictureLabel("New arrangement…", systemImage: "plus") }
             if let arrangement {
-                Button { startNaming(.rename(arrangement.id)) } label: { MenuPictureLabel("Rename “\(arrangement.name)”…", systemImage: "pencil") }
+                Button { run("open_workspace_prompt", ["kind": "rename_arrangement", "item_id": item.id, "arrangement_id": arrangement.id]) } label: { MenuPictureLabel("Rename “\(arrangement.name)”…", systemImage: "pencil") }
                 Button { run("duplicate_arrangement", ["item_id": item.id, "arrangement_id": arrangement.id]) } label: {
                     MenuPictureLabel("Duplicate “\(arrangement.name)”", systemImage: "plus.square.on.square")
                 }
@@ -350,27 +331,6 @@ struct ArrangementBar: View {
 
     private func choose(_ id: String) {
         run("choose_arrangement", ["item_id": item.id, "arrangement_id": id])
-    }
-
-    private var namingTitle: String {
-        if case .rename = naming { return "Rename arrangement" }
-        return "New arrangement"
-    }
-
-    private func startNaming(_ mode: Naming) {
-        switch mode {
-        case .new: run("set_song_tools", ["arrangement_name": item.uniqueArrangementName("New arrangement")])
-        case .rename(let id): run("set_song_tools", ["arrangement_name": item.arrangements?.first { $0.id == id }?.name ?? ""])
-        }
-        naming = mode
-    }
-
-    private func finishNaming(_ mode: Naming) {
-        let name = choices.songTools.arrangementName.trimmingCharacters(in: .whitespaces)
-        switch mode {
-        case .new: run("save_arrangement", ["item_id": item.id, "name": name, "choose": true])
-        case .rename(let id): run("save_arrangement", ["item_id": item.id, "arrangement_id": id, "name": name])
-        }
     }
 
     /// Dark or light words, whichever reads on a church's own section color.

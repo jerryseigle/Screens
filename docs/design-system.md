@@ -64,7 +64,7 @@ Rules:
 - Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, never at the bottom of the page. What a person does rarely and away from the service, such as adding people to the account, belongs on the Screens Cloud website.
 - Control from another Mac, a browser or a phone goes on the Remote Control page, not with Cloud setup. The browser version is called **Screens Web**; "remote" means a simple remote control.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
-- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs. A subpage has a `parent` so its page stays highlighted in the sidebar.
+- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs and Permissions opens from General. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
 
@@ -166,7 +166,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `power` the Audience button, `sparkles` AI, `keyboard` key mappings.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `sparkles` AI, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -286,6 +286,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 
 ### Permissions and accounts
 - Camera, microphone, screen recording and speech permissions stay the operator's decision. Explain why before asking.
+- Settings › General › Permissions shows every permission with its status. Where a feature needs one, show one button beside it: **Allow…** before macOS has asked (`request_permission`), and **Open Privacy Settings** after the operator has said no (`open_privacy_settings`), because macOS never asks twice. Never leave a button that does nothing.
 - Keys and tokens are stored with `Keychain` ([Keychain.swift](../Apple/Application/Keychain.swift)), which uses the data protection keychain so macOS never asks for the Mac's password, typed into secure fields, and never shown or returned by a command.
 - Anything that listens on the network or to devices is off until the operator turns it on.
 
@@ -326,7 +327,8 @@ Every action and every piece of state a person can change has a command, defined
 - Descriptions are plain sentences saying what the command does and how it relates to the on-screen control.
 
 ### Checking
-- `bash Scripts/check-command-coverage.sh` must pass after any command change.
+- `bash Scripts/check-command-coverage.sh` must pass after any command or interface change. It also finds controls that run no command and sheets, popovers or tabs held open by a view's private state.
+- File panels open with `open_file_chooser`; a prompt that asks for one thing over the slides uses `WorkspacePrompt`. Never make an `NSOpenPanel` or `NSAlert` in a view.
 
 ---
 

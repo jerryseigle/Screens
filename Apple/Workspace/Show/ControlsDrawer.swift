@@ -168,7 +168,7 @@ struct TimersTab: View {
     @ObservedObject private var workspace = ShowWorkspace.shared
     let run: DeskRun
     @ObservedObject private var choices = ScreenChoices.shared
-    private var showingServiceTimes: Bool { choices.serviceTimesOpen }
+    private var showingServiceTimes: Bool { choices.serviceTimesPlace == "timers" }
 
     var body: some View {
         if case .timer(let id)? = workspace.editor, let timer = store.showSetup.timers.first(where: { $0.id == id }) {
@@ -585,7 +585,7 @@ private struct SavedMessagesPanel: View {
 private struct NewOverlayTile: View {
     @ObservedObject var store: StudioStore
     let run: DeskRun
-    @State private var choosing = false
+    @ObservedObject private var workspace = ShowWorkspace.shared
 
     private static let starts: [(style: String, name: String, title: String, detail: String, text: String)] = [
         ("blank", "Overlay", "Blank", "An empty canvas to design from scratch", ""),
@@ -595,7 +595,7 @@ private struct NewOverlayTile: View {
     ]
 
     var body: some View {
-        Button { choosing = true } label: {
+        Button { run("show_overlay_starts", ["visible": true]) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: "plus").font(.system(size: 20, weight: .medium))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -609,12 +609,12 @@ private struct NewOverlayTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel("New overlay")
         .help("Make an overlay from a starting design")
-        .popover(isPresented: $choosing, arrowEdge: .bottom) {
+        .popover(isPresented: Binding(get: { workspace.overlayStartsOpen }, set: { if !$0, workspace.overlayStartsOpen { run("show_overlay_starts", ["visible": false]) } }), arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Start from").font(Desk.font(size: 11, weight: .semibold)).foregroundStyle(Desk.secondary).padding(.horizontal, 6)
                 ForEach(Self.starts, id: \.style) { start in
                     Button {
-                        choosing = false
+                        run("show_overlay_starts", ["visible": false])
                         var fields: JSONRecord = ["name": start.name, "style": start.style]
                         if !start.text.isEmpty { fields["text"] = start.text }
                         run("create_overlay", fields)

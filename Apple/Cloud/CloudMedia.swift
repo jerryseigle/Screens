@@ -327,21 +327,6 @@ final class CloudMedia: ObservableObject {
         readyCount = syncing.filter { stored.contains($0.id) && $0.isHere }.count
     }
 
-    #if os(macOS)
-    /// Quit asks first while a file is uploading, so nobody shuts a Mac before the others have the file.
-    func quitScreens() {
-        if let transfer, transfer.upload {
-            let alert = NSAlert()
-            alert.messageText = "\(transfer.name) is still uploading"
-            alert.informativeText = "Other computers get it once the upload finishes. If you quit now, it carries on the next time Screens opens."
-            alert.addButton(withTitle: "Keep Uploading")
-            alert.addButton(withTitle: "Quit Anyway")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
-        }
-        NSApp.terminate(nil)
-    }
-    #endif
-
     // MARK: Commands
 
     static func register(in store: StudioStore) {

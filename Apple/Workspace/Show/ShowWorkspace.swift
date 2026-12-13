@@ -59,6 +59,8 @@ final class ShowWorkspace: ObservableObject {
     @Published private(set) var comingUpOpen = false
     /// A click on Coming up pins its list open, so it stays when the pointer leaves. Closing the list unpins it.
     @Published private(set) var comingUpPinned = false
+    /// New overlay is showing its starting designs.
+    @Published private(set) var overlayStartsOpen = false
     @Published var messageValues: [String: [String: String]] = [:]
     /// Displays whose More display settings are open in Display setup.
     @Published private(set) var expandedDisplaySettings = Set<String>()
@@ -119,10 +121,11 @@ final class ShowWorkspace: ObservableObject {
             CommandField("message_values", "object", "Words typed into each message's blanks, by message ID."),
             CommandField("expanded_display_settings", "array", "Displays whose More display settings are open in Display setup.", items: ["type": "string"]),
             CommandField("video_live_preview", "boolean", "The Video tab shows each camera's moving picture instead of its name."),
+            CommandField("overlay_starts_open", "boolean", "New overlay is showing its starting designs."),
             CommandField("enlarged_video_input_id", "string", "The video input shown large at the top of the Video tab.", required: false)
         ])
         func snapshot() -> JSONRecord {
-            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "video_live_preview": videoLivePreview, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
+            var result: JSONRecord = ["drawer_open": drawerOpen, "tab": tab.rawValue, "show_mode": showModeActive, "overlay_starts_open": overlayStartsOpen, "video_live_preview": videoLivePreview, "coming_up_open": comingUpOpen, "coming_up_pinned": comingUpPinned, "message_values": messageValues,
                                       "expanded_display_settings": expandedDisplaySettings.sorted()]
             result["editor_kind"] = editor?.kind
             result["editor_id"] = editor?.id
@@ -193,6 +196,13 @@ final class ShowWorkspace: ObservableObject {
                 drawerOpen = true
                 revealDrawer()
             }
+            return snapshot()
+        }
+        store.registerNativeTool(name: "show_overlay_starts", description: "Open or close the starting designs New overlay offers in the Overlays tab: blank, banner, corner card and title card. create_overlay with one of those styles, then open_overlay_design, does what choosing one does.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Show the designs.")]), outputSchema: state) { [self, weak store] args in
+            let visible = args["visible"] as? Bool ?? true
+            if visible { try store?.perform("show_controls_drawer", ["visible": true, "tab": "overlays"]) }
+            overlayStartsOpen = visible
             return snapshot()
         }
         store.registerNativeTool(name: "open_overlay_design", description: "Open an overlay's design in the theme editor, where every object type is available, as Edit design and making a new overlay do.",
@@ -268,6 +278,7 @@ enum ShowWorkspaceCommands {
     static func register(in store: StudioStore) {
         ShowWorkspace.shared.register(in: store)
         ScreenChoices.shared.register(in: store)
+        WorkspacePrompt.shared.register(in: store)
         #if os(macOS)
         SettingsWindowState.shared.register(in: store)
         #endif

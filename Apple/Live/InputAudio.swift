@@ -86,19 +86,14 @@ final class InputAudio: ObservableObject {
             evaluate()
             return statusRecord
         }
-        store.registerNativeTool(name: "open_privacy_settings", description: "Open System Settings at Privacy & Security for camera, microphone or screen recording, as the Open Privacy Settings buttons in Settings › Inputs do, so the operator can allow Screens after saying no. Only the operator can change it there.",
-                                 inputs: CommandField.structure([CommandField("kind", "string", "Which permission.", choices: ["camera", "microphone", "screen_recording"])]),
-                                 outputSchema: CommandField.structure([CommandField("opened", "boolean", "System Settings opened.")])) { args in
-            let anchors = ["camera": "Privacy_Camera", "microphone": "Privacy_Microphone", "screen_recording": "Privacy_ScreenCapture"]
-            guard let anchor = anchors[args["kind"] as? String ?? ""] else { throw StudioError("Choose camera, microphone or screen_recording.") }
-            #if os(macOS)
-            guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + anchor) else { return ["opened": false] }
-            return ["opened": NSWorkspace.shared.open(url)]
-            #else
-            return ["opened": false]
-            #endif
-        }
         ScreensAudio.shared.onRebuild { [weak self] in self?.rebuildFeeds() }
+    }
+
+    /// Reads the microphone permission again, for when the operator changed it in System Settings.
+    func refreshAccess() {
+        guard access != Self.currentAccess() else { return }
+        access = Self.currentAccess()
+        evaluate()
     }
 
     /// Follows the saved inputs and what is on each display.

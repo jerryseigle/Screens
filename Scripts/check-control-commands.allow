@@ -1,0 +1,74 @@
+# Controls check-control-commands.py can't follow to a command, with the reason each is right.
+#
+#   kind | file under Apple/ | part of the code it reports | reason
+#
+# kind is control, state, panel or name. Name the command that does the same thing: the check makes sure it exists, and
+# says when a line is no longer needed. A control without a command does not belong here. Give it one.
+
+# Helpers in other files that run the command.
+control | Application/OperatorRoot.swift | files.finishReview(accept: | finishReview runs resolve_service_file.
+control | Application/ScreensApp.swift | WorkspaceMenuAction.openFile.perform | Runs choose_service_file.
+control | Application/ScreensApp.swift | WorkspaceMenuAction.exportFile.perform | Runs export_service_file.
+control | Workspace/WorkspaceMenu.swift | action.perform(in: store) | Runs open_workspace_view or the menu action's own command.
+control | Assistant/AssistantSettingsView.swift | chat.launchFromToolbar | Runs open_chat_app.
+control | Workspace/DisplayPanel.swift | chat.launchFromToolbar | Runs open_chat_app.
+control | Editor/SlideEditorWorkspace.swift | TransitionEditTarget | Runs open_transition_controls.
+control | Workspace/SlideDesk.swift | TransitionEditTarget | Runs open_transition_controls.
+control | Workspace/SlideMenu.swift | TransitionEditTarget | Runs open_transition_controls.
+control | Workspace/Media/MediaBrowser.swift | TransitionEditTarget | Runs open_transition_controls.
+control | Workspace/Media/MediaBrowser.swift | place(entry, at: | Runs place_media.
+control | Workspace/Media/MediaBrowser.swift | placeFile(file, at: | Runs place_media, as use_folder_media does for a file in a folder.
+control | Workspace/Media/MediaDrop.swift | DeskMediaFiles.receive | Runs place_media.
+control | Workspace/Media/MediaDrop.swift | SlideDropDelegate | Runs place_media, or relocate_slide for a slide.
+control | Workspace/ArrangementBar.swift | Delegate(chip: self) | Runs save_arrangement or move_section.
+control | ServiceLibrary/SidebarFileDrop.swift | SidebarFiles | Runs place_media, review_service_document or move_presentation, by what was dropped.
+control | Workspace/SlideTimingMenu.swift | target.set(seconds: | Runs set_slide_auto_advance or set_presentation_auto_advance.
+control | Workspace/Show/ShowModeDesk.swift | run(cancel.name, cancel.args) | Each thing coming up names its own command, as get_coming_up lists.
+
+# Bindings the view is handed, which run the command where they are made.
+control | Editor/EditorInspector.swift | arranging.toggle() | The binding runs set_slide_editor.
+control | Editor/EditorInspector.swift | arrangeIDs.remove(object.id) | The binding runs set_slide_editor.
+control | Editor/EditorInspector.swift | selection = object.id; page = .format | The bindings run set_slide_editor.
+control | Editor/EditorInspector.swift | selection = nil; page = .format | The bindings run set_slide_editor.
+control | Editor/StudioArtboard.swift | multiSelection?.wrappedValue = [] | The binding runs set_slide_editor or set_theme_editor_selection.
+control | ServiceLibrary/ServiceDeskForms.swift | ServiceSchedule.key($0) | The binding runs set_operator_form_draft.
+control | Broadcast/YouTube/StreamStartSheet.swift | dismiss() | Closing the sheet runs set_stream_sheet.
+control | Broadcast/BroadcastDesk.swift | Keep Streaming | Closing the alert runs set_stream_sheet.
+control | Workspace/WorkspaceStyle.swift | configuration.trigger | The shared button style. Each button that uses it is checked.
+control | Workspace/WorkspaceStyle.swift | onSubmit?() | The shared field. Each view that uses it is checked.
+
+# Typing and dragging under way. The command runs once, when the field is left or the drag ends.
+control | Editor/EditorInspector.swift | draft = $0; dirty = true | Saves with edit_slide_object, set_slide_notes or set_slide_chords after a pause.
+control | Workspace/Show/MusicDrawer.swift | scrub = $0 | Letting go runs seek_music.
+control | Workspace/Show/MusicDrawer.swift | volume = $0 | Letting go runs set_music_level.
+control | Workspace/SoundControls.swift | dragging = snap($0) | Letting go hands the level to the view that made the slider, which is checked.
+state | Editor/EditorInspector.swift | TextField(title, text: $text | A number being typed. Leaving the field hands it to the view that made it.
+state | Settings/SettingsControls.swift | $text | Words being typed. Leaving the field hands them to the view that made it.
+state | Workspace/Show/ShowParts.swift | $text | Words being typed. Leaving the field hands them to the view that made it.
+
+# Secrets stay off the command layer until the command that uses them (AGENTS.md).
+state | Settings/SettingsWindow.swift | $code | The exit code goes straight to set_show_mode.
+state | Workspace/Show/ShowModeDesk.swift | $code | The exit code goes straight to set_show_mode.
+state | Settings/StreamingSettingsPage.swift | $text | The stream key goes straight to set_broadcast_settings.
+state | Settings/StreamingSettingsPage.swift | $key | A destination's stream key goes straight to add_stream_destination.
+state | Workspace/Show/LibraryDesk.swift | $text | An account key goes straight to set_image_provider.
+state | ServiceLibrary/ServiceConnectionsView.swift | $applicationID | Half of a personal token, used by connect_planning_personal_token.
+state | ServiceLibrary/ServiceConnectionsView.swift | $secret | Half of a personal token, used by connect_planning_personal_token.
+
+# Where panels, pages and Finder are opened, each from its command.
+panel | Files/FileChooser.swift | NSSavePanel() | open_file_chooser opens it and close_file_chooser closes it.
+panel | Files/FileChooser.swift | NSOpenPanel() | open_file_chooser opens it and close_file_chooser closes it.
+panel | Files/ServiceFiles.swift | fileImporter( | choose_service_file, choose_media_files, choose_lyric_file and choose_slide_image open it and cancel_file_operation closes it.
+panel | Files/ServiceFiles.swift | fileExporter( | export_service_file opens it and cancel_file_operation closes it.
+panel | Live/LiveControls.swift | fileImporter( | set_live_audio_picker opens and closes it.
+panel | Live/MediaFolders.swift | activateFileViewerSelecting | show_media_in_finder.
+panel | Assistant/ChatAppCommands.swift | NSOpenPanel() | choose_chat_app.
+panel | Application/AppCommands.swift | NSAlert() | quit_screens opens it and answer_quit_prompt answers it.
+panel | Application/AppCommands.swift | .runModal() | Only with no operator window to hold it. quit_screens with anyway skips it.
+panel | Application/Permissions.swift | NSWorkspace.shared.open(url) | open_privacy_settings.
+panel | Broadcast/RecordingSharePresenter.swift | NSSharingServicePicker( | set_recording_share_picker.
+panel | Broadcast/YouTube/StreamChat.swift | NSWorkspace.shared.open(url) | A link in the chat page opens in the browser instead of taking the chat's place.
+panel | Cloud/CloudAccount.swift | NSWorkspace.shared.open(url) | sign_in_to_cloud and open_cloud_website.
+panel | Integrations/PraiseCharts/PraiseChartsConnection.swift | NSWorkspace.shared.open( | sign_in_to_praisecharts.
+panel | ServiceLibrary/ServiceConnectionsView.swift | openURL(url) | open_planning_account_page.
+panel | Workspace/Inspection/OperatorWindowCommands.swift | NSWorkspace.shared.open( | open_app_license.

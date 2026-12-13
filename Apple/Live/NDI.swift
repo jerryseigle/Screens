@@ -49,9 +49,21 @@ final class NDIRuntime: @unchecked Sendable {
                         "/Library/Application Support/NewTek/NDI/libndi.dylib", "/Library/NDI/libndi.dylib", "/opt/homebrew/lib/libndi.dylib"]
     }()
 
+    /// Screens may load software signed by other companies, so it loads only the copy built into it or one signed by
+    /// NDI's maker, and never another file left under that name.
+    private static func isGenuine(_ path: String) -> Bool {
+        if let own = Bundle.main.privateFrameworksPath, path.hasPrefix(own + "/") { return true }
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        let maker = "anchor apple generic and certificate leaf[subject.OU] = \"W8U66ET244\""
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(maker as CFString, [], &requirement) == errSecSuccess else { return false }
+        return SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
     /// Loads the runtime once. False when NDI is not installed.
     lazy var available: Bool = {
-        for path in Self.searchPaths where FileManager.default.fileExists(atPath: path) {
+        for path in Self.searchPaths where FileManager.default.fileExists(atPath: path) && Self.isGenuine(path) {
             guard let library = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { continue }
             func symbol<T>(_ name: String, _ type: T.Type) -> T? { dlsym(library, name).map { unsafeBitCast($0, to: type) } }
             guard let initialize = symbol("NDIlib_initialize", Initialize.self), initialize() else { continue }

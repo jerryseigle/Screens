@@ -102,6 +102,18 @@ enum MediaFolders {
                 return record
             }]
         }
+        #if os(macOS)
+        store.registerNativeTool(name: "show_media_in_finder", description: "Show a linked video, or a file in a media folder, selected in the Mac's Finder, as Show in Finder does in the Media bin.",
+                                 inputs: CommandField.structure([CommandField("media_id", "string", "A linked video from list_media.", required: false),
+                                                                 CommandField("path", "string", "Full path from list_folder_media.", required: false)]), outputSchema: PresentationCommands.ack) { [weak store] args in
+            let asset = (args["media_id"] as? String).flatMap { id in store?.service.media.first { $0.id == id } }
+            if args["media_id"] != nil, asset?.path == nil { throw StudioError("That media is kept inside the library, so it has no file of its own to show.") }
+            guard let path = asset?.path ?? args["path"] as? String else { throw StudioError("Give a media_id or a path.") }
+            guard FileManager.default.fileExists(atPath: path) else { throw StudioError("That file has moved or is missing.") }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            return ["ok": true]
+        }
+        #endif
         store.registerNativeAsyncTool(name: "use_folder_media", description: "Use a picture, video or sound from a media folder. Pictures and videos join the service media once (using a file again reuses it) and can play on the Media layer at once; sounds join the music library and can play at once.",
                                       inputs: CommandField.structure([CommandField("path", "string", "Full path from list_folder_media."),
                                                                       CommandField("play", "boolean", "Play it now: pictures and videos on the Media layer of every following display, sounds in the music player.", required: false)]),
@@ -155,25 +167,8 @@ struct MediaFoldersSection: View {
                         Button { run("remove_media_folder", ["folder_id": folder.id]) } label: { Image(systemName: "minus.circle") }.buttonStyle(DeskIconButton(tint: Desk.live)).deskIcon("Stop showing " + folder.name)
                     }
                 }
-                Button { MediaFolders.chooseFolder(store: store) } label: { Label("Add a folder…", systemImage: "plus") }.buttonStyle(DeskControl())
+                Button { run("open_file_chooser", ["purpose": "media_folder"]) } label: { Label("Add a folder…", systemImage: "plus") }.buttonStyle(DeskControl())
             }.deskCard()
         }
-    }
-}
-
-extension MediaFolders {
-    /// Asks for a folder, adds it, and shows it in the Media bin.
-    static func chooseFolder(store: StudioStore) {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Show in Media bin"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let added = try store.perform("add_media_folder", ["path": url.path])
-            if let id = added["folder_id"] { try store.perform("set_media_browser_source", ["folder_id": id]) }
-        } catch { ServiceFiles.shared.issue = error.localizedDescription }
-        #endif
     }
 }

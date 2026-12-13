@@ -388,16 +388,7 @@ private struct PlaylistTracks: View {
         Task { _ = try? await ScreensSession.store.performAsync("add_music_files", ["paths": paths, "playlist_id": id]) }
     }
 
-    private func addFiles() {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = true
-        panel.allowedContentTypes = [.audio]
-        guard panel.runModal() == .OK else { return }
-        add(panel.urls.map(\.path))
-        #endif
-    }
+    private func addFiles() { run("open_file_chooser", ["purpose": "music", "playlist_id": playlist.id]) }
 }
 
 /// One track: its number, or a play button on hover, or the playing mark; name, artist and length.

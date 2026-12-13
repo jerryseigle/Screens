@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- NDI and Blackmagic's driver are installed by their makers and signed by them, so macOS refuses to load them
+	     into Screens without this. Screens checks NDI's own signature before loading it (NDI.swift). -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)com.churchsimply.screens</string>

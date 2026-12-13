@@ -250,6 +250,7 @@ final class YouTubeLive: ObservableObject {
         record["unfinished"] = unfinished != nil
         record["chosen_broadcast_id"] = chosenBroadcastID
         record["viewers"] = viewers
+        record["problem"] = account.problem
         return record
     }
 
@@ -278,6 +279,7 @@ final class YouTubeLive: ObservableObject {
             CommandField("chosen_broadcast_id", "string", "The broadcast on YouTube picked in the start sheet.", required: false),
             CommandField("sheet", "string", "The sheet open on the Live page.", choices: Sheet.allCases.map(\.rawValue)),
             CommandField("viewers", "integer", "How many are watching, as of the last two minutes.", required: false),
+            CommandField("problem", "string", "Why signing in or out from Settings failed, while its alert is open (dismiss_youtube_problem).", required: false),
             CommandField("note", "string", "Something that went wrong without stopping the stream, or empty."),
             CommandField("chat_available", "boolean", "The stream has a chat."),
             CommandField("chat_window_open", "boolean", "The chat is open in its own window.")
@@ -291,6 +293,10 @@ final class YouTubeLive: ObservableObject {
         }
         store.registerNativeTool(name: "cancel_youtube_sign_in", description: "Close the YouTube sign-in page that is open.", inputs: none, outputSchema: ack) { [self] _ in
             account.cancelSignIn()
+            return ["ok": true]
+        }
+        store.registerNativeTool(name: "dismiss_youtube_problem", description: "Close the Couldn't sign in alert in Settings › Streaming, as its OK does.", inputs: none, outputSchema: ack) { [self] _ in
+            account.dismissProblem()
             return ["ok": true]
         }
         store.registerNativeAsyncTool(name: "sign_out_youtube", description: "Sign this computer out of YouTube and take away Screens' access to the channel. Broadcasts already on YouTube stay.",

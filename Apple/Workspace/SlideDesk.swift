@@ -7,8 +7,6 @@ struct SlideDesk: View {
     @ObservedObject private var layout = SlideViewSettings.shared
     @ObservedObject private var playback = PlaybackButtonSettings.shared
     @State private var dropPreview = SlideDropPreview()
-    @State private var customTiming: SlideTimingTarget?
-    @State private var customSeconds = ""
     let run: DeskRun
     let show: ShowDeskSheet
 
@@ -80,24 +78,7 @@ struct SlideDesk: View {
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onChange(of: useList) { _, _ in dropPreview.clear() }
         .onDisappear { dropPreview.clear() }
-        .alert("Custom slide timing", isPresented: Binding(
-            get: { customTiming != nil }, set: { if !$0 { customTiming = nil } }
-        ), presenting: customTiming) { target in
-            TextField("Seconds", text: $customSeconds)
-                #if os(iOS)
-                .keyboardType(.decimalPad)
-                #endif
-                .accessibilityLabel("Seconds before advancing")
-            Button("Cancel", role: .cancel) {}
-            Button("Apply") {
-                if let seconds = validCustomSeconds { target.set(seconds: seconds, run: run) }
-            }.disabled(validCustomSeconds == nil)
-        } message: { target in
-            switch target {
-            case .slide: Text("Set how many seconds this slide stays on screen (0.1–3,600).")
-            case .presentation: Text("Set how many seconds each slide in this presentation stays on screen (0.1–3,600).")
-            }
-        }
+        .modifier(WorkspacePromptAlert(run: run))
     }
 
     /// The Timeline shows above the slides in Run on a Mac-sized window, as the Flow Editor does.
@@ -110,17 +91,11 @@ struct SlideDesk: View {
         layout.showsFlowEditor && !phoneLayout && DeskNavigation.shared.destination == .run
     }
 
-    private var validCustomSeconds: Double? {
-        let input = customSeconds.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let seconds = input.wholeMatch(of: FloatingPointFormatStyle<Double>.number)?.output,
-              (SlideTiming.minimum...SlideTiming.maximum).contains(seconds) else { return nil }
-        return seconds
-    }
-
     private func enterCustomTiming(_ target: SlideTimingTarget, _ seconds: Double?) {
-        let initial = seconds.flatMap { $0 > 0 ? $0 : nil } ?? 10
-        customSeconds = initial.formatted(.number.grouping(.never).precision(.fractionLength(0...15)))
-        customTiming = target
+        switch target {
+        case .slide(let id): run("open_workspace_prompt", ["kind": "slide_timing", "slide_id": id])
+        case .presentation(let id): run("open_workspace_prompt", ["kind": "presentation_timing", "item_id": id])
+        }
     }
 
     private func itemHeading(_ item: ServiceItem, tight: Bool) -> some View {

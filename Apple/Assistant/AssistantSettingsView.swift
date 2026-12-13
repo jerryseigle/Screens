@@ -13,6 +13,7 @@ struct AssistantSettingsView: View {
     private func finish() { if let deskClose { deskClose() } else { dismiss() } }
     #if os(macOS)
     @ObservedObject private var bridge = AssistantBridge.shared
+    @ObservedObject private var permissions = Permissions.shared
     #endif
 
     var body: some View {
@@ -34,9 +35,14 @@ struct AssistantSettingsView: View {
                         DeskRule()
                         Toggle("Arrange windows side by side", isOn: Binding(get: { chat.arrange }, set: { run("set_chat_app", ["arrange": $0]) }))
                             .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .medium))
-                        if chat.arrange {
-                            Text("Allow Screens in System Settings → Privacy & Security → Accessibility to position the two windows.")
-                                .font(.caption).foregroundStyle(Desk.secondary)
+                        if chat.arrange, permissions.status(.accessibility) != .authorized {
+                            HStack {
+                                Text("macOS needs your permission, called Accessibility, before Screens can place another app's window.")
+                                    .font(.caption).foregroundStyle(Desk.secondary)
+                                Spacer()
+                                Button(permissions.status(.accessibility) == .notDetermined ? "Allow…" : "Open Privacy Settings") { run("request_permission", ["kind": "accessibility"]) }
+                                    .buttonStyle(DeskControl())
+                            }
                         }
                         if let message = bridge.launchMessage { Text(message).font(.caption).foregroundStyle(Desk.secondary) }
                     }

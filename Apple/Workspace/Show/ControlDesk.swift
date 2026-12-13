@@ -201,6 +201,9 @@ struct ControlDesk: View {
 /// Sync: slides that keep in step with a playback app, MIDI section markers, the guide track and the singer.
 struct BandDesk: View {
     @ObservedObject var store: StudioStore
+    #if os(macOS)
+    @ObservedObject private var permissions = Permissions.shared
+    #endif
     @ObservedObject private var band = BandFollowing.shared
     let run: DeskRun
     let done: () -> Void
@@ -258,9 +261,9 @@ struct BandDesk: View {
                         run("open_workspace_view", ["view": DeskDestination.run.rawValue])
                     }.buttonStyle(DeskControl()).disabled(store.selectedItem == nil)
                         .help("Record and adjust when each slide comes on the Timeline above the slides")
-                    Button("Time from a recording…") { chooseAudio { path in Task { await perform("time_song_from_audio", ["item_id": store.selectedItem?.id ?? "", "audio_path": path]) } } }
+                    Button("Time from a recording…") { run("open_file_chooser", ["purpose": "time_song_from_recording"]) }
                         .buttonStyle(DeskControl()).disabled(store.selectedItem == nil)
-                    Button("Make slides from a recording…") { chooseAudio { path in Task { await perform("make_slides_from_audio", ["audio_path": path, "title": URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]) } } }
+                    Button("Make slides from a recording…") { run("open_file_chooser", ["purpose": "slides_from_recording"]) }
                         .buttonStyle(DeskControl())
                     Spacer()
                 }.deskCard()
@@ -282,24 +285,27 @@ struct BandDesk: View {
                 }.frame(width: 240)
             }
             SettingRow(title: "Channel") { NumberField(value: Double(channel), width: 44) { run("set_band_sync", [channelKey: max(1, Int($0))]) } }
-            SettingRow(title: "Speech recognition", detail: "Runs on this Mac; macOS asks once.") {
-                Button("Allow…") { Task { await perform("request_speech_access", [:]) } }.buttonStyle(DeskControl())
+            #if os(macOS)
+            ForEach([SystemPermission.microphone, .speechRecognition].filter { permissions.status($0) != .authorized }) { permission in
+                SettingRow(title: permission.title, detail: permission == .microphone ? "macOS calls every sound input a microphone." : "Runs on this Mac.") {
+                    Button(permissions.status(permission) == .notDetermined ? "Allow…" : "Open Privacy Settings") { run("request_permission", ["kind": permission.rawValue]) }
+                        .buttonStyle(DeskControl()).disabled(permissions.asking != nil)
+                }
             }
+            #endif
         }.deskCard()
     }
 
-    private func perform(_ name: String, _ args: JSONRecord) async {
+    /// Runs a job on a recording and says on the page how it went, for the file chooser.
+    static func work(_ name: String, _ args: JSONRecord, in store: StudioStore) async throws {
+        let choices = ScreenChoices.shared
+        choices.report("band", "Listening to the recording…")
         do {
             let result = try await store.performAsync(name, args)
-            choices.report("band", name == "time_song_from_audio" ? "Timed \(result["timed"] ?? 0) slides." : name == "make_slides_from_audio" ? "Made \(result["slides"] ?? 0) slides. Read the words through." : "Done.")
-        } catch { choices.report("band", error.localizedDescription) }
-    }
-
-    private func chooseAudio(_ chosen: @escaping (String) -> Void) {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio, .movie]
-        if panel.runModal() == .OK, let url = panel.url { chosen(url.path) }
-        #endif
+            choices.report("band", name == "time_song_from_audio" ? "Timed \(result["timed"] ?? 0) slides." : "Made \(result["slides"] ?? 0) slides. Read the words through.")
+        } catch {
+            choices.report("band", error.localizedDescription)
+            throw error
+        }
     }
 }

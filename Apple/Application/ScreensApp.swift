@@ -59,7 +59,7 @@ struct ScreensApp: App {
             }
             CommandGroup(replacing: .appTermination) {
                 // macOS keeps Command-Q for quitting, so it isn't in Key Mappings.
-                Button("Quit ChurchSimply Screens") { CloudMedia.shared.quitScreens() }.keyboardShortcut("q")
+                Button("Quit ChurchSimply Screens") { execute("quit_screens", [:]) }.keyboardShortcut("q")
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { execute("open_settings", [:]) }.mappedShortcut("screens.settings")

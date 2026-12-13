@@ -4,10 +4,33 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Show a camera or capture card on the Video layer or in a live video object on your slides.</string>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ndi._tcp</string>
+		<string>_screens-sync._tcp</string>
+		<string>_screens-check._tcp</string>
+	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Play and import the media, songs and documents you choose from your Desktop.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Play and import the media, songs and documents you choose from your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Play and import the media, songs and documents you choose from a drive connected to this Mac.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Play and import the media, songs and documents you choose from a shared drive on your network.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Screens keeps its library, backups, music and recordings in the Screens folder in Documents.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find NDI sources, ProPresenter and show control equipment on your network, and show live video between two Macs running Screens.</string>
+	<string>Find and send NDI video, control and be controlled by equipment on your network such as ProPresenter, Companion and lighting, and show live video between two Macs running Screens.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Play sound from your mixer, audio interface or capture card through Screens, include it when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

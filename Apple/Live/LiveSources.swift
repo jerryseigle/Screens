@@ -46,10 +46,10 @@ final class LiveSources: ObservableObject {
             if screenAccess != "granted" { notes.append("Allow Screens under Screen & System Audio Recording in System Settings to show other apps' windows. request_screen_recording_access asks macOS.") }
             return ["sources": sources, "ndi_available": NDIRuntime.shared.available, "screen_recording": screenAccess, "notes": notes]
         }
-        store.registerNativeTool(name: "request_screen_recording_access", description: "Ask macOS to let Screens show other apps' windows. The operator decides in the macOS prompt or System Settings.",
+        store.registerNativeAsyncTool(name: "request_screen_recording_access", description: "Ask macOS to let Screens show other apps' windows. The operator decides in the macOS prompt, or in System Settings, which opens once macOS has already asked. Screens must be opened again afterward.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("screen_recording", "string", "granted or denied.")])) { [self] _ in
             #if os(macOS)
-            if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+            await Permissions.shared.request(.screenRecording)
             screenAccess = CGPreflightScreenCaptureAccess() ? "granted" : "denied"
             #endif
             return ["screen_recording": screenAccess]

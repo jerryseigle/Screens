@@ -91,7 +91,7 @@ struct MediaBrowser: View {
                 }
             }
             Divider()
-            Button { MediaFolders.chooseFolder(store: store) } label: { MenuPictureLabel("Add a folder…", systemImage: "folder.badge.plus") }
+            Button { perform("open_file_chooser", ["purpose": "media_folder"]) } label: { MenuPictureLabel("Add a folder…", systemImage: "folder.badge.plus") }
         } label: {
             HStack(spacing: 4) {
                 Text(folder?.name ?? "Media").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
@@ -177,7 +177,7 @@ struct MediaBrowser: View {
             }
             #if os(macOS)
             Divider()
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
+            Button("Show in Finder") { perform("show_media_in_finder", ["path": file.url.path]) }
             #endif
         }
     }
@@ -240,9 +240,9 @@ struct MediaBrowser: View {
             #if os(macOS)
             if case .asset(let asset) = entry, asset.isLinked {
                 if browser.missingLinked.contains(asset.id) {
-                    Button("Find Moved Video…") { relink(asset) }
+                    Button("Find Moved Video…") { perform("open_file_chooser", ["purpose": "moved_video", "media_id": asset.id]) }
                 } else {
-                    Button("Show in Finder") { if let path = asset.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) } }
+                    Button("Show in Finder") { perform("show_media_in_finder", ["media_id": asset.id]) }
                 }
                 Divider()
             }
@@ -287,16 +287,8 @@ struct MediaBrowser: View {
         }
     }
 
-    /// Asks where a moved linked video is now, and points the service at it.
-    private func relink(_ asset: MediaAsset) {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie]
-        panel.message = "Where is \(asset.name) now?"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try store.perform("relink_media", ["media_id": asset.id, "path": url.path]) }
-        catch { files.issue = error.localizedDescription }
-        #endif
+    private func perform(_ name: String, _ args: JSONRecord) {
+        do { try store.perform(name, args) } catch { files.issue = error.localizedDescription }
     }
 
     private func place(_ entry: MediaLibraryItem, at target: DeskDropTarget) {

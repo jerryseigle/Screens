@@ -8,7 +8,8 @@ struct StreamingSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var account = YouTubeAccount.shared
-    @State private var signInProblem: String?
+    /// Redraws the microphone row when the operator answers macOS.
+    @ObservedObject private var permissions = Permissions.shared
 
     private var settings: BroadcastSettings { broadcast.current }
     private var screensChannels: Int { store.showSetup.audio.channelCount }
@@ -33,10 +34,10 @@ struct StreamingSettingsPage: View {
             }.disabled(broadcast.busy)
         }
         .formStyle(.grouped)
-        .alert("Couldn't sign in", isPresented: Binding(get: { signInProblem != nil }, set: { if !$0 { signInProblem = nil } })) {
-            Button("OK") { signInProblem = nil }
+        .alert("Couldn't sign in", isPresented: Binding(get: { account.problem != nil }, set: { _ in })) {
+            Button("OK") { run("dismiss_youtube_problem", [:]) }
         } message: {
-            Text(signInProblem ?? "")
+            Text(account.problem ?? "")
         }
     }
 
@@ -86,7 +87,7 @@ struct StreamingSettingsPage: View {
 
     private func perform(_ name: String) {
         Task { @MainActor in
-            do { _ = try await store.performAsync(name) } catch { signInProblem = error.localizedDescription }
+            do { _ = try await store.performAsync(name) } catch { account.report(error) }
         }
     }
 
@@ -122,8 +123,11 @@ struct StreamingSettingsPage: View {
                      : settings.source == .microphone ? "Only the sound input chosen in macOS." : "The stream and recording are silent.")
             }
             .disabled(broadcast.busy)
-            if settings.source == .microphone && BroadcastMicrophone.access == .notDetermined {
-                LabeledContent("Microphone access") { Button("Allow Microphone Access…") { perform("request_broadcast_microphone_access") } }
+            if settings.source == .microphone && BroadcastMicrophone.access != .authorized {
+                LabeledContent("Microphone access") {
+                    if BroadcastMicrophone.access == .notDetermined { Button("Allow Microphone Access…") { run("request_permission", ["kind": "microphone"]) } }
+                    else { Button("Open Privacy Settings") { run("open_privacy_settings", ["kind": "microphone"]) } }
+                }
             }
             if settings.source != .none {
                 LabeledContent {

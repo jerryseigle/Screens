@@ -25,6 +25,12 @@ final class YouTubeAccount: NSObject, ObservableObject {
     /// Google no longer accepts the saved sign-in, so the person signs in again.
     @Published private(set) var expired = false
 
+    /// Why the last sign-in or sign-out from Settings failed, until the operator presses OK.
+    @Published private(set) var problem: String?
+
+    func report(_ error: Error) { problem = error.localizedDescription }
+    func dismissProblem() { problem = nil }
+
     let clientID: String
     private let session: URLSession
     private let tokenAddress: URL

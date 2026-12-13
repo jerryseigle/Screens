@@ -66,13 +66,13 @@ struct LibraryDesk: View {
         DeskSection(title: "Bring songs and slides in", detail: "ProPresenter, Keynote, OpenLyrics, ChordPro, SongSelect, pictures, PDFs and sermon notes") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Button("Import files…") { choose(folders: true) { paths in Task { await perform("import_files", ["paths": paths]) } } }.buttonStyle(DeskControl(primary: true))
-                    Button("Import to library…") { choose(folders: true) { paths in Task { await perform("import_files", ["paths": paths, "destination": "library"]) } } }.buttonStyle(DeskControl())
+                    Button("Import files…") { run("open_file_chooser", ["purpose": "import_files"]) }.buttonStyle(DeskControl(primary: true))
+                    Button("Import to library…") { run("open_file_chooser", ["purpose": "import_to_library"]) }.buttonStyle(DeskControl())
                     Button("ProPresenter library") { Task { await perform("import_propresenter_library", [:]) } }.buttonStyle(DeskControl())
                 }
                 HStack {
-                    Button("Pictures or PDF as slides…") { choose(folders: true) { paths in Task { await perform("import_pictures_as_slides", ["paths": paths]) } } }.buttonStyle(DeskControl())
-                    Button("Sermon notes as slides…") { choose(folders: false) { paths in Task { await perform("import_document_as_slides", ["source": paths.first ?? ""]) } } }.buttonStyle(DeskControl())
+                    Button("Pictures or PDF as slides…") { run("open_file_chooser", ["purpose": "pictures_as_slides"]) }.buttonStyle(DeskControl())
+                    Button("Sermon notes as slides…") { run("open_file_chooser", ["purpose": "sermon_notes"]) }.buttonStyle(DeskControl())
                     Button("Fill Planning Center songs") { Task { await perform("fill_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
                     Button("Arrange Planning Center songs") { Task { await perform("arrange_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
                         .help("Give songs already in this service Planning Center's song order, without changing their slides.")
@@ -180,8 +180,8 @@ struct LibraryDesk: View {
                 DeskRule()
                 SettingRow(title: "Library folder", detail: LibraryPaths.root.path) {
                     HStack {
-                        Button("Move…") { chooseFolder { run("move_library", ["folder": $0]) } }.buttonStyle(DeskControl())
-                        Button("Open another…") { choose(folders: false) { paths in run("open_library", ["path": paths.first ?? ""]) } }.buttonStyle(DeskControl())
+                        Button("Move…") { run("open_file_chooser", ["purpose": "move_library"]) }.buttonStyle(DeskControl())
+                        Button("Open another…") { run("open_file_chooser", ["purpose": "open_library"]) }.buttonStyle(DeskControl())
                     }
                 }
             }.deskCard()
@@ -230,7 +230,11 @@ struct LibraryDesk: View {
         return songs.isEmpty ? "" : " Not found in the song: \(songs.joined(separator: "; "))."
     }
 
-    private func perform(_ name: String, _ args: JSONRecord) async {
+    private func perform(_ name: String, _ args: JSONRecord) async { try? await Self.work(name, args, in: store) }
+
+    /// Runs an import or a library job and says on the page how it went, for its buttons and the file chooser.
+    static func work(_ name: String, _ args: JSONRecord, in store: StudioStore) async throws {
+        let choices = ScreenChoices.shared
         choices.report("library", "Working…")
         do {
             let result = try await store.performAsync(name, args)
@@ -243,26 +247,10 @@ struct LibraryDesk: View {
             else if let arranged = result["arranged"] as? [String] { message = "Gave \(arranged.count) songs Planning Center's order." }
             else { message = "Done." }
             choices.report("library", message + Self.unmatchedNote(result))
-        } catch { choices.report("library", error.localizedDescription) }
-    }
-
-    private func choose(folders: Bool, _ chosen: @escaping ([String]) -> Void) {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = folders
-        if panel.runModal() == .OK { chosen(panel.urls.map(\.path)) }
-        #endif
-    }
-
-    private func chooseFolder(_ chosen: @escaping (String) -> Void) {
-        #if os(macOS)
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { chosen(url.path) }
-        #endif
+        } catch {
+            choices.report("library", error.localizedDescription)
+            throw error
+        }
     }
 }
 

@@ -43,8 +43,8 @@ struct KeyMappingsSettingsPage: View {
                         Toggle("Conflicts (\(conflictCount))", isOn: Binding(get: { page.conflicts }, set: { run("set_key_mappings_page", ["conflicts": $0]) }))
                             .toggleStyle(.checkbox)
                         Menu {
-                            Button("Import Key Mappings…") { importMappings() }
-                            Button("Export Key Mappings…") { exportMappings() }
+                            Button("Import Key Mappings…") { run("open_file_chooser", ["purpose": "import_key_mappings"]) }
+                            Button("Export Key Mappings…") { run("open_file_chooser", ["purpose": "export_key_mappings"]) }
                             Divider()
                             Button("Reset Key Mappings…") { run("set_key_mappings_page", ["confirming_reset": true]) }
                         } label: {
@@ -170,22 +170,6 @@ struct KeyMappingsSettingsPage: View {
         } catch {
             run("set_key_mappings_page", ["issue_id": id, "issue_text": error.localizedDescription])
         }
-    }
-
-    private func exportMappings() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Screens Key Mappings.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run("export_key_mappings", ["path": url.path])
-    }
-
-    private func importMappings() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run("import_key_mappings", ["path": url.path])
     }
 }
 

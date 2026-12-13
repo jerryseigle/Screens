@@ -23,3 +23,6 @@ xcrun swiftc -parse-as-library -D SCREENS_COVERAGE_CHECK \
     Tests/PlanningCenter/PlanningCenterChecks.swift Tests/MCP/OperatorCoverageChecks.swift \
     "$contents/MacOS/Screens.debug.dylib" -o "$bundle/MacOS/CatalogAudit"
 "$bundle/MacOS/CatalogAudit" --screens-ui-test
+# Then every control in the interface must lead to one of those commands.
+"$contents/MacOS/Screens" --list-commands > "$scratch/commands.json"
+python3 Scripts/check-control-commands.py "$scratch/commands.json"

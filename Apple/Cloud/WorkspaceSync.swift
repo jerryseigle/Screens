@@ -449,7 +449,7 @@ final class WorkspaceSync: ObservableObject {
     }
 
     /// Commands a browser may not run on this Mac: the cloud account, switching libraries or workspaces, backups,
-    /// Show mode's lock and anything that takes a key or token. Matching whole words keeps live commands such as
+    /// Show mode's lock, quitting, macOS permissions and panels, and anything that takes a key or token. Matching whole words keeps live commands such as
     /// `step_workspace_playback` or `set_song_key` available.
     static func remoteAllowed(_ name: String) -> Bool {
         let blockedWords: Set<String> = ["cloud", "token", "backup", "backups", "quit"]
@@ -457,6 +457,8 @@ final class WorkspaceSync: ObservableObject {
             "create_workspace", "delete_workspace", "rename_workspace", "open_workspace", "remove_workspace_copy", "set_computer_name",
             "set_remote_control", "set_remote_video", "run_other_mac", "set_sync_paused", "delete_media_now", "move_library", "open_library", "set_show_mode", "set_show_mode_profile",
             "enter_show_mode", "exit_show_mode", "show_mode_exit", "show_exit_code_prompt", "set_praisecharts_developer_key",
+            // These open macOS panels or hide windows in front of the person at this Mac.
+            "request_permission", "open_privacy_settings", "open_file_chooser", "show_media_in_finder", "set_app_visibility",
         ]
         if blockedNames.contains(name) { return false }
         return name.split(separator: "_").allSatisfy { !blockedWords.contains(String($0)) }

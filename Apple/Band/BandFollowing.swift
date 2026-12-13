@@ -89,10 +89,14 @@ final class BandFollowing: ObservableObject {
             try store.perform("set_timeline_slide_cues", ["item_id": item["id"] as! String, "cues": cues, "source": "audio"])
             return ["item_id": item["id"] as! String, "slides": slides.count]
         }
-        store.registerNativeAsyncTool(name: "request_speech_access", description: "Ask macOS to allow on-device speech recognition, which the guide track, vocal following and timing from audio use. The operator decides in the macOS prompt.",
+        store.registerNativeAsyncTool(name: "request_speech_access", description: "Ask macOS to allow on-device speech recognition, which the guide track, vocal following and timing from audio use. The operator decides in the macOS prompt, or in System Settings, which opens once they have said no.",
                                       inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("speech", "string", "authorized, denied, restricted or not_determined.")])) { _ in
-            let status = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
-            return ["speech": Self.describe(status)]
+            #if os(macOS)
+            await Permissions.shared.request(.speechRecognition)
+            #else
+            _ = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
+            #endif
+            return ["speech": Self.describe(SFSpeechRecognizer.authorizationStatus())]
         }
     }
 
@@ -119,19 +123,28 @@ final class BandFollowing: ObservableObject {
         return playing ? playhead + Date().timeIntervalSince(playheadAt) : playhead
     }
 
+    /// Starts listening again after the operator allows the microphone or speech recognition.
+    func listenAgain(_ band: BandSyncSetup) {
+        guide?.stop(); guide = nil
+        vocal?.stop(); vocal = nil
+        apply(band)
+    }
+
     /// Starts and stops the guide and vocal listeners to match the settings.
     func apply(_ band: BandSyncSetup) {
         let guideKey = band.guideEnabled ? "\(band.guideDeviceUID)#\(band.guideChannel)#\(band.language)" : nil
         if guideKey != guide?.key {
             guide?.stop()
             guide = guideKey.map { SpeechListener(key: $0, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] words in self?.heardGuide(words) } }
-            listening["guide"] = guide == nil ? "Off" : "Listening"
+            if guide == nil { listening["guide"] = "Off" }
+            guide?.start { [weak self] in self?.listening["guide"] = $0 }
         }
         let vocalKey = band.vocalEnabled ? "\(band.vocalDeviceUID)#\(band.vocalChannel)#\(band.language)" : nil
         if vocalKey != vocal?.key {
             vocal?.stop()
             vocal = vocalKey.map { SpeechListener(key: $0, deviceUID: band.vocalDeviceUID, channel: band.vocalChannel, language: band.language, hints: []) { [weak self] words in self?.heardVocal(words) } }
-            listening["vocal"] = vocal == nil ? "Off" : "Listening"
+            if vocal == nil { listening["vocal"] = "Off" }
+            vocal?.start { [weak self] in self?.listening["vocal"] = $0 }
         }
         listening["playback"] = band.playbackEnabled ? "Waiting on port \(band.playbackPort)" : "Off"
         listening["midi_sections"] = band.midiSectionsEnabled ? "Channel \(band.midiSectionsChannel)" : "Off"
@@ -278,12 +291,36 @@ final class SpeechListener {
     private var spoken = 0
     private let hints: [String]
     private let heard: ([String]) -> Void
+    private let deviceUID: String
+    private let channel: Int
+    private var stopped = false
 
     init(key: String, deviceUID: String, channel: Int, language: String, hints: [String], heard: @escaping ([String]) -> Void) {
         self.key = key
         self.hints = hints
         self.heard = heard
+        self.deviceUID = deviceUID
+        self.channel = channel
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: language))
+    }
+
+    /// Asks for the microphone and speech recognition if the operator hasn't been asked, then listens. `report` says
+    /// what it is doing, or which permission is missing.
+    func start(_ report: @escaping (String) -> Void) {
+        report("Waiting for permission")
+        Task { @MainActor [weak self] in
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+            if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                _ = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
+            }
+            guard let self, !self.stopped else { return }
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return report("Not allowed to hear sound inputs. Allow Screens in Settings › General › Permissions.") }
+            guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return report("Not allowed to use speech recognition. Allow Screens in Settings › General › Permissions.") }
+            report(self.listen() ? "Listening" : "The sound input could not be opened.")
+        }
+    }
+
+    private func listen() -> Bool {
         #if os(macOS)
         if !deviceUID.isEmpty, var device = AudioDevices.deviceID(for: deviceUID), let unit = engine.inputNode.audioUnit {
             AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size))
@@ -292,18 +329,18 @@ final class SpeechListener {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         let pick = max(0, min(Int(format.channelCount) - 1, channel - 1))
-        guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else { return }
+        guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1), format.channelCount > 0 else { return false }
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             guard let samples = buffer.floatChannelData, let copy = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
             copy.frameLength = buffer.frameLength
             copy.floatChannelData![0].update(from: samples[pick], count: Int(buffer.frameLength))
             Task { @MainActor in self?.request?.append(copy) }
         }
-        SFSpeechRecognizer.requestAuthorization { _ in }
-        do { try engine.start() } catch { return }
+        do { try engine.start() } catch { input.removeTap(onBus: 0); return false }
         begin()
         // Recognition tasks end after about a minute, so a fresh one starts every 50 seconds.
         restart = Timer.scheduledTimer(withTimeInterval: 50, repeats: true) { [weak self] _ in Task { @MainActor in self?.begin() } }
+        return true
     }
 
     private func begin() {
@@ -327,8 +364,10 @@ final class SpeechListener {
     }
 
     func stop() {
+        stopped = true
         restart?.invalidate()
         task?.cancel()
+        guard engine.isRunning else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
@@ -342,7 +381,7 @@ enum Transcriber {
     static func words(in url: URL, language: String, hints: [String]) async throws -> [Word] {
         guard FileManager.default.fileExists(atPath: url.path) else { throw StudioError("That recording is not on this Mac.") }
         let status = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
-        guard status == .authorized else { throw StudioError("Allow speech recognition for Screens in System Settings, Privacy & Security.") }
+        guard status == .authorized else { throw StudioError("Allow speech recognition for Screens in Settings › General › Permissions.") }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else { throw StudioError("Speech recognition is not available for \(language).") }
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
