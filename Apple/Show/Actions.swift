@@ -105,6 +105,7 @@ enum ActionCatalog {
         Entry(command: "clear_service_layers", title: "Clear layers on every following display", symbol: "square.stack.3d.down.forward", category: "Layers", subject: "channels"),
         Entry(command: "clear_to_logo", title: "Clear to logo", symbol: "seal", category: "Layers", subject: nil),
         Entry(command: "apply_look_preset", title: "Change Look", symbol: "rectangle.3.group", category: "Looks", subject: "preset_id"),
+        Entry(command: "set_audience_screens", title: "Audience screens on or off", symbol: "person.2", category: "Looks", subject: "on"),
         Entry(command: "set_output_stage_layout", title: "Change stage layout", symbol: "person.wave.2", category: "Stage", subject: "layout_id"),
         Entry(command: "show_stage_message", title: "Stage message", symbol: "text.bubble", category: "Stage", subject: "text"),
         Entry(command: "start_timer", title: "Start timer", symbol: "play.circle", category: "Timers", subject: "timer_id"),

@@ -20,7 +20,7 @@ struct CaptureChannelFrame {
     init(_ layer: ProgramLayer) { self.layer = layer }
 
     @MainActor mutating func update(_ cue: LiveCue?, settings: TransitionSpec, at now: TimeInterval,
-                                    size: CGSize, animateRemoval: Bool = false) {
+                                    size: CGSize, screenAspect: CGFloat? = nil, animateRemoval: Bool = false) {
         guard initialized else {
             current = cue
             initialized = true
@@ -37,7 +37,7 @@ struct CaptureChannelFrame {
             if progress(now) >= 1 { outgoing = nil }
             return
         }
-        if settings.seconds > 0, progress(now) < 1, let image = snapshot(at: now, size: size) {
+        if settings.seconds > 0, progress(now) < 1, let image = snapshot(at: now, size: size, screenAspect: screenAspect) {
             // A new take can interrupt either an incoming cue or a cue that is fading out.
             outgoing = .image(image)
         } else if settings.seconds > 0, let current {
@@ -58,7 +58,7 @@ struct CaptureChannelFrame {
         return changedAt + max(settings.seconds, entrance)
     }
 
-    @MainActor private func snapshot(at time: TimeInterval, size: CGSize) -> CGImage? {
+    @MainActor private func snapshot(at time: TimeInterval, size: CGSize, screenAspect: CGFloat?) -> CGImage? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard width > 0, height > 0,
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -66,7 +66,7 @@ struct CaptureChannelFrame {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.clear(CGRect(origin: .zero, size: size))
         let view = content(at: time).frame(width: size.width, height: size.height)
-            .environment(\.playsDeskMedia, true).environment(\.capturesDeskMedia, true)
+            .environment(\.playsDeskMedia, true).environment(\.capturesDeskMedia, true).environment(\.screenAspect, screenAspect)
         let renderer = ImageRenderer(content: view)
         renderer.proposedSize = ProposedViewSize(size)
         renderer.render { _, draw in draw(context) }
@@ -94,6 +94,8 @@ struct CaptureChannelFrame {
             .environment(\.slideObjectMedia, cue.objectMedia ?? [])
             .environment(\.mediaPlaybackID, cue.takeID)
             .environment(\.captureEntranceTime, elapsed)
+            // A slide sits in the middle of a screen that isn't 16:9.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -105,7 +107,7 @@ struct CaptureMoment {
     var time: TimeInterval = 0
     private var outputID: String?
 
-    @MainActor mutating func update(_ output: StudioOutput, size: CGSize, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    @MainActor mutating func update(_ output: StudioOutput, size: CGSize, screenAspect: CGFloat? = nil, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         if outputID != output.id {
             self = CaptureMoment()
             outputID = output.id
@@ -118,15 +120,15 @@ struct CaptureMoment {
         let clearedTake = output.channels?.clearingMedia?.takeID
         let clearingMedia = clearedTake != nil && (media.current == nil || media.current?.takeID == clearedTake)
         let mediaSettings = mediaCue?.transitionOverrides?[.media] ?? (clearingMedia ? media.current?.transitionOverrides?[.media] : nil) ?? defaults.media
-        media.update(mediaCue, settings: mediaSettings, at: now, size: size, animateRemoval: clearingMedia)
+        media.update(mediaCue, settings: mediaSettings, at: now, size: size, screenAspect: screenAspect, animateRemoval: clearingMedia)
         // The Video layer fades in and out with the media transition, like a camera cut on a switcher's preview bus.
         let videoCue = output.channels?.video
         let clearedVideo = output.channels?.clearingVideo?.takeID
         let clearingVideo = clearedVideo != nil && (video.current == nil || video.current?.takeID == clearedVideo)
         let videoSettings = videoCue?.transitionOverrides?[.media] ?? (clearingVideo ? video.current?.transitionOverrides?[.media] : nil) ?? defaults.media
-        video.update(videoCue, settings: videoSettings, at: now, size: size, animateRemoval: clearingVideo)
-        slide.update(slideCue, settings: slideCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size)
-        announcement.update(announcementCue, settings: announcementCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size)
+        video.update(videoCue, settings: videoSettings, at: now, size: size, screenAspect: screenAspect, animateRemoval: clearingVideo)
+        slide.update(slideCue, settings: slideCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size, screenAspect: screenAspect)
+        announcement.update(announcementCue, settings: announcementCue?.transitionOverrides?[.slide] ?? defaults.slide, at: now, size: size, screenAspect: screenAspect)
     }
 
     var finishesAt: TimeInterval { max(video.finishesAt, media.finishesAt, slide.finishesAt, announcement.finishesAt) }
@@ -147,6 +149,7 @@ struct CaptureMoment {
 struct LiveTransitionLayers: View {
     let output: StudioOutput
     let size: CGSize
+    @Environment(\.screenAspect) private var screenAspect
     @State private var frame = CaptureMoment()
     @State private var clockDeadline: TimeInterval = 0
 
@@ -155,14 +158,14 @@ struct LiveTransitionLayers: View {
             frame.content(at: ProcessInfo.processInfo.systemUptime)
         }
         .onChange(of: output, initial: true) { _, _ in
-            frame.update(output, size: size)
+            frame.update(output, size: size, screenAspect: screenAspect)
             clockDeadline = frame.changing ? frame.finishesAt : 0
         }
         .task(id: clockDeadline) {
             guard clockDeadline > 0 else { return }
             do { try await Task.sleep(for: .seconds(max(0, clockDeadline - ProcessInfo.processInfo.systemUptime))) }
             catch { return }
-            frame.update(output, size: size)
+            frame.update(output, size: size, screenAspect: screenAspect)
             clockDeadline = 0
         }
     }

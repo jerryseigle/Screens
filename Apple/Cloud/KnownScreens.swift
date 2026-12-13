@@ -171,6 +171,8 @@ final class KnownScreens: ObservableObject {
         let operatorScreen = OperatorInterface.activeWindow?.screen ?? NSApp.mainWindow?.screen
         for output in store.ownOutputs {
             guard let assignment = output.assignedScreen, placed[output.id] != assignment else { continue }
+            // The operator turned the audience off. Turning it on puts each display on its screen.
+            if AudienceSwitch.shared.heldOff, !output.isStageScreen { continue }
             let parts = assignment.split(separator: "/").map(String.init)
             guard parts.count == 2, parts[0] == computerID, let match = local.first(where: { $0.key == parts[1] }),
                   match.screen != operatorScreen, let destination = OutputRouter.screenID(match.screen) else { continue }

@@ -39,17 +39,39 @@ struct DisplayPanel: View {
             // Where slide clicks and the transport send, pinned under the display cards as the Service panel
             // pins Add service item.
             DeskRule().padding(.horizontal, 12)
-            HStack(spacing: 6) {
-                PlaybackScopePicker(store: store, nameWidth: .infinity, run: run)
-                Spacer(minLength: 0)
-                #if os(macOS)
-                FootAskAIButton(store: store, run: run)
-                #endif
-            }
-            .padding(.leading, 15).padding(.trailing, 4).frame(height: 32).padding(6)
+            foot
         }
 
     }
+
+    /// Send to, then Ask AI when it is out of the toolbar, then the Audience button. A narrow panel keeps all of them by
+    /// showing buttons as icons, and then puts the buttons on a row of their own.
+    @ViewBuilder private var foot: some View {
+        #if os(macOS)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { sendTo; Spacer(minLength: 0); footButtons(icons: false) }.frame(height: 32)
+            HStack(spacing: 2) { sendTo; Spacer(minLength: 0); footButtons(icons: true) }.frame(height: 32)
+            VStack(spacing: 2) {
+                sendTo.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                HStack(spacing: 6) { footButtons(icons: false); Spacer(minLength: 0) }.padding(.leading, -8)
+            }
+        }
+        .padding(.leading, 15).padding(.trailing, 4).padding(6)
+        #else
+        HStack(spacing: 6) { sendTo; Spacer(minLength: 0) }
+            .padding(.leading, 15).padding(.trailing, 4).frame(height: 32).padding(6)
+        #endif
+    }
+
+    private var sendTo: some View { PlaybackScopePicker(store: store, nameWidth: .infinity, run: run) }
+
+    #if os(macOS)
+    @ViewBuilder private func footButtons(icons: Bool) -> some View {
+        FootAskAIButton(store: store, icon: icons, run: run)
+        // Screens are opened at the Mac they are connected to.
+        if other.mac == nil { AudienceButton(store: store, icon: icons, run: run) }
+    }
+    #endif
 
     /// Everything about one display, from its card: send to it, then what it shows (its Look, or a stage screen's
     /// layout) and its settings, so the operator can start from the display they are looking at.
@@ -192,18 +214,44 @@ struct DisplayPanel: View {
 }
 
 #if os(macOS)
+/// Puts the audience displays on their screens, or takes them off, in one click. Green while on and red while off, as
+/// Jerry chose, like the Macs in the menu at the top of this panel.
+private struct AudienceButton: View {
+    @ObservedObject var store: StudioStore
+    let icon: Bool
+    let run: DeskRun
+    @ObservedObject private var router = OutputRouter.shared
+
+    var body: some View {
+        let on = !AudienceSwitch.shared.showing(store, router).isEmpty
+        Button { run("set_audience_screens", ["on": !on]) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "power").font(Desk.font(size: 11, weight: .bold)).foregroundStyle(on ? Desk.next : Desk.live)
+                if !icon { Text("Audience").font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.primary).lineLimit(1) }
+            }
+            .fixedSize().padding(.horizontal, 8).frame(height: 26)
+        }
+        .buttonStyle(DeskRowButton(radius: 7))
+        .help(on ? "The audience screens are on. Click to turn them off." : "The audience screens are off. Click to turn them on.")
+        .accessibilityLabel("Audience screens").accessibilityValue(on ? "On" : "Off").accessibilityIdentifier("audience-screens")
+    }
+}
+
 /// Ask AI at the foot of the Display panel, shown only while it is out of the toolbar, so it keeps one home. It opens
 /// the chat app exactly as the toolbar button does. Command-drag it onto the toolbar, or choose Move to toolbar from its
 /// right-click menu, to put it back.
 private struct FootAskAIButton: View {
     let store: StudioStore
+    let icon: Bool
     let run: DeskRun
     @ObservedObject private var presence = ToolbarPresence.shared
     @ObservedObject private var chat = ChatAppSettings.shared
 
     var body: some View {
         if !presence.askAIInToolbar {
-            Button { chat.launchFromToolbar(store: store) } label: { label.padding(.horizontal, 8).frame(height: 26) }
+            Button { chat.launchFromToolbar(store: store) } label: {
+                Group { if icon { label.labelStyle(.iconOnly) } else { label } }.padding(.horizontal, 8).frame(height: 26)
+            }
                 .buttonStyle(DeskRowButton(radius: 7)).fixedSize()
                 .overlay {
                     ToolbarDragSource(picture: dragPicture) { position in

@@ -159,6 +159,7 @@ def main():
         build_app()
         verify_output_controls(build_driver(work, "OutputControlChecks"))
         subprocess.run([build_driver(work, "StreamSoundChecks"), "--screens-ui-test"], check=True, timeout=120)
+        subprocess.run([build_driver(work, "AudienceSwitchChecks"), "--screens-ui-test"], check=True, timeout=60)
         driver = build_driver(work, "BroadcastChecks")
         if shutil.which("ffmpeg") and shutil.which("ffprobe"):
             verify_stream(driver, work, "720p", 1280, reconnect=True)

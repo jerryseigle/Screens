@@ -117,6 +117,9 @@ struct ScreensApp: App {
                 Button("Edit Looks…") { openView("looks") }.mappedShortcut("displays.edit_looks")
                 Button("Stage Layouts…") { execute("open_stage_designer", [:]) }
                     .mappedShortcut("displays.stage_layouts")
+                Toggle("Audience Screens", isOn: Binding(get: { !AudienceSwitch.shared.showing(store, router).isEmpty },
+                                                        set: { execute("set_audience_screens", ["on": $0]) }))
+                    .mappedShortcut("displays.audience")
                 Button("Identify Displays") { execute("identify_displays", [:]) }
                     .mappedShortcut("displays.identify")
                 Divider()

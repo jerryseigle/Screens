@@ -12,6 +12,18 @@ extension EnvironmentValues {
     }
 }
 
+/// The shape, width over height, of the physical screen a display is drawn on when it isn't 16:9, such as a MacBook's.
+/// Media and background colors fill that whole screen, while a slide's words and objects keep their 16:9 places in the
+/// middle of it.
+private struct ScreenAspectKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+
+extension EnvironmentValues {
+    var screenAspect: CGFloat? {
+        get { self[ScreenAspectKey.self] }
+        set { self[ScreenAspectKey.self] = newValue }
+    }
+}
+
 /// Slides use a 1920 × 1080 design space, including thumbnails and audience output. A stage layout passes its own size,
 /// and a slide drawn inside it, such as a current slide picture, goes back to the standard size.
 struct SlideCanvas: View {
@@ -19,6 +31,7 @@ struct SlideCanvas: View {
     var canvas = CanvasSize.standard
     @Environment(\.visibilityFacts) private var visibilityFacts
     @Environment(\.liveBackdrop) private var liveBackdrop
+    @Environment(\.screenAspect) private var screenAspect
     var media: MediaAsset? = nil
     var backgroundOnly = false
     var showTransparency = false
@@ -38,25 +51,17 @@ struct SlideCanvas: View {
 
     var body: some View {
         Color.clear.aspectRatio(canvas.aspect, contentMode: .fit)
+            .background {
+                GeometryReader { frame in
+                    let size = backdropSize(frame.size)
+                    backdrop.frame(width: size.width, height: size.height).clipped()
+                        .position(x: frame.size.width / 2, y: frame.size.height / 2)
+                }
+            }
             .overlay {
                 GeometryReader { frame in
                     ZStack {
-                        if hideBackdrop {
-                            Color.clear
-                        } else if showTransparency && !slide.hasAssignedMedia {
-                            TransparencyPattern()
-                        } else if let liveBackdrop, media == nil {
-                            LiveSourcePicture(source: liveBackdrop)
-                        } else if let media {
-                            MediaBackdrop(asset: media)
-                        } else if slide.hasAssignedMedia {
-                            ThemeBackdrop(theme: slide.theme)
-                        } else {
-                            Color.clear
-                        }
-                        if !backgroundOnly, let color = slide.backgroundColor {
-                            Color(slideHex: color).opacity(slide.backgroundOpacity ?? 1)
-                        }
+                        Color.clear
                         if !backgroundOnly {
                             if let gridLyric {
                                 SlideObjectArtwork(object: gridLyric, size: frame.size, fitsLyricPreview: true)
@@ -69,11 +74,41 @@ struct SlideCanvas: View {
                     }
                     .clipped()
                     .environment(\.canvasDesignSize, canvas)
+                    // A slide drawn inside an object keeps to that object.
+                    .environment(\.screenAspect, nil)
                 }
             }
             .transformEnvironment(\.linkedTextSource) { $0.slideLabel = slide.label }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(backgroundOnly ? (slide.hasAssignedMedia ? "Media only" : "No media assigned") : slide.text)
+    }
+
+    /// The whole screen around a slide that is fitted inside it.
+    private func backdropSize(_ slide: CGSize) -> CGSize {
+        guard let screenAspect, slide.height > 0 else { return slide }
+        return screenAspect < slide.width / slide.height ? CGSize(width: slide.width, height: slide.width / screenAspect)
+            : CGSize(width: slide.height * screenAspect, height: slide.height)
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            if hideBackdrop {
+                Color.clear
+            } else if showTransparency && !slide.hasAssignedMedia {
+                TransparencyPattern()
+            } else if let liveBackdrop, media == nil {
+                LiveSourcePicture(source: liveBackdrop)
+            } else if let media {
+                MediaBackdrop(asset: media)
+            } else if slide.hasAssignedMedia {
+                ThemeBackdrop(theme: slide.theme)
+            } else {
+                Color.clear
+            }
+            if !backgroundOnly, let color = slide.backgroundColor {
+                Color(slideHex: color).opacity(slide.backgroundOpacity ?? 1)
+            }
+        }
     }
 }
 

@@ -236,6 +236,7 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "displays.edit_looks", menu: "Displays", title: "Edit Looks…", defaultKey: nil),
         MenuCommand(id: "displays.stage_layouts", menu: "Displays", title: "Stage Layouts…", defaultKey: key("L", "⌥⌘")),
         MenuCommand(id: "displays.identify", menu: "Displays", title: "Identify Displays", defaultKey: key("I", "⌥⌘")),
+        MenuCommand(id: "displays.audience", menu: "Displays", title: "Audience Screens", defaultKey: key("A", "⌥⌘"), show: true),
         MenuCommand(id: "displays.preview_selected", menu: "Displays", title: "Preview selected display", defaultKey: nil),
         MenuCommand(id: "displays.close_outputs", menu: "Displays", title: "Close Physical Outputs", defaultKey: key("D", "⌃⇧⌘"))
     ]

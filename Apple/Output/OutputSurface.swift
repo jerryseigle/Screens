@@ -20,12 +20,21 @@ struct OutputSurface: View {
     var captureMoment: CaptureMoment?
     /// Leave transparent where nothing shows, for keyed NDI and SDI outputs.
     var transparent = false
+    /// The shape of the physical screen this fills, so its picture covers all of it. Previews and streams are 16:9.
+    var screenAspect: CGFloat?
     @ObservedObject private var store = ScreensSession.store
     @Environment(\.showsThisMac) private var here
 
     private var settings: OutputSettings { store.showSetup.outputSettings[output.id] ?? OutputSettings() }
     private var stageLayout: PresentationTheme? {
         output.look?.stageLayoutID.flatMap { id in store.presentationThemes.first { $0.id == id } }
+    }
+
+    /// A stage layout has its own shape, and a canvas slice, region or blended edge was lined up on a 16:9 picture.
+    private var fillAspect: CGFloat? {
+        guard let screenAspect, (1.2...2.4).contains(screenAspect), abs(screenAspect - 16.0 / 9) > 0.01, stageLayout == nil, settings.shape.isPlain,
+              !store.showSetup.canvases.contains(where: { $0.id == settings.canvasID && $0.spans && $0.slices.contains { $0.outputID == output.id } }) else { return nil }
+        return screenAspect
     }
 
     var body: some View {
@@ -37,13 +46,14 @@ struct OutputSurface: View {
                 CanvasSliceView(output: output, canvas: canvas, slice: slice, animate: animate, playsMedia: playsMedia, captureMoment: captureMoment, transparent: transparent)
             } else {
                 LiveProgramView(output: output, animate: animate, playsMedia: playsMedia, captureMoment: captureMoment, transparent: transparent)
+                    .environment(\.screenAspect, fillAspect)
             }
             if let pattern = store.showLive(here: here).testPatterns[output.id] {
                 TestPatternView(pattern: pattern, name: output.name, number: ((here ? MacDisplays.shared.ofThisMac(store.ownOutputs) : store.outputs).firstIndex { $0.id == output.id } ?? 0) + 1)
             }
         }
         // A stage layout keeps its own shape, such as 16:10 or portrait, and fits the screen it is shown on.
-        .aspectRatio(stageLayout?.canvasSize.aspect ?? 16.0 / 9, contentMode: .fit)
+        .aspectRatio(stageLayout?.canvasSize.aspect ?? fillAspect ?? 16.0 / 9, contentMode: .fit)
         .modifier(ScreenShaping(shape: settings.shape))
     }
 }

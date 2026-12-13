@@ -11,11 +11,13 @@ struct LiveProgramView: View {
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var videoInputs = VideoInputs.shared
     @Environment(\.showsThisMac) private var here
+    @Environment(\.screenAspect) private var screenAspect
 
     var body: some View {
-        (transparent ? Color.clear : Color.black).aspectRatio(16.0 / 9, contentMode: .fit).overlay {
+        (transparent ? Color.clear : Color.black).aspectRatio(screenAspect ?? 16.0 / 9, contentMode: .fit).overlay {
             GeometryReader { geometry in
-                let width = geometry.size.width
+                // Words are sized by the slide, which a screen wider than 16:9 has room beside.
+                let width = min(geometry.size.width, geometry.size.height * 16 / 9)
                 ZStack {
                     if let frame = captureMoment {
                         frame.content(at: frame.time)
@@ -27,7 +29,7 @@ struct LiveProgramView: View {
                         if let cue = output.visibleForeground { foreground(cue) }
                         if let announcement = output.channels?.announcement { cueView(announcement, backgroundOnly: false) }
                     }
-                    if let overlays = output.channels?.overlays, !overlays.isEmpty { OverlayLayer(overlays: overlays) }
+                    if let overlays = output.channels?.overlays, !overlays.isEmpty { OverlayLayer(overlays: overlays).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     if let photo = output.channels?.overlayImage {
                         MediaBackdrop(asset: photo, matte: false, scaling: .fit)
                             .aspectRatio(16.0 / 9, contentMode: .fit)

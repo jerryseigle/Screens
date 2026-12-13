@@ -85,7 +85,9 @@ final class OutputRouter: NSObject, ObservableObject {
             CommandField("routes", schema: ["type": "object", "description": "Open output IDs mapped to their destination IDs.", "additionalProperties": ["type": "string"]])
         ]
         #if os(macOS)
-        destinationState.append(CommandField("main_destination_id", "string", "Mac system main display. Escape releases only the output on this destination."))
+        destinationState.append(CommandField("main_destination_id", "string", "Mac system main display. Escape releases only the output on this destination, or the one covering the operator's window."))
+        destinationState.append(CommandField("audience_on", "boolean", "The Audience button is green: an audience display is on a screen. Change it with set_audience_screens."))
+        destinationState.append(CommandField("operator_covered_by", "string", "The output filling the operator's own screen over the Screens window, when one is. Moving the mouse shows an X that closes it, as Escape and close_main_display_output do.", required: false))
         destinationState.append(CommandField("identifying", "boolean", "Whether Identify Displays cards are on the screens now (identify_displays)."))
         #endif
         store.registerNativeTool(name: "list_output_destinations",
@@ -108,6 +110,8 @@ final class OutputRouter: NSObject, ObservableObject {
             #if os(macOS)
             state["main_destination_id"] = Self.destinationID(CGMainDisplayID())
             state["identifying"] = DisplayIdentifier.shared.showing
+            state["audience_on"] = store.map { !AudienceSwitch.shared.showing($0, self).isEmpty } ?? false
+            state["operator_covered_by"] = operatorCoverID
             #endif
             return state
         }
@@ -130,6 +134,9 @@ final class OutputRouter: NSObject, ObservableObject {
                 throw StudioError("This output has no open audience window.")
             }
             close(id)
+            #if os(macOS)
+            AudienceSwitch.shared.forget(id)
+            #endif
             return ["output_id": id]
         }
         store.registerNativeTool(name: "close_physical_outputs",
@@ -151,6 +158,7 @@ final class OutputRouter: NSObject, ObservableObject {
         }
         #if os(macOS)
         mainDisplayEscape.register(in: store, router: self)
+        AudienceSwitch.shared.register(in: store, router: self)
         DisplayIdentifier.shared.register(in: store)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(operatorWindowChangedScreen(_:)),
@@ -170,7 +178,7 @@ final class OutputRouter: NSObject, ObservableObject {
         let window: NSWindow
         if routes[id] == target, let current = windows[id] {
             current.orderFrontRegardless()
-            if mainDisplayOutputID == id { NSApp.activate() }
+            if escapableOutputID == id { NSApp.activate() }
             return
         }
         if target == "preview" {
@@ -226,8 +234,9 @@ final class OutputRouter: NSObject, ObservableObject {
         #endif
         routes[id] = target
         #if os(macOS)
-        updatePointerGuard()
-        if mainDisplayOutputID == id { NSApp.activate() }
+        if target != "preview" { AudienceSwitch.shared.placed(id, on: target) }
+        updateOperatorCover()
+        if escapableOutputID == id { NSApp.activate() }
         #endif
     }
 
@@ -238,7 +247,7 @@ final class OutputRouter: NSObject, ObservableObject {
             window.delegate = nil
             window.close()
         }
-        updatePointerGuard()
+        updateOperatorCover()
         #else
         if target == "preview" { localPreview = nil }
         else if let target, let window = externalWindows[target] {
@@ -270,6 +279,16 @@ final class OutputRouter: NSObject, ObservableObject {
         return CanvasSize(width: width, height: height).clamped()
     }
 
+    func isOnScreen(_ outputID: String) -> Bool { routes[outputID].map { $0 != "preview" } ?? false }
+
+    var operatorScreenID: String? { operatorScreen.flatMap(Self.screenID) }
+
+    /// The output filling the screen the Screens window is on.
+    var operatorCoverID: String? {
+        guard let screen = operatorScreenID else { return nil }
+        return routes.first { $0.value == screen }?.key
+    }
+
     private var operatorScreen: NSScreen? {
         let window = OperatorInterface.activeWindow ?? OperatorInterface.windows.allObjects.first
         return window?.screen ?? NSScreen.screens.first
@@ -277,6 +296,7 @@ final class OutputRouter: NSObject, ObservableObject {
 
     @objc private func operatorWindowChangedScreen(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, OperatorInterface.windows.contains(window) else { return }
+        updateOperatorCover()
         objectWillChange.send()
     }
 
@@ -292,12 +312,16 @@ final class OutputRouter: NSObject, ObservableObject {
                 close(id)
             }
         }
-        updatePointerGuard()
+        updateOperatorCover()
         objectWillChange.send()
     }
 
-    private func updatePointerGuard() {
-        pointerGuard.update(audienceScreenIDs: Set(routes.values.filter { $0 != "preview" }))
+    /// Gives the audience window over the operator's screen its way back, and keeps the pointer off the others.
+    private func updateOperatorCover() {
+        let covered = operatorCoverID
+        for (id, window) in windows { (window as? AudienceWindow)?.setExit(id == covered ? { [weak self] in self?.close(id) } : nil) }
+        // The pointer stays on a covered operator screen, because moving it is how the operator finds the X.
+        pointerGuard.update(audienceScreenIDs: Set(routes.filter { $0.key != covered && $0.value != "preview" }.values))
     }
     #else
     func attach(_ window: UIWindow, sessionID: String, store: StudioStore) {
@@ -325,7 +349,7 @@ extension OutputRouter: NSWindowDelegate {
               let id = windows.first(where: { $0.value === window })?.key else { return }
         windows.removeValue(forKey: id)
         routes.removeValue(forKey: id)
-        updatePointerGuard()
+        updateOperatorCover()
     }
 }
 #endif

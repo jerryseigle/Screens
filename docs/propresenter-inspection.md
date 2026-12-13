@@ -59,6 +59,8 @@ I opened the installed 21.4 app and used its option to skip activation. I inspec
 
 On November 28, a read-only check of the installed 21.4 build’s English interface resources confirmed separate **Enable Audience** and **Enable Stage** controls. Its hardware configuration also offers a **System** output and a choice to reassign a device already in use. Renewed Vision documents Command–1 and Command–2 for toggling the audience and stage outputs respectively. Jerry chose a separate Escape rule for Screens based on which physical monitor macOS designates as main. [ProPresenter keyboard shortcuts](https://support.renewedvision.com/hc/en-us/articles/360042123293-Keyboard-Shortcuts-in-ProPresenter)
 
+ProPresenter 21.4 has an **Audience** button in its toolbar that shows or hides the audience screens, and an **Enable Audience** menu item, apart from Stage. Jerry described, on December 13, 2026, how it works on a Mac with one screen: turning Audience on fills that screen, moving the mouse shows an X on a white circle that returns to the operator's window, and Escape does the same. Screens has one Audience button at the foot of the Display panel that works this way and leaves stage screens alone.
+
 ## Themes and per-display Looks
 
 On November 28, 2026, I opened **Screens → Edit Looks** in ProPresenter 21.4 (build 352583705). The installed Default Look showed three screen columns, each with its own Slide and Media checkboxes. The Presentation control in a screen column opened a menu of theme slides, an editor action and a choice to apply the theme’s media actions. The sidebar identified the live Look separately from the saved presets.
