@@ -135,6 +135,18 @@ final class ScreenChoices: ObservableObject {
         var record: JSONRecord { ["slide_id": slideID, "key": key] }
     }
 
+    /// Settings › Displays: the display whose name is open for typing, and what is typed so far.
+    struct DisplaysPage: Equatable {
+        var renamingOutputID: String?
+        var name = ""
+        var record: JSONRecord {
+            var result: JSONRecord = [:]
+            result["renaming_output_id"] = renamingOutputID
+            if renamingOutputID != nil { result["name"] = name }
+            return result
+        }
+    }
+
     /// Settings › Audio: which routing grids are expanded.
     struct AudioPage: Equatable {
         var mainRoutingOpen = false
@@ -145,6 +157,7 @@ final class ScreenChoices: ObservableObject {
     @Published private(set) var songTools = SongTools()
     @Published private(set) var cloudPage = CloudPage()
     @Published private(set) var inputsPage = InputsPage()
+    @Published private(set) var displaysPage = DisplaysPage()
     @Published private(set) var audioPage = AudioPage()
     @Published private(set) var sectionsLabelsPage = SectionsLabelsPage()
     @Published private(set) var sectionLabelEditor: SectionLabelEditor?
@@ -281,6 +294,7 @@ final class ScreenChoices: ObservableObject {
             CommandField("lists", "object", "Results a page is showing, such as library.praisecharts and library.media_problems."),
             CommandField("notices", "object", "The last result each page reported, by page."),
             CommandField("inputs_page", "object", "Settings › Inputs: tab (video or audio), the video_input_id and audio_input_id chosen in each tab's list, preview (the chosen video input's picture shows) and routing_input_id, the input whose Routing sheet is open."),
+            CommandField("displays_page", "object", "Settings › Displays: renaming_output_id, the display whose name is open for typing, if any, and the name typed so far."),
             CommandField("audio_page", "object", "Settings › Audio: main_routing_open and broadcast_routing_open, whether each routing grid is expanded."),
             CommandField("sections_labels_page", "object", "Settings › Sections & Labels: tab (sections or labels) and the section_id and label_id chosen in each tab's list."),
             CommandField("key_mappings_page", "object", "Settings › Key Mappings: filter (all, menu, show or unused), query, customized, conflicts, recording_id (the mapping waiting for a key), pending_replace (id, key and used_by, waiting for Replace), confirming_reset and issue (id and text of a key refused)."),
@@ -302,6 +316,7 @@ final class ScreenChoices: ObservableObject {
             result["learning_mapping"] = learningMapping
             result["cloud_page"] = cloudPage.record
             result["inputs_page"] = inputsPage.record
+            result["displays_page"] = displaysPage.record
             result["audio_page"] = audioPage.record
             result["sections_labels_page"] = sectionsLabelsPage.record
             result["section_label_editor"] = sectionLabelEditor?.record
@@ -309,7 +324,7 @@ final class ScreenChoices: ObservableObject {
             result["key_mappings_page"] = keyMappingsPage.record
             return result
         }
-        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the Hot key… popover of a slide's menu, Settings › Key Mappings' tab, search and switches, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
+        store.registerNativeTool(name: "get_screen_choices", description: "Read the choices on the show pages and in Settings › Cloud, Displays, Inputs, Audio and Sections & Labels that are not saved: the tabs and expanded sections of those Settings pages, the Edit… popover of a slide's Section or Label menu, the Hot key… popover of a slide's menu, Settings › Key Mappings' tab, search and switches, the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, the displays chosen for a canvas, words typed into pages before their buttons, each page's last result, and what the Cloud page has expanded, typed and open.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in snapshot() }
 
         store.registerNativeTool(name: "set_song_tools", description: "Change the song and slide tools page: which slide its Slide section shows, whether the chord preview uses Nashville numbers, and the words Format words looks for. arrangement_name types into the New arrangement or Rename prompt, as set_workspace_prompt does.",
@@ -553,6 +568,37 @@ final class ScreenChoices: ObservableObject {
             if let key = args["key"] as? String { editor.key = try SlideHotKey.normalized(key) ?? "" }
             slideHotKeyEditor = editor
             return snapshot()
+        }
+        store.registerNativeTool(name: "set_displays_page", description: "Open a display's name for typing in Settings › Displays, as its pencil does, type into it, or close it without saving. rename_output saves a name. open_workspace_form with rename_output also opens that page. Only the inputs given change.",
+                                 inputs: CommandField.structure([
+                                    CommandField("renaming_output_id", "string", "The display whose name to open, or empty to close it without saving.", required: false),
+                                    CommandField("name", "string", "The name typed so far.", required: false)
+                                 ]), outputSchema: state) { [self, weak store] args in
+            var page = displaysPage
+            if let id = args["renaming_output_id"] as? String {
+                if id.isEmpty { page = DisplaysPage() } else {
+                    guard let output = store?.ownOutputs.first(where: { $0.id == id }) else { throw StudioError("Choose an existing display.") }
+                    page = DisplaysPage(renamingOutputID: id, name: output.name)
+                }
+            }
+            if let name = args["name"] as? String {
+                guard page.renamingOutputID != nil else { throw StudioError("Open a display's name first, with renaming_output_id.") }
+                page.name = name
+            }
+            displaysPage = page
+            return snapshot()
+        }
+        store.registerNativeTool(name: "new_display", description: "Add a display in Settings › Displays with its name open for typing, as Add display there and + in the Display panel do. It starts as Display 2, Display 3 and so on, and the rest of its settings are below its name. add_output adds one with a given name and opens nothing.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("output_id", "string", "The new display.")])) { [weak store] _ in
+            guard let store else { throw StudioError("Open Screens first.") }
+            // Settings first: Show mode can keep it closed, and then nothing is added.
+            try store.perform("open_workspace_view", ["view": DeskDestination.displays.rawValue])
+            let names = Set(store.ownOutputs.map(\.name))
+            var number = store.ownOutputs.count + 1
+            while names.contains("Display \(number)") { number += 1 }
+            let added = try store.perform("add_output", ["name": "Display \(number)"])
+            try store.perform("set_displays_page", ["renaming_output_id": added["output_id"] as? String ?? ""])
+            return added
         }
         store.registerNativeTool(name: "set_audio_page", description: "Expand or collapse the routing grids in Settings › Audio: the main output's and the NDI and SDI sound's. Only the inputs given change.",
                                  inputs: CommandField.structure([

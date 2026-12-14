@@ -56,7 +56,13 @@ final class ServiceFiles: ObservableObject {
 
     @Published private(set) var operation: Operation?
     @Published private(set) var pending: ServicePlan?
-    @Published var issue: String?
+    @Published var issue: String? { didSet { if issue == nil { issueInSettings = false } } }
+    /// The problem came from the Settings window, so its alert shows there and not behind it.
+    @Published var issueInSettings = false
+    func report(_ message: String, inSettings: Bool) {
+        issueInSettings = inSettings
+        issue = message
+    }
     @Published var choosing = false
     @Published var saving = false
     private(set) var export: ServiceFile?

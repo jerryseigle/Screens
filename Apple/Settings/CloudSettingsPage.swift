@@ -278,6 +278,12 @@ private struct CloudPrompts: ViewModifier {
         Binding(get: { page.prompt == prompt }, set: { if !$0, page.prompt == prompt { setPage(["prompt": "none"]) } })
     }
 
+    /// For alerts: macOS closes an alert before it runs the button that was pressed, so closing must not forget the
+    /// question. Every button, Cancel included, answers it instead.
+    private func asks(_ prompt: String) -> Binding<Bool> {
+        Binding(get: { page.prompt == prompt }, set: { _ in })
+    }
+
     private func answer(_ answer: String, failure: String = "") {
         store.dispatch("finish_cloud_prompt", ["answer": answer]) { account.report($0, title: failure) }
     }
@@ -287,18 +293,18 @@ private struct CloudPrompts: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: isOpen("new_workspace")) { newWorkspace }
-            .alert("Rename workspace", isPresented: isOpen("rename_workspace")) {
+            .alert("Rename workspace", isPresented: asks("rename_workspace")) {
                 TextField("Name", text: name)
                 Button("Rename") { answer("confirm", failure: "Couldn't rename the workspace") }
                 Button("Cancel", role: .cancel) { answer("cancel") }
             }
-            .alert("Keep \(target?.name ?? "") in the cloud?", isPresented: isOpen("keep_in_cloud")) {
+            .alert("Keep \(target?.name ?? "") in the cloud?", isPresented: asks("keep_in_cloud")) {
                 Button("Keep in the Cloud") { answer("confirm", failure: "Couldn't move it to the cloud") }
                 Button("Cancel", role: .cancel) { answer("cancel") }
             } message: {
                 Text("Everyone at \(account.settings.churchName) can open it on their computers. It opens here and starts uploading.")
             }
-            .alert(target?.isCloud == true ? "Remove \(target?.name ?? "")?" : "Delete \(target?.name ?? "")?", isPresented: isOpen("remove_workspace")) {
+            .alert(target?.isCloud == true ? "Remove \(target?.name ?? "")?" : "Delete \(target?.name ?? "")?", isPresented: asks("remove_workspace")) {
                 if target?.isCloud == true {
                     Button("Remove from This Mac") { answer("confirm", failure: "Couldn't remove the workspace") }
                     if account.isOwner { Button("Delete for Everyone", role: .destructive) { answer("delete_for_everyone", failure: "Couldn't delete the workspace") } }
@@ -309,7 +315,7 @@ private struct CloudPrompts: ViewModifier {
             } message: {
                 Text(removal)
             }
-            .alert("Sign out of \(account.settings.churchName)?", isPresented: isOpen("sign_out")) {
+            .alert("Sign out of \(account.settings.churchName)?", isPresented: asks("sign_out")) {
                 Button("Sign Out") { answer("confirm", failure: "Couldn't sign out") }
                 Button("Cancel", role: .cancel) { answer("cancel") }
             } message: {

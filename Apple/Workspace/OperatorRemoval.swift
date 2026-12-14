@@ -25,6 +25,8 @@ final class OperatorRemoval: ObservableObject {
         var libraryUses: DeletedMediaCopy?
         /// Its file is in the cloud, so it waits in Recently Deleted.
         var isStored = false
+        /// Asked from the Settings window, so the question shows there and not behind it.
+        var inSettings = false
         var layoutCount: Int { layoutIDs.count }
     }
 
@@ -35,8 +37,9 @@ final class OperatorRemoval: ObservableObject {
         let kind = CommandField("kind", "string", "Thing being removed.", choices: Kind.allCases.map(\.rawValue))
         let id = CommandField("target_id", "string", "Presentation, display, theme layout, theme gallery or media library ID.")
         let form = CommandField("form", "string", "Optional form to close after removal.", required: false, choices: FormLocation.allCases.map(\.rawValue))
+        let place = CommandField("place", "string", "The window that asks. Defaults to the operator window.", required: false, choices: ["workspace", "settings"])
         let result = CommandField.structure([
-            CommandField("open", "boolean", "A removal confirmation is open."),
+            CommandField("open", "boolean", "A removal confirmation is open."), place,
             CommandField("kind", schema: kind.schema, required: false), CommandField("target_id", schema: id.schema, required: false), form,
             CommandField("title", "string", "Name shown in the confirmation.", required: false),
             CommandField("layout_count", "integer", "Layouts in the theme gallery being deleted.", required: false),
@@ -51,6 +54,7 @@ final class OperatorRemoval: ObservableObject {
             var value: JSONRecord = ["open": true, "kind": pending.kind.rawValue, "target_id": pending.id, "title": pending.title,
                                      "message": pending.message, "question": pending.question, "confirm_label": pending.confirmation]
             if let form = pending.form { value["form"] = form.rawValue }
+            value["place"] = pending.inSettings ? "settings" : "workspace"
             if pending.kind == .themeGallery { value["layout_count"] = pending.layoutCount }
             if pending.kind == .media {
                 value["media_uses"] = pending.mediaUses.total
@@ -62,7 +66,7 @@ final class OperatorRemoval: ObservableObject {
         store.registerNativeTool(name: "get_operator_removal", description: "Read the open confirmation for removing a presentation, display, theme layout, theme gallery or media library item.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in state() }
         store.registerNativeTool(name: "request_operator_removal", description: "Show a confirmation for deleting a presentation, removing a display, deleting a theme layout or a theme gallery with its layouts, removing an image, video or audio file from the media library, or in a cloud workspace deleting one on every computer (media_everywhere). Nothing is deleted until it is confirmed.",
-                                 inputs: CommandField.structure([kind, id, form]), outputSchema: result) { [weak store, self] args in
+                                 inputs: CommandField.structure([kind, id, form, place]), outputSchema: result) { [weak store, self] args in
             guard let store, let kind = Kind(rawValue: args["kind"] as? String ?? ""), let id = args["target_id"] as? String else {
                 throw StudioError("Choose what to remove.")
             }
@@ -104,7 +108,7 @@ final class OperatorRemoval: ObservableObject {
                 throw StudioError("The form does not edit this presentation.")
             }
             pending = Request(kind: kind, id: id, title: title, serviceID: store.service.id, form: form, layoutIDs: layoutIDs, mediaUses: mediaUses,
-                              libraryUses: libraryUses, isStored: kind == .mediaEverywhere && CloudMedia.shared.isStored(id))
+                              libraryUses: libraryUses, isStored: kind == .mediaEverywhere && CloudMedia.shared.isStored(id), inSettings: args["place"] as? String == "settings")
             return state()
         }
         store.registerNativeTool(name: "resolve_operator_removal", description: "Confirm or cancel the visible removal. Supply its target ID to protect against changes by another operator.",
@@ -198,13 +202,15 @@ extension OperatorRemoval.Request {
     }
 }
 
+/// Asks before something is removed, in the window it was asked from.
 struct OperatorRemovalDialog: ViewModifier {
     let store: StudioStore
+    var inSettings = false
     @ObservedObject private var removal = OperatorRemoval.shared
 
     func body(content: Content) -> some View {
-        let request = removal.pending
-        return content.confirmationDialog(request?.question ?? "", isPresented: Binding(get: { removal.pending != nil }, set: { presenting in
+        let request = removal.pending.flatMap { $0.inSettings == inSettings ? $0 : nil }
+        return content.confirmationDialog(request?.question ?? "", isPresented: Binding(get: { request != nil }, set: { presenting in
             if !presenting, let request {
                 // Allow the button to apply its decision before a system dismissal falls back to Cancel.
                 Task { @MainActor in if removal.pending?.id == request.id { decide(false, request) } }
@@ -225,6 +231,6 @@ struct OperatorRemovalDialog: ViewModifier {
         var fields: JSONRecord = ["target_id": request.id, "confirm": confirm]
         if keepingLayouts { fields["keep_layouts"] = true }
         do { try store.perform("resolve_operator_removal", fields) }
-        catch { ServiceFiles.shared.issue = error.localizedDescription }
+        catch { ServiceFiles.shared.report(error.localizedDescription, inSettings: inSettings) }
     }
 }

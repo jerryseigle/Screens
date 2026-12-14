@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 extension BroadcastCoordinator {
     func registerBroadcastCommands(in store: StudioStore) {
@@ -117,6 +120,17 @@ extension BroadcastCoordinator {
             }
             return ["ok": true]
         }
+        #if os(macOS)
+        store.registerNativeTool(name: "show_recording_in_finder", description: "Show the last completed recording selected in the Mac's Finder, as Show in Finder does on the Live page.",
+                                 inputs: noInput, outputSchema: PresentationCommands.ack) { [self] _ in
+            try report {
+                guard let url = lastFile else { throw StudioError("Finish a recording before showing it in Finder.") }
+                guard FileManager.default.fileExists(atPath: url.path) else { throw StudioError("That recording has moved or been deleted, so Finder can't show it.") }
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            return ["ok": true]
+        }
+        #endif
         store.registerNativeAsyncTool(
             name: "start_recording",
             description: "Start recording the display chosen in Settings › Streaming to an H.264 MP4 with stereo sound in Screens Recordings.", inputs: noInput,

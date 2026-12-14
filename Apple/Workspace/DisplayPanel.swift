@@ -25,7 +25,7 @@ struct DisplayPanel: View {
                 .buttonStyle(DeskRowButton(radius: 7))
                 .accessibilityLabel("Configure display Looks")
                 .accessibilityIdentifier("display-looks")
-                Button { show(.addOutput) } label: { Image(systemName: "plus") }
+                Button { run("new_display", [:]) } label: { Image(systemName: "plus") }
                     .buttonStyle(DeskIconButton(size: 26)).deskIcon("Add display")
             }.padding(.leading, 14).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
             MacStrips(run: run)
@@ -109,7 +109,7 @@ struct DisplayPanel: View {
             MenuPictureLabel("Display settings…", systemImage: "gearshape")
         }
         Divider()
-        Button("Rename display") { show(.renameOutput(output)) }
+        Button("Rename display…") { run("open_workspace_form", ["form": "rename_output", "output_id": output.id]) }
         Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
             .disabled(store.ownOutputs.count <= 1)
     }

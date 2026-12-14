@@ -20,6 +20,8 @@ struct WorkspaceCommandChecks {
         EditorCanvasOptions.shared.register(in: store)
         PenTool.shared.register(in: store)
         ThemeSelection.shared.register(in: store)
+        SettingsWindowState.shared.register(in: store)
+        ScreenChoices.shared.register(in: store)
         let catalog = Dictionary(uniqueKeysWithValues: store.tools.map { ($0["name"] as! String, $0) })
         @discardableResult
         func checked(_ name: String, _ args: JSONRecord = [:]) throws -> JSONRecord {
@@ -57,8 +59,13 @@ struct WorkspaceCommandChecks {
         try checked("set_workspace_panel", ["panel": "displays"])
         precondition(DeskNavigation.shared.page == .displays)
         try checked("open_workspace_form", ["form": "rename_output", "output_id": "main"])
-        try checked("set_operator_form_draft", ["location": "workspace", "name": "Fixture display"])
-        try checked("submit_operator_form", ["location": "workspace"])
+        precondition(ScreenChoices.shared.displaysPage.renamingOutputID == "main")
+        try checked("set_displays_page", ["name": "Fixture display"])
+        let displaysPage = try checked("get_screen_choices")["displays_page"] as? JSONRecord
+        precondition(displaysPage?["name"] as? String == "Fixture display")
+        try checked("rename_output", ["output_id": "main", "name": ScreenChoices.shared.displaysPage.name])
+        try checked("set_displays_page", ["renaming_output_id": ""])
+        precondition(ScreenChoices.shared.displaysPage.renamingOutputID == nil)
         precondition(store.outputs.first(where: { $0.id == "main" })?.name == "Fixture display")
         let originalCanvas = try checked("get_editor_canvas")
         try checkOffscreenTextResize()
@@ -297,6 +304,7 @@ struct WorkspaceCommandChecks {
         try checked("set_broadcast_settings", ["server": "rtmps://elsewhere.invalid/live"])
         precondition(broadcast.key == "" && !broadcast.busy)
         expectError("set_recording_share_picker", ["open": true])
+        expectError("show_recording_in_finder", [:])
 
         func expectDestination(_ result: JSONRecord, _ scope: String, _ label: String, _ outputIDs: [String]) {
             precondition(result["scope"] as? String == scope)
@@ -306,6 +314,17 @@ struct WorkspaceCommandChecks {
         expectDestination(try checked("get_playback_scope"), "service", "All Displays", ["main", "stage"])
         try checked("set_output_look", ["output_id": "stage", "follows_service": false])
         let balconyID = try checked("add_output", ["name": "Balcony"])["output_id"] as! String
+        let order = store.ownOutputs.map(\.id)
+        try checked("move_output", ["output_id": balconyID, "to_index": 0])
+        precondition(store.ownOutputs.map(\.id) == [balconyID] + order.filter { $0 != balconyID })
+        expectError("move_output", ["output_id": balconyID, "to_index": order.count])
+        try checked("move_output", ["output_id": balconyID, "to_index": order.count - 1])
+        precondition(store.ownOutputs.map(\.id) == order)
+        let fresh = try checked("new_display")["output_id"] as! String
+        precondition(ScreenChoices.shared.displaysPage.renamingOutputID == fresh && SettingsWindowState.shared.page == .displays)
+        try checked("set_displays_page", ["renaming_output_id": ""])
+        try checked("remove_output", ["output_id": fresh])
+        try checked("select_output", ["output_id": balconyID])
         let followers = ["main", balconyID]
         expectDestination(try checked("get_playback_scope"), "service", "Following Displays (2 of 3)", followers)
         let recipients = try checked("take_service_slide", ["slide_id": "vision-1"])["output_ids"] as? [String]

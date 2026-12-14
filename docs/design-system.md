@@ -195,6 +195,8 @@ Use these before writing new interface code. If a new one is needed, add it to `
 | `DeskTileButton()` | A tile with a picture, such as media cards | Media bin |
 | `ClearAllButton` | Only for Clear All | Action bar |
 
+Familiar actions on a file or a row, such as Show in Finder and Share, are icon-only with the words shown on hover, as macOS does in its own lists. Menus spell them out (Jerry, December 2026).
+
 At most one primary button per group. Destructive icon buttons are tinted `Desk.live`.
 
 ### Structure
@@ -275,6 +277,8 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 ### Empty, loading and errors
 - An empty list says in one sentence what goes there and how to start.
 - Work that takes time shows progress where it was started.
+- A question or a problem shows in the window it came from. Anything asked from the Settings window is never shown behind it: give `request_operator_removal` its place, and run commands through the page's `run`.
+- macOS closes an alert before it runs the button that was pressed. Every button in an alert, Cancel included, answers it with a command, and the alert's binding does nothing when it closes. Otherwise the answer is forgotten before it is read.
 - An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
 
 ### Keyboard

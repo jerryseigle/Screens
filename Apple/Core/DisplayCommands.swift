@@ -32,6 +32,15 @@ extension PresentationCommands {
             state.session.outputs[i].name = name
             return ["ok": true]
         },
+        CommandDefinition("move_output", "Change a display's place in the order displays are listed and numbered, in the Display panel and Settings › Displays, as dragging its handle there does. What each display shows stays the same.", [
+            outputID, CommandField("to_index", "integer", "Its new zero-based place among every configured display, in the order list_outputs gives them.", min: 0)
+        ], result: ack) { state, args in
+            let i = try state.session.outputIndex(args.string("output_id"))
+            let to = args.integer("to_index", default: i)
+            guard state.session.outputs.indices.contains(to) else { throw StudioError("Choose a place from 0 to \(state.session.outputs.count - 1).") }
+            state.session.outputs.insert(state.session.outputs.remove(at: i), at: to)
+            return ["ok": true]
+        },
         CommandDefinition("set_output_screen", "Choose the screen this output goes to, from list_screens. The computer that display is connected to puts the output on it when Screens opens or the display connects, even when the choice was made from home. Omit screen_id to clear the choice: it still belongs to that Mac, or to computer_id.", [
             outputID, CommandField("screen_id", "string", "A screen ID from list_screens, written as computer ID / display key.", required: false),
             CommandField("computer_id", "string", "With no screen_id: the Mac whose Display panel shows it, from list_screens, or every_mac.", required: false)

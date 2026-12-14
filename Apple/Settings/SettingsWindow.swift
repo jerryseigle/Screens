@@ -301,10 +301,11 @@ struct SettingsWindowView: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var settings = SettingsWindowState.shared
     @ObservedObject private var show = ShowWorkspace.shared
+    @ObservedObject private var files = ServiceFiles.shared
     @Environment(\.dismissWindow) private var dismissWindow
 
     private func run(_ name: String, _ args: JSONRecord = [:]) {
-        store.dispatch(name, args) { ServiceFiles.shared.issue = $0.localizedDescription }
+        store.dispatch(name, args) { ServiceFiles.shared.report($0.localizedDescription, inSettings: true) }
     }
 
     var body: some View {
@@ -332,6 +333,10 @@ struct SettingsWindowView: View {
         // Settings are this Mac's, even while the main window runs another one.
         .environment(\.showsThisMac, true)
         .frame(minWidth: 820, minHeight: 560)
+        .modifier(OperatorRemovalDialog(store: store, inSettings: true))
+        .alert("Screens", isPresented: Binding(get: { files.issue != nil && files.issueInSettings }, set: { _ in })) {
+            Button("OK") { run("dismiss_workspace_alert") }
+        } message: { Text(files.issue ?? "") }
         .onAppear {
             settings.windowAppeared(true)
             settings.closer = { dismissWindow(id: "settings") }
@@ -342,7 +347,11 @@ struct SettingsWindowView: View {
                 else { dismissWindow(id: "settings") }
             }
         }
-        .onDisappear { settings.windowAppeared(false) }
+        .onDisappear {
+            settings.windowAppeared(false)
+            // An alert still open here moves to the operator window rather than being lost.
+            files.issueInSettings = false
+        }
     }
 
     // MARK: Sidebar
@@ -404,7 +413,7 @@ struct SettingsWindowView: View {
             case .appearance: AppearanceDesk(store: store, done: {})
             case .sectionsLabels: SectionsLabelsSettingsPage(store: store, run: run)
             case .keyMappings: KeyMappingsSettingsPage(store: store, run: run)
-            case .displays: DisplaySetupDesk(store: store, run: run, show: { run("open_workspace_form", $0.commandFields) }, done: {})
+            case .displays: DisplaySetupDesk(store: store, run: run, done: {})
             case .inputs: InputsSettingsPage(store: store, run: run)
             case .audio: AudioSettingsPage(store: store, run: run)
             case .streaming: StreamingSettingsPage(store: store, run: run)

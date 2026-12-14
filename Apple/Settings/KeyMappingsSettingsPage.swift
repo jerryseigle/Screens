@@ -74,7 +74,8 @@ struct KeyMappingsSettingsPage: View {
         .onAppear { recorder.onKey = { handle($0) } }
         .onChange(of: page.recordingID) { _, id in recorder.listening = id != nil }
         .onDisappear { recorder.listening = false; if page.recordingID != nil { run("set_key_mappings_page", ["recording_id": ""]) } }
-        .alert("Conflicting key", isPresented: Binding(get: { page.pendingReplace != nil }, set: { if !$0 { run("set_key_mappings_page", ["pending_replace_id": ""]) } })) {
+        // macOS closes an alert before it runs the button that was pressed, so the buttons close these, not the binding.
+        .alert("Conflicting key", isPresented: Binding(get: { page.pendingReplace != nil }, set: { _ in })) {
             Button("Replace") {
                 if let pending = page.pendingReplace {
                     attempt(pending.id, key: pending.key, replace: true)
@@ -87,7 +88,7 @@ struct KeyMappingsSettingsPage: View {
                 Text("\(combo.symbols) is used by \(pending.usedBy). Do you want to move it to \(all.first { $0.id == pending.id }?.title ?? "this command")?")
             }
         }
-        .alert("Reset key mappings?", isPresented: Binding(get: { page.confirmingReset }, set: { if !$0 { run("set_key_mappings_page", ["confirming_reset": false]) } })) {
+        .alert("Reset key mappings?", isPresented: Binding(get: { page.confirmingReset }, set: { _ in })) {
             Button("Reset", role: .destructive) {
                 run("reset_key_mappings", [:])
                 run("set_key_mappings_page", ["confirming_reset": false])

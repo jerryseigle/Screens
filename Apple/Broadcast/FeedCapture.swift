@@ -16,6 +16,28 @@ enum FeedSize: String, CaseIterable, Codable {
     var size: CGSize { CGSize(width: width, height: height) }
 }
 
+extension StudioOutput {
+    /// A video, camera, web page or another display is in the picture, so every frame can be different. Anything else
+    /// changes only with the display itself, or slowly, as a clock does.
+    @MainActor func hasMovingPicture(in store: StudioStore) -> Bool {
+        let cues = [channels?.media, channels?.announcement, live].compactMap { $0 }
+        if channels?.video != nil || cues.contains(where: { $0.liveSource != nil || $0.backgroundMedia?.isMovie == true }) { return true }
+        let drawn = cues.filter { !$0.backgroundOnly }.flatMap { cue in cue.slide.objects.map { (object: $0, media: cue.objectMedia ?? []) } }
+            + (channels?.overlays ?? []).flatMap { overlay in overlay.slide.objects.map { (object: $0, media: overlay.media) } }
+            + store.presentationThemes.filter { $0.id == look?.stageLayoutID }.flatMap { theme in theme.elements.map { (object: $0, media: theme.media) } }
+        return drawn.contains { object, media in
+            if [.video, .videoInput, .web].contains(object.elementKind) { return true }
+            switch object.styling.choice("fill_style", ObjectFillKind.none) {
+            case .videoInput, .web, .screenPreview, .currentSlide: return true
+            case .media:
+                let id = object.styling.text("fill_media_id")
+                return (media + store.service.media).contains { $0.id == id && $0.isMovie }
+            default: return false
+            }
+        }
+    }
+}
+
 @MainActor
 final class FeedCapture {
     let size: FeedSize
@@ -45,14 +67,12 @@ final class FeedCapture {
     }
 
     func image(for output: StudioOutput) -> CVPixelBuffer? {
-        let movie =
-            output.visibleMedia?.backgroundMedia?.mimeType.hasPrefix("video/") == true
-            || output.channels?.announcement?.backgroundMedia?.mimeType.hasPrefix("video/") == true
+        let moving = output.hasMovingPicture(in: ScreensSession.store)
         moment.update(output, size: size.size)
         let changing = moment.changing
         defer { lastFrameWasChanging = changing }
         // Clocks, timers and live text change on their own, so a still frame is reused for half a second at most.
-        if !movie, !changing, !lastFrameWasChanging, let cached, lastOutput == output, Date().timeIntervalSince(renderedAt) < 0.5 { return cached }
+        if !moving, !changing, !lastFrameWasChanging, let cached, lastOutput == output, Date().timeIntervalSince(renderedAt) < 0.5 { return cached }
         renderedAt = Date()
         var pixelBuffer: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess, let pixelBuffer else {

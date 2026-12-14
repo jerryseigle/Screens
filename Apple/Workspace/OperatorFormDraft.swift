@@ -52,9 +52,6 @@ final class OperatorFormDrafts: ObservableObject {
         case .renameService: draft = Draft(serviceID: id, command: "rename_service", values: ["title": store.service.title])
         case .addItem: draft = Self.itemDraft(nil, store: store)
         case .editItem(let item): draft = Self.itemDraft(item, store: store)
-        case .addOutput: draft = Draft(serviceID: id, command: "add_output", values: ["name": ""])
-        case .renameOutput(let output):
-            draft = Draft(serviceID: id, command: "rename_output", values: ["name": output.name], target: ["output_id": output.id])
         case .saveLook:
             draft = Draft(serviceID: id, command: "save_look_preset", values: ["name": ""], returnView: .looks)
         case .renameLook(let look):
@@ -82,7 +79,7 @@ final class OperatorFormDrafts: ObservableObject {
         let locationField = CommandField("location", "string", "Service sidebar form or center workspace form.", choices: FormLocation.allCases.map(\.rawValue))
         let fieldDefinitions = [
             CommandField("title", "string", "Service or presentation title.", required: false),
-            CommandField("name", "string", "Display or Look name.", required: false),
+            CommandField("name", "string", "Look name.", required: false),
             CommandField("section", "string", "Service section.", required: false),
             CommandField("kind", "string", "Presentation type.", required: false, choices: ItemKind.allCases.map(\.rawValue)),
             CommandField("scheduled", "boolean", "Whether to schedule this service.", required: false),
@@ -94,7 +91,6 @@ final class OperatorFormDrafts: ObservableObject {
             CommandField("save_enabled", "boolean", "The Create or Save button is enabled in this form."),
             CommandField("issue", "string", "The message currently shown in the form.", required: false),
             CommandField("item_id", "string", "Presentation being edited.", required: false),
-            CommandField("output_id", "string", "Display being edited.", required: false),
             CommandField("preset_id", "string", "Look being renamed.", required: false)
         ])
         func lookup(_ args: JSONRecord) throws -> (FormLocation, Draft) {
@@ -110,7 +106,7 @@ final class OperatorFormDrafts: ObservableObject {
             fields["issue"] = draft.issue
             return fields
         }
-        store.registerNativeTool(name: "get_operator_form_draft", description: "Read the values currently typed in an unsaved service, presentation, display or Look form.",
+        store.registerNativeTool(name: "get_operator_form_draft", description: "Read the values currently typed in an unsaved service, presentation or Look form.",
                                  inputs: CommandField.structure([locationField]), outputSchema: result, readOnly: true) { args in
             let (location, draft) = try lookup(args)
             return state(draft, location)

@@ -14,10 +14,6 @@ struct DeskEditorSheet: View {
             ItemForm(store: store, mode: .item(nil), title: "Add service item", label: "Title")
         case .editItem(let item):
             ItemForm(store: store, mode: .item(item), title: "Edit service item", label: "Title")
-        case .addOutput:
-            ItemForm(store: store, mode: .output(nil), title: "Add display", label: "Display name")
-        case .renameOutput(let output):
-            ItemForm(store: store, mode: .output(output), title: "Rename display", label: "Display name")
         case .saveLook:
             ItemForm(store: store, mode: .look, title: "Save current Look", label: "Look name")
         case .renameLook:
@@ -31,7 +27,7 @@ struct DeskEditorSheet: View {
 }
 
 private enum ItemFormMode {
-    case service, newService, item(ServiceItem?), output(StudioOutput?), look
+    case service, newService, item(ServiceItem?), look
 }
 
 private struct ItemForm: View {
@@ -51,7 +47,7 @@ private struct ItemForm: View {
 
     private var value: Binding<String> {
         switch mode {
-        case .look, .output: return fieldBinding("name", "")
+        case .look: return fieldBinding("name", "")
         default: return fieldBinding("title", "")
         }
     }

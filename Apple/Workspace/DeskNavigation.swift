@@ -376,7 +376,7 @@ final class DeskNavigation: ObservableObject {
             serviceForm = choice
             return state()
         }
-        store.registerNativeTool(name: "open_workspace_form", description: "Open a form in the center of the workspace. Use open_workspace_view to leave it.",
+        store.registerNativeTool(name: "open_workspace_form", description: "Open a form in the center of the workspace. Use open_workspace_view to leave it. add_output and rename_output instead add a display, or open its name for typing, in Settings › Displays.",
                                  inputs: CommandField.structure([CommandField("form", "string", "Form to open.", choices: ["add_item", "edit_item", "rename_service", "new_service", "add_output", "rename_output", "save_look_preset", "rename_look_preset"]),
                                                                  CommandField("item_id", "string", "Item to edit.", required: false),
                                                                  CommandField("output_id", "string", "Display to rename.", required: false),
@@ -388,7 +388,10 @@ final class DeskNavigation: ObservableObject {
             case "add_item": choice = .addItem
             case "rename_service": choice = .renameService
             case "new_service": choice = .newService
-            case "add_output": choice = .addOutput
+            case "add_output":
+                // A display is added and set up in Settings › Displays.
+                try store.perform("new_display")
+                return state()
             case "save_look_preset": choice = .saveLook
             case "rename_look_preset":
                 guard let look = store.lookPresets.first(where: { $0.id == args["preset_id"] as? String }) else { throw StudioError("Choose a saved Look.") }
@@ -398,7 +401,10 @@ final class DeskNavigation: ObservableObject {
                 choice = .editItem(item)
             case "rename_output":
                 guard let output = store.ownOutputs.first(where: { $0.id == args["output_id"] as? String }) else { throw StudioError("Choose an existing display.") }
-                choice = .renameOutput(output)
+                // A display is renamed in its row in Settings › Displays, so that opens with the name ready to type.
+                try store.perform("open_workspace_view", ["view": DeskDestination.displays.rawValue])
+                try store.perform("set_displays_page", ["renaming_output_id": output.id])
+                return state()
             default: throw StudioError("Choose a workspace form.")
             }
             OperatorFormDrafts.shared.open(choice, store: store)

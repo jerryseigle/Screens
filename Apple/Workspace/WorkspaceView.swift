@@ -239,7 +239,7 @@ struct WorkspaceView: View {
             case .lyrics: LyricsImportView(store: store)
             case .appearance: AppearanceDesk(store: store, done: { open(.run) })
             case .assistant: AssistantSettingsView(store: store)
-            case .displays: DisplaySetupDesk(store: store, run: run, show: show, done: { open(.run) })
+            case .displays: DisplaySetupDesk(store: store, run: run, done: { open(.run) })
             case .looks: DisplayLooksDesk(store: store, run: run, done: { open(.run) })
             case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .content)
             case .show: ShowModeDesk(store: store, run: run, show: show)

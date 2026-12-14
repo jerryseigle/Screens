@@ -116,7 +116,15 @@ struct BroadcastDesk: View {
                 Image(systemName: "film").foregroundStyle(Desk.secondary)
                 Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
                 Spacer()
-                Button { run("set_recording_share_picker", ["open": true]) } label: { Label("Share recording", systemImage: "square.and.arrow.up") }.buttonStyle(DeskControl())
+                HStack(spacing: 2) {
+                    #if os(macOS)
+                    // Each system's own name for it: on Windows this would be Show in File Explorer.
+                    Button { run("show_recording_in_finder", [:]) } label: { Image(systemName: "folder") }
+                        .buttonStyle(DeskIconButton()).deskIcon("Show in Finder")
+                    #endif
+                    Button { run("set_recording_share_picker", ["open": true]) } label: { Image(systemName: "square.and.arrow.up") }
+                        .buttonStyle(DeskIconButton()).deskIcon("Share recording")
+                }
             }.deskCard(padding: 12)
         }
         summary

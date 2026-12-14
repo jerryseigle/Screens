@@ -93,7 +93,7 @@ struct OperatorRoot: View {
                     Text("Open “\(service.title)” in your service library?")
                 }
             }
-            .alert("Screens", isPresented: Binding(get: { files.issue != nil }, set: { _ in })) {
+            .alert("Screens", isPresented: Binding(get: { files.issue != nil && !files.issueInSettings }, set: { _ in })) {
                 Button("OK") { _ = try? store.perform("dismiss_workspace_alert") }
             } message: { Text(files.issue ?? "") }
             #if os(iOS)

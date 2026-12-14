@@ -1,19 +1,34 @@
 import SwiftUI
 
+/// Settings › Displays: each display with its name, where it goes, what it is for and its own settings. On iPhone and
+/// iPad it is a page of the workspace.
 struct DisplaySetupDesk: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var router = OutputRouter.shared
     let run: DeskRun
-    let show: ShowDeskSheet
     let done: () -> Void
+    @ObservedObject private var choices = ScreenChoices.shared
+    @Environment(\.inSettingsWindow) private var inSettings
+    @State private var reorder = DisplayReorder()
 
     var body: some View {
+        ScrollViewReader { scroller in
+            page.task(id: choices.displaysPage.renamingOutputID) {
+                // Rename display… in the operator window can open a name that is further down the page.
+                guard let id = choices.displaysPage.renamingOutputID else { return }
+                try? await Task.sleep(for: .milliseconds(80))
+                scroller.scrollTo(id)
+            }
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             DeskHeading(title: "Displays", symbol: "display.2", detail: "Choose where each output appears", done: done) {
-                Button { show(.addOutput) } label: { Label("Add display", systemImage: "plus") }
+                Button { run("new_display", [:]) } label: { Label("Add display", systemImage: "plus") }
                     .buttonStyle(DeskControl(floating: true))
             }
-            DeskPageColumn(maxWidth: 760, spacing: 14) {
+            DeskPageColumn(maxWidth: 760, spacing: DisplayReorder.spacing) {
                 #if os(macOS)
                 HStack(spacing: 10) {
                     Text("Not sure which screen is which? Identify shows each display's number and name on its screen.")
@@ -23,31 +38,45 @@ struct DisplaySetupDesk: View {
                         .buttonStyle(DeskControl())
                         .help("Show each display's number and name on its screen for a few seconds (Option-Command-I)")
                         .accessibilityIdentifier("identify-displays")
+                    Button { run("new_display", [:]) } label: { Label("Add display", systemImage: "plus") }
+                        .buttonStyle(DeskControl())
+                        .accessibilityIdentifier("add-display")
                 }
                 #endif
                 let groups = MacDisplays.shared.groups(store.ownOutputs)
                 ForEach(groups, id: \.computer) { group in
                     if groups.count > 1 { SectionCaption(label: group.name).frame(maxWidth: .infinity, alignment: .leading) }
                     ForEach(group.outputs) { output in
-                        outputCard(output, number: MacDisplays.shared.number(of: output, in: store.ownOutputs))
+                        outputCard(output, number: MacDisplays.shared.number(of: output, in: store.ownOutputs), among: group.outputs)
+                            .modifier(ReorderableDisplayCard(id: output.id, reorder: reorder))
+                            .id(output.id)
                     }
                 }
                 CanvasesSection(store: store, run: run)
+                #if os(macOS)
+                DisplayScrollFinder(reorder: reorder).frame(width: 0, height: 0)
+                #endif
             }
         }
     }
 
-    private func outputCard(_ output: StudioOutput, number: Int) -> some View {
+    /// Puts a display in the place of another one of the same Mac, which moves over to make room.
+    private func move(_ output: StudioOutput, toPlaceOf other: StudioOutput?) {
+        guard let other, other.id != output.id, let place = store.ownOutputs.firstIndex(where: { $0.id == other.id }) else { return }
+        run("move_output", ["output_id": output.id, "to_index": place])
+    }
+
+    private func outputCard(_ output: StudioOutput, number: Int, among group: [StudioOutput]) -> some View {
         let route = router.routes[output.id]
         let destination = router.destinations.first { $0.contains(route: route) }
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 18) {
                 preview(output).frame(width: 232)
-                routing(output, number: number, destination: destination).frame(minWidth: 280)
+                routing(output, number: number, destination: destination, among: group).frame(minWidth: 280)
             }
             VStack(alignment: .leading, spacing: 14) {
                 preview(output).frame(maxWidth: 360)
-                routing(output, number: number, destination: destination)
+                routing(output, number: number, destination: destination, among: group)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +88,15 @@ struct DisplaySetupDesk: View {
                 OutputExtras(store: store, output: output, run: run)
             }
         }
+        .padding(.leading, group.count > 1 ? DisplayReorderHandle.width : 0)
         .deskCard(padding: 16)
+        .overlay(alignment: .leading) {
+            if group.count > 1 {
+                DisplayReorderHandle(output: output, order: group.map(\.id), reorder: reorder) { place in
+                    if group.indices.contains(place) { move(output, toPlaceOf: group[place]) }
+                }
+            }
+        }
     }
 
     private func preview(_ output: StudioOutput) -> some View {
@@ -77,11 +114,16 @@ struct DisplaySetupDesk: View {
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
     }
 
-    private func routing(_ output: StudioOutput, number: Int, destination: OutputDestination?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func routing(_ output: StudioOutput, number: Int, destination: OutputDestination?, among group: [StudioOutput]) -> some View {
+        let renaming = choices.displaysPage.renamingOutputID == output.id
+        let place = group.firstIndex { $0.id == output.id } ?? 0
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(output.name).font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2).lineLimit(2)
+                    if renaming { DisplayNameField(output: output, run: run) } else {
+                        Text(output.name).font(Desk.font(size: 17, weight: .semibold)).tracking(-0.2).lineLimit(2)
+                            .frame(minHeight: 28)
+                    }
                     HStack(spacing: 8) {
                         Text("Output " + String(number)).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary)
                         DeskPill(text: destination == nil ? "Not connected" : "Connected",
@@ -89,26 +131,35 @@ struct DisplaySetupDesk: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Button { show(.renameOutput(output)) } label: { Image(systemName: "pencil") }
-                    .buttonStyle(DeskIconButton()).deskIcon("Rename " + output.name)
-                Menu {
-                    Button("Rename display") { show(.renameOutput(output)) }
-                    if let preview = router.destinations.first(where: { $0.id == "preview" }),
-                       let fullScreenID = preview.fullScreenID {
-                        let fullScreen = router.routes[output.id] == fullScreenID
-                        Button(fullScreen ? "Open in preview window" : "Fill this screen") {
-                            run("open_output", ["output_id": output.id, "destination_id": fullScreen ? preview.id : fullScreenID])
-                        }
+                HStack(spacing: 2) {
+                    if renaming {
+                        Button { DisplayNameField.save(output, run: run) } label: { Image(systemName: "checkmark") }
+                            .buttonStyle(DeskIconButton(active: true)).deskIcon("Save name")
+                    } else {
+                        Button { run("set_displays_page", ["renaming_output_id": output.id]) } label: { Image(systemName: "pencil") }
+                            .buttonStyle(DeskIconButton()).deskIcon("Rename " + output.name)
                     }
-                    Divider()
-                    Button("Remove display", role: .destructive) {
-                        run("request_operator_removal", ["kind": "display", "target_id": output.id])
-                    }.disabled(store.ownOutputs.count <= 1)
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 24, height: 26)
+                    Menu {
+                        if let preview = router.destinations.first(where: { $0.id == "preview" }),
+                           let fullScreenID = preview.fullScreenID {
+                            let fullScreen = router.routes[output.id] == fullScreenID
+                            Button(fullScreen ? "Open in preview window" : "Fill this screen") {
+                                run("open_output", ["output_id": output.id, "destination_id": fullScreen ? preview.id : fullScreenID])
+                            }
+                        }
+                        if group.count > 1 {
+                            Divider()
+                            Button("Move up") { move(output, toPlaceOf: place > 0 ? group[place - 1] : nil) }.disabled(place == 0)
+                            Button("Move down") { move(output, toPlaceOf: place + 1 < group.count ? group[place + 1] : nil) }.disabled(place + 1 >= group.count)
+                        }
+                        Divider()
+                        Button("Remove display", role: .destructive) {
+                            run("request_operator_removal", ["kind": "display", "target_id": output.id, "place": inSettings ? "settings" : "workspace"])
+                        }.disabled(store.ownOutputs.count <= 1)
+                    } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).buttonStyle(DeskIconButton()).menuIndicator(.hidden).fixedSize()
+                    .deskIcon("Options for " + output.name)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .deskIcon("Options for " + output.name)
             }
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(label: "Send to")
@@ -154,5 +205,46 @@ struct DisplaySetupDesk: View {
         .accessibilityValue(active ? "Connected" : "")
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(active ? "Disconnect this output" : "Send this output to " + destination.name)
+    }
+}
+
+/// A display's name while it is typed in its row. Return, the checkmark or leaving the field saves it, and Escape keeps
+/// the old name. An empty name changes nothing.
+private struct DisplayNameField: View {
+    let output: StudioOutput
+    let run: DeskRun
+    @ObservedObject private var choices = ScreenChoices.shared
+    @FocusState private var focused: Bool
+    /// The field has settled with the keyboard, so losing it means the operator moved on.
+    @State private var settled = false
+
+    var body: some View {
+        TextField("Display name", text: Binding(get: { choices.displaysPage.name }, set: { name in
+            if choices.displaysPage.renamingOutputID == output.id { run("set_displays_page", ["name": name]) }
+        }))
+        .textFieldStyle(.plain).font(Desk.font(size: 15, weight: .semibold)).deskField()
+        .focused($focused)
+        .onSubmit { Self.save(output, run: run) }
+        #if os(macOS)
+        .onExitCommand { run("set_displays_page", ["renaming_output_id": ""]) }
+        #endif
+        .onChange(of: focused) { _, now in if !now, settled { Self.save(output, run: run) } }
+        .onDisappear { Self.save(output, run: run) }
+        .task {
+            focused = true
+            // Settings may still be opening, and a new window gives the keyboard to its first field.
+            try? await Task.sleep(for: .milliseconds(250))
+            focused = true
+            settled = true
+        }
+        .accessibilityIdentifier("display-name-" + output.id)
+    }
+
+    static func save(_ output: StudioOutput, run: DeskRun) {
+        let page = ScreenChoices.shared.displaysPage
+        guard page.renamingOutputID == output.id else { return }
+        let name = page.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        run("set_displays_page", ["renaming_output_id": ""])
+        if !name.isEmpty, name != output.name { run("rename_output", ["output_id": output.id, "name": name]) }
     }
 }
