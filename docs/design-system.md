@@ -195,7 +195,7 @@ Use these before writing new interface code. If a new one is needed, add it to `
 | `DeskTileButton()` | A tile with a picture, such as media cards | Media bin |
 | `ClearAllButton` | Only for Clear All | Action bar |
 
-Familiar actions on a file or a row, such as Show in Finder and Share, are icon-only with the words shown on hover, as macOS does in its own lists. Menus spell them out (Jerry, December 2026).
+System actions on a file, such as Show in Finder and Share, use the system's own buttons (`.buttonStyle(.bordered)`), icon only with the words shown on hover, and the system menu opens from the button that was pressed (`RecordingRow`). Menus spell the words out (Jerry, December 2026).
 
 At most one primary button per group. Destructive icon buttons are tinted `Desk.live`.
 

@@ -112,20 +112,7 @@ struct BroadcastDesk: View {
         if youTube.phase != .idle { onYouTube }
         if youTube.chatID != nil { chat }
         if let file = broadcast.lastFile {
-            HStack(spacing: 10) {
-                Image(systemName: "film").foregroundStyle(Desk.secondary)
-                Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
-                Spacer()
-                HStack(spacing: 2) {
-                    #if os(macOS)
-                    // Each system's own name for it: on Windows this would be Show in File Explorer.
-                    Button { run("show_recording_in_finder", [:]) } label: { Image(systemName: "folder") }
-                        .buttonStyle(DeskIconButton()).deskIcon("Show in Finder")
-                    #endif
-                    Button { run("set_recording_share_picker", ["open": true]) } label: { Image(systemName: "square.and.arrow.up") }
-                        .buttonStyle(DeskIconButton()).deskIcon("Share recording")
-                }
-            }.deskCard(padding: 12)
+            RecordingRow(file: file, share: broadcast.recordingShare, run: run)
         }
         summary
     }
@@ -276,4 +263,33 @@ struct BroadcastDesk: View {
             catch { broadcast.controlIssue = error.localizedDescription }
         }
     }
+}
+
+/// The recording that just finished, with the system's own buttons to find it and share it.
+struct RecordingRow: View {
+    let file: URL
+    let share: RecordingSharePresenter
+    let run: DeskRun
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "film").foregroundStyle(Desk.secondary)
+            Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
+            Spacer()
+            Group {
+                #if os(macOS)
+                // Each system's own name for it: on Windows this would be Show in File Explorer.
+                Button { run("show_recording_in_finder", [:]) } label: { icon("folder") }.accessibilityLabel("Show in Finder")
+                    .help("Show in Finder")
+                #endif
+                Button { run("set_recording_share_picker", ["open": true]) } label: { icon("square.and.arrow.up") }.accessibilityLabel("Share recording")
+                    .help("Share recording")
+                    .background { ShareAnchor(share: share) }
+            }
+            .buttonStyle(.bordered).controlSize(.large)
+        }.deskCard(padding: 12)
+    }
+
+    /// Symbols have different sizes of their own, so both get the same space and the buttons match.
+    private func icon(_ symbol: String) -> some View { Image(systemName: symbol).frame(width: 18, height: 18) }
 }
