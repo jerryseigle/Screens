@@ -19,13 +19,30 @@ Screens makes two mixes on its own channels ([ScreensAudio.swift](../Apple/Live/
 - For music, the mixer stays on, because people are singing into it. When Screens plays into the mixer and the mixer sends everything back, turn on **Already has Screens' sound** for that input. While it is on, the stream uses the mixer's copy, so music isn't heard twice and live microphones are never cut.
 - A device that stops is filled in with silence so the stream continues ([StreamSound.swift](../Apple/Broadcast/StreamSound.swift)).
 
+## Where a stream goes
+
+**Settings › Streaming › Stream to** lists every destination, and **Add Destination…** offers about 75 services and any other RTMP server ([StreamServices.swift](../Apple/Broadcast/Destinations/StreamServices.swift)). Each is set up once. The stream goes to every one that is on, with the same picture and sound.
+
+- **Signed in** (YouTube, and Twitch once this copy of Screens has a client ID): Screens gets the server and key itself and sets the title.
+- **Server and stream key** (everything else, and YouTube or Twitch for anyone who prefers it): the service's server is filled in, Get Your Stream Key… opens its page, and the key stays in the Keychain. No command returns it.
+- A service that gives a new key for every stream, such as Instagram, asks for it before each one and forgets it afterward.
+- Each destination has its own connection and reconnects by itself ([StreamConnection.swift](../Apple/Broadcast/Destinations/StreamConnection.swift)). One in trouble doesn't stop the others. One with a key can be turned on or off during a stream.
+
+## The title and other details
+
+**Usual details** in Settings › Streaming are the title, description, picture and choices every stream starts from. Start stream opens a sheet with them filled in. A change there is for that stream only, unless Use Every Time is pressed. Turn off **Show the details before each stream** to start in one click. A stream that goes only to servers with keys always starts in one click. Saved setups keep the details of other kinds of service.
+
+`{date}` in a title or description becomes the day of the stream.
+
 ## YouTube
 
-A person signs in once, in their own browser. Start stream then asks for the title, who can watch, made for kids, category and delay, filled in from last time. They can pick a saved setup or a stream already made on YouTube. Screens makes the broadcast, sends to it, takes it live, shows the chat and ends it.
+A person signs in once, in their own browser. Screens makes each broadcast, sends to it, takes it live, shows the chat and ends it.
 
-- `{date}` in a title or description becomes the day of the stream.
+- **Later** in the sheet schedules a broadcast, so people can find it and set a reminder. The Live page lists what is coming up, with Edit… and Delete…. Start stream uses the one scheduled for about now (from three hours before to two hours after) by itself. A broadcast made in YouTube Studio works the same way.
+- **Go live as soon as the picture arrives**, when off, waits for Go Live on YouTube on the Live page, so the picture can be checked in YouTube Studio first.
 - YouTube doesn't end a broadcast when the connection drops, so a few minutes without internet doesn't end the service. End stream ends it. One that was never ended is offered on the Live page the next time.
-- The sign-in is in the Keychain. YouTube's stream key is only in memory, and no command returns it.
+- The picture is kept in Application Support on this Mac. YouTube takes one only from a channel with a verified phone number; without it the stream goes on and the Live page says so.
+- The sign-in is in the Keychain. YouTube's stream key is only in memory.
 - YouTube gives all copies of Screens one daily allowance. Viewers are checked every two minutes, and the chat is YouTube's own page, which uses none of it.
 
 ### Setting up sign-in for a build
@@ -39,11 +56,17 @@ The build needs a Google client ID, which is public and not a secret.
 
 While the project is in testing, only the listed test users can sign in, and they sign in again every 7 days. Google has to verify the app before other churches use it, and the daily allowance needs to be raised.
 
+### Setting up Twitch sign-in for a build
+
+Register Screens in Twitch's developer console as a **Public** client, which has no secret, and set `SCREENS_TWITCH_CLIENT_ID` in the Xcode project to its client ID. Until then Twitch is added with a stream key.
+
 ## Later
 
-- Sign-in for more services, such as Facebook. Each is a new case of `StreamService` with its own folder beside [YouTube](../Apple/Broadcast/YouTube). Until then they work with a server and stream key, under **Stream to** or **Also stream to**.
-- A picture for the video (a thumbnail).
+- Sign-in for Facebook, which needs Meta's app review and business verification, and for services that need a secret, which would go through Screens Cloud. Until then they work with a stream key.
+- More than one YouTube channel at a time with sign-in. A second one can be added with its stream key.
 
 ## Checking it
 
 `python3 Tests/Live/verify.py` streams to a receiver on this Mac. It checks stereo, drifting and missing sound devices, reconnection, every resolution, and a whole YouTube stream against a stand-in for Google.
+
+`python3 Tests/Live/verify.py --silent` checks only the destinations, YouTube and Twitch against the Debug build in `build/broadcast-tests`, and plays no sound.

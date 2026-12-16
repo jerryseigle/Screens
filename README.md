@@ -123,9 +123,9 @@ NDI is built into the app when the NDI SDK for Apple is installed on the Mac tha
 
 ## Stream or record a display
 
-Set up streaming once in **Settings › Streaming**: sign in to YouTube, or enter a server address and stream key, which stays in this Mac's Keychain. Choose the display, 720p, 1080p or 4K, frame rate, bitrate and sound there too. **Also stream to** sends the same stream to more places at once. Each one reconnects on its own.
+Set up streaming once in **Settings › Streaming**. **Add Destination…** lists the services Screens can stream to. Sign in to YouTube, or add any service with its stream key, which stays in this Mac's Keychain. The stream goes to every destination that is on. Set the usual title and details there too, with the display, 720p, 1080p or 4K, frame rate, bitrate and sound.
 
-Open **Live** in the toolbar to start and end a stream or recording. With YouTube, Start stream asks for the title and the other details, and the chat shows on the page. When a recording ends, Show in Finder and Share recording appear beside its name. Streams and recordings carry Screens' mix in stereo: its music and videos with every input that is on. The [streaming guide](docs/streaming.md) explains the sound, keeping a mixer from looping, and setting up YouTube sign-in for a build.
+Open **Live** in the toolbar to start and end a stream or recording. With YouTube, Start stream opens with the usual title and details filled in, a broadcast can be scheduled for later, and the chat shows on the page. When a recording ends, Show in Finder and Share recording appear beside its name. Streams and recordings carry Screens' mix in stereo: its music and videos with every input that is on. The [streaming guide](docs/streaming.md) explains the sound, keeping a mixer from looping, and setting up YouTube sign-in for a build.
 
 The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The page shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings** on Mac and **Documents/Screens Recordings** in the app on iPhone and iPad.
 

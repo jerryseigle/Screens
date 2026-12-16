@@ -1,4 +1,6 @@
-"""Verify preview controls, web reload, Apple capture and optional loopback RTMP streaming."""
+"""Verify preview controls, web reload, Apple capture and optional loopback RTMP streaming.
+
+With --silent, only the destinations, YouTube and Twitch are checked, against the build already made. It plays no sound."""
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -7,6 +9,7 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 import time
@@ -121,23 +124,33 @@ def verify_stream(driver, work, preset, width, reconnect=False):
 
 
 def verify_youtube(driver, work):
-    """Two streams in a row to a stand-in for YouTube, so the receiver starts again for the second."""
+    """Two streams in a row to a stand-in for YouTube, the first also to a second place. Nothing here makes a sound."""
     folder = work / "youtube"
     folder.mkdir()
-    with socket.socket() as free_port:
-        free_port.bind(("127.0.0.1", 0))
-        port = free_port.getsockname()[1]
-    server = f"rtmp://127.0.0.1:{port}/live"
-    receiver = receive(server, folder, "first", False)
-    test = subprocess.Popen([driver, server, "--screens-ui-test"])
+    ports = []
+    for _ in range(2):
+        with socket.socket() as free_port:
+            free_port.bind(("127.0.0.1", 0))
+            ports.append(free_port.getsockname()[1])
+    main, other = (f"rtmp://127.0.0.1:{port}/live" for port in ports)
+    receiver = receive(main, folder, "first", False)
+    second = receive(other, folder, "other", False)
+    test = subprocess.Popen([driver, main, other, "--screens-ui-test"])
     try:
-        receiver.wait(timeout=90)
-        receiver = receive(server, folder, "second", False)
-        if test.wait(timeout=90):
+        while receiver.poll() is None and test.poll() is None:
+            time.sleep(0.1)
+        receiver = receive(main, folder, "second", False)
+        if test.wait(timeout=120):
             raise RuntimeError("The YouTube check failed.")
         receiver.wait(timeout=8)
+        second.wait(timeout=8)
+        frames = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames,width",
+                                 "-of", "csv=p=0", folder / "other.flv"], capture_output=True, text=True).stdout.strip()
+        size = (folder / "other.flv").stat().st_size
+        print("The second place received width, frames:", frames, "in", size, "bytes")
+        assert frames and int(frames.split(",")[1]) >= 5, "The second place got the picture too."
     finally:
-        for process in [test, receiver]:
+        for process in [test, receiver, second]:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
@@ -156,6 +169,9 @@ def verify_auto_off(driver, work):
 def main():
     with tempfile.TemporaryDirectory(prefix="screens-capture-check-") as directory:
         work = Path(directory)
+        if "--silent" in sys.argv:
+            verify_youtube(build_driver(work, "YouTubeChecks"), work)
+            return
         build_app()
         verify_output_controls(build_driver(work, "OutputControlChecks"))
         subprocess.run([build_driver(work, "StreamSoundChecks"), "--screens-ui-test"], check=True, timeout=120)

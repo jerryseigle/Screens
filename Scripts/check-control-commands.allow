@@ -32,7 +32,6 @@ control | Editor/EditorInspector.swift | selection = object.id; page = .format |
 control | Editor/EditorInspector.swift | selection = nil; page = .format | The bindings run set_slide_editor.
 control | Editor/StudioArtboard.swift | multiSelection?.wrappedValue = [] | The binding runs set_slide_editor or set_theme_editor_selection.
 control | ServiceLibrary/ServiceDeskForms.swift | ServiceSchedule.key($0) | The binding runs set_operator_form_draft.
-control | Broadcast/YouTube/StreamStartSheet.swift | dismiss() | Closing the sheet runs set_stream_sheet.
 control | Broadcast/BroadcastDesk.swift | Keep Streaming | Closing the alert runs set_stream_sheet.
 control | Workspace/WorkspaceStyle.swift | configuration.trigger | The shared button style. Each button that uses it is checked.
 control | Workspace/WorkspaceStyle.swift | onSubmit?() | The shared field. Each view that uses it is checked.
@@ -42,6 +41,8 @@ control | Editor/EditorInspector.swift | draft = $0; dirty = true | Saves with e
 control | Workspace/Show/MusicDrawer.swift | scrub = $0 | Letting go runs seek_music.
 control | Workspace/Show/MusicDrawer.swift | volume = $0 | Letting go runs set_music_level.
 control | Workspace/SoundControls.swift | dragging = snap($0) | Letting go hands the level to the view that made the slider, which is checked.
+state | Broadcast/Destinations/StreamDestinationViews.swift | $text | A stream key is a secret and goes straight to update_stream_destination.
+state | Broadcast/Destinations/StreamDestinationViews.swift | $key | A stream key is a secret and goes straight to add_stream_destination or update_stream_destination.
 state | Editor/EditorInspector.swift | TextField(title, text: $text | A number being typed. Leaving the field hands it to the view that made it.
 state | Settings/SettingsControls.swift | $text | Words being typed. Leaving the field hands them to the view that made it.
 state | Workspace/Show/ShowParts.swift | $text | Words being typed. Leaving the field hands them to the view that made it.
@@ -49,8 +50,6 @@ state | Workspace/Show/ShowParts.swift | $text | Words being typed. Leaving the 
 # Secrets stay off the command layer until the command that uses them (AGENTS.md).
 state | Settings/SettingsWindow.swift | $code | The exit code goes straight to set_show_mode.
 state | Workspace/Show/ShowModeDesk.swift | $code | The exit code goes straight to set_show_mode.
-state | Settings/StreamingSettingsPage.swift | $text | The stream key goes straight to set_broadcast_settings.
-state | Settings/StreamingSettingsPage.swift | $key | A destination's stream key goes straight to add_stream_destination.
 state | Workspace/Show/LibraryDesk.swift | $text | An account key goes straight to set_image_provider.
 state | ServiceLibrary/ServiceConnectionsView.swift | $applicationID | Half of a personal token, used by connect_planning_personal_token.
 state | ServiceLibrary/ServiceConnectionsView.swift | $secret | Half of a personal token, used by connect_planning_personal_token.
@@ -68,6 +67,7 @@ panel | Application/AppCommands.swift | NSAlert() | quit_screens opens it and an
 panel | Application/AppCommands.swift | .runModal() | Only with no operator window to hold it. quit_screens with anyway skips it.
 panel | Application/Permissions.swift | NSWorkspace.shared.open(url) | open_privacy_settings.
 panel | Broadcast/RecordingSharePresenter.swift | NSSharingServicePicker( | set_recording_share_picker.
+panel | Broadcast/Twitch/TwitchAccount.swift | NSWorkspace.shared.open(url) | sign_in_twitch opens the page that approves Screens.
 panel | Broadcast/YouTube/StreamChat.swift | NSWorkspace.shared.open(url) | A link in the chat page opens in the browser instead of taking the chat's place.
 panel | Cloud/CloudAccount.swift | NSWorkspace.shared.open(url) | sign_in_to_cloud and open_cloud_website.
 panel | Integrations/PraiseCharts/PraiseChartsConnection.swift | NSWorkspace.shared.open( | sign_in_to_praisecharts.

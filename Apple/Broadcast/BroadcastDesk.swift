@@ -29,7 +29,7 @@ struct BroadcastDesk: View {
     @ObservedObject private var other = OtherMac.shared
     @Environment(\.deskClose) private var deskClose
     private var settings: BroadcastSettings { broadcast.current }
-    private var toYouTube: Bool { settings.destination == .youTube }
+    @ObservedObject private var destinations = StreamDestinations.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,18 +46,28 @@ struct BroadcastDesk: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         }
-        .sheet(isPresented: sheet(.start)) { StreamStartSheet(store: store) }
+        .sheet(isPresented: Binding(get: { youTube.sheet == .start || youTube.sheet == .edit }, set: { if !$0, youTube.sheet == .start || youTube.sheet == .edit { closeSheet() } })) { StreamSheet(store: store) }
         .alert("End the stream?", isPresented: sheet(.end)) {
             Button("End Stream", role: .destructive) { action("stop_stream") }
             Button("Keep Streaming", role: .cancel) {}
         } message: {
             Text("This ends it on YouTube for everyone watching. An ended stream can't be started again.")
         }
+        // macOS closes an alert before it runs the button pressed, so the buttons answer it and closing does nothing.
+        .alert("Delete this broadcast?", isPresented: Binding(get: { youTube.sheet == .delete }, set: { _ in })) {
+            Button("Delete Broadcast", role: .destructive) { action("delete_youtube_broadcast", ["broadcast_id": youTube.chosenBroadcastID ?? ""]) }
+            Button("Cancel", role: .cancel) { closeSheet() }
+        } message: {
+            Text("“\(youTube.waiting.first { $0.id == youTube.chosenBroadcastID }?.title ?? "It")” comes off your channel, and people who set a reminder lose it. This can't be undone.")
+        }
+        .task(id: account.channel?.id) { if account.signedIn, !broadcast.streaming { action("list_youtube_broadcasts", quiet: true) } }
     }
 
     private func sheet(_ kind: YouTubeLive.Sheet) -> Binding<Bool> {
         Binding(get: { youTube.sheet == kind }, set: { if !$0, youTube.sheet == kind { run("set_stream_sheet", ["sheet": "none"]) } })
     }
+
+    private func closeSheet() { run("set_stream_sheet", ["sheet": "none"]) }
 
     private var actionBar: some View {
         HStack {
@@ -79,16 +89,16 @@ struct BroadcastDesk: View {
         .disabled(broadcast.configuring || youTube.phase == .preparing || youTube.phase == .ending)
     }
 
-    private var startTitle: String { toYouTube && !other.isRunning ? "Start stream…" : "Start stream" }
+    private var startTitle: String { !other.isRunning && StreamStart.needsSheet ? "Start stream…" : "Start stream" }
 
-    /// YouTube asks about the stream before it starts, and ending one there can't be undone, so both open a sheet.
+    /// The sheet opens when a service will be told a title or a key is missing. Ending on YouTube can't be undone, so it asks.
     private func streamPressed() {
         if other.isRunning { action(other.streaming ? "stop_stream" : "start_stream"); return }
         if broadcast.streaming {
             if youTube.phase == .idle { action("stop_stream") } else { run("set_stream_sheet", ["sheet": "end"]) }
-        } else if toYouTube {
-            if account.signedIn { run("set_stream_sheet", ["sheet": "start"]) } else { openSettings() }
-        } else { action("start_stream") }
+        } else if destinations.all.isEmpty { openSettings() }
+        else if StreamStart.needsSheet || destinations.chosen.isEmpty { run("set_stream_sheet", ["sheet": "start"]) }
+        else { action("start_stream") }
     }
 
     /// This Mac's own stream and recording: the picture, how it is going, YouTube and its chat.
@@ -110,39 +120,92 @@ struct BroadcastDesk: View {
         }
         if let left = youTube.unfinished { unfinished(left.broadcast) }
         if youTube.phase != .idle { onYouTube }
+        goingTo
         if youTube.chatID != nil { chat }
+        if account.signedIn, !broadcast.streaming { upcoming }
         if let file = broadcast.lastFile {
             RecordingRow(file: file, share: broadcast.recordingShare, run: run)
         }
         summary
     }
 
-    /// What Start stream will do, with the way to change it.
     private var summary: some View {
-        DeskSection(title: "This stream") {
-            VStack(spacing: 4) {
-                SettingRow(title: "Goes to", detail: destinationText) {
-                    Button("Set up…", action: openSettings).buttonStyle(DeskControl())
-                }
-                DeskRule()
-                SettingRow(title: "Picture and sound",
-                           detail: "\(settings.resolution.rawValue), \(settings.fps) fps, \(settings.source == .none ? "no sound" : settings.source == .program ? "Screens' mix in stereo" : "the Mac's microphone")") { EmptyView() }
+        DeskSection(title: "Picture and sound") {
+            SettingRow(title: "\(settings.resolution.rawValue), \(settings.fps) fps",
+                       detail: settings.source == .none ? "No sound" : settings.source == .program ? "Screens' mix in stereo" : "The Mac's microphone") {
+                Button("Set up…", action: openSettings).buttonStyle(DeskControl())
             }.deskCard()
         }
     }
 
-    private var destinationText: String {
-        let extra = ExtraDestinations.shared.destinations.filter(\.enabled).count
-        let more = extra == 0 ? "" : extra == 1 ? ", and 1 more place" : ", and \(extra) more places"
-        guard toYouTube else { return (settings.server.isEmpty ? "No server yet" : settings.server) + more }
-        guard account.signedIn, let channel = account.channel else { return account.expired ? "Your YouTube sign-in has ended. Sign in again." : "YouTube. Sign in to your channel first." }
-        return channel.title + " on YouTube" + more
+    // MARK: Where it goes
+
+    private var goingTo: some View {
+        DeskSection(title: "Stream to") {
+            VStack(spacing: 6) {
+                ForEach(Array(destinations.all.enumerated()), id: \.element.id) { index, destination in
+                    if index > 0 { DeskRule() }
+                    StreamDestinationRow(store: store, destination: destination)
+                }
+                if destinations.all.isEmpty {
+                    DeskEmpty(icon: "dot.radiowaves.left.and.right", title: "Add YouTube, Facebook or another service once, then start from here every week.")
+                }
+                HStack {
+                    Spacer()
+                    Button(destinations.all.isEmpty ? "Add a destination…" : "Set up…", action: openSettings).buttonStyle(DeskControl())
+                }
+            }.deskCard(padding: 12)
+        }
+    }
+
+    /// Broadcasts already on the channel for a day to come.
+    private var upcoming: some View {
+        DeskSection(title: "Coming up on YouTube", detail: youTube.waiting.isEmpty ? "Schedule a service and people can find it and set a reminder." : "Start stream picks the one for now by itself.") {
+            VStack(spacing: 6) {
+                ForEach(youTube.waiting) { broadcast in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(broadcast.title).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1)
+                            Text([broadcast.isLive ? "Live now" : broadcast.starts?.formatted(date: .complete, time: .shortened) ?? "No time set",
+                                  StreamDetails.Privacy(rawValue: broadcast.privacy)?.title ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary)
+                        }
+                        Spacer()
+                        if broadcast.id == youTube.due?.id { DeskPill(text: "NEXT", color: Desk.next) }
+                        Button("Use…") { run("set_stream_sheet", ["sheet": "start", "broadcast_id": broadcast.id]) }.buttonStyle(DeskControl())
+                        Menu {
+                            if !broadcast.isLive {
+                                Button { run("set_stream_sheet", ["sheet": "edit", "broadcast_id": broadcast.id]) } label: { MenuPictureLabel("Edit…", systemImage: "pencil") }
+                            }
+                            Button { run("open_youtube_page", ["page": "studio", "broadcast_id": broadcast.id]) } label: { MenuPictureLabel("Open in YouTube Studio", systemImage: "arrow.up.right.square") }
+                            Divider()
+                            Button { run("set_stream_sheet", ["sheet": "delete", "broadcast_id": broadcast.id]) } label: { MenuPictureLabel("Delete…", systemImage: "trash") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More for \(broadcast.title)").accessibilityLabel("More for \(broadcast.title)")
+                    }.frame(minHeight: 34)
+                    DeskRule()
+                }
+                if youTube.phase == .idle, !youTube.note.isEmpty {
+                    Text(youTube.note).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack {
+                    if youTube.loadingWaiting { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Refresh") { action("list_youtube_broadcasts") }.buttonStyle(DeskControl()).disabled(youTube.loadingWaiting)
+                    Button("Schedule a broadcast…", action: schedule).buttonStyle(DeskControl())
+                }
+            }.deskCard(padding: 12)
+        }
+    }
+
+    private func schedule() {
+        run("set_stream_sheet", ["sheet": "start", "starts": ISO8601DateFormatter().string(from: YouTubeLive.nextHour)])
     }
 
     // MARK: YouTube
 
     private var onYouTube: some View {
-        DeskSection(title: youTube.phase == .preparing ? youTube.details.filled().title : youTube.running?.broadcast.title ?? "YouTube", detail: youTube.phase == .starting ? "It usually takes a few seconds once the picture arrives." : nil) {
+        DeskSection(title: youTube.phase == .preparing ? youTube.details.filled().title : youTube.running?.broadcast.title ?? "YouTube", detail: youTube.phase == .starting ? "It usually takes a few seconds once the picture arrives." : youTube.phase == .ready ? "The picture is at YouTube, and nobody sees it until you go live." : nil) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     DeskPill(text: youTube.phase.title, color: youTube.phase == .live ? Desk.live : Desk.secondary)
@@ -150,6 +213,9 @@ struct BroadcastDesk: View {
                         Label("\(viewers) watching", systemImage: "eye").font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
                     }
                     Spacer()
+                    if youTube.phase == .ready {
+                        Button("Go Live on YouTube") { action("go_live_on_youtube") }.buttonStyle(DeskControl(primary: true))
+                    }
                     if youTube.phase != .preparing, youTube.running != nil {
                         Button("Watch page") { run("open_youtube_page", ["page": "watch"]) }.buttonStyle(DeskControl())
                         Button("YouTube Studio") { run("open_youtube_page", ["page": "studio"]) }.buttonStyle(DeskControl())
@@ -257,10 +323,10 @@ struct BroadcastDesk: View {
     private func run(_ name: String, _ args: JSONRecord) {
         do { try store.perform(name, args) } catch { broadcast.controlIssue = error.localizedDescription }
     }
-    private func action(_ name: String, _ args: JSONRecord = [:]) {
+    private func action(_ name: String, _ args: JSONRecord = [:], quiet: Bool = false) {
         Task { @MainActor in
             do { _ = try await store.performAsync(name, args) }
-            catch { broadcast.controlIssue = error.localizedDescription }
+            catch { if !quiet { broadcast.controlIssue = error.localizedDescription } }
         }
     }
 }

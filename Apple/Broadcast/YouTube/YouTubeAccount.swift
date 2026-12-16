@@ -37,7 +37,7 @@ final class YouTubeAccount: NSObject, ObservableObject {
     private let revokeAddress: URL
     private let defaults: UserDefaults
     private static let tokenAccount = "youtube-refresh-token"
-    private static let channelKey = "broadcast.youtube.channel"
+    static let channelKey = "broadcast.youtube.channel"
     private var access: (token: String, until: Date)?
     private var refreshing: Task<String, Error>?
     private var browser: ASWebAuthenticationSession?
@@ -233,7 +233,7 @@ final class YouTubeAccount: NSObject, ObservableObject {
         return token
     }
 
-    private static func form(_ fields: [String: String]) -> Data {
+    static func form(_ fields: [String: String]) -> Data {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         return Data(fields.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&").utf8)

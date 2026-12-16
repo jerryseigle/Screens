@@ -52,10 +52,16 @@ struct StreamDetails: Codable, Equatable {
     var latency = Latency.normal
     /// Viewers can pause and go back while it is live.
     var dvr = true
+    /// Go live on YouTube as soon as the picture arrives. Off, Screens waits for someone to press Go live on YouTube.
+    var goLiveAutomatically = true
+    /// YouTube ends the broadcast when the picture stops. Off by default, so losing the internet never ends a service.
+    var endAutomatically = false
+    /// The picture viewers see before they press play, by its name in StreamPictures.
+    var picture: String?
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case title, description, privacy, categoryID, madeForKids, latency, dvr }
+    private enum CodingKeys: String, CodingKey { case title, description, privacy, categoryID, madeForKids, latency, dvr, goLiveAutomatically, endAutomatically, picture }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,6 +73,9 @@ struct StreamDetails: Codable, Equatable {
         madeForKids = values.value(.madeForKids, nil)
         latency = values.value(.latency, usual.latency)
         dvr = values.value(.dvr, true)
+        goLiveAutomatically = values.value(.goLiveAutomatically, true)
+        endAutomatically = values.value(.endAutomatically, false)
+        picture = values.value(.picture, nil)
     }
 
     /// The words viewers see on a given day.
@@ -100,14 +109,22 @@ struct StreamDetails: Codable, Equatable {
         if let kids = args.optionalFlag("made_for_kids") { madeForKids = kids }
         if let raw = args.optionalString("latency"), let latency = Latency(rawValue: raw) { self.latency = latency }
         if let dvr = args.optionalFlag("dvr") { self.dvr = dvr }
+        if let automatic = args.optionalFlag("go_live_automatically") { goLiveAutomatically = automatic }
+        if let automatic = args.optionalFlag("end_automatically") { endAutomatically = automatic }
+        // A picture already kept goes by its name, so saving a setup from the sheet doesn't copy it again.
+        if let path = args.optionalString("picture_path") { picture = path.isEmpty ? nil : StreamPictures.file(path) != nil ? path : try StreamPictures.add(path) }
     }
 
     var record: JSONRecord {
         var record: JSONRecord = ["title": title, "title_today": filled().title, "description": description, "privacy": privacy.rawValue,
-                                  "category_id": categoryID, "latency": latency.rawValue, "dvr": dvr]
+                                  "category_id": categoryID, "latency": latency.rawValue, "dvr": dvr, "go_live_automatically": goLiveAutomatically,
+                                  "end_automatically": endAutomatically, "picture_path": picture ?? ""]
         record["made_for_kids"] = madeForKids
         return record
     }
+
+    /// The details as a command takes them.
+    var fieldValues: JSONRecord { record.filter { $0.key != "title_today" } }
 
     static let fields = [
         CommandField("title", "string", "The title viewers see, up to 100 characters. {date} becomes the day of the stream.", required: false),
@@ -116,7 +133,10 @@ struct StreamDetails: Codable, Equatable {
         CommandField("category_id", "string", "YouTube's number for the category: " + categories.map { "\($0.id) \($0.title)" }.joined(separator: ", ") + ".", required: false, choices: categories.map(\.id)),
         CommandField("made_for_kids", "boolean", "Whether the stream is made for kids. YouTube asks this for every video, and turns off chat and comments when it is.", required: false),
         CommandField("latency", "string", "How far behind the room viewers are. Less delay is more likely to buffer.", required: false, choices: Latency.allCases.map(\.rawValue)),
-        CommandField("dvr", "boolean", "Viewers can pause and go back while it is live.", required: false)
+        CommandField("dvr", "boolean", "Viewers can pause and go back while it is live.", required: false),
+        CommandField("go_live_automatically", "boolean", "Go live on YouTube as soon as the picture arrives. Off, the stream waits for go_live_on_youtube.", required: false),
+        CommandField("end_automatically", "boolean", "YouTube ends the broadcast when the picture stops, which also happens if the internet drops.", required: false),
+        CommandField("picture_path", "string", "An image file to show before viewers press play (the thumbnail), or empty for none. Screens keeps its own copy.", required: false)
     ]
     static let schema = CommandField.structure(fields + [CommandField("title_today", "string", "The title as viewers would see it today.")])
 }

@@ -111,7 +111,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .displays: "outputs screens projectors monitors canvas ndi sdi decklink test pattern screen shape edge blend"
         case .inputs: "cameras capture cards video inputs ndi sources discovery groups audio inputs mixer interface microphone feed auto on off fade sound channels"
         case .audio: "sound output device levels music video clips main duck routing channels delay mute solo test tone listen headphones monitor ndi sdi"
-        case .streaming: "youtube live stream record recording broadcast rtmp server stream key channel sign in facebook bitrate resolution frame rate sound level delay reconnect"
+        case .streaming: "youtube twitch facebook instagram live stream record recording broadcast rtmp server stream key channel sign in destination title description picture thumbnail schedule usual details bitrate resolution frame rate sound level delay reconnect"
         case .network: "tcp udp osc http rosstalk ports remote companion stream deck propresenter api follow propresenter"
         case .devices: "midi controller note map mappings learn lightkey lighting"
         case .media: "folders media bin pictures videos"

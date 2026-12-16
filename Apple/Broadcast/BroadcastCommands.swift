@@ -23,25 +23,19 @@ extension BroadcastCoordinator {
             CommandField("audio_left_channel", "integer", "The channel on the stream's left, from 1, or 0 for silence. With Screens' mix these are Screens channels.", min: 0, max: 16),
             CommandField("audio_right_channel", "integer", "The channel on the stream's right, from 1, or 0 for silence.", min: 0, max: 16),
             CommandField("reconnect", "boolean", "Retry a lost streaming connection automatically."),
-            CommandField("destination", "string", "Where the stream goes: the YouTube channel Screens is signed in to, or a server address and stream key.", choices: StreamService.allCases.map(\.rawValue)),
-            CommandField("server", "string", "RTMP or RTMPS server address without a stream key, for the custom destination.")
+            CommandField("ask_details", "boolean", "Start stream opens a sheet for the title and the other details each time. Off, it starts at once with the usual ones.")
         ]
-        let patchFields = presetFields.map { CommandField($0.name, schema: $0.schema, required: false) } + [
-            CommandField(
-                "stream_key", "string", "Private stream key for the server. Write only. It is kept in this computer's Keychain, and changing the server without giving a key forgets it.", required: false)
-        ]
-        let settingsResult = CommandField.structure(presetFields + [
-            CommandField("has_stream_key", "boolean", "Whether a stream key is saved for the server.")
-        ])
+        let patchFields = presetFields.map { CommandField($0.name, schema: $0.schema, required: false) }
+        let settingsResult = CommandField.structure(presetFields)
         let recordingResult = CommandField.structure([
             CommandField("recording", "boolean", "Whether recording is running."),
             CommandField("file", "string", "Absolute local path to the MP4.")
         ])
         func fields(_ value: BroadcastSettings) -> JSONRecord {
             ["output_id": value.outputID, "resolution": value.resolution.rawValue, "fps": value.fps,
-             "bitrate_kbps": value.kbps, "audio_source": value.source.rawValue, "reconnect": value.reconnect, "server": value.server,
+             "bitrate_kbps": value.kbps, "audio_source": value.source.rawValue, "reconnect": value.reconnect,
              "audio_level": value.audioLevel ?? 1, "audio_delay_ms": value.audioDelayMS ?? 0, "audio_left_channel": value.audioLeft ?? 1,
-             "audio_right_channel": value.audioRight ?? 2, "destination": value.destination.rawValue]
+             "audio_right_channel": value.audioRight ?? 2, "ask_details": value.asksForDetails]
         }
         // Both the native controls and chatbot commands report failures on the Live page.
         func report<T>(_ action: () throws -> T) rethrows -> T {
@@ -66,17 +60,17 @@ extension BroadcastCoordinator {
         }
         store.registerNativeTool(
             name: "set_broadcast_settings",
-            description: "Change Settings › Streaming: the display streamed and recorded, its picture, its sound, where it goes and whether it reconnects. While a stream or recording runs, only the sound level and delay can change.",
+            description: "Change Settings › Streaming: the display streamed and recorded, its picture, its sound, whether it reconnects and whether Start stream asks for the details. add_stream_destination and update_stream_destination set where it goes. While a stream or recording runs, only the sound level and delay can change.",
             inputs: CommandField.structure(patchFields), outputSchema: PresentationCommands.ack
         ) { [self] args in
             try report { try configure(args) }
             return ["ok": true]
         }
         store.registerNativeTool(
-            name: "get_broadcast_settings", description: "Read Settings › Streaming: the display, picture, sound and destination, and whether a stream key is saved. get_youtube_status reads the YouTube sign-in.",
+            name: "get_broadcast_settings", description: "Read Settings › Streaming: the display, picture and sound. list_stream_destinations reads where it goes, and get_youtube_status the usual title and details.",
             inputs: noInput, outputSchema: settingsResult, readOnly: true
         ) { [self] _ in
-            fields(settings).merging(["has_stream_key": !key.isEmpty]) { _, value in value }
+            fields(settings)
         }
         store.registerNativeTool(
             name: "get_broadcast_status",
@@ -95,6 +89,7 @@ extension BroadcastCoordinator {
                 CommandField("send_kbps", "integer", "Current streaming send rate in kilobits per second.", min: 0),
                 CommandField("reconnect_attempts", "integer", "Retry attempts in this stream session.", min: 0),
                 CommandField("output_id", "string", "Source display ID, or empty while idle."),
+                CommandField("destinations", "array", "Each place the stream goes, with how its connection is.", items: CommandField.structure(StreamDestinations.recordFields)),
                 CommandField("sound_levels", "array", "The left and right meters of the stream or recording, in dBFS.", items: ["type": "number"]),
                 CommandField("share_picker_open", "boolean", "The native recording share picker is open."),
                 CommandField("last_recording", "string", "Last finished MP4 path, or empty when unavailable."),
@@ -147,7 +142,7 @@ extension BroadcastCoordinator {
         store.registerNativeAsyncTool(
             name: "start_stream",
             description:
-                "Start the stream, as Start stream on the Live page does. With YouTube chosen it makes the broadcast from the details in get_youtube_status, which stay from one week to the next, or from a saved stream setup or a broadcast already on YouTube. Poll get_broadcast_status to see when video is live.",
+                "Start streaming to every destination that is on (list_stream_destinations), without opening a sheet. On YouTube it uses the broadcast scheduled for about now, or makes one from the usual details, a saved stream setup or the broadcast given. Poll get_broadcast_status to see when video is live.",
             inputs: CommandField.structure([
                 CommandField("setup_id", "string", "A saved stream setup from list_stream_setups to use for YouTube.", required: false),
                 CommandField("broadcast_id", "string", "A broadcast already on YouTube, from list_youtube_broadcasts, to stream to instead of making one.", required: false)
@@ -157,8 +152,7 @@ extension BroadcastCoordinator {
             ])
         ) { [self] args in
             try await reportCapture {
-                guard settings.destination == .youTube else { return try await startStream() }
-                return try await YouTubeLive.shared.start(setupID: args["setup_id"] as? String, broadcastID: args["broadcast_id"] as? String)
+                try await StreamStart.start(setupID: args["setup_id"] as? String, broadcastID: args["broadcast_id"] as? String, in: store)
             }
         }
         store.registerNativeTool(

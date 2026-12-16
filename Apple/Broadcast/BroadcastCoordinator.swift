@@ -12,19 +12,6 @@ enum BroadcastAudioSource: String, Codable, CaseIterable {
     }
 }
 
-/// Where the main stream goes. Each service Screens can sign in to is a case here; any other takes a server address
-/// and a stream key.
-enum StreamService: String, Codable, CaseIterable {
-    case youTube = "youtube"
-    case custom
-    var title: String {
-        switch self {
-        case .youTube: "YouTube"
-        case .custom: "Server and stream key"
-        }
-    }
-}
-
 struct BroadcastSettings: Codable, Equatable {
     static let frameRates = [24, 30, 60]
     var outputID = ""
@@ -34,10 +21,9 @@ struct BroadcastSettings: Codable, Equatable {
     var audioSource: BroadcastAudioSource?
     var source: BroadcastAudioSource { audioSource ?? .program }
     var reconnect = true
-    var server = ""
-    var service: StreamService?
-    /// Until one is chosen: YouTube where this build can sign in to it, unless this copy already streams to a server.
-    var destination: StreamService { service ?? (server.isEmpty && YouTubeAccount.bundledClientID.isEmpty == false ? .youTube : .custom) }
+    /// Ask about the stream in a sheet each time, rather than starting at once with the usual title and details.
+    var askDetails: Bool?
+    var asksForDetails: Bool { askDetails ?? true }
     /// The stream's own sound level, delay, and the Screens channels on its left and right.
     var audioLevel: Double?
     var audioDelayMS: Double?
@@ -86,13 +72,10 @@ final class BroadcastCoordinator: ObservableObject {
     @Published private(set) var sentKbps = 0
     @Published private(set) var encodedFPS = 0
     @Published private(set) var attempts = 0
-    /// The main server's stream key, kept in the Keychain so it is typed once.
-    private(set) var key: String
-    private static let keyAccount = "stream-key-main"
-    /// The server and key this stream goes to: the saved ones, or the ones a signed-in service gave.
-    private var target: (server: String, key: String) = ("", "")
     /// Called when a stream is ended, so the service it went to can finish its broadcast. A dropped connection is not an end.
     var onStreamEnded: (() -> Void)?
+    /// Called when every connection stopped and Screens isn't set to reconnect. The broadcast stays open on its service.
+    var onStreamLost: (() -> Void)?
     let recordingShare = RecordingSharePresenter()
     private let recordingDirectory: URL?
     private let defaults: UserDefaults
@@ -100,8 +83,8 @@ final class BroadcastCoordinator: ObservableObject {
     private var microphone: BroadcastMicrophone?
     private var sound: StreamSound?
     private var writer: FeedRecording?
-    private var transport: RTMPPublisher?
-    private var networkTask: Task<Void, Never>?
+    /// Every place the stream is going now, each with its own connection.
+    private var connections: [StreamConnection] = []
     private var feedTask: Task<Void, Never>?
     private var streamID: UUID?
     private var feedingOutput = ""
@@ -110,7 +93,6 @@ final class BroadcastCoordinator: ObservableObject {
     init(defaults: UserDefaults = .standard, recordingDirectory: URL? = nil) {
         self.recordingDirectory = recordingDirectory
         self.defaults = defaults
-        key = Keychain.get(Self.keyAccount) ?? ""
         let data = defaults.data(forKey: "broadcast.settings.v1")
         settings = data.flatMap { try? JSONDecoder().decode(BroadcastSettings.self, from: $0) } ?? BroadcastSettings()
     }
@@ -123,7 +105,8 @@ final class BroadcastCoordinator: ObservableObject {
     func register(in store: StudioStore) {
         self.store = store
         OutputAudio.shared.register(in: store)
-        ExtraDestinations.shared.register(in: store)
+        StreamDestinations.shared.register(in: store, broadcast: self)
+        TwitchAccount.shared.register(in: store, broadcast: self)
         YouTubeLive.shared.register(in: store, broadcast: self)
         registerBroadcastCommands(in: store)
     }
@@ -132,23 +115,8 @@ final class BroadcastCoordinator: ObservableObject {
 
     func configure(_ args: JSONRecord) throws {
         guard !busy || Set(args.keys).isSubset(of: Self.liveFields) else { throw StudioError("Stop the stream and recording before changing these settings.") }
-        var next = try applying(args, to: settings)
-        if let server = args["server"] as? String {
-            let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                guard let url = URLComponents(string: trimmed), ["rtmp", "rtmps"].contains(url.scheme?.lowercased() ?? ""),
-                    url.host?.isEmpty == false, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
-                else { throw StudioError("Use your provider’s RTMP or RTMPS server address, with the stream key in its own field.") }
-            }
-            next.server = trimmed
-        }
+        let next = try applying(args, to: settings)
         let data = try JSONEncoder().encode(next)
-        // A key belongs to its server, so it never goes to a different one.
-        let nextKey = (args["stream_key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? (next.server == settings.server ? key : "")
-        if nextKey != key {
-            Keychain.set(Self.keyAccount, nextKey)
-            key = nextKey
-        }
         defaults.set(data, forKey: "broadcast.settings.v1")
         settings = next
         configureSound()
@@ -168,7 +136,7 @@ final class BroadcastCoordinator: ObservableObject {
         next.kbps = values.integer("bitrate_kbps", default: next.kbps)
         if let raw = args["audio_source"] as? String { next.audioSource = BroadcastAudioSource(rawValue: raw) }
         next.reconnect = args["reconnect"] as? Bool ?? next.reconnect
-        if let raw = args["destination"] as? String { next.service = StreamService(rawValue: raw) }
+        if let ask = args["ask_details"] as? Bool { next.askDetails = ask }
         if let value = (args["audio_level"] as? NSNumber)?.doubleValue { next.audioLevel = min(1, max(0, value)) }
         if let value = (args["audio_delay_ms"] as? NSNumber)?.doubleValue {
             guard StreamSound.delayRange.contains(value) else { throw StudioError("Choose a delay from 0 to 2,000 milliseconds.") }
@@ -179,7 +147,6 @@ final class BroadcastCoordinator: ObservableObject {
             guard (0...16).contains(channel) else { throw StudioError("Choose a Screens channel from 1 to 16, or 0 for silence.") }
             next[keyPath: path] = channel
         }
-        if let server = args["server"] as? String { next.server = server }
         return next
     }
 
@@ -270,104 +237,80 @@ final class BroadcastCoordinator: ObservableObject {
             throw error
         }
     }
-    /// Streams to the saved server, or to the server and key a signed-in service such as YouTube gave for this broadcast.
-    func startStream(to given: (server: String, key: String)? = nil) async throws -> JSONRecord {
+    /// Sends the picture and sound to every place given. StreamStart works out where those are.
+    func startStream(to targets: [StreamConnection.Target]) async throws -> JSONRecord {
         guard !configuring, !streaming else { throw StudioError("A stream is already starting or running.") }
-        let destination = given ?? (settings.server, key)
-        guard !destination.server.isEmpty, !destination.key.isEmpty else {
-            throw StudioError("Enter the streaming server and its stream key in Settings › Streaming.")
-        }
-        target = destination
+        guard !targets.isEmpty else { throw StudioError("Turn on at least one place to stream to.") }
         configuring = true
         defer { configuring = false }
         try await prepare()
-        let id = UUID()
-        streamID = id
+        streamID = UUID()
         streamStartedAt = Date()
-        attempts = 0
         state = .connecting
-        networkTask = Task { [weak self] in await self?.publishLoop(id) }
-        ExtraDestinations.shared.startAll()
+        connections = targets.map(connect)
         runFeed()
         return ["streaming": true, "status": BroadcastState.connecting.rawValue]
     }
     func stopStream() {
-        ExtraDestinations.shared.stopAll()
-        streamID = nil
-        networkTask?.cancel()
-        networkTask = nil
-        let old = transport
-        transport = nil
-        Task { await old?.close() }
+        endConnections()
         state = .offline
-        attempts = 0
-        sentKbps = 0
-        encodedFPS = 0
-        target = ("", "")
         cleanupIfIdle()
+        StreamDestinations.shared.streamEnded()
         onStreamEnded?()
     }
 
-    private func publishLoop(_ id: UUID) async {
-        var failures = 0
-        while streamID == id, !Task.isCancelled {
-            let publisher = RTMPPublisher()
-            state = failures > 0 ? .retrying : .connecting
-            do {
-                try await publisher.connect(
-                    server: target.server, key: target.key, size: settings.resolution, fps: settings.fps, rate: settings.kbps * 1000)
-                guard streamID == id, !Task.isCancelled else {
-                    await publisher.close()
-                    return
-                }
-                transport = publisher
-                var low = 0
-                var lastDropped = dropped
-                while streamID == id, !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(1))
-                    try Task.checkCancellation()
-                    let metrics = await publisher.statistics()
-                    guard streamID == id else { break }
-                    guard metrics.connected else { throw StudioError("The streaming connection was interrupted.") }
-                    sentKbps = metrics.bytesPerSecond * 8 / 1000
-                    encodedFPS = metrics.fps
-                    let delivering = metrics.fps > 0 && metrics.bytesPerSecond > 0
-                    low = delivering ? 0 : low + 1
-                    if low >= 10 { throw StudioError("The encoder stopped delivering frames.") }
-                    if delivering {
-                        failures = 0
-                        issue = nil
-                    }
-                    let slow = delivering && metrics.fps < settings.fps * 7 / 10
-                    state =
-                        low > 2 || slow || dropped - lastDropped > settings.fps / 5
-                        ? .warning : (delivering ? .onAir : .connecting)
-                    lastDropped = dropped
-                }
-            } catch {
-                if streamID == id, !Task.isCancelled {
-                    // Transport errors may include the ingest URL. Keep credentials out of status and MCP results.
-                    issue = "No signal reached the streaming server. Check the server address, key, and connection."
-                }
-            }
-            if streamID == id {
-                transport = nil
-                sentKbps = 0
-                encodedFPS = 0
-            }
-            await publisher.close()
-            guard streamID == id, !Task.isCancelled else { return }
-            guard settings.reconnect else {
-                streamID = nil
-                state = .failed
-                cleanupIfIdle()
-                return
-            }
-            failures += 1
-            attempts += 1
-            state = .retrying
-            try? await Task.sleep(for: .seconds(min(30, 1 << min(failures - 1, 5))))
+    private func endConnections() {
+        streamID = nil
+        connections.forEach { $0.close() }
+        connections = []
+        attempts = 0
+        sentKbps = 0
+        encodedFPS = 0
+    }
+
+    private func connect(_ target: StreamConnection.Target) -> StreamConnection {
+        StreamConnection(target, .init(size: settings.resolution, fps: settings.fps, kbps: settings.kbps, reconnect: settings.reconnect),
+                         missedFrames: { [weak self] in self?.dropped ?? 0 }, changed: { [weak self] in self?.connectionsChanged() })
+    }
+
+    func connection(_ destinationID: String) -> StreamConnection? { connections.first { $0.target.destinationID == destinationID } }
+
+    /// Adds a place to a stream that is already running.
+    func join(_ target: StreamConnection.Target) {
+        guard streaming, connection(target.destinationID) == nil else { return }
+        connections.append(connect(target))
+        connectionsChanged()
+    }
+
+    /// Takes one place out of the stream. The last one is ended with End stream instead.
+    func leave(_ destinationID: String) {
+        guard let leaving = connection(destinationID) else { return }
+        leaving.close()
+        connections.removeAll { $0 === leaving }
+        if connections.isEmpty { stopStream() } else { connectionsChanged() }
+    }
+
+    /// Puts how each connection is doing into one word for the whole stream. One place in trouble is a warning while
+    /// another is getting through.
+    private func connectionsChanged() {
+        guard streaming else { return }
+        let states = connections.map(\.state)
+        sentKbps = connections.reduce(0) { $0 + $1.kbps }
+        encodedFPS = connections.filter(\.isSending).map(\.fps).min() ?? 0
+        attempts = connections.reduce(0) { $0 + $1.attempts }
+        let troubled = connections.filter { !$0.issue.isEmpty }
+        issue = troubled.first.map { first in
+            let name = StreamDestinations.shared.all.first { $0.id == first.target.destinationID }?.name ?? "The stream"
+            return "\(name): \(first.issue)"
         }
+        if states.allSatisfy({ $0 == .failed }) {
+            endConnections()
+            state = .failed
+            cleanupIfIdle()
+            onStreamLost?()
+        } else if states.allSatisfy({ $0 == .onAir }) { state = .onAir }
+        else if states.contains(where: { $0 == .onAir || $0 == .warning }) { state = .warning }
+        else { state = states.contains(.connecting) ? .connecting : .retrying }
     }
 
     private func runFeed() {
@@ -394,8 +337,7 @@ final class BroadcastCoordinator: ObservableObject {
                 let time = CMClockGetTime(CMClockGetHostTimeClock())
                 for audio in self.sound?.take() ?? [] {
                     _ = self.writer?.append(audio)
-                    if let transport = self.transport { await transport.audio(audio) }
-                    await ExtraDestinations.shared.audio(audio)
+                    for connection in self.connections { await connection.audio(audio) }
                 }
                 guard let image = capture.image(for: output),
                     let sample = capture.videoSample(image, at: time, fps: self.settings.fps)
@@ -407,8 +349,7 @@ final class BroadcastCoordinator: ObservableObject {
                     self.dropped += 1
                     if writer.error != nil { _ = try? await self.stopRecording() }
                 }
-                if let transport = self.transport { await transport.video(sample) }
-                await ExtraDestinations.shared.video(sample)
+                for connection in self.connections { await connection.video(sample) }
             }
         }
     }
@@ -429,6 +370,7 @@ final class BroadcastCoordinator: ObservableObject {
             "configuring": configuring, "settings_editable": !busy, "studio_issue": displayedIssue ?? "",
             "microphone_access": BroadcastMicrophone.access.rawValue,
             "encoded_fps": encodedFPS, "send_kbps": sentKbps, "reconnect_attempts": attempts, "output_id": feedingOutput,
+            "destinations": StreamDestinations.shared.records,
             "sound_levels": [1, 2].map { soundMeter($0).decibels },
             "last_recording": lastFile?.path ?? "", "share_picker_open": recordingShare.file != nil, "issue": issue ?? ""
         ]

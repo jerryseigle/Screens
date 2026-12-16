@@ -119,7 +119,7 @@ Rules:
 - Green appears only for next, ready and success.
 - Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
 - Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
-- The Settings window follows macOS system colors. Its sidebar tile colors, defined on `SettingsPage.tint`, are the only fixed palette in the interface.
+- The Settings window follows macOS system colors. Its sidebar tile colors, defined on `SettingsPage.tint`, and the streaming services' tile colors in `StreamServices.swift` are the only fixed palettes in the interface. Service tiles use a symbol or letters, never a service's logo.
 
 ### 3.2 Type
 
@@ -232,6 +232,8 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 | `SoundMeter`, `PeakReadout`, `.soundMeterBelow(_:)` | Real peak meters on the standard meter scale: green to -12 dBFS, yellow up to full scale, and a red clip light that comes on only at 0 dBFS and holds for a moment, falling back 20 dB a second with a held peak segment. They read a `PeakMeter` themselves 30 times a second. A volume slider shows its meter under the track with a gap so it never touches the knob. In `SoundControls.swift`. |
 | `CommitSlider` | A slider that shows its value while dragged and saves once when let go, so one drag is one undo step. In `SoundControls.swift`. |
 | `FormTextField`, `StepperField` | A Settings row's text, or a number with its unit and arrows, saving on Return or leaving. In `SettingsControls.swift`. |
+| `StreamServiceTile`, `StreamDestinationRow` | A streaming service's tile, and a destination with its state, switch and any key it needs. In `StreamDestinationViews.swift`. |
+| `StreamDetailFields` | What viewers see about a stream, the same in Settings and in the New broadcast sheet. |
 | `SettingsLinkRow` | A row with an icon tile and a chevron that opens a Settings subpage. |
 | `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs and the tabs at the top of a Settings page (Settings › Cloud). The chosen tab is a gray capsule on a gray track, never the accent color; inside the Settings window it takes system colors and a larger size. |
 | `Toggle` | On and off. Inside `SettingRow`, toggles show as switches. |
@@ -258,7 +260,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - The Display panel shows the displays of the Mac chosen at its top, and only those. A Mac that is off can be chosen to prepare its displays, which says Preparing; what is shown then is a preview and goes nowhere.
 - While the operator runs another Mac, the main window shows what is live there and says so in blue at the top of the Display panel. Settings stay this Mac's. A live picture from there never opens a camera here.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
-- Streaming is set up in Settings › Streaming and run from the Live page, which shows the picture, the stream's left and right meters, YouTube and the chat. Starting on YouTube opens a sheet already filled in from last time. Ending there asks first, because it can't be undone. The chat can sit in its own window beside the slides.
+- Streaming is set up in Settings › Streaming and run from the Live page, which shows the picture, the stream's left and right meters, each destination with its switch and state, YouTube, what is coming up there and the chat. Destinations are added once from a sheet of service tiles. Start stream opens a sheet filled in with the usual details, or starts at once when nothing needs asking; changes there are for that stream only. Ending on YouTube and deleting a scheduled broadcast ask first, because they can't be undone. The chat can sit in its own window beside the slides.
 - Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. A new one starts on Auto Off, which fades it out while a video with sound plays. Cameras are on the Video layer, under Media.
 
 ### Creating things

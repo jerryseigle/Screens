@@ -20,13 +20,14 @@ struct YouTubeAPI {
         var chatID: String?
         /// The stream key it listens to.
         var streamID: String?
+        var description: String?
 
         var isLive: Bool { ["live", "liveStarting"].contains(status) }
         var watch: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
         var manage: URL { URL(string: "https://studio.youtube.com/video/\(id)/livestreaming")! }
 
         var record: JSONRecord {
-            var record: JSONRecord = ["id": id, "title": title, "status": status, "privacy": privacy, "made_for_kids": madeForKids, "watch_url": watch.absoluteString]
+            var record: JSONRecord = ["id": id, "title": title, "status": status, "privacy": privacy, "made_for_kids": madeForKids, "watch_url": watch.absoluteString, "description": description ?? ""]
             record["starts"] = starts.map { ISO8601DateFormatter().string(from: $0) }
             return record
         }
@@ -55,7 +56,7 @@ struct YouTubeAPI {
         var snippet: Snippet
     }
     private struct BroadcastItem: Decodable {
-        struct Snippet: Decodable { var title: String; var scheduledStartTime: String?; var liveChatId: String? }
+        struct Snippet: Decodable { var title: String; var description: String?; var scheduledStartTime: String?; var liveChatId: String? }
         struct Status: Decodable { var lifeCycleStatus: String; var privacyStatus: String?; var madeForKids: Bool?; var selfDeclaredMadeForKids: Bool? }
         struct Details: Decodable { var boundStreamId: String? }
         var id: String
@@ -66,7 +67,7 @@ struct YouTubeAPI {
         var broadcast: Broadcast {
             Broadcast(id: id, title: snippet.title, starts: snippet.scheduledStartTime.flatMap { try? Date($0, strategy: .iso8601) },
                       status: status.lifeCycleStatus, privacy: status.privacyStatus ?? "public",
-                      madeForKids: status.madeForKids ?? status.selfDeclaredMadeForKids ?? false, chatID: snippet.liveChatId, streamID: contentDetails?.boundStreamId)
+                      madeForKids: status.madeForKids ?? status.selfDeclaredMadeForKids ?? false, chatID: snippet.liveChatId, streamID: contentDetails?.boundStreamId, description: snippet.description)
         }
     }
     private struct StreamItem: Decodable {
@@ -109,7 +110,7 @@ struct YouTubeAPI {
             case "insufficientLivePermissions", "livePermissionBlocked":
                 "YouTube isn't letting this channel stream right now. Open YouTube Studio to see why."
             case "quotaExceeded", "dailyLimitExceeded":
-                "Screens has used up what YouTube allows in a day. Choose Server and stream key in Settings › Streaming to stream now, with the key from YouTube Studio."
+                "Screens has used up what YouTube allows in a day. To stream now, add YouTube with its stream key in Settings › Streaming. The key is in YouTube Studio."
             case "userRequestsExceedRateLimit", "rateLimitExceeded", "userBroadcastsExceedLimit", "concurrentBroadcastsExceedLimit":
                 "YouTube asked Screens to slow down. Wait a minute and try again."
             case "invalidTitle", "titleRequired": "YouTube didn't accept the title. Change it and try again."
@@ -125,8 +126,8 @@ struct YouTubeAPI {
 
     // MARK: Requests
 
-    private func send<T: Decodable>(_ method: String, _ path: String, _ query: [String: String], body: JSONRecord? = nil, as type: T.Type) async throws -> T {
-        var parts = URLComponents(url: address.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+    private func send<T: Decodable>(_ method: String, _ path: String, _ query: [String: String], body: JSONRecord? = nil, upload: Data? = nil, at base: URL? = nil, as type: T.Type) async throws -> T {
+        var parts = URLComponents(url: (base ?? address).appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         var request = URLRequest(url: parts.url!)
         request.httpMethod = method
@@ -134,6 +135,11 @@ struct YouTubeAPI {
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        if let upload {
+            request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+            request.httpBody = upload
+            request.timeoutInterval = 40
         }
         for attempt in 0...1 {
             request.setValue("Bearer " + (try await account.accessToken(fresh: attempt > 0)), forHTTPHeaderField: "Authorization")
@@ -179,16 +185,32 @@ struct YouTubeAPI {
         return found.filter { !["complete", "revoked"].contains($0.status) }
     }
 
-    /// Makes the broadcast. YouTube goes live by itself when the picture arrives. It doesn't stop by itself, so an
-    /// internet connection that drops for a few minutes never ends a service early.
-    func makeBroadcast(_ details: StreamDetails) async throws -> Broadcast {
+    /// Makes the broadcast, for now or for a day to come. Usually YouTube goes live by itself when the picture arrives and
+    /// doesn't stop by itself, so an internet connection that drops for a few minutes never ends a service early.
+    func makeBroadcast(_ details: StreamDetails, starts: Date? = nil) async throws -> Broadcast {
         let body: JSONRecord = [
-            "snippet": ["title": details.title, "description": details.description, "scheduledStartTime": Date().addingTimeInterval(30).formatted(.iso8601)],
+            "snippet": ["title": details.title, "description": details.description, "scheduledStartTime": (starts ?? Date().addingTimeInterval(30)).formatted(.iso8601)],
             "status": ["privacyStatus": details.privacy.rawValue, "selfDeclaredMadeForKids": details.madeForKids ?? false],
-            "contentDetails": ["enableAutoStart": true, "enableAutoStop": false, "enableDvr": details.dvr, "latencyPreference": details.latency.rawValue,
+            "contentDetails": ["enableAutoStart": details.goLiveAutomatically, "enableAutoStop": details.endAutomatically, "enableDvr": details.dvr, "latencyPreference": details.latency.rawValue,
                                "recordFromStart": true, "enableEmbed": true, "monitorStream": ["enableMonitorStream": false]]
         ]
         return try await send("POST", "liveBroadcasts", ["part": "snippet,status,contentDetails"], body: body, as: BroadcastItem.self).broadcast
+    }
+
+    /// Changes a broadcast that hasn't started. What isn't given here, such as its delay, stays as it is.
+    func change(_ id: String, _ details: StreamDetails, starts: Date) async throws -> Broadcast {
+        let body: JSONRecord = [
+            "id": id, "snippet": ["title": details.title, "description": details.description, "scheduledStartTime": starts.formatted(.iso8601)],
+            "status": ["privacyStatus": details.privacy.rawValue, "selfDeclaredMadeForKids": details.madeForKids ?? false]
+        ]
+        return try await send("PUT", "liveBroadcasts", ["part": "snippet,status"], body: body, as: BroadcastItem.self).broadcast
+    }
+
+    /// The picture viewers see before they press play. YouTube takes one only from a channel with a verified phone number.
+    func setPicture(_ file: URL, of id: String) async throws {
+        let data = try Data(contentsOf: file)
+        let path = address.path.hasPrefix("/youtube/") ? address.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("upload/youtube/v3") : address
+        _ = try await send("POST", "thumbnails/set", ["videoId": id, "uploadType": "media"], upload: data, at: path, as: Empty.self)
     }
 
     func setCategory(_ details: StreamDetails, of id: String) async throws {

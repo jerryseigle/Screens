@@ -14,6 +14,8 @@
 	<string>Screens</string>
 	<key>ScreensPlanningCenterClientID</key>
 	<string>$(SCREENS_PLANNING_CENTER_CLIENT_ID)</string>
+	<key>ScreensTwitchClientID</key>
+	<string>$(SCREENS_TWITCH_CLIENT_ID)</string>
 	<key>ScreensYouTubeClientID</key>
 	<string>$(SCREENS_YOUTUBE_CLIENT_ID)</string>
 	<key>CFBundleURLTypes</key>

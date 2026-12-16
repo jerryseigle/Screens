@@ -102,10 +102,11 @@ import AppKit
             }
             let argument = CommandLine.arguments.first { $0.hasPrefix("--resolution=") }
             let resolution = argument.map { String($0.dropFirst("--resolution=".count)) } ?? "720p"
+            try store.perform("add_stream_destination", ["service": "custom", "server": address, "key": "local-check"])
             try store.perform(
                 "set_broadcast_settings",
                 [
-                    "destination": "custom", "server": address, "stream_key": "local-check", "resolution": resolution,
+                    "resolution": resolution,
                     "reconnect": CommandLine.arguments.contains("--reconnect")
                 ])
             _ = try await checked("start_stream")

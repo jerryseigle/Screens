@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// Settings › Streaming: where a stream goes, then the display, picture and sound that streams and recordings use. It is
-/// set once; the Live page starts and ends a stream. Every control runs set_broadcast_settings, a YouTube command or a
-/// stream destination command.
+/// Settings › Streaming: where streams go, the details they start with, then the display, picture and sound that streams and recordings use. It is
+/// set once; the Live page starts and ends a stream. Every control runs set_broadcast_settings, a YouTube or
+/// Twitch command or a stream destination command.
 struct StreamingSettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var account = YouTubeAccount.shared
+    @ObservedObject private var twitch = TwitchAccount.shared
+    @ObservedObject private var destinations = StreamDestinations.shared
+    @ObservedObject private var youTube = YouTubeLive.shared
     /// Redraws the microphone row when the operator answers macOS.
     @ObservedObject private var permissions = Permissions.shared
 
@@ -22,8 +25,8 @@ struct StreamingSettingsPage: View {
             if broadcast.busy {
                 Section { Label("A stream or recording is running. Only its sound level and delay can change.", systemImage: "info.circle").foregroundStyle(.secondary) }
             }
-            destination.disabled(broadcast.busy)
-            ExtraDestinationsSection(store: store)
+            StreamDestinationsSection(store: store, run: run)
+            if destinations.all.contains(where: \.signedIn) { usual }
             picture.disabled(broadcast.busy)
             sound
             Section {
@@ -39,56 +42,29 @@ struct StreamingSettingsPage: View {
         } message: {
             Text(account.problem ?? "")
         }
-    }
-
-    // MARK: Where it goes
-
-    private var destination: some View {
-        Section("Stream to") {
-            Picker("Destination", selection: choice("destination", settings.destination.rawValue)) {
-                ForEach(StreamService.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-            }
-            switch settings.destination {
-            case .youTube: youTube
-            case .custom:
-                FormTextField(title: "Server", prompt: "rtmps://", value: settings.server) { set(["server": $0]) }
-                StreamKeyRow(saved: !broadcast.key.isEmpty) { set(["stream_key": $0]) }
-            }
+        .alert("Couldn't sign in", isPresented: Binding(get: { twitch.problem != nil }, set: { _ in })) {
+            Button("OK") { run("dismiss_twitch_problem", [:]) }
+        } message: {
+            Text(twitch.problem ?? "")
         }
     }
 
-    @ViewBuilder private var youTube: some View {
-        if account.signedIn, let channel = account.channel {
-            LabeledContent {
-                Button("Sign Out") { perform("sign_out_youtube") }
-            } label: {
-                Text(channel.title)
-                Text("Screens stays signed in to this channel on this Mac. Start stream on the Live page asks for the title and the other details.")
-            }
-        } else {
-            LabeledContent {
-                if account.signingIn {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Button("Cancel") { run("cancel_youtube_sign_in", [:]) }
-                    }
-                } else {
-                    Button("Sign In…") { perform("sign_in_youtube") }.disabled(!account.available)
-                }
-            } label: {
-                Text(account.expired ? "Sign in again" : "YouTube channel")
-                Text(!account.available ? "YouTube sign-in isn't set up in this copy of Screens yet. Choose Server and stream key for now."
-                     : account.expired ? "Google ended the sign-in. Nothing else changes."
-                     : account.signingIn ? "Finish signing in with the page in your browser."
-                     : "Sign in once in your browser. Screens then makes the stream, sends it and shows the chat.")
-            }
-        }
-    }
+    // MARK: What viewers see
 
-    private func perform(_ name: String) {
-        Task { @MainActor in
-            do { _ = try await store.performAsync(name) } catch { account.report(error) }
+    /// The title and details every stream starts from, and whether Start stream shows them first.
+    @ViewBuilder private var usual: some View {
+        Section {
+            Toggle(isOn: choice("ask_details", settings.asksForDetails)) {
+                Text("Show the details before each stream")
+                Text(settings.asksForDetails ? "Start stream opens a sheet with everything below filled in." : "Start stream goes live at once with everything below.")
+            }
+        } header: {
+            Text("Usual details")
+        } footer: {
+            Text("Every stream starts with these. A title changed for one service goes back to this one afterward.").foregroundStyle(.secondary)
         }
+        StreamDetailFields(details: youTube.usual, set: { run("set_usual_stream_details", $0) }, choosePicture: { run("open_file_chooser", ["purpose": "usual_stream_picture"]) },
+                           youTube: destinations.signedIn(.youTube) != nil)
     }
 
     // MARK: Picture and sound
@@ -176,83 +152,5 @@ struct StreamingSettingsPage: View {
             ForEach(1...screensChannels, id: \.self) { Text("\(title) \($0)").tag($0) }
             Text("None").tag(0)
         }.labelsHidden().fixedSize()
-    }
-}
-
-/// A saved stream key. It is never shown again, only replaced, and typing one saves it on Return or leaving the field.
-private struct StreamKeyRow: View {
-    let saved: Bool
-    let commit: (String) -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        SecureField(text: $text, prompt: Text(saved ? "Saved" : "Paste the key")) {
-            Text("Stream key")
-            Text(saved ? "Kept in this Mac's Keychain. Paste another to replace it." : "From the service you stream to. You only enter it once.")
-        }
-        .focused($focused)
-        .onSubmit(save)
-        .onChange(of: focused) { _, isFocused in if !isFocused { save() } }
-    }
-
-    private func save() {
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        commit(text)
-        text = ""
-    }
-}
-
-/// Extra places the stream also goes to, whatever the main destination is.
-struct ExtraDestinationsSection: View {
-    @ObservedObject var store: StudioStore
-    @ObservedObject private var extra = ExtraDestinations.shared
-    @ObservedObject private var choices = ScreenChoices.shared
-    private var name: String { choices.field("broadcast", "destination_name") }
-    private var server: String { choices.field("broadcast", "destination_server") }
-    /// The stream key is a secret, so it stays on screen only; add_stream_destination takes it directly.
-    @State private var key = ""
-    private var issue: String { choices.notice("broadcast") }
-
-    private func type(_ field: String) -> Binding<String> {
-        Binding(get: { choices.field("broadcast", field) }, set: { value in _ = try? store.perform("set_page_fields", ["page": "broadcast", "values": [field: value]]) })
-    }
-
-    var body: some View {
-        Section {
-            ForEach(extra.destinations) { destination in
-                LabeledContent {
-                    HStack {
-                        Text(extra.status[destination.id] ?? "Off").font(.callout).foregroundStyle(.secondary)
-                        Toggle("", isOn: Binding(get: { destination.enabled }, set: { value in
-                            _ = try? store.perform("update_stream_destination", ["destination_id": destination.id, "enabled": value])
-                        })).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                        Button { _ = try? store.perform("remove_stream_destination", ["destination_id": destination.id]) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless).help("Remove \(destination.name)").accessibilityLabel("Remove \(destination.name)")
-                    }
-                } label: {
-                    Text(destination.name)
-                    Text(destination.server)
-                }
-            }
-            HStack {
-                TextField("", text: type("destination_name"), prompt: Text("Name")).labelsHidden().frame(width: 100)
-                TextField("", text: type("destination_server"), prompt: Text("rtmps://server")).labelsHidden()
-                SecureField("", text: $key, prompt: Text("Stream key")).labelsHidden().frame(width: 130)
-                Button("Add") {
-                    do {
-                        try store.perform("add_stream_destination", ["name": name.isEmpty ? "Destination" : name, "server": server, "key": key])
-                        try store.perform("set_page_fields", ["page": "broadcast", "values": ["destination_name": "", "destination_server": ""]])
-                        key = ""; choices.report("broadcast", "")
-                    } catch { choices.report("broadcast", error.localizedDescription) }
-                }.disabled(server.isEmpty || key.isEmpty)
-            }
-            .textFieldStyle(.roundedBorder)
-            if !issue.isEmpty { Text(issue).font(.callout).foregroundStyle(.red) }
-        } header: {
-            Text("Also stream to")
-        } footer: {
-            Text("Each one gets the same picture and sound, and reconnects on its own. Facebook and other services work here with their server and stream key.")
-        }
     }
 }

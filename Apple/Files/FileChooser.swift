@@ -25,6 +25,8 @@ final class FileChooser: ObservableObject {
         case openLibrary = "open_library"
         case importKeyMappings = "import_key_mappings"
         case exportKeyMappings = "export_key_mappings"
+        case streamPicture = "stream_picture"
+        case usualStreamPicture = "usual_stream_picture"
 
         /// What choosing a file does, with the command that does the same from a path.
         var summary: String {
@@ -44,6 +46,8 @@ final class FileChooser: ObservableObject {
             case .openLibrary: "another library to open (open_library)"
             case .importKeyMappings: "a key mappings file to read (import_key_mappings)"
             case .exportKeyMappings: "where to save the key mappings (export_key_mappings)"
+            case .streamPicture: "the picture for the stream in the sheet on the Live page (set_stream_details with picture_path)"
+            case .usualStreamPicture: "the picture every stream starts with (set_usual_stream_details with picture_path)"
             }
         }
     }
@@ -178,6 +182,9 @@ final class FileChooser: ObservableObject {
             panel.canChooseFiles = false
             panel.canCreateDirectories = true
         case .importKeyMappings: panel.allowedContentTypes = [.json]
+        case .streamPicture, .usualStreamPicture:
+            panel.allowedContentTypes = [.image]
+            panel.message = "Choose a wide picture, 1280 × 720 or larger."
         case .sermonNotes, .openLibrary, .exportKeyMappings: break
         }
     }
@@ -236,6 +243,8 @@ final class FileChooser: ObservableObject {
         case .openLibrary: return one("open_library", "path")
         case .importKeyMappings: return one("import_key_mappings", "path")
         case .exportKeyMappings: return one("export_key_mappings", "path")
+        case .streamPicture: return one("set_stream_details", "picture_path")
+        case .usualStreamPicture: return one("set_usual_stream_details", "picture_path")
         }
     }
 }

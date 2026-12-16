@@ -294,15 +294,19 @@ struct WorkspaceCommandChecks {
         precondition(preview["progress"] as? Double == 0.65 && preview["playing"] as? Bool == false)
         try checked("close_transition_controls")
 
-        expectError("set_broadcast_settings", ["fps": 24, "server": "still typing", "stream_key": "fixture-secret"])
-        precondition(broadcast.settings.fps == 30 && broadcast.settings.server == "" && broadcast.key == "")
-        try checked("set_broadcast_settings", ["fps": 24, "server": "rtmps://example.invalid/live", "stream_key": "fixture-secret"])
-        let saved = try checked("get_broadcast_settings")
-        precondition(saved["fps"] as? Int == 24 && saved["has_stream_key"] as? Bool == true && saved["stream_key"] == nil)
-        // The key is kept for the next time Screens opens, and never follows to another server.
-        precondition(BroadcastCoordinator(defaults: UserDefaults(suiteName: "screens-unused-broadcast")!).key == "fixture-secret")
-        try checked("set_broadcast_settings", ["server": "rtmps://elsewhere.invalid/live"])
-        precondition(broadcast.key == "" && !broadcast.busy)
+        expectError("set_broadcast_settings", ["fps": 25])
+        try checked("set_broadcast_settings", ["fps": 24])
+        let streamSettings = try checked("get_broadcast_settings")
+        precondition(streamSettings["fps"] as? Int == 24 && !broadcast.busy)
+        expectError("add_stream_destination", ["service": "custom", "server": "still typing", "key": "fixture-secret"])
+        let added = try checked("add_stream_destination", ["service": "custom", "server": "rtmps://example.invalid/live", "key": "fixture-secret"])
+        precondition(!String(describing: added).contains("fixture-secret"))
+        let place = StreamDestinations.shared.all[0]
+        precondition(place.hasKey)
+        // A key never follows to another server.
+        expectError("update_stream_destination", ["destination_id": place.id, "server": "rtmps://elsewhere.invalid/live"])
+        try checked("remove_stream_destination", ["destination_id": place.id])
+        precondition(!place.hasKey && StreamDestinations.shared.all.isEmpty)
         expectError("set_recording_share_picker", ["open": true])
         expectError("show_recording_in_finder", [:])
 
