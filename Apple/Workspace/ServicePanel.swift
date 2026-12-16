@@ -3,7 +3,7 @@ import CoreTransferable
 import UniformTypeIdentifiers
 
 extension Notification.Name {
-    static let screensConnectionsRequested = Notification.Name("com.churchsimply.screens.open-connections")
+    static let screensConnectionsRequested = Notification.Name("com.churchpolished.screens.open-connections")
 }
 
 struct ServiceItemDrag: Transferable, Codable {

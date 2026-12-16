@@ -28,7 +28,7 @@ struct CloudMediaFile: Identifiable, Equatable {
 enum CloudMediaCache {
     static let folder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("ChurchSimply Screens/Cloud Media", isDirectory: true)
+        return base.appendingPathComponent("ChurchPolished/Cloud Media", isDirectory: true)
     }()
 
     static func file(id: String, mimeType: String) -> URL {

@@ -398,14 +398,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
-				SCREENS_CLOUD_ADDRESS = "https://cloud.churchsimply.com";
+				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
 				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
@@ -417,8 +417,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.20;
-				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
+				MARKETING_VERSION = 0.2.21;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
@@ -435,7 +435,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens.uitests;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -451,7 +451,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens.uitests;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
@@ -468,14 +468,14 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Config/macOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
-				SCREENS_CLOUD_ADDRESS = "https://cloud.churchsimply.com";
+				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
 				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
@@ -487,8 +487,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.20;
-				PRODUCT_BUNDLE_IDENTIFIER = com.churchsimply.screens;
+				MARKETING_VERSION = 0.2.21;
+				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";

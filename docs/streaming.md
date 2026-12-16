@@ -34,7 +34,7 @@ The build needs a Google client ID, which is public and not a secret.
 
 1. In the Google Cloud console, make a project and turn on **YouTube Data API v3**.
 2. Fill in the consent screen with the `https://www.googleapis.com/auth/youtube` scope.
-3. Make an OAuth client of type **iOS** with the bundle ID `com.churchsimply.screens`.
+3. Make an OAuth client of type **iOS** with the bundle ID `com.churchpolished.screens`.
 4. Set `SCREENS_YOUTUBE_CLIENT_ID` in the Xcode project to the client ID.
 
 While the project is in testing, only the listed test users can sign in, and they sign in again every 7 days. Google has to verify the app before other churches use it, and the daily allowance needs to be raised.

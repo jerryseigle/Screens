@@ -1,7 +1,7 @@
-// churchsimply.com: the public home page, privacy policy and terms, served as static files by Cloudflare.
-// Deploy from this folder with `npx wrangler deploy`, signed in to the account that holds the churchsimply.com zone.
+// churchpolished.com: the public home page, privacy policy and terms, served as static files by Cloudflare.
+// Deploy from this folder with `npx wrangler deploy`, signed in to the account that holds the churchpolished.com zone.
 {
-  "name": "churchsimply-site",
+  "name": "screens-churchpolished-website",
   "compatibility_date": "2025-09-01",
   "assets": {
     "directory": "./public",
@@ -9,6 +9,9 @@
     "not_found_handling": "404-page"
   },
   "routes": [
+    { "pattern": "churchpolished.com", "custom_domain": true },
+    { "pattern": "www.churchpolished.com", "custom_domain": true },
+    // The address before the name changed. Copies of Screens and links already out there still use it.
     { "pattern": "churchsimply.com", "custom_domain": true },
     { "pattern": "www.churchsimply.com", "custom_domain": true }
   ]

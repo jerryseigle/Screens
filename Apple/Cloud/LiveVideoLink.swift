@@ -44,7 +44,7 @@ final class LiveVideoLink: NSObject, WKScriptMessageHandler, WKNavigationDelegat
         window.contentView = web
         window.orderBack(nil)
         // WebRTC needs a secure address for the page. This names one without loading it.
-        web.loadHTMLString(Self.page, baseURL: URL(string: "https://app.churchsimply.com/"))
+        web.loadHTMLString(Self.page, baseURL: URL(string: "https://app.churchpolished.com/"))
     }
 
     /// Ends the connection. A web view's handler keeps its owner alive, so this has to be called.

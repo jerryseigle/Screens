@@ -332,7 +332,7 @@ final class Permissions: ObservableObject {
 /// Finds out whether macOS lets Screens use the local network. macOS has no question for it, so Screens announces itself
 /// on the network for a moment and looks for that announcement: finding it means yes, and a policy refusal means no.
 private final class LocalNetworkCheck: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.churchsimply.screens.local-network-check")
+    private let queue = DispatchQueue(label: "com.churchpolished.screens.local-network-check")
     private let name = UUID().uuidString
     private static let type = "_screens-check._tcp"
     private var listener: NWListener?

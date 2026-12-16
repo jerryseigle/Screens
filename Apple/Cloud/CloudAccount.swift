@@ -130,13 +130,16 @@ final class CloudAccount: ObservableObject {
 
     // MARK: Signing in and out
 
+    /// The address scheme that opens this app. The website is told it, because copies under an earlier name use another.
+    private static let scheme = "com.churchpolished.screens"
+
     func signIn(creatingAccount: Bool) throws {
         let verifier = Self.secret(), state = Self.secret()
         let challenge = SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()
         var page = URLComponents(string: Self.address + "/connect")
-        page?.queryItems = [.init(name: "challenge", value: challenge), .init(name: "state", value: state), .init(name: "name", value: settings.computerName)]
+        page?.queryItems = [.init(name: "challenge", value: challenge), .init(name: "state", value: state), .init(name: "name", value: settings.computerName), .init(name: "app", value: Self.scheme)]
             + (creatingAccount ? [.init(name: "new", value: "1")] : [])
-        guard let url = page?.url, url.host != nil else { throw StudioError("This copy of Screens has no cloud address. Download Screens again from churchsimply.com.") }
+        guard let url = page?.url, url.host != nil else { throw StudioError("This copy of Screens has no cloud address. Download Screens again from churchpolished.com.") }
         attempt = (verifier, state, url)
         signingIn = true
         Self.open(url)
@@ -149,7 +152,7 @@ final class CloudAccount: ObservableObject {
 
     /// Whether an address opened by the browser belongs to signing in, which this then finishes.
     func finishSignIn(_ url: URL) -> Bool {
-        guard url.scheme == "com.churchsimply.screens", url.host == "signed-in" else { return false }
+        guard url.scheme == Self.scheme, url.host == "signed-in" else { return false }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         // Only an answer to the sign-in this computer started counts. Anything else could be someone else's account.
         guard let attempt, items.first(where: { $0.name == "state" })?.value == attempt.state, let code = items.first(where: { $0.name == "code" })?.value else {

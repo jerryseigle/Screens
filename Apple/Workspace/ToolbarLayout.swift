@@ -219,7 +219,7 @@ struct ToolbarDragSource: NSViewRepresentable {
     }
 
     final class DragView: NSView, NSDraggingSource {
-        private static let pasteboardType = NSPasteboard.PasteboardType("com.churchsimply.screens.toolbar-button")
+        private static let pasteboardType = NSPasteboard.PasteboardType("com.churchpolished.screens.toolbar-button")
         var picture: () -> NSImage?
         var drop: (Int) -> Void
         private var pressed: NSEvent?

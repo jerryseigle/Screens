@@ -5,15 +5,18 @@ import AppKit
 
 @main
 struct ScreensApp: App {
+    /// First, because the properties below read preferences as they are made.
+    private let prepared: Void = {
+        // The crash guardian is the same program started with --output-guardian; it never shows the app.
+        OutputGuardian.runIfRequested()
+        BundleMigration.run()
+    }()
     @StateObject private var store = ScreensSession.store
     @ObservedObject private var router = OutputRouter.shared
     /// The menus' keys follow Settings › Key Mappings.
     @ObservedObject private var keys = KeyMappings.shared
 
     init() {
-        // The crash guardian is the same program started with --output-guardian; it never shows the app.
-        OutputGuardian.runIfRequested()
-        BundleMigration.run()
         if CommandLine.arguments.contains("--list-commands") {
             do {
                 let tools = ScreensSession.configured(StudioStore(storageURL: nil)).tools
@@ -59,7 +62,7 @@ struct ScreensApp: App {
             }
             CommandGroup(replacing: .appTermination) {
                 // macOS keeps Command-Q for quitting, so it isn't in Key Mappings.
-                Button("Quit ChurchSimply Screens") { execute("quit_screens", [:]) }.keyboardShortcut("q")
+                Button("Quit ChurchPolished Screens") { execute("quit_screens", [:]) }.keyboardShortcut("q")
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { execute("open_settings", [:]) }.mappedShortcut("screens.settings")

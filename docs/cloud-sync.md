@@ -1,6 +1,6 @@
 # Screens Cloud
 
-Screens Cloud keeps workspaces and their media the same on every computer a church uses, remembers each computer's displays, and serves Screens Web. It runs on Create It for Church's servers. People use the website at [app.churchsimply.com](https://app.churchsimply.com), and the app reaches the service at cloud.churchsimply.com. Churches install, update and set up nothing. Everything in Screens that isn't syncing works without it.
+Screens Cloud keeps workspaces and their media the same on every computer a church uses, remembers each computer's displays, and serves Screens Web. It runs on ChurchPolished's servers. People use the website at [app.churchpolished.com](https://app.churchpolished.com), and the app reaches the service at cloud.churchpolished.com. Churches install, update and set up nothing. Everything in Screens that isn't syncing works without it.
 
 The service and its website are in a separate private project. This repository holds the app's side.
 
@@ -46,7 +46,7 @@ The open workspace is the library file itself. Each of the others is kept whole 
 
 ## Media
 
-Media is every image, video and audio file the workspace uses, including the music library's tracks and the logo. Each computer uploads what it has that the cloud doesn't and downloads what others added into `Application Support/ChurchSimply Screens/Cloud Media`. An image or short video goes back into the library as the computer that added it had it. A video or track kept on another Mac's drive plays from the downloaded copy. Until a file arrives, its slide shows it as on another computer (`MediaAsset.cloudMissing`).
+Media is every image, video and audio file the workspace uses, including the music library's tracks and the logo. Each computer uploads what it has that the cloud doesn't and downloads what others added into `Application Support/ChurchPolished/Cloud Media`. An image or short video goes back into the library as the computer that added it had it. A video or track kept on another Mac's drive plays from the downloaded copy. Until a file arrives, its slide shows it as on another computer (`MediaAsset.cloudMissing`).
 
 Each image or video has **Sync to Cloud** in the Media bin's right-click menu, and each track in its playlist's. When storage is full, songs and slides keep syncing and the page says so. Quitting while a file is uploading asks first.
 
@@ -115,7 +115,7 @@ Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommand
 The address is the `SCREENS_CLOUD_ADDRESS` build setting. A Debug build uses a copy of the service running on the same Mac instead when this is set (only `localhost` is accepted):
 
 ```sh
-defaults write com.churchsimply.screens screens.cloud.test_address http://localhost:8787
+defaults write com.churchpolished.screens screens.cloud.test_address http://localhost:8787
 ```
 
 After building the Mac app, `sh Scripts/check-cloud-records.sh` checks that records round-trip and that deleted media goes back where it was, and `sh Scripts/check-cloud-account.sh http://localhost:8787` checks signing in, workspaces, syncing, media and signing out against that copy, with its own preferences and library. `sh Scripts/check-mac-to-mac.sh http://127.0.0.1:8787` runs two copies of Screens and checks running one from the other, with live video.

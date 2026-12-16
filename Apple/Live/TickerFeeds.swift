@@ -36,7 +36,7 @@ final class TickerFeeds {
         reading.insert(source)
         Task { [weak self] in
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            request.setValue("ChurchSimply Screens", forHTTPHeaderField: "User-Agent")
+            request.setValue("ChurchPolished Screens", forHTTPHeaderField: "User-Agent")
             var data = try? await URLSession.shared.data(for: request).0
             var secure = url.scheme?.lowercased() == "https"
             // macOS refuses plain http from the internet, and nearly every feed also answers at its https address.

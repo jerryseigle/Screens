@@ -58,7 +58,7 @@ struct MacToMacChecks {
         let query = URLComponents(url: opened!, resolvingAgainstBaseURL: false)!.queryItems!
         func value(_ name: String) -> String { query.first { $0.name == name }!.value! }
         let code = (try await web("POST", "app", ["challenge": value("challenge")]) as! JSONRecord)["code"] as! String
-        check(account.finishSignIn(URL(string: "com.churchsimply.screens://signed-in?code=\(code)&state=\(value("state"))")!), "signing in")
+        check(account.finishSignIn(URL(string: "com.churchpolished.screens://signed-in?code=\(code)&state=\(value("state"))")!), "signing in")
         try await wait("signing in") { !account.signingIn && account.isSignedIn }
     }
 

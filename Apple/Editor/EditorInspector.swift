@@ -202,7 +202,7 @@ private struct EditorLayerDrag: Codable, Transferable {
     let slideID: String
     let objectID: String
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(exportedAs: "com.churchsimply.screens.slide-object"))
+        CodableRepresentation(contentType: UTType(exportedAs: "com.churchpolished.screens.slide-object"))
     }
 }
 

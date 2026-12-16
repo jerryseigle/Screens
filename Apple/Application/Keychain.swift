@@ -6,7 +6,7 @@ import Security
 /// They are kept in the data protection keychain, which knows Screens by its developer team. The older login keychain
 /// on Mac remembers the copy of the app that saved each secret, and asks for the Mac's password when another copy reads it.
 enum Keychain {
-    private static let service = "com.churchsimply.screens"
+    private static let service = "com.churchpolished.screens"
     /// A check that loads Screens into another program keeps its secrets in memory, away from this Mac's own.
     private static let inMemory = Bundle.main.bundleIdentifier != service || ProcessInfo.processInfo.arguments.contains("--screens-ui-test")
     private static let lock = NSLock()
@@ -17,9 +17,9 @@ enum Keychain {
         defer { lock.unlock() }
         if inMemory { return memory[account] }
         #if os(macOS)
-        guard usesDataProtection else { return read(loginItem(account)).value ?? read(loginItem(account, from: BundleMigration.previousIdentifier)).value }
+        guard usesDataProtection else { return loginItems(account).lazy.compactMap { read($0).value }.first }
         if let value = read(item(account)).value { return value }
-        return moveFromLoginKeychain(account)
+        return copyFromEarlierName(account) ?? moveFromLoginKeychain(account)
         #else
         return read(item(account)).value
         #endif
@@ -32,12 +32,14 @@ enum Keychain {
         if inMemory { memory[account] = value; return }
         #if os(macOS)
         // A new value, or none, also replaces one an earlier version of Screens saved.
-        SecItemDelete(loginItem(account) as CFDictionary)
-        SecItemDelete(loginItem(account, from: BundleMigration.previousIdentifier) as CFDictionary)
+        for old in loginItems(account) { SecItemDelete(old as CFDictionary) }
         guard usesDataProtection else {
             if let value { write(value, to: loginItem(account)) }
             return
         }
+        // One saved under an earlier name never comes back after this.
+        markCopied(account)
+        if value == nil { for name in BundleMigration.previousIdentifiers { SecItemDelete(item(account, from: name) as CFDictionary) } }
         #endif
         if let value { write(value, to: item(account)) } else { SecItemDelete(item(account) as CFDictionary) }
     }
@@ -56,7 +58,7 @@ enum Keychain {
 
     // MARK: Items
 
-    private static func item(_ account: String) -> [String: Any] {
+    private static func item(_ account: String, from service: String = service) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
          kSecUseDataProtectionKeychain as String: true]
     }
@@ -97,6 +99,35 @@ enum Keychain {
          kSecUseDataProtectionKeychain as String: false]
     }
 
+    /// The same secret under every name Screens has had, newest first.
+    private static func loginItems(_ account: String) -> [[String: Any]] {
+        ([service] + BundleMigration.previousIdentifiers).map { loginItem(account, from: $0) }
+    }
+
+    private static let copiedKey = "screens.keychain.copiedToChurchPolished"
+
+    private static func markCopied(_ account: String) {
+        let copied = UserDefaults.standard.stringArray(forKey: copiedKey) ?? []
+        if !copied.contains(account) { UserDefaults.standard.set(copied + [account], forKey: copiedKey) }
+    }
+
+    /// Copies a secret saved under an earlier name, the first time it is read. The old one stays, so an earlier copy of
+    /// Screens on this Mac is still signed in.
+    private static func copyFromEarlierName(_ account: String) -> String? {
+        guard UserDefaults.standard.stringArray(forKey: copiedKey)?.contains(account) != true else { return nil }
+        for name in BundleMigration.previousIdentifiers {
+            let (found, status) = read(item(account, from: name))
+            if let found {
+                if write(found, to: item(account)) { markCopied(account) }
+                return found
+            }
+            // The keychain is locked or busy, so this one is tried again next time.
+            guard status == errSecItemNotFound || status == errSecMissingEntitlement else { return nil }
+        }
+        markCopied(account)
+        return nil
+    }
+
     /// Moves a secret an earlier version of Screens saved, the first time it is read. macOS may ask for the Mac's
     /// password if a differently signed copy saved it, so a secret it wouldn't give is never asked for again.
     private static func moveFromLoginKeychain(_ account: String) -> String? {
@@ -104,7 +135,7 @@ enum Keychain {
         var moved = UserDefaults.standard.stringArray(forKey: key) ?? []
         guard !moved.contains(account) else { return nil }
         var value: String?
-        for old in [loginItem(account), loginItem(account, from: BundleMigration.previousIdentifier)] {
+        for old in loginItems(account) {
             let (found, status) = read(old)
             // The keychain is locked or busy, so this one is tried again next time.
             guard [errSecSuccess, errSecItemNotFound, errSecUserCanceled, errSecAuthFailed].contains(status) else { return nil }
@@ -113,8 +144,7 @@ enum Keychain {
         if let value {
             // The old copy goes only once the new one is safely kept.
             guard write(value, to: item(account)), read(item(account)).value == value else { return value }
-            SecItemDelete(loginItem(account) as CFDictionary)
-            SecItemDelete(loginItem(account, from: BundleMigration.previousIdentifier) as CFDictionary)
+            for old in loginItems(account) { SecItemDelete(old as CFDictionary) }
         }
         moved.append(account)
         UserDefaults.standard.set(moved, forKey: key)

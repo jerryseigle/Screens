@@ -76,10 +76,10 @@ struct CloudAccountChecks {
         func value(_ name: String) -> String { query.first { $0.name == name }!.value! }
         check(opened!.path == "/connect" && !opened!.absoluteString.contains("verifier"), "the page gets only the secret's hash")
         let code = (try await web("POST", "app", ["challenge": value("challenge")]) as! JSONRecord)["code"] as! String
-        check(account.finishSignIn(URL(string: "com.churchsimply.screens://signed-in?code=\(code)&state=someone-else")!), "the address is for signing in")
+        check(account.finishSignIn(URL(string: "com.churchpolished.screens://signed-in?code=\(code)&state=someone-else")!), "the address is for signing in")
         check(!account.isSignedIn && account.problem != nil, "an answer to someone else's sign-in is refused")
         account.dismissProblem()
-        check(account.finishSignIn(URL(string: "com.churchsimply.screens://signed-in?code=\(code)&state=\(value("state"))")!), "signing in")
+        check(account.finishSignIn(URL(string: "com.churchpolished.screens://signed-in?code=\(code)&state=\(value("state"))")!), "signing in")
         try await wait("signing in") { !account.signingIn }
         check(account.problem == nil && account.isSignedIn, "signed in")
     }

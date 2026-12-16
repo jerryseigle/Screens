@@ -3,7 +3,7 @@ import AVFoundation
 /// Captures the Mac's own microphone or default sound input, when the operator chose it for streams and recordings.
 final class BroadcastMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "com.churchsimply.screens.broadcast.microphone")
+    private let queue = DispatchQueue(label: "com.churchpolished.screens.broadcast.microphone")
     let sound = StreamSound()
 
     enum Access: String, CaseIterable {

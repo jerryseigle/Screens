@@ -103,7 +103,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Words a search matches besides the title.
     var keywords: String {
         switch self {
-        case .about: "version license acknowledgments create it for church"
+        case .about: "version license acknowledgments churchpolished"
         case .general: "service times crash protection guardian logo permissions privacy allow"
         case .appearance: "glass solid colors corners spacing glow typeface theme operator"
         case .sectionsLabels: "groups slide labels song parts verse chorus bridge tag point colors hot keys shortcuts go to section instrumental spoken word blank repeat"
@@ -384,7 +384,7 @@ struct SettingsWindowView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Screens").font(.system(size: 13, weight: .semibold))
-                Text("Create It for Church").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("ChurchPolished").font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 6)
@@ -451,7 +451,7 @@ private struct AboutSettingsPage: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
                     Text(AboutScreens.name).font(.system(size: 22, weight: .bold))
                     Text(AboutScreens.versionLine).foregroundStyle(.secondary)
-                    Text("Create It for Church").font(.callout).foregroundStyle(.secondary)
+                    Text("ChurchPolished").font(.callout).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
             }

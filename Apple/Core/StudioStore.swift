@@ -225,8 +225,8 @@ final class StudioStore: ObservableObject {
 
     static var defaultStorageURL: URL {
         if let custom = UserDefaults.standard.string(forKey: sessionPathKey), !custom.isEmpty { return URL(fileURLWithPath: custom) }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Create It for Church/Screens/session-v1.json")
+        return BundleMigration.libraryFolder(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
+            .appendingPathComponent("session-v1.json")
     }
 
     convenience init() { self.init(storageURL: Self.defaultStorageURL) }
