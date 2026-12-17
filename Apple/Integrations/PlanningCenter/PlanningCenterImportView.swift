@@ -5,32 +5,30 @@ struct PlanningCenterImportView: View {
     let onFinish: () -> Void
     @ObservedObject private var connection = PlanningCenterConnection.shared
     @State private var task: Task<Void, Never>?
+    /// Settings puts each step's name in the window title and goes back with its own arrow, so these stay out of the page.
+    @Environment(\.inSettingsWindow) private var inSettingsWindow
 
     var body: some View {
         let browser = connection.browser
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Button { navigate("connection") } label: {
-                    Label("Connections", systemImage: "chevron.left").font(Desk.font(size: 12, weight: .semibold))
-                        .foregroundStyle(Desk.accent).padding(.horizontal, 8).frame(height: 26)
-                }
-                    .buttonStyle(DeskRowButton(radius: 13))
-                Spacer()
-            }.padding(.horizontal, 14).padding(.bottom, 6)
             if connection.browserLoading { ProgressView().progressViewStyle(.linear) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch browser.page {
                     case .connection: EmptyView()
                     case .serviceTypes:
+                        // Each page goes back one step with the same standard button.
+                        if !inSettingsWindow { Button("Connections") { navigate("connection") }.buttonStyle(DeskControl()) }
                         Text("Choose a service type").font(.title3.bold())
                         if browser.serviceTypes.isEmpty { Text("No service types are available to this account.").foregroundStyle(.secondary) }
                         ForEach(browser.serviceTypes) { entry in
                             row(entry.name, symbol: "calendar", action: { navigate("plans", ["service_type_id": entry.id]) })
                         }
                     case .plans:
-                        Button("Service types") { navigate("service_types") }.buttonStyle(DeskControl())
-                        Text(browser.selectedType?.name ?? "Choose a plan").font(.title3.bold())
+                        if inSettingsWindow { Text("Choose a plan").font(.title3.bold()) } else {
+                            Button("Service types") { navigate("service_types") }.buttonStyle(DeskControl())
+                            Text(browser.selectedType?.name ?? "Choose a plan").font(.title3.bold())
+                        }
                         if browser.plans.isEmpty { Text("There are no plans in this service type.").foregroundStyle(.secondary) }
                         ForEach(browser.plans) { plan in
                             row(plan.name, detail: plan.dates == plan.name ? nil : plan.dates,
@@ -40,9 +38,9 @@ struct PlanningCenterImportView: View {
                             Button("Load more plans") { navigate("more_plans") }.buttonStyle(DeskControl())
                         }
                     case .preview:
-                        Button("Back to plans") { navigate("plans") }.buttonStyle(DeskControl())
+                        if !inSettingsWindow { Button("Back to plans") { navigate("plans") }.buttonStyle(DeskControl()) }
                         if let preview = browser.preview {
-                            Text(preview.title).font(.title3.bold())
+                            if !inSettingsWindow { Text(preview.title).font(.title3.bold()) }
                             Text("New items start with a title slide. Refreshing an imported plan keeps its prepared slides. Other services stay in your library.")
                                 .font(.callout).foregroundStyle(.secondary)
                             ForEach(Array(preview.items.enumerated()), id: \.element.id) { index, item in

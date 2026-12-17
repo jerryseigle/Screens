@@ -58,10 +58,61 @@ struct PlanningCenterAuthorization {
         let code = try code(from: callbackURL)
         let token = try await PlanningCenterAccessToken.fetch(["client_id":clientID, "code":code,
             "redirect_uri":Self.callback,"grant_type":"authorization_code","code_verifier":verifier], session: session)
-        let account = PlanningCenterOAuthAccount(clientID: clientID, token: token, session: session)
+        let account = PlanningCenterOAuthAccount(clientID: clientID, signedIn: token, session: session)
+        return PlanningCenterClient(session: session) { try await account.authorization() }
+    }
+
+    /// The sign-in saved on this Mac, ready to use again, or nil when there is none for this client ID.
+    static func savedClient(clientID: String, session: URLSession = URLSession(configuration: .ephemeral)) -> PlanningCenterClient? {
+        guard let refresh = PlanningCenterSavedSignIn.refreshToken(for: clientID) else { return nil }
+        let account = PlanningCenterOAuthAccount(clientID: clientID, saved: refresh, session: session)
         return PlanningCenterClient(session: session) { try await account.authorization() }
     }
 }
+
+/// Keeps the browser sign-in in the Keychain between launches, as YouTube's is kept, until the operator disconnects or
+/// Planning Center ends it. Only the refresh token is saved; each launch trades it for a new short-lived pass.
+enum PlanningCenterSavedSignIn {
+    private static let account = "planning-center-sign-in"
+    private struct Saved: Codable { var clientID: String; var refreshToken: String }
+
+    private static var saved: Saved? { Keychain.get(account).flatMap { try? JSONDecoder().decode(Saved.self, from: Data($0.utf8)) } }
+    static var exists: Bool { saved != nil }
+
+    static func refreshToken(for clientID: String) -> String? {
+        guard let saved, saved.clientID == clientID else { return nil }
+        return saved.refreshToken
+    }
+
+    static func save(clientID: String, refreshToken: String) {
+        let data = try? JSONEncoder().encode(Saved(clientID: clientID, refreshToken: refreshToken))
+        Keychain.set(account, data.flatMap { String(data: $0, encoding: .utf8) })
+    }
+
+    /// Replaces a renewed sign-in only while it is still the one saved, so a renewal that finishes after Disconnect
+    /// never brings it back.
+    static func replace(_ old: String, with new: String, clientID: String) {
+        guard refreshToken(for: clientID) == old else { return }
+        save(clientID: clientID, refreshToken: new)
+    }
+
+    /// Forgets the saved sign-in, and asks Planning Center to end it too when the operator disconnects.
+    static func forget(revoking: Bool = false) {
+        let ended = saved
+        Keychain.set(account, nil)
+        guard revoking, let ended else { return }
+        Task.detached {
+            var request = URLRequest(url: URL(string: "https://api.planningcenteronline.com/oauth/revoke")!)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONEncoder().encode(["client_id": ended.clientID, "token": ended.refreshToken])
+            _ = try? await URLSession(configuration: .ephemeral).data(for: request)
+        }
+    }
+}
+
+/// Planning Center no longer accepts the saved sign-in, so the person signs in again.
+struct PlanningCenterSignInRefused: Error {}
 
 private struct PlanningCenterAccessToken: Decodable {
     let accessToken: String
@@ -80,7 +131,11 @@ private struct PlanningCenterAccessToken: Decodable {
         request.setValue("Screens by ChurchPolished (com.churchpolished.screens)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONEncoder().encode(fields)
         let (data,response) = try await session.data(for: request, delegate: RejectPlanningRedirects())
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StudioError("Planning Center could not authorize Screens. Check the public client ID and registered callback, then sign in again.") }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            if fields["grant_type"] == "refresh_token", status == 400 || status == 401 { throw PlanningCenterSignInRefused() }
+            throw StudioError("Planning Center could not authorize Screens. Check the public client ID and registered callback, then sign in again.")
+        }
         let result = try JSONDecoder().decode(Self.self, from: data)
         guard result.tokenType.lowercased() == "bearer", !result.accessToken.isEmpty, result.expiresIn > 0 else {
             throw StudioError("Planning Center returned an unsupported sign-in response.")
@@ -92,25 +147,45 @@ private struct PlanningCenterAccessToken: Decodable {
 private actor PlanningCenterOAuthAccount {
     let clientID: String
     let session: URLSession
-    private var token: PlanningCenterAccessToken
-    private var expires: Date
+    private var access: String?
+    private var refresh: String?
+    private var expires = Date.distantPast
     private var refreshing: Task<PlanningCenterAccessToken, Error>?
 
-    init(clientID: String, token: PlanningCenterAccessToken, session: URLSession) {
-        self.clientID = clientID; self.token = token; self.session = session
+    /// A new sign-in, saved so Screens stays signed in after it closes.
+    init(clientID: String, signedIn token: PlanningCenterAccessToken, session: URLSession) {
+        self.clientID = clientID; self.session = session
+        access = token.accessToken; refresh = token.refreshToken
         expires = Date().addingTimeInterval(TimeInterval(token.expiresIn))
+        if let refresh = token.refreshToken { PlanningCenterSavedSignIn.save(clientID: clientID, refreshToken: refresh) }
+        else { PlanningCenterSavedSignIn.forget() }
+    }
+
+    /// The sign-in saved on this Mac. Its first request gets a new pass.
+    init(clientID: String, saved refresh: String, session: URLSession) {
+        self.clientID = clientID; self.session = session; self.refresh = refresh
     }
 
     func authorization() async throws -> String {
-        if expires.timeIntervalSinceNow <= 30 {
-            guard let refresh = token.refreshToken else { throw StudioError("Your Planning Center sign-in expired. Reconnect in Connections.") }
-            if let refreshing { return "Bearer " + (try await refreshing.value).accessToken }
-            let fields = ["grant_type":"refresh_token", "client_id":clientID, "refresh_token":refresh]
-            let task = Task { try await PlanningCenterAccessToken.fetch(fields, session: session) }
-            refreshing = task
-            defer { refreshing = nil }
-            token = try await task.value
-            expires = Date().addingTimeInterval(TimeInterval(token.expiresIn))
+        if let access, expires.timeIntervalSinceNow > 30 { return "Bearer " + access }
+        if let refreshing { return "Bearer " + (try await refreshing.value).accessToken }
+        guard let old = refresh else { throw StudioError("Your Planning Center sign-in expired. Reconnect in Connections.") }
+        let fields = ["grant_type":"refresh_token", "client_id":clientID, "refresh_token":old]
+        let task = Task { try await PlanningCenterAccessToken.fetch(fields, session: session) }
+        refreshing = task
+        defer { refreshing = nil }
+        let token: PlanningCenterAccessToken
+        do { token = try await task.value } catch is PlanningCenterSignInRefused {
+            if PlanningCenterSavedSignIn.refreshToken(for: clientID) == old { PlanningCenterSavedSignIn.forget() }
+            refresh = nil
+            throw StudioError("Your Planning Center sign-in has ended. Sign in again in Connections.")
+        }
+        access = token.accessToken
+        expires = Date().addingTimeInterval(TimeInterval(token.expiresIn))
+        // Planning Center may hand out a new refresh token each time, and the old one then stops working.
+        if let next = token.refreshToken, next != old {
+            refresh = next
+            PlanningCenterSavedSignIn.replace(old, with: next, clientID: clientID)
         }
         return "Bearer " + token.accessToken
     }

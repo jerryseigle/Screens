@@ -13,6 +13,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case ai, showMode = "show_mode", library
     /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
     case ndiDiscovery = "ndi_discovery", timecode, permissions
+    /// Planning Center's steps inside Integrations: its service types, a service type's plans, and one plan to import.
+    case planningCenter = "planning_center", planningPlans = "planning_plans", planningPlan = "planning_plan"
 
     var id: String { rawValue }
 
@@ -41,6 +43,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "NDI Input Discovery"
         case .timecode: "Timecode"
         case .permissions: "Permissions"
+        case .planningCenter: "Planning Center"
+        case .planningPlans: "Plans"
+        case .planningPlan: "Plan"
         }
     }
 
@@ -69,6 +74,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "magnifyingglass"
         case .timecode: "clock.arrow.2.circlepath"
         case .permissions: "hand.raised"
+        case .planningCenter, .planningPlans: "calendar"
+        case .planningPlan: "list.bullet.rectangle"
         }
     }
 
@@ -87,7 +94,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .devices: Color(red: 0.42, green: 0.36, blue: 0.95)
         case .media: Color(red: 0.24, green: 0.72, blue: 0.47)
         case .imports: Color(red: 0.20, green: 0.68, blue: 0.62)
-        case .integrations: Color(red: 0.60, green: 0.38, blue: 0.93)
+        case .integrations, .planningCenter, .planningPlans, .planningPlan: Color(red: 0.60, green: 0.38, blue: 0.93)
         case .cloud: Color(red: 0.20, green: 0.62, blue: 0.95)
         case .remoteControl: Color(red: 0.95, green: 0.58, blue: 0.20)
         case .sync: Color(red: 0.69, green: 0.36, blue: 0.90)
@@ -126,6 +133,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"
         case .timecode: "timecode ltc smpte mtc midi time code frame rate offset timeline playback rig follow chase"
         case .permissions: "permissions privacy security allow camera microphone screen recording speech recognition local network accessibility files folders"
+        case .planningCenter, .planningPlans, .planningPlan: ""
         }
     }
 
@@ -134,6 +142,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .ndiDiscovery, .timecode: .inputs
         case .permissions: .general
+        case .planningCenter, .planningPlans, .planningPlan: .integrations
         default: nil
         }
     }
@@ -195,7 +204,8 @@ final class SettingsWindowState: ObservableObject {
     func canGoBack(in store: StudioStore) -> Bool { back.contains { $0.access(in: store) == .open } }
     func canGoForward(in store: StudioStore) -> Bool { forward.contains { $0.access(in: store) == .open } }
     func matches(in store: StudioStore) -> [SettingsPage] {
-        SettingsPage.allCases.filter { $0 != .about && $0.access(in: store) != .hidden && $0.matches(search) }
+        // Planning Center's steps need a connected account, so search leads to Integrations instead.
+        SettingsPage.allCases.filter { $0 != .about && $0.parent != .integrations && $0.access(in: store) != .hidden && $0.matches(search) }
     }
 
     func show(_ next: SettingsPage) {
@@ -203,6 +213,50 @@ final class SettingsWindowState: ObservableObject {
     }
 
     func windowAppeared(_ open: Bool) { isOpen = open }
+
+    // MARK: Planning Center's steps
+
+    /// The service type and plan last shown, so the arrows can show them again after Planning Center's pages moved on.
+    private var planningType: String?
+    private var planningPlan: String?
+
+    private static func page(for step: PlanningCenterConnection.BrowserPage) -> SettingsPage {
+        switch step {
+        case .connection: .integrations
+        case .serviceTypes: .planningCenter
+        case .plans: .planningPlans
+        case .preview: .planningPlan
+        }
+    }
+
+    /// Planning Center moved to another step while Integrations is showing, so Settings shows it as its own page, with
+    /// its name in the title and the window's back arrow to return, as NDI Input Discovery opens from Inputs.
+    func follow(_ browser: PlanningCenterConnection.Browser) {
+        if let id = browser.selectedType?.id { planningType = id }
+        if let id = browser.planID { planningPlan = id }
+        guard page == .integrations || page.parent == .integrations else { return }
+        show(Self.page(for: browser.page))
+    }
+
+    /// What set_planning_browser needs to show a page the arrows went to, or nil when Planning Center already shows it.
+    func planningStep(for next: SettingsPage, showing step: PlanningCenterConnection.BrowserPage) -> JSONRecord? {
+        guard next == .integrations || next.parent == .integrations, Self.page(for: step) != next else { return nil }
+        switch next {
+        case .planningCenter: return ["page": "service_types"]
+        case .planningPlans: return ["page": "plans", "service_type_id": planningType ?? ""]
+        case .planningPlan: return ["page": "preview", "plan_id": planningPlan ?? ""]
+        default: return ["page": "connection"]
+        }
+    }
+
+    /// The title of Planning Center's steps names what they show.
+    func title(of page: SettingsPage, browser: PlanningCenterConnection.Browser) -> String {
+        switch page {
+        case .planningPlans: browser.selectedType?.name ?? page.title
+        case .planningPlan: browser.preview?.title ?? page.title
+        default: page.title
+        }
+    }
 
     func register(in store: StudioStore) {
         let pages = SettingsPage.allCases.map(\.rawValue)
@@ -224,7 +278,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations, cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations (and Planning Center's planning_center, planning_plans and planning_plan steps, which set_planning_browser also moves between), cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -302,6 +356,7 @@ struct SettingsWindowView: View {
     @ObservedObject private var settings = SettingsWindowState.shared
     @ObservedObject private var show = ShowWorkspace.shared
     @ObservedObject private var files = ServiceFiles.shared
+    @ObservedObject private var planning = PlanningCenterConnection.shared
     @Environment(\.dismissWindow) private var dismissWindow
 
     private func run(_ name: String, _ args: JSONRecord = [:]) {
@@ -313,8 +368,13 @@ struct SettingsWindowView: View {
             sidebar.navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
         } detail: {
             if settings.page.access(in: store) == .open {
-                detail.navigationTitle(settings.page.title)
+                detail.navigationTitle(settings.title(of: settings.page, browser: planning.browser))
             }
+        }
+        // Planning Center's steps and the window's pages move together, whichever moved first.
+        .onChange(of: planning.browser.page) { _, _ in settings.follow(planning.browser) }
+        .onChange(of: settings.page) { _, next in
+            if let step = settings.planningStep(for: next, showing: planning.browser.page) { run("set_planning_browser", step) }
         }
         // Back and forward sit before the page title, as in System Settings.
         .toolbar {
@@ -427,6 +487,7 @@ struct SettingsWindowView: View {
             case .ndiDiscovery: NDIDiscoverySettingsPage(store: store, run: run)
             case .timecode: TimecodeSettingsPage(store: store, run: run)
             case .permissions: PermissionsSettingsPage(run: run)
+            case .planningCenter, .planningPlans, .planningPlan: PlanningCenterImportView(store: store, onFinish: {})
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)
             case .showMode: ShowModeSettingsPage(store: store, run: run, showModeActive: show.showModeActive)

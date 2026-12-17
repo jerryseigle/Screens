@@ -39,7 +39,8 @@ struct ScheduledService: Identifiable {
     var planID: String?
 }
 
-/// App-session credentials are established by the operator and never enter the tool registry.
+/// The operator's Planning Center connection. The browser sign-in is kept in the Keychain between launches
+/// (PlanningCenterSavedSignIn); credentials never enter the tool registry.
 @MainActor
 final class PlanningCenterConnection: ObservableObject {
     static let shared = PlanningCenterConnection()
@@ -58,7 +59,7 @@ final class PlanningCenterConnection: ObservableObject {
     @Published var setupWorking = false
     @Published var setupIssue: String?
 
-    var canSignIn: Bool { !connected && !publicClientID.isEmpty && !editingSetup && !setupWorking && !connectingToken }
+    var canSignIn: Bool { !connected && !restoringSignIn && !publicClientID.isEmpty && !editingSetup && !setupWorking && !connectingToken }
     var canSaveSetup: Bool { canSetClientID && !draftClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var canConnectToken: Bool { !connected && showingToken && tokenReady && !connectingToken && !setupWorking }
     private var pendingTokenClient: PlanningCenterClient?
@@ -112,6 +113,8 @@ final class PlanningCenterConnection: ObservableObject {
         var cursor: String?
         var seenCursors: Set<String> = []
         var preview: PlanningPreview?
+        /// The plan the preview shows.
+        var planID: String?
     }
     @Published private(set) var browser = Browser()
     @Published private(set) var browserLoading = false
@@ -119,6 +122,8 @@ final class PlanningCenterConnection: ObservableObject {
     private var browserRevision = UUID()
 
     @Published private(set) var connected = false
+    /// Screens is reconnecting the sign-in saved on this Mac.
+    @Published private(set) var restoringSignIn = false
     @Published private(set) var calendar: [ScheduledService] = []
     private(set) var scheduleLoaded = false
     private var client: PlanningCenterClient?
@@ -151,6 +156,19 @@ final class PlanningCenterConnection: ObservableObject {
         } catch {
             if attempt == generation { disconnect(resetBrowser: browserRequest == nil) }
             throw error
+        }
+    }
+
+    /// Reconnects the sign-in saved on this Mac when Screens opens. Without the internet it stays saved and is tried
+    /// again next launch; only Planning Center refusing it forgets it.
+    private func restoreSavedSignIn(using store: StudioStore) {
+        guard !connected, let client = PlanningCenterAuthorization.savedClient(clientID: publicClientID) else { return }
+        restoringSignIn = true
+        Task { [weak self, weak store] in
+            guard let self, let store else { return }
+            defer { restoringSignIn = false }
+            do { _ = try await connect(client, using: store) }
+            catch { if !PlanningCenterSavedSignIn.exists { setupIssue = error.localizedDescription } }
         }
     }
 
@@ -213,6 +231,7 @@ final class PlanningCenterConnection: ObservableObject {
     func registerCommands(in store: StudioStore) {
         registerSongDetails(in: store)
         registerSetup(in: store)
+        restoreSavedSignIn(using: store)
         let empty = CommandField.structure([])
         let typeID = CommandField("service_type_id", "string", "ID from list_planning_service_types.")
         let planID = CommandField("plan_id", "string", "ID from list_planning_plans for this service type.")
@@ -220,7 +239,9 @@ final class PlanningCenterConnection: ObservableObject {
                                             CommandField("name", "string", "Display title."),
                                             CommandField("dates", "string", "Scheduled service dates.", required: false)])
         let connectionInfo = CommandField.structure([
-            CommandField("connected", "boolean", "Signed in for this session."),
+            CommandField("connected", "boolean", "Signed in. The browser sign-in stays saved on this Mac until disconnect_planning_center."),
+            CommandField("restoring_sign_in", "boolean", "Screens is reconnecting the sign-in saved on this Mac."),
+            CommandField("saved_sign_in", "boolean", "A browser sign-in is saved on this Mac."),
             CommandField("public_client_id", "string", "Public OAuth application ID. Empty until configured."),
             CommandField("can_edit_client_id", "boolean", "The public ID can be set when this build has no bundled ID and the account is disconnected."),
             CommandField("browser_sign_in", "string", "Browser sign-in activity. Check connected for the final connection state.",
@@ -228,7 +249,8 @@ final class PlanningCenterConnection: ObservableObject {
         ])
         store.registerNativeTool(name: "get_planning_connection", description: "Read Planning Center session status and public sign-in setup. Credentials stay with the operator.",
                                  inputs: empty, outputSchema: connectionInfo, readOnly: true) { [self] _ in
-            ["connected": connected, "public_client_id": publicClientID,
+            ["connected": connected, "restoring_sign_in": restoringSignIn, "saved_sign_in": PlanningCenterSavedSignIn.exists,
+             "public_client_id": publicClientID,
              "can_edit_client_id": canSetClientID, "browser_sign_in": browserSignIn.rawValue]
         }
         store.registerNativeTool(name: "set_planning_public_client_id", description: "Configure the public Planning Center application ID used by browser sign-in.",
@@ -368,10 +390,11 @@ final class PlanningCenterConnection: ObservableObject {
             }
             return ["ok": true]
         }
-        store.registerNativeTool(name: "disconnect_planning_center", description: "Forget the Planning Center credentials and pending previews for this app session.",
+        store.registerNativeTool(name: "disconnect_planning_center", description: "Sign out of Planning Center on this Mac: forget the saved sign-in, end it at Planning Center, and drop pending previews.",
                                  inputs: empty, outputSchema: PresentationCommands.ack) { [self] _ in
             disconnect()
             stageToken(nil)
+            PlanningCenterSavedSignIn.forget(revoking: true)
             return ["ok": true]
         }
     }
@@ -514,7 +537,7 @@ final class PlanningCenterConnection: ObservableObject {
             var result: JSONRecord = ["editing_public_id": publicClientID.isEmpty || editingSetup, "public_id_draft": draftClientID,
                                       "show_personal_token": showingToken, "token_ready": tokenReady, "connecting_token": connectingToken,
                                       "can_sign_in": canSignIn, "can_save_setup": canSaveSetup, "can_connect_token": canConnectToken,
-                                      "working": setupWorking || connectingToken || browserLoading, "callback_url": PlanningCenterAuthorization.callback]
+                                      "working": setupWorking || connectingToken || browserLoading || restoringSignIn, "callback_url": PlanningCenterAuthorization.callback]
             result["issue"] = setupIssue ?? browserIssue
             return result
         }
@@ -539,6 +562,8 @@ final class PlanningCenterConnection: ObservableObject {
             connectingToken = true
             defer { connectingToken = false }
             _ = try await connect(client, using: store)
+            // A personal token replaces the saved browser sign-in, so it doesn't come back next launch.
+            PlanningCenterSavedSignIn.forget()
             return ["ok": true]
         }
         store.registerNativeTool(name: "open_planning_account_page", description: "Open the official Planning Center applications or personal tokens page in the operator's browser.",
@@ -636,6 +661,7 @@ final class PlanningCenterConnection: ObservableObject {
             guard let type = browser.selectedType?.id, let plan = args["plan_id"] as? String else { throw StudioError("Choose a service type and plan first.") }
             let result = try await store.performAsync("preview_planning_plan", ["service_type_id": type, "plan_id": plan])
             next.preview = try StudioJSON.decode(PlanningPreview.self, from: result)
+            next.planID = plan
             next.page = .preview
         default: throw StudioError("Choose a Planning Center page.")
         }

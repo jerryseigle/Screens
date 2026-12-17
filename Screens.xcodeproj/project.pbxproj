@@ -398,7 +398,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
@@ -406,6 +406,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
+				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
 				SCREENS_TWITCH_CLIENT_ID = "";
 				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -418,7 +419,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.22;
+				MARKETING_VERSION = 0.2.23;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
@@ -469,7 +470,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Config/macOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
@@ -477,6 +478,7 @@
 				INFOPLIST_FILE = Config/iOS.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
 				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
+				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
 				SCREENS_TWITCH_CLIENT_ID = "";
 				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -489,7 +491,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.22;
+				MARKETING_VERSION = 0.2.23;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens;
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;

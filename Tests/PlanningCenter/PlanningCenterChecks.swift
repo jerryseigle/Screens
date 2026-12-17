@@ -50,6 +50,68 @@ final class PlanningFixture: URLProtocol {
     override func stopLoading() {}
 }
 
+/// Stands in for Planning Center's sign-in: a code gives r1, r1 renews to r2, and anything else is refused.
+final class SignInFixture: URLProtocol {
+    static var renewals = 0
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        var status = 200
+        var payload: JSONRecord = ["data": [PlanningFixture.record("ServiceType", "42", ["name": "Sunday"])], "links": ["next": NSNull()]]
+        if url.path == "/oauth/token" {
+            var body = Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let read = stream.read(&buffer, maxLength: buffer.count); if read <= 0 { break }; body.append(buffer, count: read) }
+            }
+            let fields = (try? JSONSerialization.jsonObject(with: body) as? [String: String]) ?? [:]
+            precondition(fields["client_id"] == "public" && fields["client_secret"] == nil)
+            switch (fields["grant_type"], fields["refresh_token"]) {
+            case ("authorization_code", _): payload = ["access_token": "a1", "refresh_token": "r1", "expires_in": 7200, "token_type": "bearer"]
+            case ("refresh_token", "r1"?): Self.renewals += 1; payload = ["access_token": "a2", "refresh_token": "r2", "expires_in": 7200, "token_type": "bearer"]
+            default: status = 401; payload = ["error": "invalid_grant"]
+            }
+        } else {
+            precondition(["Bearer a1", "Bearer a2"].contains(request.value(forHTTPHeaderField: "Authorization") ?? ""))
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: payload))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Signing in is saved, comes back after a restart with a renewed pass, and is forgotten when Planning Center refuses it.
+@MainActor func checkSavedSignIn() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [SignInFixture.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel(); PlanningCenterSavedSignIn.forget() }
+    let request = try PlanningCenterAuthorization(clientID: "public")
+    let answer = URL(string: PlanningCenterAuthorization.callback + "?code=one&state=" + request.state)!
+    let signedIn = try await request.complete(callbackURL: answer, session: session)
+    precondition(PlanningCenterSavedSignIn.refreshToken(for: "public") == "r1", "A new sign-in must be saved.")
+    let first = try await signedIn.serviceTypes()
+    precondition(first.count == 1 && SignInFixture.renewals == 0)
+    precondition(PlanningCenterAuthorization.savedClient(clientID: "another", session: session) == nil, "A sign-in belongs to its own app.")
+    // Screens opens again: the saved sign-in gets a new pass, and the renewed token replaces the old one.
+    let restored = PlanningCenterAuthorization.savedClient(clientID: "public", session: session)!
+    let again = try await restored.serviceTypes()
+    precondition(again.count == 1 && SignInFixture.renewals == 1)
+    precondition(PlanningCenterSavedSignIn.refreshToken(for: "public") == "r2", "A renewed sign-in must be saved.")
+    // Planning Center ends the sign-in: Screens forgets it and says to sign in again.
+    let ended = PlanningCenterAuthorization.savedClient(clientID: "public", session: session)!
+    do { _ = try await ended.serviceTypes(); preconditionFailure("An ended sign-in must not work.") }
+    catch let error as StudioError { precondition(error.message.contains("Sign in again")) }
+    precondition(!PlanningCenterSavedSignIn.exists, "An ended sign-in must be forgotten.")
+    PlanningCenterSavedSignIn.save(clientID: "public", refreshToken: "r1")
+    PlanningCenterSavedSignIn.forget()
+    precondition(PlanningCenterAuthorization.savedClient(clientID: "public", session: session) == nil, "Disconnect must forget the sign-in.")
+}
+
 #if !SCREENS_COVERAGE_CHECK
 @main struct PlanningCenterChecks {
     @MainActor static func main() async throws {
@@ -155,7 +217,8 @@ final class PlanningFixture: URLProtocol {
         do { _ = try await client.serviceTypes(); throw NSError(domain:"Unexpected success", code:1) }
         catch let error as StudioError { precondition(error.message.contains("access")) }
         fixture.invalidateAndCancel()
-        print("Passed offline Planning Center checks for authentication, UI/MCP command dispatch, paging, preview conflicts, import, undo, output isolation and disconnect.")
+        try await checkSavedSignIn()
+        print("Passed offline Planning Center checks for authentication, saved sign-in, UI/MCP command dispatch, paging, preview conflicts, import, undo, output isolation and disconnect.")
     }
 }
 #endif

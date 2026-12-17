@@ -11,6 +11,7 @@ struct ServiceConnectionsView: View {
     @Environment(\.webAuthenticationSession) private var authentication
     @ObservedObject private var account = PlanningCenterConnection.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.inSettingsWindow) private var inSettingsWindow
     @State private var applicationID = ""
     @State private var secret = ""
     @State private var task: Task<Void, Never>?
@@ -21,7 +22,8 @@ struct ServiceConnectionsView: View {
         VStack(alignment: .leading, spacing: 0) {
             DeskHeading(title: "Connections", symbol: "link",
                         detail: "Connect a planning account to bring its service orders into your library.", done: finish)
-            if account.browser.page != .connection && account.connected {
+            // Settings shows Planning Center's steps as pages of their own.
+            if account.browser.page != .connection && account.connected && !inSettingsWindow {
                 PlanningCenterImportView(store: store, onFinish: finish)
             } else {
                 DeskPageColumn(maxWidth: 620) {
@@ -56,11 +58,15 @@ struct ServiceConnectionsView: View {
                                         setForm(["editing_public_id": true])
                                     }.buttonStyle(.plain).foregroundStyle(Desk.accent).font(.caption)
                                 }
+                                // Planning Center allows personal tokens only for a church's own tools, so builds that carry
+                                // Screens' registered app offer the browser sign-in alone.
+                                if account.bundledClientID.isEmpty {
                                 DisclosureGroup("Use a personal access token", isExpanded: Binding(get: { account.showingToken }, set: { setForm(["show_personal_token": $0]) })) {
                                     tokenFields.padding(.top, 10)
                                 }.font(.callout.weight(.medium))
+                                }
                             }
-                            if account.setupWorking || account.connectingToken || account.browserLoading { ProgressView().progressViewStyle(.linear) }
+                            if account.setupWorking || account.connectingToken || account.browserLoading || account.restoringSignIn { ProgressView().progressViewStyle(.linear) }
                             if let issue = account.setupIssue ?? account.browserIssue { Text(issue).font(.callout).foregroundStyle(Desk.live).textSelection(.enabled) }
                         }.frame(maxWidth: .infinity, alignment: .leading).deskCard(padding: 18)
                 }
