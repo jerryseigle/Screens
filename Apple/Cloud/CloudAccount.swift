@@ -10,12 +10,14 @@ enum CloudError: LocalizedError, Equatable {
     case signedOut
     case storageFull(String)
     case refused(Int, String)
+    /// Screens Cloud needs a newer Screens for this one feature. Everything else keeps working.
+    case updateNeeded(String)
 
     var errorDescription: String? {
         switch self {
         case .unreachable: "Screens Cloud can't be reached. Check the internet connection and try again."
         case .signedOut: "This Mac is signed out of Screens Cloud. Sign in from Settings › Cloud."
-        case .storageFull(let message), .refused(_, let message): message
+        case .storageFull(let message), .refused(_, let message), .updateNeeded(let message): message
         }
     }
 }
@@ -332,11 +334,16 @@ final class CloudAccount: ObservableObject {
         return try Self.request(method, path, headers: headers, timeout: timeout, pass: pass)
     }
 
+    static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
     private static func request(_ method: String, _ path: String, headers: [String: String], timeout: TimeInterval, pass: String?) throws -> URLRequest {
         guard let url = URL(string: "\(address)/api/v1/\(path)") else { throw CloudError.unreachable }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         if let pass { request.setValue("Bearer \(pass)", forHTTPHeaderField: "authorization") }
+        // Screens Cloud keeps every released version working, and this tells it which one is asking, so a feature
+        // that needs a newer Screens can say so instead of failing.
+        request.setValue(appVersion, forHTTPHeaderField: "screens-version")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         return request
     }
@@ -361,6 +368,8 @@ final class CloudAccount: ObservableObject {
             if let pass, request.value(forHTTPHeaderField: "authorization") == "Bearer \(pass)" { Task { await signedOutElsewhere() } }
             throw CloudError.signedOut
         case 507: throw CloudError.storageFull(message ?? "Your cloud storage is full.")
+        case 426 where (value as? JSONRecord)?["needs_version"] != nil:
+            throw CloudError.updateNeeded(message ?? "Update Screens to use this feature. Everything else keeps working.")
         case 400..<500 where message != nil: throw CloudError.refused(status, message ?? "")
         default: throw CloudError.unreachable
         }
