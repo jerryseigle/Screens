@@ -80,11 +80,12 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Audience Screens (Option-Command-A), Identify Displays (Option-Command-I), the target display, preview, close outputs |
-| **Window**, **Help** | Standard |
+| **Window** | Standard |
+| **Help** | Welcome to Screens, then the standard items |
 
 ### 2.4 Separate windows, sheets and popovers
 
-- **Windows:** the operator window, Settings, About, audience outputs. Add a window only for something that is used beside the main window for a long time.
+- **Windows:** the operator window, Settings, About, Welcome to Screens, audience outputs. Add a window only for something that is used beside the main window for a long time.
 - **Sheets:** a short task that must finish or be cancelled, such as editing service times.
 - **Popovers:** a small choice tied to the control that opened it, such as choosing a starting design for a new overlay.
 - **Full editors** (the slide editor and the theme editor) take over the slide workspace and replace the action bar with the editor bar.
@@ -121,6 +122,7 @@ Rules:
 - Yellow (`Desk.warning`) appears only for something the operator must fix, such as this Mac being signed out of Screens Cloud while it has workspaces besides This Mac. That icon keeps pulsing until someone signs in, because it is there to be noticed (Jerry, December 2026), holds still when motion is off, and opens Settings › Cloud when clicked.
 - Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
 - Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
+- Welcome to Screens gives each page a color of its own for its headline, labels and glow (blue, red for Run, green, violet, gold), so the tour reads like a set of posters. Those colors stay in that window, in `WelcomeLook`.
 - The Settings window follows macOS system colors. Its sidebar tile colors, defined on `SettingsPage.tint`, and the streaming services' tile colors in `StreamServices.swift` are the only fixed palettes in the interface. Service tiles use a symbol or letters, never a service's logo.
 
 ### 3.2 Type

@@ -176,6 +176,31 @@ For a repeat check on this build, the main program is at `Contents/MacOS/ProPres
 
 Renewed Vision's support pages (read December 2026, not tried in the installed 21.4 app, which has no Cloud workspaces) say that **Move to Trash** in the Media Bin of a Cloud workspace removes the media from the cloud and from every computer, and that this can't be undone. Screens also deletes on every computer, so all of them match, but keeps the file in Recently Deleted for 30 days and can put it back on its slides.
 
+## Welcome window
+
+Inspected in the installed Mac 21.4 app, December 2026, from Window › Welcome to ProPresenter, which reopens it at any time. It is one fixed-size window in two parts, with Continue centered at the bottom throughout.
+
+**The tour** is nine pages of pictures, with dots under them to jump to any page and **Skip Tutorial** at the bottom right. Nothing on these pages changes a setting or takes the operator into the app. Each page is a large two-line headline, three to ten short bullets and a screenshot with callouts pointing at its parts:
+
+1. Organize the way you want: libraries, playlists and search.
+2. Configure where content is displayed: the announcement layer, audience Looks and themes for different screens.
+3. Multi-screen built in: edge blends, stage outputs and outputs detected by themselves.
+4. Preview what is happening: the Audience and Stage switches, clearing layers and the transport controls.
+5. Create stunning presentations: the editor's tools.
+6. Stage screens: timers, current and next slide, stage messages and layouts.
+7. Automate your presentations: the timeline and timecode.
+8. Its own media library, with a picture of browsing it in the media bin.
+9. Expand your experience: mobile apps, integrations and partners.
+
+**Setup** follows the tour, or comes right after Skip Tutorial. A thin progress bar runs along the bottom, and a back button at the bottom left names the step before it.
+
+1. **Configure Screens**: one menu for the audience screens and one for the stage screen, a link to the full screen setup, and a note that this is always under Screens › Configure Screens.
+2. **Customize Your Experience**: switches for church features, crash reports and analytics, and the preferred language.
+3. **Start Creating**: **Download Sample Content** (optional) beside the media library's pictures.
+4. **Join the Community**: links to the user group, tutorials, knowledge base, blog and social accounts, and **Get Started**, which closes the window.
+
+What Screens takes from it: a short tour of pictures that never takes over the app, a skip button on every page, then a few setup steps with a progress bar, a back button, and the place each setting lives afterward. Screens' own steps differ (Jerry, December 2026): sign in to Screens Cloud (optional), then setting up screens, Looks and permissions. A new library already starts with a sample service, so there is no sample-or-blank step.
+
 ## Decisions and verification still open
 
 - **Scope for Screens.** The workflows in the inventory are the capability baseline. The coverage table records which a team can use today and where implementation or a real-world test remains. Jerry’s direct display controls and optional AI commands are part of the Screens design. [Feature comparison](propresenter-capabilities.md) · [Project instructions](../AGENTS.md)

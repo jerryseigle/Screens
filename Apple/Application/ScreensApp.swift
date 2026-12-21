@@ -138,6 +138,10 @@ struct ScreensApp: App {
                     .mappedShortcut("displays.close_outputs")
                     .disabled(!router.routes.values.contains(where: { $0 != "preview" }))
             }
+            CommandGroup(before: .help) {
+                Button("Welcome to Screens") { execute("show_welcome", ["visible": true, "page": "welcome"]) }
+                Divider()
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo edit") { run("undo") }.mappedShortcut("edit.undo").disabled(!store.canUndo)
                 Button("Redo edit") { run("redo") }.mappedShortcut("edit.redo").disabled(!store.canRedo)

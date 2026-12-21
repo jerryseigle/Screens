@@ -11,6 +11,7 @@ enum ScreensSession {
             CloudAccount.shared.start(store: store)
             #if os(macOS)
             Permissions.shared.start(store)
+            WelcomeTour.shared.start(store)
             #endif
         }
         return store
@@ -30,6 +31,7 @@ enum ScreensSession {
         OperatorWindowCommands.register(in: store)
         #if os(macOS)
         AboutWindow.shared.register(in: store)
+        WelcomeTour.shared.register(in: store)
         Permissions.shared.register(in: store)
         FileChooser.shared.register(in: store)
         AppCommands.register(in: store)
