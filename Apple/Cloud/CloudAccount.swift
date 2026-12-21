@@ -14,7 +14,7 @@ enum CloudError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreachable: "Screens Cloud can't be reached. Check the internet connection and try again."
-        case .signedOut: "This Mac is signed out of Screens Cloud. Sign in again in Settings › Cloud."
+        case .signedOut: "This Mac is signed out of Screens Cloud. Sign in from Settings › Cloud."
         case .storageFull(let message), .refused(_, let message): message
         }
     }
@@ -28,9 +28,6 @@ struct CloudAccountSettings: Codable, Equatable {
     var personName = ""
     var personEmail = ""
     var role = ""
-    /// The pass stopped working: someone signed this computer out on the website, or removed the person. The open
-    /// workspace stays open and keeps its edits until someone signs in again.
-    var signInEnded = false
     /// Outputs remember the screen they belong on as computer ID / screen key, so this never changes.
     var computerID = UUID().uuidString
     var computerName = CloudAccountSettings.defaultComputerName
@@ -93,6 +90,12 @@ final class CloudAccount: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey), let saved = try? JSONDecoder().decode(CloudAccountSettings.self, from: data) {
             settings = saved
+            // Older versions kept an account whose sign-in had ended; a Mac is now either signed in or signed out.
+            if let record = try? JSONSerialization.jsonObject(with: data) as? JSONRecord, record["signInEnded"] as? Bool == true {
+                Keychain.set(Self.passKey, nil)
+                settings.churchID = nil; settings.churchName = ""; settings.personName = ""; settings.personEmail = ""; settings.role = ""
+                save()
+            }
         } else {
             // Saved now, because outputs remember their screen by this computer's ID from the first launch on.
             settings = CloudAccountSettings()
@@ -104,7 +107,7 @@ final class CloudAccount: ObservableObject {
         if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
     }
 
-    var isSignedIn: Bool { settings.churchID != nil && !settings.signInEnded && !(pass ?? "").isEmpty }
+    var isSignedIn: Bool { settings.churchID != nil && !(pass ?? "").isEmpty }
     /// Media is close to filling the plan, or a file was refused because it is full. Settings › Cloud then offers more.
     var storageRunningLow: Bool { CloudMedia.shared.storageFull || limitBytes > 0 && Double(usedBytes) >= Double(limitBytes) * 0.8 }
     /// The church whose workspaces this computer can open now.
@@ -176,7 +179,6 @@ final class CloudAccount: ObservableObject {
                 Keychain.set(Self.passKey, pass)
                 self.pass = pass
                 take(account)
-                settings.signInEnded = false
                 try await Workspaces.shared.signedIn()
                 KnownScreens.shared.report()
             } catch { report(error, title: "Couldn't sign in") }
@@ -216,7 +218,6 @@ final class CloudAccount: ObservableObject {
         Keychain.set(Self.passKey, pass)
         self.pass = pass
         take(account)
-        settings.signInEnded = false
         organizations = organizations.map { Organization(id: $0.id, name: $0.name, role: $0.role, current: $0.id == id) }
         try await Workspaces.shared.signedIn()
         KnownScreens.shared.report()
@@ -228,6 +229,20 @@ final class CloudAccount: ObservableObject {
     func signOut() async throws {
         try await Workspaces.shared.leaveCloud()
         _ = try? await call("DELETE", "computers/\(settings.computerID)")
+        forgetSignIn()
+    }
+
+    /// Screens Cloud no longer accepts this Mac: someone signed it out on the website or removed the person. It signs
+    /// out here too, so a Mac is only ever signed in or signed out. Edits not sent yet stay in the workspace's copy on
+    /// this Mac and go out after signing in again. What is live on each display stays live.
+    private func signedOutElsewhere() async {
+        guard isSignedIn else { return }
+        try? await Workspaces.shared.leaveCloud()
+        forgetSignIn()
+    }
+
+    /// Forgets the pass and the account, and what belonged to the organization on this Mac.
+    private func forgetSignIn() {
         WorkspaceSync.shared.close()
         Keychain.set(Self.passKey, nil)
         pass = nil
@@ -237,7 +252,6 @@ final class CloudAccount: ObservableObject {
             $0.personName = ""
             $0.personEmail = ""
             $0.role = ""
-            $0.signInEnded = false
         }
         usedBytes = 0
         CloudMedia.shared.forget()
@@ -344,7 +358,7 @@ final class CloudAccount: ObservableObject {
         switch status {
         case 401:
             // An answer to a request from before signing in again says nothing about the new pass.
-            if let pass, request.value(forHTTPHeaderField: "authorization") == "Bearer \(pass)" { settings.signInEnded = true }
+            if let pass, request.value(forHTTPHeaderField: "authorization") == "Bearer \(pass)" { Task { await signedOutElsewhere() } }
             throw CloudError.signedOut
         case 507: throw CloudError.storageFull(message ?? "Your cloud storage is full.")
         case 400..<500 where message != nil: throw CloudError.refused(status, message ?? "")
@@ -358,7 +372,7 @@ final class CloudAccount: ObservableObject {
     var statusRecord: JSONRecord {
         let sync = WorkspaceSync.shared, workspaces = Workspaces.shared
         var record: JSONRecord = [
-            "signed_in": isSignedIn, "sign_in_ended": settings.signInEnded, "signing_in": signingIn,
+            "signed_in": isSignedIn, "signing_in": signingIn,
             "computer_id": settings.computerID, "computer_name": settings.computerName,
             "remote_control": settings.remoteControl, "remote_video": settings.remoteVideo, "visitors": MacVisitors.shared.statusRecord, "website": Self.address,
             "secrets_storage": Keychain.storage,

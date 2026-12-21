@@ -54,10 +54,10 @@ final class Workspaces: ObservableObject {
     var openID: String { saved.openID }
     var open: Workspace { find(saved.openID) ?? .thisMac }
 
-    /// This Mac first, then the rest by name. Workspaces of an account that isn't signed in stay out of sight, except
-    /// the open one.
+    /// This Mac first, then the rest by name. Cloud workspaces show only while this Mac is signed in to their
+    /// organization; their copies stay out of sight otherwise, except the open one.
     var all: [Workspace] {
-        [.thisMac] + saved.workspaces.filter { $0.church == nil || $0.church == account.settings.churchID || $0.id == openID }
+        [.thisMac] + saved.workspaces.filter { $0.church == nil || $0.church == account.church || $0.id == openID }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

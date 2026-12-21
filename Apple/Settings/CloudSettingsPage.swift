@@ -57,17 +57,15 @@ struct CloudSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountTab: some View {
-        if account.settings.churchID == nil || account.settings.signInEnded { signedOut } else { signedIn }
+        if account.isSignedIn { signedIn } else { signedOut }
     }
 
     @ViewBuilder private var signedOut: some View {
         Section {
             VStack(spacing: 12) {
                 Image(systemName: "cloud").font(.system(size: 40, weight: .light)).foregroundStyle(.secondary)
-                Text(account.settings.signInEnded ? "Sign in again" : "Your services on every computer").font(.title3.weight(.semibold))
-                Text(account.settings.signInEnded
-                     ? "This Mac was signed out of \(account.settings.churchName). Your edits are kept here and go out once you sign in."
-                     : "Prepare anywhere and open it on any of your computers. Songs, slides and media stay the same everywhere.")
+                Text("Your services on every computer").font(.title3.weight(.semibold))
+                Text("Prepare anywhere and open it on any of your computers. Songs, slides and media stay the same everywhere.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if account.signingIn {
                     HStack(spacing: 8) {
@@ -77,9 +75,7 @@ struct CloudSettingsPage: View {
                     }
                 } else {
                     HStack(spacing: 10) {
-                        if !account.settings.signInEnded {
-                            Button("Create Account") { perform("sign_in_to_cloud", ["create_account": true], failure: "Couldn't open the sign-in page") }
-                        }
+                        Button("Create Account") { perform("sign_in_to_cloud", ["create_account": true], failure: "Couldn't open the sign-in page") }
                         Button("Sign In") { perform("sign_in_to_cloud", failure: "Couldn't open the sign-in page") }.buttonStyle(.borderedProminent)
                     }
                     .controlSize(.large)
@@ -87,9 +83,6 @@ struct CloudSettingsPage: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 22)
-        }
-        if account.settings.signInEnded {
-            Section { Button("Sign Out…") { setPage(["prompt": "sign_out"]) } }
         }
     }
 

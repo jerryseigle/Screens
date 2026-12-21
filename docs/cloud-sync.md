@@ -11,7 +11,7 @@ The service and its website are in a separate private project. This repository h
 
 Screens never sees a password. It makes a secret, gives the website only the secret's hash, and gets back a code that works once, for two minutes, and only together with the secret ([CloudAccount.swift](../Apple/Cloud/CloudAccount.swift)). The code is traded for this computer's own pass, which is kept in the Keychain, is never shown or returned by a command, and stops working the moment the computer or the person is removed on the website.
 
-When that happens, the open workspace stays open and keeps its edits. Signing in again sends them. **Sign Out…** sends the last edits, goes back to This Mac and forgets the pass. **Switch Organization** on the Account tab lists every organization the person is in; switching does what signing out does, then gets a pass for the other organization from Screens Cloud without opening the browser.
+When that happens, this Mac signs out as Sign Out… does: a Mac is only ever signed in or signed out. Edits not sent yet stay in the workspace's copy on this Mac and go out after signing in again. **Sign Out…** sends the last edits, goes back to This Mac and forgets the pass. **Switch Organization** on the Account tab lists every organization the person is in; switching does what signing out does, then gets a pass for the other organization from Screens Cloud without opening the browser.
 
 People, computers, storage and billing are on the website (**Manage Account…**). When media fills 80% of the plan, owners also see **Get More Storage…** under the storage bar, which opens the website's Billing page. An owner adds someone by typing their email address, and that person is in when they sign in with it.
 

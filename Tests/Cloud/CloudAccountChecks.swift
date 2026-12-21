@@ -230,12 +230,11 @@ struct CloudAccountChecks {
         try await workspaces.open(cloud)
         try await wait("syncing") { sync.state == .upToDate }
         try await web("DELETE", "computers/\(computer)")
-        try await wait("being signed out") { account.settings.signInEnded && sync.state == .signedOut }
-        check(store.service.title == before && workspaces.openID == cloud, "what is open stays open")
-        try store.perform("rename_service", ["title": "While signed out"])
+        try await wait("being signed out") { !account.isSignedIn && account.settings.churchID == nil }
+        check(workspaces.openID == Workspace.thisMacID && !workspaces.all.contains { $0.id == cloud }, "This Mac opens and the cloud workspaces go out of sight")
         try await signIn()
-        try await wait("catching up") { try await title(cloud).contains("While signed out") }
-        print("Signed out elsewhere, kept the edits, and sent them after signing in again.")
+        check(workspaces.all.contains { $0.id == cloud }, "they come back after signing in again")
+        print("Signed out elsewhere means signed out here, with nothing half signed in.")
 
         // Another church sees none of it.
         let church = Self.church
