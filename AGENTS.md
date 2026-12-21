@@ -80,7 +80,7 @@ These instructions apply throughout the Screens repository. Keep this file curre
 
 ## Native platform development
 
-Build for macOS, iPhone, iPad, Windows, Android, Chromebook, and Linux. Direction (Jerry, December 2026): Mac, Windows and Chromebook get the full app. Screens Web, the browser version, prepares services and runs them from anywhere. iPhone, iPad and Android become remote controls; iPhone and iPad work is paused for now. Use each platform's native development tools, interface conventions, and system features. Keep React Native and other cross-platform app frameworks out of the app architecture. Share file format specifications, example presentation files, and expected behavior across platforms where useful. Give each app clear ownership of its windows, input, displays, and media playback.
+Build for macOS, iPhone, iPad, Windows, Android, Chromebook, and Linux. Direction (Jerry, December 2026): **Screens Mac**, **Screens Windows** and **Screens Web** are three full apps that look and work alike, and none depends on another. Chromebook also gets the full app. **Screens for iPhone and iPad** is the full app too, with every feature of Screens Mac, NDI included, and the same look in iOS's own controls (Jerry, December 2026); it is built on the branch `ios`. Where macOS opens a separate window, iPad opens one too where iPadOS allows it, and otherwise the window's contents open as their own page. Show mode is the simpler view for an operator who wants fewer controls. Use each platform's native development tools, interface conventions, and system features. Keep React Native and other cross-platform app frameworks out of the app architecture. Share file format specifications, example presentation files, and expected behavior across platforms where useful. Give each app clear ownership of its windows, input, displays, and media playback.
 
 | Platform | Development direction |
 | --- | --- |
@@ -98,7 +98,8 @@ The first implementation targets macOS, iPhone and iPad. They share Swift presen
 - Build NDI into the app so a church installs nothing extra, as ProPresenter does. Keep the NDI library out of the public repository and include NDI's required notices.
 - Blackmagic DeckLink output uses Blackmagic's Desktop Video SDK compiled into Screens. Churches install only Blackmagic's driver.
 - Image generation is optional and works with a church's own key from OpenAI, Google Gemini or xAI's Grok, and Meta AI if Meta offers a developer API for its image generator. The on-Mac designer makes graphics with no account. Every feature still works without any AI account.
-- **Screens Web** is a light version of Screens in a browser, between a remote and the full app (named by Jerry, December 2026). It is served by Screens Cloud, prepares services and runs them from anywhere. It is not called a remote: "remote" is kept for a simple remote control, such as one on the church's own network with no cloud.
+- **Screens Web** is the full Screens app in a browser, served by Screens Cloud, and works on its own with no Mac (Jerry, December 2026). It is paused for now. Every decision about it (browsers, outputs, NDI, sound, storage and the Usage button) is in [Screens Web](docs/screens-web.md).
+- **The remote** is not a separate app (Jerry, December 2026): any copy of Screens, on a Mac, an iPhone or an iPad, runs another computer in the same workspace through Screens Cloud, as running another Mac does today. After the iOS app is approved, the branch `remote` adds a choice to connect directly over the church's own network instead of through the cloud. The temporary browser remote on the branch `remote-control-temp-dec13` is never merged. Screens Web is never called a remote, on screen, in code or in documents.
 
 ## Screens Cloud
 
