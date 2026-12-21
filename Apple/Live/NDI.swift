@@ -49,6 +49,34 @@ final class NDIRuntime: @unchecked Sendable {
                         "/Library/Application Support/NewTek/NDI/libndi.dylib", "/Library/NDI/libndi.dylib", "/opt/homebrew/lib/libndi.dylib"]
     }()
 
+    #if os(iOS)
+    /// iPadOS lets an app run only code built into it, so the NDI library is linked into Screens itself when the NDI
+    /// SDK is in Vendor/NDI at build time (Config/Screens.xcconfig).
+    private static let builtIn = UnsafeMutableRawPointer(bitPattern: -2)
+
+    lazy var available: Bool = {
+        // NDI's iPadOS library hides its functions, so Apple/Live/NDILinked.c, linked with them, returns each by name.
+        typealias Lookup = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?
+        guard let lookup = dlsym(Self.builtIn, "screens_ndi_function").map({ unsafeBitCast($0, to: Lookup.self) }) else { return false }
+        func symbol<T>(_ name: String, _ type: T.Type) -> T? { name.withCString { lookup($0) }.map { unsafeBitCast($0, to: type) } }
+        guard let initialize = symbol("NDIlib_initialize", Initialize.self), initialize() else { return false }
+        findCreate = symbol("NDIlib_find_create_v2", FindCreate.self)
+        findWait = symbol("NDIlib_find_wait_for_sources", FindWait.self)
+        findSources = symbol("NDIlib_find_get_current_sources", FindSources.self)
+        findDestroy = symbol("NDIlib_find_destroy", Destroy.self)
+        recvCreate = symbol("NDIlib_recv_create_v3", RecvCreate.self)
+        recvCapture = symbol("NDIlib_recv_capture_v2", RecvCapture.self)
+        recvFreeVideo = symbol("NDIlib_recv_free_video_v2", RecvFreeVideo.self)
+        recvDestroy = symbol("NDIlib_recv_destroy", Destroy.self)
+        sendCreate = symbol("NDIlib_send_create", SendCreate.self)
+        sendVideo = symbol("NDIlib_send_send_video_v2", SendVideo.self)
+        sendConnections = symbol("NDIlib_send_get_no_connections", SendConnections.self)
+        sendAudio = symbol("NDIlib_send_send_audio_v2", SendAudio.self)
+        sendDestroy = symbol("NDIlib_send_destroy", Destroy.self)
+        location = Bundle.main.bundlePath
+        return findCreate != nil && recvCreate != nil && sendCreate != nil
+    }()
+    #else
     /// Screens may load software signed by other companies, so it loads only the copy built into it or one signed by
     /// NDI's maker, and never another file left under that name.
     private static func isGenuine(_ path: String) -> Bool {
@@ -85,6 +113,7 @@ final class NDIRuntime: @unchecked Sendable {
         }
         return false
     }()
+    #endif
 
     private var discovery = NDIDiscovery()
 

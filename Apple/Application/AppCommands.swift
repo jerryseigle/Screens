@@ -140,4 +140,100 @@ enum AppCommands {
                 "x": window.frame.minX, "y": window.frame.minY, "width": window.frame.width, "height": window.frame.height]
     }
 }
+#else
+import UIKit
+
+/// Commands for Screens itself, as the Mac's app and Window menus have. iPadOS keeps some of these for itself: apps
+/// don't quit or hide on iPad, and the person moves and sizes windows. Those commands are here with the same inputs
+/// and say so, and the rest work as on the Mac.
+@MainActor
+enum AppCommands {
+    private static let windowIDs = ["settings", "stream_chat", "about"]
+    /// The Settings and Stream Chat windows as they open, for the window commands. About keeps its own.
+    static var hosts: [String: UIWindow] = [:]
+
+    static func register(in store: StudioStore) {
+        let state = CommandField.structure([
+            CommandField("quitting", "boolean", "Screens is closing."),
+            CommandField("quit_prompt_open", "boolean", "Screens is asking whether to quit during an upload (answer_quit_prompt)."),
+            CommandField("uploading", "string", "The file that is uploading to the cloud.", required: false),
+            CommandField("hidden", "boolean", "Screens' windows are hidden, as Hide does. Audience displays are hidden with them."),
+            CommandField("active", "boolean", "Screens is the app in front.")
+        ])
+        store.registerNativeTool(name: "get_app_state", description: "Read whether Screens is in front or hidden, what is uploading, and whether it is asking before quitting.",
+                                 inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in record }
+        store.registerNativeTool(name: "quit_screens", description: "Quit Screens, as Quit in the app menu does on a Mac. iPadOS closes apps only from the app switcher, so on iPad this says so; reopen asks the operator to close Screens and open it again.",
+                                 inputs: CommandField.structure([CommandField("anyway", "boolean", "Quit even while a file is uploading. The upload carries on next time.", required: false),
+                                                                 CommandField("reopen", "boolean", "Open Screens again right after.", required: false)]),
+                                 outputSchema: state) { args in
+            if args["reopen"] as? Bool == true {
+                LibraryManager.shared.relaunch()
+                return record
+            }
+            throw StudioError("iPadOS closes apps itself. Swipe up from the bottom, then swipe Screens away.")
+        }
+        store.registerNativeTool(name: "answer_quit_prompt", description: "Answer the question Screens asks before quitting during an upload: quit anyway, or keep uploading.",
+                                 inputs: CommandField.structure([CommandField("quit", "boolean", "Quit anyway. false keeps uploading.")]), outputSchema: state) { _ in
+            throw StudioError("Screens isn't asking about quitting.")
+        }
+        store.registerNativeTool(name: "set_app_visibility", description: "Hide or show Screens, hide the other apps, or show every app, as the Mac's app menu does. iPadOS shows and hides apps itself, so on iPad only show works, bringing the Screens window forward.",
+                                 inputs: CommandField.structure([CommandField("action", "string", "What to do.", choices: ["hide", "show", "hide_others", "show_all"])]), outputSchema: state) { args in
+            guard args["action"] as? String == "show" else { throw StudioError("iPadOS shows and hides apps itself. Use the app switcher or the Dock.") }
+            if let scene = OperatorInterface.activeWindow?.windowScene { UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil) }
+            return record
+        }
+
+        let number = { (name: String, words: String) in CommandField(name, "number", words, required: false) }
+        let window = CommandField.structure([
+            CommandField("window", "string", "The window.", choices: windowIDs), CommandField("open", "boolean", "It is open."),
+            CommandField("minimized", "boolean", "It is in the Dock."), CommandField("in_front", "boolean", "It takes the keyboard."),
+            number("x", "Left edge in points on this screen."), number("y", "Top edge."), number("width", "Width."), number("height", "Height.")
+        ])
+        store.registerNativeTool(name: "list_app_windows", description: "Read the windows beside the main one, Settings, Stream Chat and About: which are open and where they are.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("windows", "array", "Each window.", items: window)]), readOnly: true) { _ in
+            ["windows": windowIDs.map(record)]
+        }
+        store.registerNativeTool(name: "set_app_window", description: "Bring the open Settings, Stream Chat or About window forward, as tapping it does. iPadOS lets the person move, size and minimize windows, so on iPad those inputs say so. open_settings, set_stream_chat_window and show_about_window open and close them.",
+                                 inputs: CommandField.structure([CommandField("window", "string", "The window.", choices: windowIDs),
+                                                                 CommandField("minimized", "boolean", "Put it in the Dock, or bring it back.", required: false),
+                                                                 CommandField("bring_forward", "boolean", "Put it in front.", required: false),
+                                                                 number("x", "Left edge in points on this screen."), number("y", "Top edge."), number("width", "Width."), number("height", "Height.")]),
+                                 outputSchema: window) { args in
+            let id = args["window"] as? String ?? ""
+            guard let found = find(id) else { throw StudioError("Open that window first.") }
+            if ["minimized", "x", "y", "width", "height"].contains(where: { args[$0] != nil }) {
+                throw StudioError("iPadOS places and sizes its windows itself. Drag the window, or its corner, to change it.")
+            }
+            if args["bring_forward"] as? Bool == true, let scene = found.windowScene {
+                UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil)
+            }
+            return record(id)
+        }
+    }
+
+    private static var uploading: String? {
+        guard let transfer = CloudMedia.shared.transfer, transfer.upload else { return nil }
+        return transfer.name
+    }
+
+    private static var record: JSONRecord {
+        var result: JSONRecord = ["quitting": false, "quit_prompt_open": false, "hidden": false,
+                                  "active": UIApplication.shared.applicationState == .active]
+        result["uploading"] = uploading
+        return result
+    }
+
+    private static func find(_ id: String) -> UIWindow? {
+        if id == "about" { return AboutWindow.shared.visibleWindow }
+        guard let window = hosts[id], window.windowScene?.activationState != .unattached else { return nil }
+        return window
+    }
+
+    private static func record(_ id: String) -> JSONRecord {
+        guard let window = find(id) else { return ["window": id, "open": false, "minimized": false, "in_front": false] }
+        let frame = window.convert(window.bounds, to: window.screen.coordinateSpace)
+        return ["window": id, "open": true, "minimized": window.windowScene?.activationState == .background, "in_front": window.isKeyWindow,
+                "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
+    }
+}
 #endif

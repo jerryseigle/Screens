@@ -132,7 +132,7 @@ private struct SectionLabelEditorPopover: View {
                     Menu {
                         ForEach(names, id: \.self) { name in Button(name) { change(editor, ["name": name]) } }
                     } label: { Image(systemName: "chevron.down") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .macMenuStyle().menuIndicator(.hidden).fixedSize()
                     .deskIcon(isSection ? "Saved sections" : "Saved labels")
                 }
                 HStack(spacing: 10) {

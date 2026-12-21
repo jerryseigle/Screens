@@ -1,9 +1,42 @@
 #if os(macOS)
 import AppKit
-import AVFoundation
 import ApplicationServices
+#else
+import UIKit
+#endif
+import AVFoundation
 import Network
 import Speech
+
+/// The words for this computer's system, so the same sentence reads right on a Mac and an iPad.
+enum SystemWords {
+    #if os(macOS)
+    static let system = "macOS"
+    static let settingsApp = "System Settings"
+    static let device = "Mac"
+    #else
+    static let system = "iPadOS"
+    static let settingsApp = "Settings"
+    static let device = "iPad"
+    #endif
+}
+
+/// The app that shows files: Finder on Mac, Files on iPad.
+enum FilesApp {
+    #if os(macOS)
+    static let name = "Finder"
+    #else
+    static let name = "Files"
+
+    /// Opens the folder holding a file in the Files app.
+    @MainActor static func show(_ file: URL) {
+        let folder = file.deletingLastPathComponent().path
+        guard let encoded = folder.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "shareddocuments://" + encoded) else { return }
+        UIApplication.shared.open(url)
+    }
+    #endif
+}
 
 /// Something macOS lets Screens use only after the person at this Mac allows it.
 enum SystemPermission: String, CaseIterable, Identifiable {
@@ -13,6 +46,12 @@ enum SystemPermission: String, CaseIterable, Identifiable {
     case localNetwork = "local_network"
     case accessibility, files
 
+    #if os(iOS)
+    /// iPadOS has no screen recording or accessibility permission for Screens to ask for: other apps' windows and
+    /// placing the chat app beside Screens are Mac features.
+    static var allCases: [SystemPermission] { [.camera, .microphone, .speechRecognition, .localNetwork, .files] }
+    #endif
+
     enum Status: String, CaseIterable {
         case authorized, denied, restricted
         case notDetermined = "not_determined"
@@ -21,7 +60,11 @@ enum SystemPermission: String, CaseIterable, Identifiable {
             switch self {
             case .authorized: "Allowed"
             case .denied: "Not allowed"
+            #if os(macOS)
             case .restricted: "Blocked by this Mac’s administrator"
+            #else
+            case .restricted: "Blocked by this iPad’s administrator"
+            #endif
             case .notDetermined: "Not asked yet"
             }
         }
@@ -126,8 +169,12 @@ final class Permissions: ObservableObject {
             default: .notDetermined
             }
         // macOS says only yes or no for these two, so no means not asked yet until Screens has asked.
+        #if os(macOS)
         case .screenRecording: CGPreflightScreenCaptureAccess() ? .authorized : asked.contains(permission.rawValue) ? .denied : .notDetermined
         case .accessibility: AXIsProcessTrusted() ? .authorized : asked.contains(permission.rawValue) ? .denied : .notDetermined
+        #else
+        case .screenRecording, .accessibility: .restricted
+        #endif
         case .localNetwork: defaults.string(forKey: Self.networkKey).flatMap(SystemPermission.Status.init) ?? .notDetermined
         case .files: statuses[.files] ?? .notDetermined
         }
@@ -148,7 +195,12 @@ final class Permissions: ObservableObject {
     func start(_ store: StudioStore) {
         self.store = store
         guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+        #if os(macOS)
+        let becameActive = NSApplication.didBecomeActiveNotification
+        #else
+        let becameActive = UIApplication.didBecomeActiveNotification
+        #endif
+        observer = NotificationCenter.default.addObserver(forName: becameActive, object: nil, queue: .main) { _ in
             Task { @MainActor in await Permissions.shared.operatorReturned() }
         }
         refresh()
@@ -250,12 +302,16 @@ final class Permissions: ObservableObject {
         case .camera: _ = await AVCaptureDevice.requestAccess(for: .video)
         case .microphone: _ = await AVCaptureDevice.requestAccess(for: .audio)
         case .speechRecognition: await Self.requestSpeech()
+        #if os(macOS)
         case .screenRecording:
             asked.insert(permission.rawValue)
             _ = CGRequestScreenCaptureAccess()
         case .accessibility:
             asked.insert(permission.rawValue)
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        #else
+        case .screenRecording, .accessibility: break
+        #endif
         case .localNetwork, .files: break
         }
         refresh()
@@ -271,8 +327,15 @@ final class Permissions: ObservableObject {
 
     @discardableResult
     func openSettings(_ permission: SystemPermission) -> Bool {
+        #if os(macOS)
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + permission.settingsAnchor) else { return false }
         return NSWorkspace.shared.open(url)
+        #else
+        // iPadOS keeps every permission Screens has on its own page in the Settings app.
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return false }
+        UIApplication.shared.open(url)
+        return true
+        #endif
     }
 
     // MARK: Commands
@@ -400,4 +463,3 @@ private final class OneAnswer<Value: Sendable>: @unchecked Sendable {
         waiting?.resume(returning: value)
     }
 }
-#endif

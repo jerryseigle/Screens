@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// The pages of Welcome to Screens. The tour's pictures are one drawing of the Screens window filled with a sample
@@ -298,6 +297,9 @@ struct WelcomeFooter: View {
                 Spacer()
                 if !page.isSetup {
                     Button("Skip tour") { welcome.run("step_welcome", ["action": "skip_tour"]) }.buttonStyle(WelcomeButton()).frame(width: 150)
+                } else if page != .ready {
+                    // Someone who only wants to get into Screens can leave the setup for later, in Settings.
+                    Button("Skip setup") { welcome.run("finish_welcome") }.buttonStyle(WelcomeButton()).frame(width: 150)
                 }
                 if page == .ready {
                     Button("Get started") { welcome.run("finish_welcome") }.buttonStyle(WelcomeButton(primary: true)).frame(width: 150)
@@ -607,4 +609,3 @@ struct WelcomeReadyStep: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
     }
 }
-#endif

@@ -244,7 +244,7 @@ struct ThemeBrowser: View {
         } label: {
             Image(systemName: "ellipsis").frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.primary)
+        .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.primary)
         .deskIcon("Options for " + gallery.name)
     }
 

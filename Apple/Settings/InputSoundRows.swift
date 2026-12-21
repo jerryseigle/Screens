@@ -89,9 +89,9 @@ struct InputSoundRows: View {
                     .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08)) }
                     HStack(spacing: 4) {
                         Text("Select").foregroundStyle(.secondary)
-                        Button("All") { run("set_input_channels", ["input_id": inputID, "on": true]) }.buttonStyle(.link)
+                        Button("All") { run("set_input_channels", ["input_id": inputID, "on": true]) }.linkButton()
                         Text("/").foregroundStyle(.tertiary)
-                        Button("None") { run("set_input_channels", ["input_id": inputID, "on": false]) }.buttonStyle(.link)
+                        Button("None") { run("set_input_channels", ["input_id": inputID, "on": false]) }.linkButton()
                     }
                     .font(.caption)
                 }
@@ -115,7 +115,7 @@ private struct InputChannelRow: View {
             Toggle(isOn: Binding(get: { channel.on }, set: { set(["on": $0]) })) {
                 Text("Channel \(channel.number)").monospacedDigit()
             }
-            .toggleStyle(.checkbox)
+            .checkboxToggle()
             .frame(width: 96, alignment: .leading)
             SoundMeter(read: reading, thickness: 5)
             PeakReadout(read: reading)

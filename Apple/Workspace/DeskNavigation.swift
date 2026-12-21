@@ -187,9 +187,7 @@ final class DeskNavigation: ObservableObject {
                                       "library_scope": libraryScope, "library_query": libraryQuery]
             result["editor_display_panel_visible"] = currentLayout() == .compact ? page == .displays : editorDisplaysVisible
             result["top_bar"] = showsEditorBar ? "editor" : "live"
-            #if os(macOS)
             if let width = ServiceSidebarWidth.current() { result["service_sidebar_width"] = width }
-            #endif
             result["theme_browser_open"] = themeBrowserOpen
             result["theme_browser_scope"] = themeBrowserScope.rawValue
             if themeBrowserOpen, let store {
@@ -287,13 +285,11 @@ final class DeskNavigation: ObservableObject {
             if view == .themes, let store, store.editedThemeGalleryID == ShowGalleries.stage.id, let first = store.presentationThemeGalleries.first {
                 try store.perform("open_theme_gallery", ["gallery_id": first.id])
             }
-            #if os(macOS)
             // Setup moved into the Settings window, so these open its page there.
             if let page = SettingsPage.page(for: view) {
                 try store?.perform("open_settings", ["page": page.rawValue])
                 return state()
             }
-            #endif
             open(view, lookOutputID: output)
             return state()
         }
@@ -328,15 +324,13 @@ final class DeskNavigation: ObservableObject {
             }
             return state()
         }
-        #if os(macOS)
-        store.registerNativeTool(name: "set_service_sidebar_width", description: "Resize the open service sidebar of a wide Mac window, as dragging its edge does. Its starting width follows the service width appearance setting.",
+        store.registerNativeTool(name: "set_service_sidebar_width", description: "Resize the open service sidebar of a wide window, as dragging its edge does on Mac. Its starting width follows the service width appearance setting.",
                                  inputs: CommandField.structure([CommandField("width", "number", "Width in points.", min: ServiceSidebarWidth.range.lowerBound, max: ServiceSidebarWidth.range.upperBound)]),
                                  outputSchema: viewState) { args in
             guard let width = (args["width"] as? NSNumber)?.doubleValue else { throw StudioError("Choose the sidebar's width in points.") }
             try ServiceSidebarWidth.set(width)
             return state()
         }
-        #endif
         store.registerNativeTool(name: "set_service_sidebar", description: "Open the service order or library and optionally set its search and scope.",
                                  inputs: CommandField.structure([CommandField("tab", "string", "Sidebar tab.", choices: tabs),
                                                                  CommandField("scope", "string", "Browse services or presentation items.", required: false, choices: scopes),

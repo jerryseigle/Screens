@@ -1,6 +1,6 @@
 import CoreText
 import Foundation
-#if canImport(AppKit)
+#if os(macOS)
 import AppKit
 private typealias PlatformFont = NSFont
 #else

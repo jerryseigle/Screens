@@ -245,7 +245,7 @@ extension YouTubeAccount: ASWebAuthenticationPresentationContextProviding {
         #if os(macOS)
         NSApp.keyWindow ?? NSApp.windows.first { $0.isVisible } ?? ASPresentationAnchor()
         #else
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+        MainActor.assumeIsolated { OperatorInterface.activeWindow } ?? ASPresentationAnchor()
         #endif
     }
 }

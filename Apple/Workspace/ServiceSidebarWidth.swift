@@ -39,4 +39,34 @@ enum ServiceSidebarWidth {
         return current() ?? width
     }
 }
+#else
+import SwiftUI
+
+/// The width of the service sidebar in a wide iPad window. iPadOS draws the sidebar's column itself, so the width
+/// chosen here becomes the column's width, as dragging the edge does on Mac.
+@MainActor
+final class ServiceSidebarWidth: ObservableObject {
+    static let shared = ServiceSidebarWidth()
+    static let range: ClosedRange<Double> = 220...340
+    /// The width chosen with set_service_sidebar_width, or nil for the width that follows the appearance setting.
+    @Published private(set) var chosen: Double?
+    /// The width the sidebar was last drawn at.
+    var drawn: Double?
+
+    static func current() -> Double? {
+        guard OperatorInterface.activeLayout == .wide, !DeskNavigation.shared.sidebarHidden else { return nil }
+        return shared.chosen ?? shared.drawn
+    }
+
+    @discardableResult
+    static func set(_ width: Double) throws -> Double {
+        guard OperatorInterface.activeLayout == .wide else {
+            throw StudioError("The service sidebar can be resized only in a wide window. Widen the operator window first.")
+        }
+        guard !DeskNavigation.shared.sidebarHidden else { throw StudioError("Open the service sidebar first, with View › Show Sidebar.") }
+        let width = min(max(width, range.lowerBound), range.upperBound)
+        shared.chosen = width
+        return width
+    }
+}
 #endif

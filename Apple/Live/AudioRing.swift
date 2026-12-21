@@ -1,6 +1,9 @@
 import Accelerate
 import AudioToolbox
+import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 import os
 
@@ -299,5 +302,60 @@ final class AudioCapture: @unchecked Sendable {
 
 private let audioCaptureCallback: AURenderCallback = { refCon, flags, time, _, frames, _ in
     Unmanaged<AudioCapture>.fromOpaque(refCon).takeUnretainedValue().capture(flags: flags, time: time, frames: frames)
+}
+#endif
+
+#if os(iOS)
+/// One sound input on iPad: the built-in microphone, or an interface or mixer on USB-C, read through the audio
+/// session's input as the Mac reads a device through Core Audio. iPadOS records from one input at a time, so opening an
+/// input makes it the one the session uses. It needs the operator's microphone permission.
+final class AudioCapture: @unchecked Sendable {
+    let uid: String
+    private(set) var channels = 0
+    private(set) var sampleRate = 48000.0
+    private(set) var ring: AudioRing
+    /// Peaks for each of the input's channels.
+    private(set) var peaks: PeakMeter
+    private let engine = AVAudioEngine()
+
+    init?(uid: String) {
+        self.uid = uid
+        ring = AudioRing(channels: 1, sampleRate: 48000)
+        peaks = PeakMeter(channels: 0)
+        let session = AVAudioSession.sharedInstance()
+        guard let port = session.availableInputs?.first(where: { $0.uid == uid }) else { return nil }
+        do {
+            if session.category != .playAndRecord {
+                try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+            }
+            try session.setPreferredInput(port)
+            try session.setActive(true)
+        } catch { return nil }
+        let input = engine.inputNode
+        let format = input.inputFormat(forBus: 0)
+        guard format.channelCount > 0 else { return nil }
+        channels = Int(format.channelCount)
+        sampleRate = format.sampleRate > 0 ? format.sampleRate : 48000
+        ring = AudioRing(channels: channels, sampleRate: sampleRate)
+        peaks = PeakMeter(channels: channels)
+        input.installTap(onBus: 0, bufferSize: 256, format: format) { [weak self] buffer, _ in
+            guard let self, let data = buffer.floatChannelData else { return }
+            let frames = Int(buffer.frameLength)
+            let planar = (0..<min(self.channels, Int(buffer.format.channelCount))).map { UnsafePointer(data[$0]) }
+            self.ring.write(planar, frames: frames)
+            for (channel, samples) in planar.enumerated() { self.peaks.record(channel, samples, frames: frames) }
+        }
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            return nil
+        }
+    }
+
+    func stop() {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+
+    deinit { stop() }
 }
 #endif

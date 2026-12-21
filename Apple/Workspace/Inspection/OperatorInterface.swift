@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Reads native controls in Screens-owned operator windows.
 @MainActor
@@ -73,18 +76,12 @@ enum OperatorInterface {
     }
 
     static func register(in store: StudioStore) {
-        #if os(macOS)
         let windowFields = [CommandField("window", "string", "Inspect the operator (default) or the open About window.", required: false, choices: ["operator", "about"])]
-        #else
-        let windowFields: [CommandField] = []
-        #endif
         func target(_ args: JSONRecord) throws -> Window {
-            #if os(macOS)
             if args["window"] as? String == "about" {
                 guard let window = AboutWindow.shared.visibleWindow else { throw StudioError("Open the About window first.") }
                 return window
             }
-            #endif
             guard let window = activeWindow else { throw StudioError("Open the Screens operator window first.") }
             return window
         }

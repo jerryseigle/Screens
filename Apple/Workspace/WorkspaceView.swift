@@ -23,15 +23,19 @@ struct WorkspaceView: View {
             let compact = layout == .compact
             let inset = Desk.panelInset
             Group {
-                #if os(macOS)
                 if wide {
                     nativeSidebarWorkspace(size: size.size, layout: layout)
                 } else {
+                    #if os(iOS)
+                    // The toolbar needs a navigation bar to sit in on iPad and iPhone.
+                    NavigationStack {
+                        stackedWorkspace(size: size.size, layout: layout, inset: inset, wide: wide, medium: medium, compact: compact)
+                            .modifier(IOSWorkspaceToolbar(store: store, width: size.size.width, showsBrand: true))
+                    }
+                    #else
                     stackedWorkspace(size: size.size, layout: layout, inset: inset, wide: wide, medium: medium, compact: compact)
+                    #endif
                 }
-                #else
-                stackedWorkspace(size: size.size, layout: layout, inset: inset, wide: wide, medium: medium, compact: compact)
-                #endif
             }
             .environment(\.deskLayout, layout)
             .background { OperatorWindowAnchor(layout: layout).accessibilityHidden(true) }
@@ -57,17 +61,12 @@ struct WorkspaceView: View {
     @ViewBuilder private func topBar(layout: WorkspaceLayout, width: CGFloat) -> some View {
         if navigation.showsTopBar(in: layout) {
             if navigation.showsEditorBar { editorBar(compact: layout == .compact) } else {
-                #if os(macOS)
                 // Trial on native-sidebar: the transport and layers sit in the toolbar, so there is no second row.
                 Color.clear.frame(height: 6)
-                #else
-                liveBar(compact: layout == .compact, width: width)
-                #endif
             }
         }
     }
 
-    #if os(macOS)
     /// Trial on the native-sidebar branch: the service list lives in the system's own sidebar, which runs the
     /// full height of the window in Liquid Glass, and the live strip, slides and Display panel sit beside it.
     private func nativeSidebarWorkspace(size: CGSize, layout: WorkspaceLayout) -> some View {
@@ -93,8 +92,16 @@ struct WorkspaceView: View {
         return NavigationSplitView(columnVisibility: columns) {
             service
                 .frame(minWidth: 220, idealWidth: max(250, serviceWidth + 40), maxWidth: 340)
+                #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 220, ideal: max(250, serviceWidth + 40), max: 340)
+                #else
+                .modifier(IOSSidebarColumnWidth(ideal: max(250, serviceWidth + 40)))
+                #endif
                 .toolbar(removing: .sidebarToggle)
+                #if os(iOS)
+                // The logo and SCREENS at the top of the sidebar, where the Mac's title bar puts them.
+                .toolbar { ToolbarItem(placement: .topBarLeading) { IOSToolbarBrand() }.iosToolbarOwnGlass() }
+                #endif
         } detail: {
             VStack(spacing: 0) {
                 topBar(layout: layout, width: size.width)
@@ -107,10 +114,13 @@ struct WorkspaceView: View {
                 }
             }
             .background { DeskBackdrop().ignoresSafeArea() }
+            #if os(iOS)
+            // The toolbar sits over the slides beside the sidebar, as the Mac's does.
+            .modifier(IOSWorkspaceToolbar(store: store, width: size.width - (serviceHidden ? 0 : max(250, serviceWidth + 40)), showsBrand: serviceHidden))
+            #endif
         }
         .navigationSplitViewStyle(.balanced)
     }
-    #endif
 
     private func stackedWorkspace(size: CGSize, layout: WorkspaceLayout, inset: CGFloat,
                                   wide: Bool, medium: Bool, compact: Bool) -> some View {
@@ -253,11 +263,7 @@ struct WorkspaceView: View {
 
     /// Space between the toolbar and the bar beneath it. On Mac the toolbar's captions sit just above, so the bar
     /// stands clear of them.
-    #if os(macOS)
     private static let barTopGap: CGFloat = 12
-    #else
-    private static let barTopGap: CGFloat = 2
-    #endif
 
     /// Two bars share the row: where playback goes, and what is on the targeted display.
     /// Each is only as wide as its controls.
@@ -267,26 +273,15 @@ struct WorkspaceView: View {
         return DeskGlassGroup(spacing: 10) {
             if compact {
                 VStack(spacing: 8) {
-                    #if !os(macOS)
-                    HStack(spacing: 0) { playbackBar(nameWidth: nameWidth); Spacer(minLength: 0) }
-                    #endif
                     displayBar(nameWidth: nameWidth, fills: true)
                 }
             } else {
                 HStack(spacing: 0) {
-                    #if os(macOS)
                     // On Mac the row is two matching glass pills, each only as wide as its controls: the transport,
                     // then the selected display with Clear All and its layers.
                     playbackBar(nameWidth: nameWidth).padding(.trailing, 10)
                     displayBar(nameWidth: nameWidth, fills: false)
                     Spacer(minLength: 0)
-                    #else
-                    playbackBar(nameWidth: nameWidth).padding(.trailing, 10)
-                    displayBar(nameWidth: nameWidth, fills: false)
-                    controlsButton.padding(.leading, 10)
-                    Spacer(minLength: 0)
-                    ComingUpStrip(store: store, run: run)
-                    #endif
                 }
             }
         }
@@ -328,27 +323,17 @@ struct WorkspaceView: View {
     }
 
     /// On Mac the pill ends with a layer button rather than Clear All's capsule, so it needs more room at its end.
-    #if os(macOS)
     private static let displayBarTrailing: CGFloat = 8
-    #else
-    private static let displayBarTrailing: CGFloat = 3
-    #endif
 
     /// The target display, its layers and Clear All read as one group. Clear All follows the last layer.
     private func displayBar(nameWidth: CGFloat, fills: Bool) -> some View {
         HStack(spacing: 6) {
             outputPicker(nameWidth: nameWidth)
             barRule.padding(.horizontal, 4)
-            #if os(macOS)
             // Clear All sits beside the display name, next to the transport, before the layers it clears.
             clearDisplay
             barRule.padding(.horizontal, 2)
             LiveClearStrip(store: store, run: run, fills: fills)
-            #else
-            LiveClearStrip(store: store, run: run, fills: fills)
-            barRule.padding(.horizontal, 2)
-            clearDisplay
-            #endif
         }
         .padding(.leading, 13).padding(.trailing, Self.displayBarTrailing).frame(height: Desk.barHeight)
         .deskGlass(in: Capsule())
@@ -377,10 +362,14 @@ struct WorkspaceView: View {
                 }
             }
         } label: {
+#if os(macOS)
             Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
                 .foregroundStyle(Desk.accent).lineLimit(1)
                 .frame(maxWidth: nameWidth, alignment: .leading)
-        }.menuStyle(.borderlessButton).fixedSize().deskIcon("Display for layer controls and direct sends")
+#else
+            MacMenuTitle(store.selectedOutput?.name ?? "Display", systemImage: "display")
+#endif
+        }.macMenuStyle().fixedSize().deskIcon("Display for layer controls and direct sends")
             .accessibilityValue(store.selectedOutput?.name ?? "No Display Selected")
     }
     private var transport: some View {
@@ -407,3 +396,23 @@ enum DeskPage: String, CaseIterable {
     var title: String { switch self { case .service:return "Service"; case .slides:return "Slides"; case .displays:return "Display" } }
     var symbol: String { switch self { case .service:return "list.bullet"; case .slides:return "rectangle.grid.2x2"; case .displays:return "display" } }
 }
+
+#if os(iOS)
+/// The service sidebar's column on iPad: the width chosen with set_service_sidebar_width, or the one that follows the
+/// appearance setting.
+private struct IOSSidebarColumnWidth: ViewModifier {
+    let ideal: Double
+    @ObservedObject private var width = ServiceSidebarWidth.shared
+
+    func body(content: Content) -> some View {
+        Group {
+            if let chosen = width.chosen {
+                content.navigationSplitViewColumnWidth(chosen)
+            } else {
+                content.navigationSplitViewColumnWidth(min: 220, ideal: ideal, max: 340)
+            }
+        }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width.drawn = $0.rounded() }
+    }
+}
+#endif

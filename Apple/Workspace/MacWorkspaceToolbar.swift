@@ -120,7 +120,7 @@ struct MacWorkspaceToolbar: NSViewRepresentable {
             let bar = NSToolbar(identifier: "Screens.OperatorToolbar")
             bar.delegate = self
             bar.displayMode = .iconAndLabel
-            if #available(macOS 15.0, *) { bar.allowsDisplayModeCustomization = false }
+            if #available(macOS 15.0, iOS 18.0, *) { bar.allowsDisplayModeCustomization = false }
             // Right-click › Customize Toolbar lets a church drag buttons in, out or into a new order, and the Mac
             // remembers the arrangement. Every button keeps its name: there is no icon-only choice.
             bar.allowsUserCustomization = true

@@ -112,13 +112,13 @@ final class LibraryManager: ObservableObject {
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([
                                     CommandField("enabled", "boolean", "The guardian is turned on."), CommandField("running", "boolean", "The guardian is watching now.")
                                  ]), readOnly: true) { _ in
-            ["enabled": OutputGuardian.enabled, "running": OutputGuardian.helper?.isRunning ?? false]
+            ["enabled": OutputGuardian.enabled, "running": OutputGuardian.running]
         }
         store.registerNativeTool(name: "set_crash_protection", description: "Turn the guardian on or off. When on, if Screens quits unexpectedly the displays keep their last picture and Screens reopens with every display showing what it showed.",
                                  inputs: CommandField.structure([CommandField("enabled", "boolean", "Hold the screens and reopen after a crash.")]),
                                  outputSchema: CommandField.structure([CommandField("enabled", "boolean", "Turned on.")])) { args in
             OutputGuardian.enabled = args["enabled"] as? Bool ?? true
-            if OutputGuardian.enabled { OutputGuardian.launchHelper() } else { OutputGuardian.helper?.terminate() }
+            if OutputGuardian.enabled { OutputGuardian.launchHelper() } else { OutputGuardian.stop() }
             return ["enabled": OutputGuardian.enabled]
         }
     }
@@ -128,14 +128,12 @@ final class LibraryManager: ObservableObject {
         backUpIfDue()
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in Task { @MainActor in self?.backUpIfDue() } }
         watchdog = Watchdog()
-        #if os(macOS)
         OutputGuardian.restoreIfNeeded(store: store)
         OutputGuardian.launchHelper()
         if let store {
             snapshotObservation = store.rawOutputChanges.debounce(for: .seconds(1), scheduler: RunLoop.main)
                 .sink { [weak store] _ in if let store { OutputGuardian.writeSnapshot(store) } }
         }
-        #endif
     }
 
     private func backUpIfDue() {
@@ -167,8 +165,13 @@ final class LibraryManager: ObservableObject {
         backups = items.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("session.json").path) }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// Opens Screens again with the library just put in place. iPadOS doesn't let an app reopen itself, so there the
+    /// operator is asked to.
     func relaunch() {
-        #if os(macOS)
+        #if os(iOS)
+        OutputGuardian.cleanExit()
+        ServiceFiles.shared.issue = "Close Screens and open it again to use the library you chose."
+        #else
         OutputGuardian.cleanExit()
         let path = Bundle.main.bundlePath
         let task = Process()
@@ -202,16 +205,22 @@ final class Watchdog: @unchecked Sendable {
     }
 
     private static func report() {
-        #if os(macOS)
         let folder = LibraryManager.freezeLogs
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let file = folder.appendingPathComponent("Freeze \(formatter.string(from: Date())).txt")
+        #if os(macOS)
         let sample = Process()
         sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
         sample.arguments = [String(ProcessInfo.processInfo.processIdentifier), "3", "-file", file.path]
         try? sample.run()
+        #else
+        // iPadOS can't sample the app from outside, so the report says when it froze and on which version.
+        let info = Bundle.main.infoDictionary
+        let lines = ["Screens stopped responding for more than eight seconds at \(formatter.string(from: Date())).",
+                     "Version \(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? "")) on \(ProcessInfo.processInfo.operatingSystemVersionString)."]
+        try? lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
         #endif
     }
 }

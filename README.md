@@ -1,14 +1,13 @@
 # Screens
 
-Screens is native church presentation software from ChurchPolished. The first build runs on Mac, iPhone and iPad. It opens with a sample Sunday service so an operator can try the workflow immediately.
+Screens is native church presentation software from ChurchPolished. This build runs on Mac; Screens for iPhone and iPad is being rebuilt from the Mac app on the branch `ios`. It opens with a sample Sunday service so an operator can try the workflow immediately.
 
 ## Run the Apple app
 
 1. Open `Screens.xcodeproj` in Xcode and choose the **Screens** scheme.
-2. Select **My Mac**, an iPhone simulator or an iPad simulator. Choose **Product → Run**.
-3. To run on your own iPhone or iPad, select your device and choose your development team under **Signing & Capabilities**.
+2. Select **My Mac** and choose **Product → Run**.
 
-The deployment targets are macOS 14 and iOS/iPadOS 17 or later. A build from the command line on Mac is also available.
+The deployment target is macOS 14 or later. A build from the command line on Mac is also available.
 
 ```sh
 xcodebuild -project Screens.xcodeproj -scheme Screens -configuration Debug \
@@ -28,7 +27,7 @@ Open **Service** to work through the current order. The arrows next to the servi
 
 In **Run**, the destination beside **Next** tells you which displays will advance when you click a slide or press **Next**. **All Displays** means every configured display follows the service. **Following Displays (2 of 3)** means two follow it and one runs independently. **No Following Displays** means all are independent. Each display uses its own Look.
 
-To operate one display directly, open the destination menu and choose its name under **Send only to**. Its name now appears beside **Next**. Choose the first option in the menu to return to service playback. The arrow on **Next** assigns another action, including restarting the item or taking the next service item. The right-hand **Display** panel previews each output. On iPhone, the bottom tabs switch between the service, slides and displays.
+To operate one display directly, open the destination menu and choose its name under **Send only to**. Its name now appears beside **Next**. Choose the first option in the menu to return to service playback. The arrow on **Next** assigns another action, including restarting the item or taking the next service item. The right-hand **Display** panel previews each output.
 
 On Mac, choosing a physical display fills it with the audience output and keeps it above ordinary app windows. You can use macOS screenshot shortcuts on the operator display during a presentation. To get back to the desktop when presenting on the Mac’s main display, press **Escape** while Screens is active. The main display is the one designated in **System Settings → Displays**. A name like “Main Auditorium” can refer to any display. To release a secondary display, choose **Close audience window** in its output menu. **Displays → Close Physical Outputs** or **Control–Shift–Command–D** releases all physical displays. The **Audience** button at the foot of the Display panel turns the audience screens on and off at once. On a Mac with one screen it fills that screen: move the mouse and click the X, or press Escape, to come back.
 
@@ -40,7 +39,7 @@ Set up cameras, capture cards, NDI sources and windows in **Settings › Inputs 
 
 ## Play announcements and time slides
 
-To run announcements alongside a song, open the menu beside the presentation title and choose **Announcements**. To make an exception for one slide, right-click it on Mac or touch and hold it on iPhone or iPad, then choose **Play as Announcement**. In Run, taking a marked slide sends it to the Announcements layer. Clearing **Announcements** brings the underlying slide and media back into view.
+To run announcements alongside a song, open the menu beside the presentation title and choose **Announcements**. To make an exception for one slide, right-click it, then choose **Play as Announcement**. In Run, taking a marked slide sends it to the Announcements layer. Clearing **Announcements** brings the underlying slide and media back into view.
 
 The timer button above the slides sets **Slide timing**. Choose a hold time for the selected slide or for every slide in the presentation. **Custom** accepts fractional seconds. Choose **Loop after last slide** for a repeating sequence, then take the first slide to start. For a lobby loop, send the announcements to the lobby display and continue running the main service. Choosing **Off** returns the selected timing scope to manual advance.
 
@@ -78,7 +77,7 @@ Use the grid or list button to change how you see the cues. A desktop-sized slid
 
 The footer has independent **Slide** and **Media** transition controls. Choose a cut for an immediate change or a dissolve for a blend. Open the gallery to choose from 21 effects, set the duration, and choose a direction for effects that move across the screen. Use **Preview** to play the change or drag across the picture to inspect a particular moment. Star and name a favorite to recall its exact settings.
 
-The presentation header opens its own transition settings. Right-click a slide on Mac or touch and hold it on iPhone or iPad for **Slide transitions**. Leave **Use default** selected to follow the parent settings. Clearing **Media** by itself plays its transition out. **Clear All** cuts immediately, including during a media fade.
+The presentation header opens its own transition settings. Right-click a slide for **Slide transitions**. Leave **Use default** selected to follow the parent settings. Clearing **Media** by itself plays its transition out. **Clear All** cuts immediately, including during a media fade.
 
 ## Design slides and place media
 
@@ -119,7 +118,7 @@ Other new tools:
 - **Sync** (More menu). Slides keep in step with a playback app, MIDI section markers, the spoken guide track or the singer. You can also time a song from its recording.
 - **Library** (More menu). This page has the Changes list, imports from ProPresenter 7 and 6, Keynote, OpenLyrics, ChordPro, pictures, PDFs and sermon notes, PraiseCharts, graphics (on the Mac, or OpenAI, Gemini, Grok and Meta Muse Image with your own key), media folders, sound routing, backups, the library folder and crash protection.
 
-NDI is built into the app when the NDI SDK for Apple is installed on the Mac that builds it. The `Embed NDI` build step copies its library into Screens.app. SDI output needs Blackmagic's Desktop Video SDK; see [the progress list](docs/additional-features.md).
+NDI is built into Screens on Mac, iPhone and iPad, so a church installs nothing extra. Put the NDI SDK for Apple's `libndi.dylib`, `libndi_ios.a`, `libndi_licenses.txt` and license agreement in `Vendor/NDI`, which is never committed, with a `link.xcconfig` that links `libndi_ios.a` for devices (see `Config/Screens.xcconfig`). The `Embed NDI` build step copies the Mac library into Screens.app and NDI's notices into both apps. NDI's iPhone and iPad library has no slice for Apple silicon simulators, so the simulator runs without NDI; try NDI on a real iPad. SDI output needs Blackmagic's Desktop Video SDK; see [the progress list](docs/additional-features.md).
 
 ## Stream or record a display
 
@@ -127,7 +126,7 @@ Set up streaming once in **Settings › Streaming**. **Add Destination…** list
 
 Open **Live** in the toolbar to start and end a stream or recording. With YouTube, Start stream opens with the usual title and details filled in, a broadcast can be scheduled for later, and the chat shows on the page. When a recording ends, Show in Finder and Share recording appear beside its name. Streams and recordings carry Screens' mix in stereo: its music and videos with every input that is on. The [streaming guide](docs/streaming.md) explains the sound, keeping a mixer from looping, and setting up YouTube sign-in for a build.
 
-The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The page shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings** on Mac and **Documents/Screens Recordings** in the app on iPhone and iPad.
+The indicator turns green when Screens is sending frames and bytes, yellow while connecting or warning, and red on failure or during reconnection. Stopping the stream returns it to gray. The page shows the send rate, encoded frames per second, local capture drops and retry count. Automatic reconnection retries an interrupted stream. MP4 recordings are saved in **Movies/Screens Recordings**.
 
 ## Connect a chatbot
 
@@ -137,7 +136,7 @@ For direct control, open **Settings › AI**, enable the local connection, and c
 
 You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Settings › Appearance** to change the same colors, sizing, and typeface by hand. **Panels and controls** switches between Liquid Glass and solid panels. Liquid Glass needs macOS 26 or later, and earlier systems show solid panels. The same page sets the corner radius of panels, cards and slide previews, the space around the floating panels, and the strength of the glow behind the workspace. These settings belong to the operator's device.
 
-On iPhone and iPad, the assistant launcher opens the chosen chat service. The external chatbot control connection is available on Mac in this build.
+The assistant launcher opens the chosen chat service, and the external chatbot control connection runs on the Mac.
 
 ## Sync with Screens Cloud
 

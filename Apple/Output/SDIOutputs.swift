@@ -39,18 +39,15 @@ final class SDIOutputs {
         #if os(macOS)
         FileManager.default.fileExists(atPath: "/Library/Frameworks/DeckLinkAPI.framework")
         #else
+        // Blackmagic makes no Desktop Video driver for iPad.
         false
         #endif
     }
 
     /// Blackmagic devices the Mac can see. Their inputs appear as capture devices once Desktop Video is installed.
     static var deviceNames: [String] {
-        #if os(macOS)
         let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified)
         return discovery.devices.filter { $0.manufacturer.localizedCaseInsensitiveContains("blackmagic") }.map(\.localizedName)
-        #else
-        return []
-        #endif
     }
 
     func register(in store: StudioStore) {
@@ -65,7 +62,11 @@ final class SDIOutputs {
                                  ]), readOnly: true) { [self, weak store] _ in
             let bridgeDevices = Self.makeBridge.map { $0().devices } ?? []
             var notes: [String] = []
+            #if os(macOS)
             if !Self.driverInstalled { notes.append("Install Blackmagic Desktop Video from blackmagicdesign.com/support.") }
+            #else
+            notes.append("Blackmagic's Desktop Video driver is made for Mac, not iPad, so SDI output runs from a Mac.")
+            #endif
             if Self.makeBridge == nil { notes.append("SDI output needs the Blackmagic Desktop Video SDK built into Screens. Download the SDK from Blackmagic and add its Mac headers as described in docs/additional-features.md.") }
             let outputs: [JSONRecord] = (store?.showSetup.outputSettings ?? [:]).filter { $0.value.sdi.enabled }.map { id, settings in
                 var record: JSONRecord = ["output_id": id, "sdi": settings.sdi.record, "running": running[id] != nil]

@@ -2,6 +2,8 @@ import Foundation
 import Network
 #if os(macOS)
 import SystemConfiguration
+#else
+import UIKit
 #endif
 
 /// HTTP control and the presentation API. Each connection carries one request and is then closed.
@@ -134,7 +136,7 @@ enum PresentationAPI {
         #if os(macOS)
         return (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Screens"
         #else
-        return "Screens"
+        return UIDevice.current.name
         #endif
     }()
 

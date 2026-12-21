@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+#endif
 import Combine
 
 /// The Audience button at the foot of the Display panel: puts every audience display on its screen, or takes them all
@@ -47,7 +48,11 @@ final class AudienceSwitch {
     }
 
     private func turnOn(_ store: StudioStore, _ router: OutputRouter) throws -> [String] {
+        #if os(macOS)
         let screens = KnownScreens.localDisplays().compactMap { display in OutputRouter.screenID(display.screen).map { (key: display.key, id: $0) } }
+        #else
+        let screens = KnownScreens.localDisplays().map { (key: $0.key, id: $0.id) }
+        #endif
         let audience = store.outputs.filter { !$0.isStageScreen }
         guard !audience.isEmpty else { throw StudioError("Every display here is a stage screen. Add a display for the audience first.") }
         let computer = CloudAccount.shared.settings.computerID
@@ -97,7 +102,11 @@ final class AudienceSwitch {
     /// A display went on a screen: it returns there the next time the audience is turned on.
     func placed(_ outputID: String, on screenID: String) {
         if store?.ownOutputs.first(where: { $0.id == outputID })?.isStageScreen == false { heldOff = false }
+        #if os(macOS)
         guard let key = KnownScreens.localDisplays().first(where: { OutputRouter.screenID($0.screen) == screenID })?.key else { return }
+        #else
+        guard let key = KnownScreens.localDisplays().first(where: { $0.id == screenID })?.key else { return }
+        #endif
         for other in places.keys where other != outputID && places[other] == key { places[other] = nil }
         places[outputID] = key
         defaults.set(places, forKey: Self.placesKey)
@@ -109,4 +118,3 @@ final class AudienceSwitch {
         defaults.set(places, forKey: Self.placesKey)
     }
 }
-#endif

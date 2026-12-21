@@ -181,7 +181,7 @@ struct BroadcastDesk: View {
                             Divider()
                             Button { run("set_stream_sheet", ["sheet": "delete", "broadcast_id": broadcast.id]) } label: { MenuPictureLabel("Delete…", systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis.circle") }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More for \(broadcast.title)").accessibilityLabel("More for \(broadcast.title)")
+                            .macMenuStyle().menuIndicator(.hidden).fixedSize().help("More for \(broadcast.title)").accessibilityLabel("More for \(broadcast.title)")
                     }.frame(minHeight: 34)
                     DeskRule()
                 }
@@ -247,13 +247,11 @@ struct BroadcastDesk: View {
             if !youTube.chatWindowOpen {
                 VStack(spacing: 0) {
                     StreamChatView(store: store).frame(height: 420)
-                    #if os(macOS)
                     HStack {
                         Spacer()
                         Button { run("set_stream_chat_window", ["open": true]) } label: { Label("Open in a window", systemImage: "macwindow.on.rectangle") }
                             .buttonStyle(DeskControl())
                     }.padding(.top, 10)
-                    #endif
                 }.deskCard(padding: 12)
             }
         }
@@ -343,11 +341,9 @@ struct RecordingRow: View {
             Text(file.lastPathComponent).font(Desk.font(size: 12, design: .monospaced)).foregroundStyle(Desk.secondary).lineLimit(1)
             Spacer()
             Group {
-                #if os(macOS)
                 // Each system's own name for it: on Windows this would be Show in File Explorer.
-                Button { run("show_recording_in_finder", [:]) } label: { icon("folder") }.accessibilityLabel("Show in Finder")
-                    .help("Show in Finder")
-                #endif
+                Button { run("show_recording_in_finder", [:]) } label: { icon("folder") }.accessibilityLabel("Show in \(FilesApp.name)")
+                    .help("Show in \(FilesApp.name)")
                 Button { run("set_recording_share_picker", ["open": true]) } label: { icon("square.and.arrow.up") }.accessibilityLabel("Share recording")
                     .help("Share recording")
                     .background { ShareAnchor(share: share) }

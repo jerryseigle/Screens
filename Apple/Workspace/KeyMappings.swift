@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// A key and its modifiers, such as Command-Shift-M, Option-Right or F1, written for commands as words joined by
@@ -131,6 +133,43 @@ struct KeyCombo: Codable, Hashable {
         }
         guard let key else { return nil }
         self.init(key: key, control: flags.contains(.control), option: flags.contains(.option),
+                  shift: flags.contains(.shift), command: flags.contains(.command))
+    }
+    #else
+    /// The key pressed on an iPad's keyboard. Letters and digits are read by their place on the keyboard, so Shift-1
+    /// is "1" with Shift rather than "!", as on the Mac.
+    init?(press: UIKey) {
+        let code = press.keyCode.rawValue
+        var key: String?
+        switch press.keyCode {
+        case .keyboardLeftArrow: key = "Left"
+        case .keyboardRightArrow: key = "Right"
+        case .keyboardUpArrow: key = "Up"
+        case .keyboardDownArrow: key = "Down"
+        case .keyboardSpacebar: key = "Space"
+        case .keyboardReturnOrEnter, .keypadEnter: key = "Return"
+        case .keyboardDeleteOrBackspace: key = "Delete"
+        case .keyboardEscape: key = "Escape"
+        case .keyboardTab: key = "Tab"
+        default:
+            if (UIKeyboardHIDUsage.keyboardA.rawValue...UIKeyboardHIDUsage.keyboardZ.rawValue).contains(code) {
+                key = Self.letters[code - UIKeyboardHIDUsage.keyboardA.rawValue]
+            } else if (UIKeyboardHIDUsage.keyboard1.rawValue...UIKeyboardHIDUsage.keyboard9.rawValue).contains(code) {
+                key = String(code - UIKeyboardHIDUsage.keyboard1.rawValue + 1)
+            } else if press.keyCode == .keyboard0 {
+                key = "0"
+            } else if (UIKeyboardHIDUsage.keyboardF1.rawValue...UIKeyboardHIDUsage.keyboardF12.rawValue).contains(code) {
+                key = "F\(code - UIKeyboardHIDUsage.keyboardF1.rawValue + 1)"
+            } else if (UIKeyboardHIDUsage.keyboardF13.rawValue...UIKeyboardHIDUsage.keyboardF15.rawValue).contains(code) {
+                key = "F\(code - UIKeyboardHIDUsage.keyboardF13.rawValue + 13)"
+            } else {
+                let base = press.charactersIgnoringModifiers.uppercased()
+                key = Self.keys.first { $0 == base }
+            }
+        }
+        guard let key else { return nil }
+        let flags = press.modifierFlags
+        self.init(key: key, control: flags.contains(.control), option: flags.contains(.alternate),
                   shift: flags.contains(.shift), command: flags.contains(.command))
     }
     #endif
@@ -531,8 +570,38 @@ final class KeyMappings: ObservableObject {
         }
         return true
     }
+    #else
+    /// The macros and overlays whose key belongs to them alone, which the operator window answers to on iPad as the
+    /// Mac's key listener does. A macro or overlay sharing a key waits until the clash is fixed.
+    func showKeys(in store: StudioStore) -> [(entry: Entry, key: KeyCombo, command: String, arguments: JSONRecord)] {
+        let all = entries(in: store)
+        return all.compactMap { entry in
+            guard let key = entry.key, entry.kind == .macro || entry.kind == .overlay,
+                  all.filter({ $0.key == key }).count == 1 else { return nil }
+            let target = String(entry.id.drop { $0 != "." }.dropFirst())
+            return entry.kind == .macro ? (entry, key, "run_macro", ["macro_id": target]) : (entry, key, "toggle_overlay", ["overlay_id": target])
+        }
+    }
     #endif
 }
+
+#if os(iOS)
+/// The keys of macros and overlays in the operator window on iPad, as keyboard shortcuts of the window itself.
+struct ShowKeyShortcuts: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var keys = KeyMappings.shared
+
+    var body: some View {
+        ZStack {
+            ForEach(keys.showKeys(in: store), id: \.entry.id) { item in
+                Button(item.entry.title) { store.dispatch(item.command, item.arguments) { _ in } }
+                    .keyboardShortcut(item.key.shortcut)
+            }
+        }
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    }
+}
+#endif
 
 /// The key a macro or overlay answers to, shown on its tile in the Controls drawer.
 struct MappedKeyLabel: View {

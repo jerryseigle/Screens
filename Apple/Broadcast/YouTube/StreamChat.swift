@@ -110,6 +110,12 @@ extension YouTubeChatPage: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView { make(context.coordinator) }
     func updateNSView(_ view: WKWebView, context: Context) { update(view, context.coordinator) }
 }
+#else
+extension YouTubeChatPage: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { make(context.coordinator) }
+    func updateUIView(_ view: WKWebView, context: Context) { update(view, context.coordinator) }
+}
+#endif
 
 /// The chat in its own window, to keep beside the slides during a service.
 struct StreamChatWindow: View {
@@ -123,17 +129,24 @@ struct StreamChatWindow: View {
             .background(Desk.canvas)
             .preferredColorScheme(.dark)
             .onAppear {
-                // macOS opens the windows of last time again, and that stream is over.
-                if YouTubeLive.shared.chatID == nil { dismissWindow(id: "stream-chat"); return }
-                YouTubeLive.shared.closeChatWindow = { dismissWindow(id: "stream-chat") }
+                // The system opens the windows of last time again, and that stream is over.
+                if YouTubeLive.shared.chatID == nil { close(); return }
+                YouTubeLive.shared.closeChatWindow = close
                 YouTubeLive.shared.chatWindowAppeared(true)
             }
             .onDisappear { YouTubeLive.shared.chatWindowAppeared(false) }
+            #if os(iOS)
+            .overlay(alignment: .topTrailing) {
+                WindowCloseButton { store.dispatch("set_stream_chat_window", ["open": false]) { _ in } }.padding(14)
+            }
+            #endif
+    }
+
+    private func close() {
+        #if os(iOS)
+        AppWindows.dismiss("stream-chat")
+        #else
+        dismissWindow(id: "stream-chat")
+        #endif
     }
 }
-#else
-extension YouTubeChatPage: UIViewRepresentable {
-    func makeUIView(context: Context) -> WKWebView { make(context.coordinator) }
-    func updateUIView(_ view: WKWebView, context: Context) { update(view, context.coordinator) }
-}
-#endif

@@ -312,11 +312,7 @@ struct ObjectStyleControls: View {
 
     @ViewBuilder private func toggle(_ title: String, _ name: String) -> some View {
         let control = Toggle(title, isOn: Binding(get: { style.flag(name) }, set: { apply([name: $0]) }))
-        #if os(macOS)
-        control.toggleStyle(.checkbox).fixedSize()
-        #else
-        control.fixedSize()
-        #endif
+        control.checkboxToggle().fixedSize()
     }
 
     private func iconToggle(_ symbol: String, _ title: String, _ name: String) -> some View {
@@ -520,13 +516,8 @@ struct VideoInputControls: View {
                         Task { try? await ScreensSession.store.performAsync("request_video_input_access") }
                     }.buttonStyle(DeskControl())
                 } else {
-                    #if os(macOS)
                     Button("Open Privacy Settings") { _ = try? ScreensSession.store.perform("open_privacy_settings", ["kind": "camera"]) }
-                        .buttonStyle(DeskControl()).help("Camera access is off. Turn on Screens in System Settings to see this input.")
-                    #else
-                    Text("Camera access is off. Turn it on in Settings › Privacy & Security › Camera.")
-                        .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
-                    #endif
+                        .buttonStyle(DeskControl()).help("Camera access is off. Turn on Screens in \(SystemWords.settingsApp) to see this input.")
                 }
             }
         }
@@ -555,13 +546,11 @@ struct LinkedSourceControls: View {
             StyleRow("Feed") {
                 EditorWritingField(name: "Ticker feed", value: source, emptyHint: "RSS address or text file") { apply(["ticker_source": $0]) }
                     .frame(minWidth: 180, maxWidth: 260)
-                #if os(macOS)
                 Button {
                     do { try ScreensSession.store.perform("open_file_chooser", ["purpose": "ticker_file"]) }
                     catch { ServiceFiles.shared.issue = error.localizedDescription }
                 } label: { Image(systemName: "doc.text") }
                     .buttonStyle(DeskIconButton(size: 26)).deskIcon("Choose a text file to scroll, one item per line")
-                #endif
             }
             if style.choice("scroll_direction", TextScrollDirection.none) == .none {
                 StyleRow("") {
@@ -581,7 +570,7 @@ struct LinkedSourceControls: View {
                         Toggle(choice, isOn: Binding(get: { choice == name }, set: { if $0 { apply(["linked_element_name": choice]) } }))
                     }
                 } label: { Image(systemName: "list.bullet") }
-                .menuStyle(.borderlessButton).fixedSize().disabled(names.isEmpty)
+                .macMenuStyle().fixedSize().disabled(names.isEmpty)
                 .help(names.isEmpty ? "Name a slide's text box in the slide editor's Name field first." : "Choose a name used on this service's slides")
             }
         default: EmptyView()
@@ -632,9 +621,7 @@ struct VisibilityControls: View {
             Toggle("Only when", isOn: Binding(get: { rule != nil }, set: { on in
                 send(on ? ObjectVisibility(conditions: [defaultCondition(.broadcast)]) : nil)
             }))
-            #if os(macOS)
-            .toggleStyle(.checkbox)
-            #endif
+            .checkboxToggle()
             .fixedSize()
             if let rule {
                 Picker("Match", selection: Binding(get: { rule.match }, set: { match in

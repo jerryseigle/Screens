@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// Identify Displays: puts a card on every screen connected to the Mac for a few seconds. Each card shows the number
@@ -13,7 +14,9 @@ final class DisplayIdentifier: ObservableObject {
     static let secondsRange = 2.0...60.0
 
     @Published private(set) var showing = false
+    #if os(macOS)
     private var windows: [NSWindow] = []
+    #endif
     private var hideTask: Task<Void, Never>?
 
     /// What one screen's card says.
@@ -52,6 +55,46 @@ final class DisplayIdentifier: ObservableObject {
         }
     }
 
+    #if os(iOS)
+    /// One card per screen: this device's own, then each connected display.
+    func cards(in store: StudioStore) -> [ScreenCard] {
+        let router = OutputRouter.shared
+        let outputs = MacDisplays.shared.ofThisMac(store.ownOutputs)
+        return KnownScreens.localDisplays().map { screen in
+            let index = outputs.firstIndex { router.routes[$0.id] == screen.id }
+            let own = screen.id == AudienceScreens.builtInID
+            return ScreenCard(screenID: screen.id, monitorName: screen.name, pixelWidth: screen.width, pixelHeight: screen.height,
+                              isMainDisplay: own, isOperatorScreen: own,
+                              output: index.map { outputs[$0] }, number: index.map { $0 + 1 })
+        }
+    }
+
+    func show(in store: StudioStore, seconds: Double) {
+        AudienceScreens.shared.hideIdentify()
+        for card in cards(in: store) {
+            if card.screenID == AudienceScreens.builtInID {
+                AudienceScreens.shared.identifyCard = card
+            } else if let screen = AudienceScreens.shared.screen(card.screenID) {
+                let scale = min(max(screen.window.bounds.height / 1080 * screen.window.screen.scale, 0.7), 1.6)
+                AudienceScreens.shared.showIdentify(IdentifyCardView(card: card, scale: scale), on: screen)
+            }
+        }
+        showing = true
+        hideTask?.cancel()
+        hideTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.hide()
+        }
+    }
+
+    func hide() {
+        hideTask?.cancel()
+        hideTask = nil
+        AudienceScreens.shared.hideIdentify()
+        showing = false
+    }
+    #else
     /// One card per connected screen, left to right as they are arranged in System Settings › Displays.
     func cards(in store: StudioStore) -> [ScreenCard] {
         let router = OutputRouter.shared
@@ -107,6 +150,7 @@ final class DisplayIdentifier: ObservableObject {
     private static func scale(for screen: NSScreen) -> CGFloat {
         min(max(screen.frame.height / 1080, 0.7), 1.6)
     }
+    #endif
 
     func register(in store: StudioStore) {
         let card = CommandField.structure([
@@ -143,11 +187,19 @@ final class DisplayIdentifier: ObservableObject {
             if showing { result["seconds"] = seconds }
             return result
         }
+        #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.hide() }
         }
+        #else
+        NotificationCenter.default.addObserver(forName: AudienceScreens.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hide() }
+        }
+        #endif
     }
 }
+
+#if os(macOS)
 
 /// A clear window above everything on one screen, audience windows included, that holds an identify card. It never
 /// takes the pointer or the keyboard.
@@ -170,8 +222,10 @@ private final class IdentifyWindow: NSPanel {
     }
 }
 
+#endif
+
 /// The card on one screen: the display's number large, its name and use, and the monitor underneath.
-private struct IdentifyCardView: View {
+struct IdentifyCardView: View {
     let card: DisplayIdentifier.ScreenCard
     let scale: CGFloat
 
@@ -196,6 +250,12 @@ private struct IdentifyCardView: View {
         .accessibilityElement(children: .combine)
     }
 
+    #if os(macOS)
+    private static let operatorSymbol = "macwindow"
+    #else
+    private static let operatorSymbol = "ipad.landscape"
+    #endif
+
     @ViewBuilder private var badge: some View {
         if let number = card.number {
             Text("\(number)").font(Desk.font(size: 150 * scale, weight: .bold)).monospacedDigit()
@@ -203,11 +263,10 @@ private struct IdentifyCardView: View {
                 .frame(minWidth: 210 * scale, minHeight: 210 * scale)
                 .background(Desk.accent, in: Desk.rounded(40 * scale))
         } else {
-            Image(systemName: card.isOperatorScreen ? "macwindow" : "display")
+            Image(systemName: card.isOperatorScreen ? Self.operatorSymbol : "display")
                 .font(Desk.font(size: 96 * scale, weight: .light)).foregroundStyle(Desk.secondary)
                 .frame(width: 210 * scale, height: 210 * scale)
                 .background(.white.opacity(0.08), in: Desk.rounded(40 * scale))
         }
     }
 }
-#endif

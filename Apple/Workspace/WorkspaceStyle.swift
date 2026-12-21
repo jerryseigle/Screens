@@ -41,11 +41,7 @@ enum Desk {
     static var slideShape: RoundedRectangle { rounded(slideRadius) }
     /// Height of the playback and display bars under the toolbar.
     static var barHeight: CGFloat {
-        #if os(macOS)
         36
-        #else
-        50
-        #endif
     }
     /// Rows, fields and small controls nested inside a card or panel.
     static var controlShape: RoundedRectangle { rounded(min(8, max(cardRadius - 4, 0))) }
@@ -218,16 +214,9 @@ private struct DeskControlBody: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let primary: Bool
     let floating: Bool
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
 
     private var minimumHeight: CGFloat {
-        #if os(iOS)
-        return sizeClass == .compact ? 38 : 32
-        #else
         return 28
-        #endif
     }
 
     var body: some View {
@@ -302,14 +291,8 @@ private struct DeskIconButtonBody: View {
     let active: Bool
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
 
     private var side: CGFloat {
-        #if os(iOS)
-        if sizeClass == .compact { return max(size, 44) }
-        #endif
         return size
     }
 
@@ -419,11 +402,7 @@ struct DeskTab: View {
             .font(Desk.font(size: 12, weight: active ? .semibold : .medium))
             .foregroundStyle(active ? Desk.primary : Desk.secondary)
             .padding(.horizontal, 11)
-            #if os(iOS)
-            .frame(minHeight: 36)
-            #else
             .frame(height: 24)
-            #endif
             .background {
                 Capsule().fill(.white.opacity(active ? 0.14 : 0))
                     .operatorFeedback(for: active)
@@ -606,5 +585,96 @@ private struct DeskCard: ViewModifier {
                         .allowsHitTesting(false)
                 }
         }
+    }
+}
+
+extension View {
+    /// A checkbox on the Mac. iPadOS has no checkbox, so there it is a button that stays lit while on.
+    func checkboxToggle() -> some View {
+        #if os(macOS)
+        toggleStyle(.checkbox)
+        #else
+        toggleStyle(.button)
+        #endif
+    }
+}
+
+extension View {
+    /// A button drawn as a link: the Mac's link style, and on iPad a plain tinted button.
+    func linkButton() -> some View {
+        #if os(macOS)
+        buttonStyle(.link)
+        #else
+        buttonStyle(.borderless)
+        #endif
+    }
+}
+
+extension View {
+    /// The Mac's borderless pull-down menu: its label in the tint color with a small arrow after it. macOS draws this
+    /// itself; iPadOS draws a plain button, so on iPad and iPhone Screens draws the Mac's look.
+    func macMenuStyle() -> some View {
+        #if os(macOS)
+        menuStyle(.borderlessButton)
+        #else
+        menuStyle(MacPullDownMenuStyle())
+        #endif
+    }
+}
+
+#if os(iOS)
+/// What macOS draws for a borderless pull-down's label: its picture, then its words, in the accent color at the
+/// standard size, whatever font, color or background the label asks for. iPad menus that the Mac draws this way use it.
+struct MacMenuTitle: View {
+    let title: String?
+    let systemImage: String?
+
+    init(_ title: String?, systemImage: String? = nil) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let systemImage { Image(systemName: systemImage) }
+            if let title { Text(title).lineLimit(1) }
+        }
+    }
+}
+
+/// The Mac's borderless pull-down menu, drawn on iPad: the label in the tint color, then a small down arrow unless
+/// the menu hides its indicator, as macOS does.
+struct MacPullDownMenuStyle: MenuStyle {
+    func makeBody(configuration: Configuration) -> some View { PullDown(configuration: configuration) }
+
+    private struct PullDown: View {
+        let configuration: MenuStyleConfiguration
+        @Environment(\.menuIndicatorVisibility) private var indicator
+
+        var body: some View {
+            HStack(spacing: 4) {
+                // macOS draws a pull-down's name at its standard 13 points unless the label sets its own size.
+                Menu(configuration).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).foregroundStyle(.tint)
+                    .font(.system(size: 13))
+                if indicator != .hidden {
+                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.tint).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+#endif
+
+extension View {
+    /// The Mac's pop-up menu for a Picker: its choice in the text color at the size around it, with the up and down
+    /// arrows. macOS draws this itself; iPadOS draws the choice large in the tint color, so there Screens sets it to
+    /// the Mac's color and size.
+    func macPopUpPicker() -> some View {
+        #if os(macOS)
+        pickerStyle(.menu)
+        #else
+        pickerStyle(.menu).tint(Desk.primary).controlSize(.small)
+        #endif
     }
 }

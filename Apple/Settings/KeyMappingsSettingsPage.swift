@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import UniformTypeIdentifiers
 
 /// Settings › Key Mappings: every key Screens answers to, as ProPresenter's Key Mappings window lists them. All, Menu,
@@ -39,9 +43,9 @@ struct KeyMappingsSettingsPage: View {
                         TextField("Search commands or keys", text: Binding(get: { page.query }, set: { run("set_key_mappings_page", ["query": $0]) }))
                             .textFieldStyle(.roundedBorder)
                         Toggle("Customized (\(customizedCount))", isOn: Binding(get: { page.customized }, set: { run("set_key_mappings_page", ["customized": $0]) }))
-                            .toggleStyle(.checkbox)
+                            .checkboxToggle()
                         Toggle("Conflicts (\(conflictCount))", isOn: Binding(get: { page.conflicts }, set: { run("set_key_mappings_page", ["conflicts": $0]) }))
-                            .toggleStyle(.checkbox)
+                            .checkboxToggle()
                         Menu {
                             Button("Import Key Mappings…") { run("open_file_chooser", ["purpose": "import_key_mappings"]) }
                             Button("Export Key Mappings…") { run("open_file_chooser", ["purpose": "export_key_mappings"]) }
@@ -50,7 +54,7 @@ struct KeyMappingsSettingsPage: View {
                         } label: {
                             Image(systemName: "gearshape")
                         }
-                        .menuStyle(.borderlessButton)
+                        .macMenuStyle()
                         .fixedSize()
                         .help("Import, export or reset key mappings")
                         .accessibilityLabel("Key mapping options")
@@ -71,6 +75,9 @@ struct KeyMappingsSettingsPage: View {
             }
             .formStyle(.grouped)
         }
+        #if os(iOS)
+        .background { KeyCatcher(recorder: recorder) }
+        #endif
         .onAppear { recorder.onKey = { handle($0) } }
         .onChange(of: page.recordingID) { _, id in recorder.listening = id != nil }
         .onDisappear { recorder.listening = false; if page.recordingID != nil { run("set_key_mappings_page", ["recording_id": ""]) } }
@@ -142,6 +149,34 @@ struct KeyMappingsSettingsPage: View {
         }
     }
 
+    #if os(iOS)
+    /// A key typed on the iPad's keyboard while a mapping waits for one.
+    private func handle(_ press: UIKey) {
+        guard let id = page.recordingID else { return }
+        let modifiers = press.modifierFlags
+        if press.keyCode == .keyboardEscape, modifiers.isDisjoint(with: [.command, .control, .alternate, .shift]) {
+            run("set_key_mappings_page", ["recording_id": ""])
+            return
+        }
+        if press.keyCode == .keyboardDeleteOrBackspace || press.keyCode == .keyboardDeleteForward,
+           modifiers.isDisjoint(with: [.command, .control, .alternate]) {
+            attempt(id, key: "", replace: false)
+            run("set_key_mappings_page", ["recording_id": ""])
+            return
+        }
+        guard let combo = KeyCombo(press: press) else { return }
+        record(combo, for: id)
+    }
+
+    private func record(_ combo: KeyCombo, for id: String) {
+        run("set_key_mappings_page", ["recording_id": ""])
+        if keys.entries(in: store).contains(where: { $0.id != id && $0.key == combo }) {
+            run("set_key_mappings_page", ["pending_replace_id": id, "pending_replace_key": combo.name])
+        } else {
+            attempt(id, key: combo.name, replace: false)
+        }
+    }
+    #else
     /// A key typed while a mapping waits for one.
     private func handle(_ event: NSEvent) {
         guard let id = page.recordingID else { return }
@@ -162,6 +197,7 @@ struct KeyMappingsSettingsPage: View {
             attempt(id, key: combo.name, replace: false)
         }
     }
+    #endif
 
     /// Runs set_key_mapping, showing a refused key beside its mapping.
     private func attempt(_ id: String, key: String, replace: Bool) {
@@ -199,6 +235,40 @@ private struct KeyField: View {
     }
 }
 
+#if os(iOS)
+/// Listens for the next key while a mapping waits for one, on the iPad's keyboard.
+@MainActor
+private final class KeyRecorder: ObservableObject {
+    var onKey: ((UIKey) -> Void)?
+    @Published var listening = false
+}
+
+/// Takes the keyboard while a mapping waits for a key, so the next key pressed reaches KeyRecorder.
+private struct KeyCatcher: UIViewRepresentable {
+    @ObservedObject var recorder: KeyRecorder
+
+    final class Catcher: UIView {
+        weak var recorder: KeyRecorder?
+        override var canBecomeFirstResponder: Bool { true }
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            guard let recorder, recorder.listening, let key = presses.first?.key else { return super.pressesBegan(presses, with: event) }
+            recorder.onKey?(key)
+        }
+    }
+
+    func makeUIView(context: Context) -> Catcher {
+        let view = Catcher()
+        view.recorder = recorder
+        return view
+    }
+
+    func updateUIView(_ view: Catcher, context: Context) {
+        view.recorder = recorder
+        if recorder.listening, !view.isFirstResponder { DispatchQueue.main.async { view.becomeFirstResponder() } }
+        if !recorder.listening, view.isFirstResponder { view.resignFirstResponder() }
+    }
+}
+#else
 /// Listens for the next key while a mapping waits for one, ahead of the menus, so Command keys can be recorded too.
 @MainActor
 private final class KeyRecorder: ObservableObject {
@@ -225,3 +295,4 @@ private final class KeyRecorder: ObservableObject {
         if let monitor { NSEvent.removeMonitor(monitor) }
     }
 }
+#endif

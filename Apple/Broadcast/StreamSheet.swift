@@ -95,7 +95,7 @@ struct StreamSheet: View {
             HStack {
                 Text("Stream to")
                 Spacer()
-                Button("Set Up…") { run("open_settings", ["page": SettingsPage.streaming.rawValue]) }.buttonStyle(.link).font(.callout)
+                Button("Set Up…") { run("open_settings", ["page": SettingsPage.streaming.rawValue]) }.linkButton().font(.callout)
             }
         }
     }

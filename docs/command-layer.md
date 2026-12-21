@@ -8,7 +8,7 @@ Register each distinct operation with the code that implements its feature. Grou
 
 The registration is the single source for the information a chatbot needs. Give the command a stable name and describe its purpose, accepted inputs, defaults, result, permissions and possible errors alongside the handler. Include details the types alone cannot convey, such as where a display ID comes from, which units a position uses and whether an edit goes live.
 
-On Mac, the running server generates `tools/list` from the command registrations and executes `tools/call` through those same handlers. iPhone and iPad use the shared handlers in the native app. External chatbot connections are currently available on Mac. [MCP tool definitions and discovery](https://modelcontextprotocol.io/specification/latest/server/tools)
+On Mac, the running server generates `tools/list` from the command registrations and executes `tools/call` through those same handlers. External chatbot connections run on the Mac. [MCP tool definitions and discovery](https://modelcontextprotocol.io/specification/latest/server/tools)
 
 ## How changes are checked
 

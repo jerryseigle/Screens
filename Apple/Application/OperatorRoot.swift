@@ -9,10 +9,8 @@ enum ScreensSession {
             AssistantBridge.shared.start(store: store)
             ShowServices.start(store)
             CloudAccount.shared.start(store: store)
-            #if os(macOS)
             Permissions.shared.start(store)
             WelcomeTour.shared.start(store)
-            #endif
         }
         return store
     }()
@@ -29,14 +27,12 @@ enum ScreensSession {
         OperatorAppearance.shared.register(in: store)
         OperatorInterface.register(in: store)
         OperatorWindowCommands.register(in: store)
-        #if os(macOS)
         AboutWindow.shared.register(in: store)
         WelcomeTour.shared.register(in: store)
         Permissions.shared.register(in: store)
         FileChooser.shared.register(in: store)
         AppCommands.register(in: store)
         ToolbarLayout.register(in: store)
-        #endif
         WorkspacePreferences.register(in: store)
         EditorClipboard.register(in: store)
         EditorWorkspaceState.shared.register(in: store)
@@ -73,12 +69,14 @@ struct OperatorRoot: View {
     var body: some View {
         WorkspaceView(store: store)
             .environment(\.operatorMotionEnabled, OperatorAppearance.shared.motionEnabled && !reduceMotion)
-            #if os(iOS)
-            .modifier(MobileWorkspaceToolbar(store: store))
-            #endif
             .modifier(WorkspaceFileDialogs(store: store))
-            #if os(macOS)
             .background(SettingsWindowBridge())
+            #if os(iOS)
+            .modifier(AudienceWindowOpener())
+            .overlay { OperatorScreenOverlays(store: store) }
+            .modifier(WelcomeSheet())
+            // The time, date and battery stay off while Screens fills the screen; iPadOS shows them in a window.
+            .statusBarHidden()
             #endif
             .environment(\.accessibilityEnabled, true)
             .onAppear {
@@ -99,21 +97,25 @@ struct OperatorRoot: View {
             .alert("Screens", isPresented: Binding(get: { files.issue != nil && !files.issueInSettings }, set: { _ in })) {
                 Button("OK") { _ = try? store.perform("dismiss_workspace_alert") }
             } message: { Text(files.issue ?? "") }
-            #if os(iOS)
-            .fullScreenCover(isPresented: Binding(
-                get: { router.localPreview != nil },
-                set: { if !$0, let id = router.localPreview { _ = try? store.perform("close_output", ["output_id": id]) } }
-            )) {
-                if let id = router.localPreview {
-                    ZStack(alignment: .topTrailing) {
-                        AudienceView(store: store, outputID: id)
-                        Button { _ = try? store.perform("close_output", ["output_id": id]) } label: {
-                            Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white, .black.opacity(0.6))
-                        }
-                        .padding().accessibilityLabel("Close preview")
-                    }
-                }
-            }
-            #endif
     }
 }
+
+#if os(iOS)
+/// What lies over the operator's window on iPad: a display filling this screen (Fill this screen), and the Identify
+/// Displays card for this screen. On Mac both are windows of their own above the operator's.
+private struct OperatorScreenOverlays: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var screens = AudienceScreens.shared
+
+    var body: some View {
+        ZStack {
+            ShowKeyShortcuts(store: store)
+            SlideHotKeyShortcuts(store: store)
+            if let id = screens.cover { OperatorScreenCover(store: store, outputID: id) }
+            if let card = screens.identifyCard {
+                IdentifyCardView(card: card, scale: 0.8).allowsHitTesting(false).transition(.opacity)
+            }
+        }
+    }
+}
+#endif

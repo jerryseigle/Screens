@@ -42,9 +42,7 @@ final class InputAudio: ObservableObject {
     private var timer: Timer?
     private var observations: [AnyCancellable] = []
     private var lastNeeded: [String: Date] = [:]
-    #if os(macOS)
     private var captures: [String: AudioCapture] = [:]
-    #endif
 
     static func currentAccess() -> String {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -175,11 +173,7 @@ final class InputAudio: ObservableObject {
     private func comesFromRoom(_ uid: String) -> Bool {
         let room = ScreensAudio.shared.outputDeviceUID
         guard !uid.isEmpty, !room.isEmpty else { return false }
-        #if os(macOS)
         return uid == room || (AudioDevices.isBuiltIn(uid) && AudioDevices.isBuiltIn(room))
-        #else
-        return uid == room
-        #endif
     }
 
     /// The input's device is there, allowed and has a channel switched on, so its sound really arrives.
@@ -225,7 +219,6 @@ final class InputAudio: ObservableObject {
     }
 
     private func makeFeed(_ id: String, _ sound: InputSound, inRoom: Bool) -> Feed? {
-        #if os(macOS)
         guard access == "authorized", let capture = capture(sound.deviceUID) else { return nil }
         do { try ScreensAudio.shared.start() } catch { return nil }
         let feed = Feed(deviceUID: sound.deviceUID, ring: capture.ring, outputChannels: ScreensAudio.shared.channelCount, inRoom: inRoom)
@@ -233,9 +226,6 @@ final class InputAudio: ObservableObject {
         attach(feed)
         startTimer()
         return feed
-        #else
-        return nil
-        #endif
     }
 
     private func attach(_ feed: Feed) {
@@ -270,7 +260,6 @@ final class InputAudio: ObservableObject {
         attach(fresh)
     }
 
-    #if os(macOS)
     private func capture(_ uid: String) -> AudioCapture? {
         if let open = captures[uid] { return open }
         guard let capture = AudioCapture(uid: uid) else { return nil }
@@ -278,11 +267,9 @@ final class InputAudio: ObservableObject {
         startTimer()
         return capture
     }
-    #endif
 
     /// Opens the devices something needs, and closes the rest a few seconds after their sound has faded.
     private func manageDevices() {
-        #if os(macOS)
         guard access == "authorized" else { return }
         var needed = Set(feeds.filter { !$0.value.silent }.map(\.value.deviceUID))
         if meterWatchers > 0 {
@@ -303,7 +290,6 @@ final class InputAudio: ObservableObject {
             timer?.invalidate()
             timer = nil
         }
-        #endif
     }
 
     private func startTimer() {
@@ -314,9 +300,7 @@ final class InputAudio: ObservableObject {
     }
 
     private func tick() {
-        #if os(macOS)
         manageDevices()
-        #endif
     }
 
     var statusRecord: JSONRecord {
@@ -327,9 +311,7 @@ final class InputAudio: ObservableObject {
 
     private func record(_ id: String, _ kind: String, _ name: String, _ sound: InputSound) -> JSONRecord {
         var open = false
-        #if os(macOS)
         open = captures[sound.deviceUID] != nil
-        #endif
         return ["input_id": id, "kind": kind, "name": name, "on": states[id]?.on ?? false, "reason": states[id]?.reason ?? "Off",
                 "in_room": states[id]?.inRoom ?? true, "can_loop": states[id]?.canLoop ?? false, "device_open": open, "meters": channelMeters(id).map(\.decibels), "clipping": channelMeters(id).map(\.clipped),
                 "level": meter(id).decibels, "level_clipping": meter(id).clipped]
@@ -341,11 +323,7 @@ final class InputAudio: ObservableObject {
     /// Silent while its device is closed.
     func channelMeters(_ inputID: String) -> [MeterReading] {
         guard let sound = sound(for: inputID) else { return [] }
-        #if os(macOS)
         let readings = captures[sound.deviceUID]?.peaks.read() ?? []
-        #else
-        let readings: [MeterReading] = []
-        #endif
         return sound.channels.map { $0.number - 1 < readings.count ? readings[$0.number - 1] : .silent }
     }
 

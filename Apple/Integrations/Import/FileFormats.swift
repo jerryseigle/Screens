@@ -1,6 +1,8 @@
 import Foundation
 #if os(macOS)
 import AppKit
+#else
+import Compression
 #endif
 
 /// Readers for the file formats churches bring songs and slides in: raw protobuf (ProPresenter 7), Snappy and
@@ -23,7 +25,11 @@ enum FileFormats {
         guard task.terminationStatus == 0 else { throw StudioError("\(url.lastPathComponent) could not be opened as a zip file.") }
         return folder
         #else
-        throw StudioError("Zip files can be imported on a Mac.")
+        // iPadOS runs no other programs, so Screens reads the zip itself.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("screens-import-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try ZipReader.extract(url, to: folder)
+        return folder
         #endif
     }
 
@@ -272,3 +278,70 @@ enum FileFormats {
         }
     }
 }
+
+#if os(iOS)
+/// Reads a zip file, or an iWork document, into a folder: each file stored as is or compressed with deflate, which is
+/// what zip files and iWork documents use.
+enum ZipReader {
+    static func extract(_ url: URL, to folder: URL) throws {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let fail = StudioError("\(url.lastPathComponent) could not be opened as a zip file.")
+        func u16(_ at: Int) -> Int { at + 2 <= data.count ? Int(data[data.startIndex + at]) | Int(data[data.startIndex + at + 1]) << 8 : 0 }
+        func u32(_ at: Int) -> Int { u16(at) | u16(at + 2) << 16 }
+        // The end of central directory record sits in the last 64 KB.
+        var end = -1
+        var at = data.count - 22
+        while at >= max(0, data.count - 65_557) {
+            if u32(at) == 0x0605_4B50 { end = at; break }
+            at -= 1
+        }
+        guard end >= 0 else { throw fail }
+        let count = u16(end + 10)
+        var entry = u32(end + 16)
+        let root = folder.standardizedFileURL.path
+        for _ in 0..<count {
+            guard u32(entry) == 0x0201_4B50 else { throw fail }
+            let method = u16(entry + 10)
+            let packed = u32(entry + 20), size = u32(entry + 24)
+            let nameLength = u16(entry + 28), extraLength = u16(entry + 30), commentLength = u16(entry + 32)
+            let local = u32(entry + 42)
+            let nameStart = data.startIndex + entry + 46
+            guard nameStart + nameLength <= data.endIndex else { throw fail }
+            let name = String(decoding: data[nameStart..<nameStart + nameLength], as: UTF8.self)
+            entry += 46 + nameLength + extraLength + commentLength
+            let target = folder.appendingPathComponent(name).standardizedFileURL
+            // A name that climbs out of the folder is skipped.
+            guard target.path.hasPrefix(root + "/") else { continue }
+            if name.hasSuffix("/") {
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+                continue
+            }
+            guard u32(local) == 0x0403_4B50 else { throw fail }
+            let start = data.startIndex + local + 30 + u16(local + 26) + u16(local + 28)
+            guard start + packed <= data.endIndex else { throw fail }
+            let body = data[start..<start + packed]
+            let contents: Data
+            switch method {
+            case 0: contents = Data(body)
+            case 8: contents = try inflate(body, size: size, fail: fail)
+            default: throw StudioError("\(url.lastPathComponent) uses a kind of zip compression Screens can't read.")
+            }
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try contents.write(to: target)
+        }
+    }
+
+    private static func inflate(_ body: Data, size: Int, fail: Error) throws -> Data {
+        guard size > 0 else { return Data() }
+        var output = Data(count: size)
+        let written = output.withUnsafeMutableBytes { destination in
+            body.withUnsafeBytes { source in
+                compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, size,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, body.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard written == size else { throw fail }
+        return output
+    }
+}
+#endif

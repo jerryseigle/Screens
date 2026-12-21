@@ -12,7 +12,7 @@ struct DisplayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                Text("Display").font(Desk.font(size: 14, weight: .semibold))
+                Text("Display").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
                 Text("\(store.outputs.count)")
                     .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
@@ -47,7 +47,6 @@ struct DisplayPanel: View {
     /// Send to, then Ask AI when it is out of the toolbar, then the Audience button. A narrow panel keeps all of them by
     /// showing buttons as icons, and then puts the buttons on a row of their own.
     @ViewBuilder private var foot: some View {
-        #if os(macOS)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) { sendTo; Spacer(minLength: 0); footButtons(icons: false) }.frame(height: 32)
             HStack(spacing: 2) { sendTo; Spacer(minLength: 0); footButtons(icons: true) }.frame(height: 32)
@@ -57,21 +56,15 @@ struct DisplayPanel: View {
             }
         }
         .padding(.leading, 15).padding(.trailing, 4).padding(6)
-        #else
-        HStack(spacing: 6) { sendTo; Spacer(minLength: 0) }
-            .padding(.leading, 15).padding(.trailing, 4).frame(height: 32).padding(6)
-        #endif
     }
 
     private var sendTo: some View { PlaybackScopePicker(store: store, nameWidth: .infinity, run: run) }
 
-    #if os(macOS)
     @ViewBuilder private func footButtons(icons: Bool) -> some View {
         FootAskAIButton(store: store, icon: icons, run: run)
         // Screens are opened at the Mac they are connected to.
         if other.mac == nil { AudienceButton(store: store, icon: icons, run: run) }
     }
-    #endif
 
     /// Everything about one display, from its card: send to it, then what it shows (its Look, or a stage screen's
     /// layout) and its settings, so the operator can start from the display they are looking at.
@@ -163,10 +156,10 @@ struct DisplayPanel: View {
                 Menu {
                     displayMenu(output)
                 } label: {
+                    // A Mac pull-down draws its label in the tint color, so it sets none of its own.
                     Text(output.contentSummary)
                         .font(Desk.font(size: 11, weight: .medium)).lineLimit(1)
-                        .foregroundStyle(Desk.secondary)
-                }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+                }.macMenuStyle().fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("output-content-" + output.id)
                 Spacer(minLength: 0)
                 Button {
@@ -213,7 +206,6 @@ struct DisplayPanel: View {
 
 }
 
-#if os(macOS)
 /// Puts the audience displays on their screens, or takes them off, in one click. Green while on and red while off, as
 /// Jerry chose, like the Macs in the menu at the top of this panel.
 private struct AudienceButton: View {
@@ -253,11 +245,13 @@ private struct FootAskAIButton: View {
                 Group { if icon { label.labelStyle(.iconOnly) } else { label } }.padding(.horizontal, 8).frame(height: 26)
             }
                 .buttonStyle(DeskRowButton(radius: 7)).fixedSize()
+                #if os(macOS)
                 .overlay {
                     ToolbarDragSource(picture: dragPicture) { position in
                         run("add_toolbar_button", ["item": "ask_ai", "position": position])
                     }
                 }
+                #endif
                 .contextMenu {
                     Button { run("add_toolbar_button", ["item": "ask_ai"]) } label: {
                         MenuPictureLabel("Move to toolbar", systemImage: "menubar.arrow.up.rectangle")
@@ -272,6 +266,7 @@ private struct FootAskAIButton: View {
             .font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.primary).lineLimit(1)
     }
 
+    #if os(macOS)
     /// What follows the pointer while the button is dragged: the button as a pill, as toolbar buttons look.
     @MainActor private func dragPicture() -> NSImage? {
         let pill = label.padding(.horizontal, 12).frame(height: 30)
@@ -281,5 +276,5 @@ private struct FootAskAIButton: View {
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         return renderer.nsImage
     }
+    #endif
 }
-#endif

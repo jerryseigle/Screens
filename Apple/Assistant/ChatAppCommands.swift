@@ -16,7 +16,7 @@ final class ChatAppSettings: ObservableObject {
     @Published private(set) var arrange: Bool
     var name: String { app.isEmpty ? "" : URL(fileURLWithPath: app).deletingPathExtension().lastPathComponent }
     #else
-    var name: String { app }
+    var name: String { Self.chatApps.first(where: { $0.id == app })?.name ?? "" }
     #endif
 
     init(defaults: UserDefaults) {
@@ -25,7 +25,7 @@ final class ChatAppSettings: ObservableObject {
         app = defaults.string(forKey: "screens.assistantBundlePath") ?? ""
         arrange = defaults.object(forKey: "screens.arrangeAssistant") as? Bool ?? true
         #else
-        app = defaults.string(forKey: "screens.mobileAssistant") ?? "ChatGPT"
+        app = defaults.string(forKey: "screens.assistantApp") ?? ""
         #endif
     }
 
@@ -58,6 +58,9 @@ final class ChatAppSettings: ObservableObject {
                 try choose(url)
             }
             if let value = args["arrange"] as? Bool {
+                #if os(iOS)
+                if value { throw StudioError("iPadOS places apps side by side itself. Open the chat app, then drag it beside Screens.") }
+                #endif
                 arrange = value
                 defaults.set(value, forKey: "screens.arrangeAssistant")
             }
@@ -74,6 +77,48 @@ final class ChatAppSettings: ObservableObject {
             if await panel.begin() == .OK, let url = panel.url { try choose(url) }
             return state()
         }
+        store.registerNativeTool(name: "copy_assistant_configuration", description: "Copy the enabled local MCP connection configuration to the Mac clipboard.",
+                                 inputs: noInputs, outputSchema: PresentationCommands.ack) { _ in
+            let configuration = AssistantBridge.shared.clientConfiguration
+            guard !configuration.isEmpty else { throw StudioError("Enable local assistant control in Assistant settings first.") }
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(configuration, forType: .string) else { throw StudioError("The clipboard could not be updated.") }
+            AssistantBridge.shared.configurationCopied = true
+            return ["ok": true]
+        }
+        #else
+        let bundleID = CommandField("bundle_id", "string", "Which chat app, from list_chat_apps.", required: false)
+        let result = CommandField.structure([name, bundleID,
+                                             CommandField("local_control", "boolean", "Whether the operator enabled local assistant access.")])
+        store.registerNativeTool(name: "list_chat_apps", description: "List the chat apps Ask AI can open on this iPad or iPhone. Each opens in its own app when it is installed, or in the browser when it is not.",
+                                 inputs: CommandField.structure([CommandField("query", "string", "Optional part of the app name.", required: false)]),
+                                 outputSchema: CommandField.structure([CommandField("apps", "array", "Chat apps.",
+                                    items: CommandField.structure([name, bundleID]))]),
+                                 readOnly: true) { args in
+            let query = args["query"] as? String ?? ""
+            return ["apps": Self.chatApps.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+                .map { ["name": $0.name, "bundle_id": $0.id] as JSONRecord }]
+        }
+        store.registerNativeTool(name: "set_chat_app", description: "Choose the chat app Ask AI opens, by its bundle_id from list_chat_apps.",
+                                 inputs: CommandField.structure([bundleID]), outputSchema: result) { [self] args in
+            if let id = args["bundle_id"] as? String {
+                guard Self.chatApps.contains(where: { $0.id == id }) else { throw StudioError("Choose a chat app from list_chat_apps.") }
+                app = id
+                defaults.set(id, forKey: "screens.assistantApp")
+                AssistantBridge.shared.launchMessage = nil
+            }
+            return state()
+        }
+        store.registerNativeAsyncTool(name: "choose_chat_app", description: "Show the Assistant page, where the operator chooses the chat app Ask AI opens.",
+                                      inputs: noInputs, outputSchema: result) { [self, weak store] _ in
+            try store?.perform("open_workspace_view", ["view": DeskDestination.assistant.rawValue])
+            return state()
+        }
+        store.registerNativeTool(name: "copy_assistant_configuration", description: "Copy the enabled local MCP connection configuration to the clipboard. Direct control runs on a Mac.",
+                                 inputs: noInputs, outputSchema: PresentationCommands.ack) { _ in
+            throw StudioError(AssistantBridge.unavailableHere ?? "Enable local assistant control first.")
+        }
+        #endif
         store.registerNativeTool(name: "get_assistant_connection", description: "Read local control status, connected clients and the configuration for a compatible chatbot.",
                                  inputs: noInputs, outputSchema: CommandField.structure([
                                     CommandField("enabled", "boolean", "Whether local control is on."),
@@ -100,26 +145,6 @@ final class ChatAppSettings: ObservableObject {
             if let problem = bridge.problem { throw StudioError(problem) }
             return ["enabled": bridge.isEnabled]
         }
-        store.registerNativeTool(name: "copy_assistant_configuration", description: "Copy the enabled local MCP connection configuration to the Mac clipboard.",
-                                 inputs: noInputs, outputSchema: PresentationCommands.ack) { _ in
-            let configuration = AssistantBridge.shared.clientConfiguration
-            guard !configuration.isEmpty else { throw StudioError("Enable local assistant control in Assistant settings first.") }
-            NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.setString(configuration, forType: .string) else { throw StudioError("The clipboard could not be updated.") }
-            AssistantBridge.shared.configurationCopied = true
-            return ["ok": true]
-        }
-        #else
-        let result = CommandField.structure([name])
-        store.registerNativeTool(name: "set_chat_app", description: "Choose which chat service the operator launcher opens.",
-                                 inputs: CommandField.structure([CommandField("name", "string", "Chat service.", choices: ["ChatGPT", "Claude"])]),
-                                 outputSchema: result) { [self] args in
-            guard let choice = args["name"] as? String else { throw StudioError("Choose a chat service.") }
-            app = choice
-            defaults.set(app, forKey: "screens.mobileAssistant")
-            return state()
-        }
-        #endif
         store.registerNativeTool(name: "get_chat_app", description: "Read which chat app the Ask AI button opens on this device.",
                                  inputs: noInputs, outputSchema: result, readOnly: true) { [self] _ in state() }
         store.registerNativeAsyncTool(name: "open_chat_app", description: "Open the operator’s chosen chat app using the device launcher.",
@@ -132,8 +157,10 @@ final class ChatAppSettings: ObservableObject {
             AssistantBridge.shared.launchMessage = problem
             if let problem { throw StudioError(problem) }
             #else
-            let url = URL(string: app == "Claude" ? "https://claude.ai/new" : "https://chatgpt.com/")!
-            guard await UIApplication.shared.open(url) else { throw StudioError("The chat service could not be opened.") }
+            guard let chosen = Self.chatApps.first(where: { $0.id == app }) else { throw StudioError("Choose a chat app first.") }
+            let opened = await UIApplication.shared.open(chosen.link)
+            AssistantBridge.shared.launchMessage = opened ? nil : "\(chosen.name) could not be opened."
+            if !opened { throw StudioError("\(chosen.name) could not be opened.") }
             #endif
             return ["ok": true]
         }
@@ -148,9 +175,24 @@ final class ChatAppSettings: ObservableObject {
         }
         return result
         #else
-        return ["name": name]
+        var result: JSONRecord = ["name": name, "local_control": false]
+        if !app.isEmpty { result["bundle_id"] = app }
+        return result
         #endif
     }
+
+    #if os(iOS)
+    /// A chat app Ask AI can open on iPad and iPhone. Its link opens the app when it is installed, and the website
+    /// when it is not, so Screens never needs to know which apps are on the device.
+    struct ChatApp { let id: String; let name: String; let link: URL }
+    static let chatApps = [
+        ChatApp(id: "claude", name: "Claude", link: URL(string: "https://claude.ai/new")!),
+        ChatApp(id: "chatgpt", name: "ChatGPT", link: URL(string: "https://chatgpt.com/")!),
+        ChatApp(id: "copilot", name: "Copilot", link: URL(string: "https://copilot.microsoft.com/")!),
+        ChatApp(id: "grok", name: "Grok", link: URL(string: "https://grok.com/")!),
+        ChatApp(id: "perplexity", name: "Perplexity", link: URL(string: "https://www.perplexity.ai/")!)
+    ]
+    #endif
 
     #if os(macOS)
     private func installedApps(matching query: String) -> [JSONRecord] {

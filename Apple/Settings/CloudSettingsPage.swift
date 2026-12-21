@@ -36,6 +36,8 @@ struct CloudSettingsPage: View {
         #if os(macOS)
         // Coming back from the website, where the plan, the name or a role may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkAccount() }
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in checkAccount() }
         #endif
         .modifier(CloudPrompts(store: store, setPage: setPage))
         .alert(account.problem?.title ?? "", isPresented: Binding(get: { account.problem != nil }, set: { if !$0 { run("dismiss_cloud_problem", [:]) } })) {

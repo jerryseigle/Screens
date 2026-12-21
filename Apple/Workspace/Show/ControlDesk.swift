@@ -38,7 +38,7 @@ struct ControlDesk: View {
                                     run("set_midi_settings", ["sources": next])
                                 }
                             }
-                        }.menuStyle(.borderlessButton).fixedSize()
+                        }.macMenuStyle().fixedSize()
                     }
                     SettingRow(title: "MIDI output", detail: "Where Send MIDI steps go.") {
                         Picker("", selection: Binding(get: { control.midiOutput }, set: { run("set_midi_settings", ["output": $0]) })) {
@@ -168,7 +168,7 @@ struct ControlDesk: View {
                                     run("set_propresenter_link", ["output_ids": link.outputIDs.contains(output.id) ? link.outputIDs.filter { $0 != output.id } : link.outputIDs + [output.id]])
                                 }
                             }
-                        }.menuStyle(.borderlessButton).fixedSize()
+                        }.macMenuStyle().fixedSize()
                     }
                     SettingRow(title: "Bring a church over", detail: "Playlists become services with their songs and groups; timers and messages are recreated. ProPresenter is only read.") {
                         Button("Import from ProPresenter") { Task { do { let r = try await store.performAsync("import_from_propresenter"); report("Brought over \(r["services"] ?? 0) services and \(r["presentations"] ?? 0) presentations.") } catch { report(error.localizedDescription) } } }
@@ -201,9 +201,7 @@ struct ControlDesk: View {
 /// Sync: slides that keep in step with a playback app, MIDI section markers, the guide track and the singer.
 struct BandDesk: View {
     @ObservedObject var store: StudioStore
-    #if os(macOS)
     @ObservedObject private var permissions = Permissions.shared
-    #endif
     @ObservedObject private var band = BandFollowing.shared
     let run: DeskRun
     let done: () -> Void
@@ -285,14 +283,12 @@ struct BandDesk: View {
                 }.frame(width: 240)
             }
             SettingRow(title: "Channel") { NumberField(value: Double(channel), width: 44) { run("set_band_sync", [channelKey: max(1, Int($0))]) } }
-            #if os(macOS)
             ForEach([SystemPermission.microphone, .speechRecognition].filter { permissions.status($0) != .authorized }) { permission in
-                SettingRow(title: permission.title, detail: permission == .microphone ? "macOS calls every sound input a microphone." : "Runs on this Mac.") {
+                SettingRow(title: permission.title, detail: permission == .microphone ? "\(SystemWords.system) calls every sound input a microphone." : "Runs on this \(SystemWords.device).") {
                     Button(permissions.status(permission) == .notDetermined ? "Allow…" : "Open Privacy Settings") { run("request_permission", ["kind": permission.rawValue]) }
                         .buttonStyle(DeskControl()).disabled(permissions.asking != nil)
                 }
             }
-            #endif
         }.deskCard()
     }
 

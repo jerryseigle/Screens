@@ -185,7 +185,7 @@ struct TimersTab: View {
                                 ForEach(ShowTimer.Kind.allCases, id: \.self) { kind in
                                     Button { run("create_timer", ["name": kind.title, "kind": kind.rawValue]) } label: { Label(kind.title, systemImage: kind.symbol) }.labelStyle(.titleAndIcon)
                                 }
-                            } label: { Label("New timer", systemImage: "plus") }.menuStyle(.borderlessButton).fixedSize()
+                            } label: { Label("New timer", systemImage: "plus") }.macMenuStyle().fixedSize()
                             Button("Service times…") { run("show_service_times", ["visible": true]) }.buttonStyle(DeskControl())
                         }
                         Spacer()
@@ -222,7 +222,7 @@ struct TimersTab: View {
                 Menu {
                     Button("Edit…") { self.run("open_show_editor", ["kind": "timer", "id": timer.id]) }
                     Button("Delete", role: .destructive) { self.run("delete_timer", ["timer_id": timer.id]) }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                } label: { Image(systemName: "ellipsis") }.macMenuStyle().menuIndicator(.hidden).fixedSize()
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -421,7 +421,7 @@ private struct QuickMessagePanel: View {
                     ForEach(store.outputs) { output in
                         Button(output.name) { run("show_quick_message", ["text": text, "position": position.rawValue, "output_id": output.id]) }
                     }
-                }.menuStyle(.borderlessButton).fixedSize().disabled(!ready)
+                }.macMenuStyle().fixedSize().disabled(!ready)
                 Button("Hide") { run("hide_message", [:]) }.buttonStyle(DeskControl()).disabled(!store.outputs.contains { $0.channels?.message != nil })
                 Spacer()
                 if editable(store) {
@@ -560,7 +560,7 @@ private struct SavedMessagesPanel: View {
                 Button("Show") { run("show_message", ["message_id": message.id, "values": values]) }.buttonStyle(DeskControl(primary: true))
                 Menu("Show on…") {
                     ForEach(store.outputs) { output in Button(output.name) { run("show_message", ["message_id": message.id, "values": values, "output_id": output.id]) } }
-                }.menuStyle(.borderlessButton).fixedSize()
+                }.macMenuStyle().fixedSize()
                 Button("Hide") { run("hide_message", [:]) }.buttonStyle(DeskControl()).disabled(!store.outputs.contains { $0.channels?.message != nil })
                 Spacer()
             }
@@ -748,10 +748,14 @@ struct OverlaysTab: View {
         .overlay(alignment: .topTrailing) {
             if editable(store) {
                 Menu { options(overlay) } label: {
+#if os(macOS)
                     Image(systemName: "ellipsis").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 20)
                         .background(.black.opacity(0.55), in: Capsule())
+#else
+                    MacMenuTitle(nil, systemImage: "ellipsis")
+#endif
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(5)
+                .macMenuStyle().menuIndicator(.hidden).fixedSize().padding(5)
                 .deskIcon("Options for " + overlay.name)
             }
         }
@@ -825,7 +829,7 @@ struct OverlaySettings: View {
                         } label: {
                             Text(groups.map(\.name).joined(separator: ", ").ifEmpty("Add to group")).font(Desk.font(size: 12))
                         }
-                        .menuStyle(.borderlessButton).fixedSize()
+                        .macMenuStyle().fixedSize()
                     }
                     HStack {
                         Spacer()

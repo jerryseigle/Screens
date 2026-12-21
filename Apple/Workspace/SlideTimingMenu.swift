@@ -79,7 +79,7 @@ struct SlideTimingMenu: View {
                 .frame(width: 24, height: 27)
                 .accessibilityIdentifier("slide-timing-menu")
         }
-        .menuStyle(.borderlessButton).fixedSize().help("Slide timing")
+        .macMenuStyle().fixedSize().help("Slide timing")
     }
 }
 

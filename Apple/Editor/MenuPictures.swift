@@ -1,4 +1,7 @@
 import ImageIO
+#if os(iOS)
+import UIKit
+#endif
 import SwiftUI
 
 /// Small pictures beside menu choices, as ProPresenter shows them: each shape drawn as it will appear,
@@ -97,8 +100,8 @@ enum MenuPicture {
         picture.isTemplate = template
         let image = Image(nsImage: picture)
         #else
-        let picture = UIImage(cgImage: cgImage, scale: 2, orientation: .up)
-        let image = Image(uiImage: template ? picture.withRenderingMode(.alwaysTemplate) : picture)
+        let picture = UIImage(cgImage: cgImage, scale: 2, orientation: .up).withRenderingMode(template ? .alwaysTemplate : .alwaysOriginal)
+        let image = Image(uiImage: picture)
         #endif
         drawn[key] = image
         return image

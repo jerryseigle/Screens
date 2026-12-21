@@ -111,6 +111,7 @@ struct ArrangementBar: View {
                 }
             }
         } label: {
+#if os(macOS)
             HStack(spacing: 5) {
                 Text(arrangement?.name ?? "Master").lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(Desk.font(size: 8.5, weight: .semibold)).foregroundStyle(Desk.secondary)
@@ -118,8 +119,11 @@ struct ArrangementBar: View {
             .font(Desk.font(size: 12, weight: .semibold)).foregroundStyle(Desk.primary)
             .padding(.horizontal, 10).frame(minWidth: 118, minHeight: 26, alignment: .leading)
             .background(.white.opacity(0.07), in: Desk.controlShape)
+#else
+            MacMenuTitle(arrangement?.name ?? "Master", systemImage: "chevron.up.chevron.down")
+#endif
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .macMenuStyle().menuIndicator(.hidden).fixedSize()
         .accessibilityLabel("Arrangement").accessibilityValue(arrangement?.name ?? "Master")
         .help("Choose the master or the arrangement that plays, or make, rename, duplicate or delete one")
     }
@@ -188,6 +192,7 @@ struct ArrangementBar: View {
                 Button(section.name) { append(section.id) }
             }
         } label: {
+#if os(macOS)
             HStack(spacing: 4) {
                 Image(systemName: "plus")
                 if arrangement.sectionIDs.isEmpty { Text("Drag a section here") }
@@ -196,8 +201,11 @@ struct ArrangementBar: View {
             .padding(.horizontal, 10).frame(minHeight: 24)
             .overlay { Capsule().strokeBorder(Desk.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
             .contentShape(Capsule())
+#else
+            MacMenuTitle(arrangement.sectionIDs.isEmpty ? "Drag a section here" : nil, systemImage: "plus")
+#endif
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .macMenuStyle().menuIndicator(.hidden).fixedSize()
         .help("Add a section to the end, or drop one here")
         .accessibilityLabel("Add a section to the end")
         .modifier(ChipDrop(row: .arrangement, index: arrangement.sectionIDs.count, last: false, halves: false, spot: $dropSpot, operation: .copy) {

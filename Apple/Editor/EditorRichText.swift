@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// A slide's words with their formatting showing. Select words with the mouse and format them with the bar
@@ -37,7 +39,6 @@ struct EditorRichTextField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Text").font(Desk.font(size: 11, weight: .semibold)).foregroundStyle(Desk.secondary)
-            #if os(macOS)
             RichWordsView(text: object.text, spans: object.spans ?? [], selection: selection,
                           select: { start, length in select(start, length) },
                           commit: commit,
@@ -47,9 +48,6 @@ struct EditorRichTextField: View {
                 .overlay { Desk.rounded(8).strokeBorder(Desk.edge.opacity(0.7), lineWidth: 1).allowsHitTesting(false) }
                 .accessibilityLabel("Text")
             formatBar
-            #else
-            EditorWritingField(name: "", value: object.text, multiline: true, emptyHint: "Enter slide text…", commit: commit)
-            #endif
         }
     }
 
@@ -92,7 +90,7 @@ struct EditorRichTextField: View {
                     Divider()
                     ForEach(SlideFonts.families, id: \.self) { family in Button(family) { format(["font_family": family]) } }
                 } label: { Label(parts.first?.fontFamily ?? "Box font", systemImage: "textformat").lineLimit(1) }
-                    .menuStyle(.borderlessButton).fixedSize().disabled(!active)
+                    .macMenuStyle().fixedSize().disabled(!active)
                 Spacer()
                 Text(active ? "\(selection.length) characters selected" : "Select words to format them")
                     .font(Desk.font(size: 10.5)).foregroundStyle(Desk.quiet)
@@ -151,10 +149,10 @@ struct EditorRichTextField: View {
     }
 }
 
-#if os(macOS)
 /// Formatted words for the text views that edit them, in the slide editor and the Flow Editor: the words drawn with
 /// their spans, and conversions between the characters spans count and the UTF-16 units text views count.
 enum RichWords {
+    #if os(macOS)
     static func base(size: CGFloat = 13) -> [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.white.withAlphaComponent(0.92)] }
 
     /// The words with their resolved formatting, at the field's own size.
@@ -176,6 +174,34 @@ enum RichWords {
         }
         return result
     }
+    #else
+    static func base(size: CGFloat = 13) -> [NSAttributedString.Key: Any] { [.font: UIFont.systemFont(ofSize: size), .foregroundColor: UIColor.white.withAlphaComponent(0.92)] }
+
+    /// The words with their resolved formatting, at the field's own size.
+    static func attributed(_ text: String, spans: [TextSpan], size: CGFloat = 13) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: base(size: size))
+        for run in TextSpan.resolved(spans, count: text.count) {
+            let range = utf16Range(text, start: run.start, length: run.length)
+            var font = UIFont.systemFont(ofSize: size * CGFloat(min(2, max(0.6, run.scale ?? 1))))
+            if let family = run.fontFamily,
+               let chosen = UIFont(name: family, size: font.pointSize) ?? UIFont.fontNames(forFamilyName: family).first.flatMap({ UIFont(name: $0, size: font.pointSize) }) {
+                font = chosen
+            }
+            var traits: UIFontDescriptor.SymbolicTraits = []
+            if run.bold == true { traits.insert(.traitBold) }
+            if run.italic == true { traits.insert(.traitItalic) }
+            if !traits.isEmpty, let styled = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(traits)) {
+                font = UIFont(descriptor: styled, size: font.pointSize)
+            }
+            result.addAttribute(.font, value: font, range: range)
+            if let color = run.color { result.addAttribute(.foregroundColor, value: UIColor(Color(slideHex: color)), range: range) }
+            if let highlight = run.highlight { result.addAttribute(.backgroundColor, value: UIColor(Color(slideHex: highlight)).withAlphaComponent(0.55), range: range) }
+            if run.underline == true { result.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+            if run.strikethrough == true { result.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }
+        }
+        return result
+    }
+    #endif
 
     /// Spans count characters as a person sees them; the text view counts UTF-16 units.
     static func utf16Range(_ text: String, start: Int, length: Int) -> NSRange {
@@ -200,6 +226,7 @@ enum RichWords {
     }
 }
 
+#if os(macOS)
 /// The text view itself. Typing saves plain words after a short pause, as the other fields do; formatting lives
 /// in spans that follow the words, so pasting brings in words only.
 private struct RichWordsView: NSViewRepresentable {
@@ -349,6 +376,136 @@ private final class WordsTextView: NSTextView {
         }
         coordinator?.shortcut(field)
         return true
+    }
+}
+#else
+/// The text view itself, as on Mac: typing saves plain words after a short pause, and formatting lives in spans that
+/// follow the words, so pasting brings in words only.
+private struct RichWordsView: UIViewRepresentable {
+    let text: String
+    let spans: [TextSpan]
+    let selection: (start: Int, length: Int)
+    let select: (Int, Int) -> Void
+    let commit: (String) -> Void
+    let shortcut: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WordsTextView {
+        let view = WordsTextView()
+        view.coordinator = context.coordinator
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.smartQuotesType = .no
+        view.textContainerInset = UIEdgeInsets(top: 6, left: 4, bottom: 6, right: 4)
+        view.typingAttributes = RichWords.base()
+        context.coordinator.view = view
+        return view
+    }
+
+    func updateUIView(_ view: WordsTextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans {
+            let keep = view.selectedRange
+            coordinator.applying = true
+            view.textStorage.setAttributedString(RichWords.attributed(text, spans: spans))
+            view.typingAttributes = RichWords.base()
+            view.selectedRange = NSRange(location: min(keep.location, (text as NSString).length), length: 0)
+            coordinator.applying = false
+            coordinator.shown = text
+            coordinator.shownSpans = spans
+        }
+        if !coordinator.dirty {
+            let wanted = RichWords.utf16Range(text, start: selection.start, length: selection.length)
+            if view.selectedRange != wanted {
+                coordinator.applying = true
+                view.selectedRange = wanted
+                coordinator.applying = false
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: RichWordsView?
+        weak var view: UITextView?
+        var shown: String?
+        var shownSpans: [TextSpan] = []
+        var dirty = false
+        var applying = false
+        private var pending: Task<Void, Never>?
+
+        func textViewDidChange(_ textView: UITextView) {
+            guard !applying else { return }
+            dirty = true
+            let words = textView.text ?? ""
+            pending?.cancel()
+            pending = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(430))
+                guard !Task.isCancelled else { return }
+                self?.save(words)
+            }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) { saveNow() }
+
+        func saveNow() {
+            guard dirty, let view else { return }
+            pending?.cancel()
+            save(view.text ?? "")
+        }
+
+        private func save(_ words: String) {
+            guard dirty, let parent else { return }
+            dirty = false
+            if words != parent.text { parent.commit(words) }
+            reportSelection()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !applying, !dirty else { return }
+            reportSelection()
+        }
+
+        private func reportSelection() {
+            guard let view, let parent else { return }
+            let range = RichWords.characters(view.text ?? "", range: view.selectedRange)
+            parent.select(range.start, range.length)
+        }
+
+        /// Command-B, Command-I and Command-U act on the selected words; typing in progress is saved first.
+        func shortcut(_ field: String) {
+            saveNow()
+            parent?.shortcut(field)
+        }
+    }
+}
+
+private final class WordsTextView: UITextView {
+    weak var coordinator: RichWordsView.Coordinator?
+
+    // Undo belongs to the app's history, which already covers saved words and formatting.
+    override var undoManager: UndoManager? { nil }
+
+    override func paste(_ sender: Any?) {
+        if let words = UIPasteboard.general.string { insertText(words) }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        ["b", "i", "u"].map { key in
+            let command = UIKeyCommand(input: key, modifierFlags: .command, action: #selector(formatKey(_:)))
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+    }
+
+    @objc private func formatKey(_ command: UIKeyCommand) {
+        switch command.input {
+        case "b": coordinator?.shortcut("bold")
+        case "i": coordinator?.shortcut("italic")
+        default: coordinator?.shortcut("underline")
+        }
     }
 }
 #endif

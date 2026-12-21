@@ -11,27 +11,36 @@ struct AssistantSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.deskClose) private var deskClose
     private func finish() { if let deskClose { deskClose() } else { dismiss() } }
-    #if os(macOS)
     @ObservedObject private var bridge = AssistantBridge.shared
     @ObservedObject private var permissions = Permissions.shared
-    #endif
 
     var body: some View {
         VStack(spacing: 0) {
             DeskHeading(title: "Assistant", symbol: "sparkles",
                         detail: "Open a chat app beside Screens or let one control it directly", done: finish)
             DeskPageColumn(maxWidth: 640) {
-                #if os(macOS)
                 DeskSection(title: "Chat app", detail: "Ask AI in the toolbar opens this app.") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
+                            #if os(macOS)
                             Button(chat.name.isEmpty ? "Choose an installed app…" : chat.name) { run("choose_chat_app") }
                                 .buttonStyle(DeskControl())
+                            #else
+                            Menu {
+                                ForEach(ChatAppSettings.chatApps, id: \.id) { app in
+                                    Toggle(app.name, isOn: Binding(get: { chat.app == app.id }, set: { _ in run("set_chat_app", ["bundle_id": app.id]) }))
+                                }
+                            } label: {
+                                Text(chat.name.isEmpty ? "Choose a chat app" : chat.name)
+                            }
+                            .buttonStyle(DeskControl())
+                            #endif
                             Button("Open") { run("open_chat_app", closeOnSuccess: true) }
                                 .buttonStyle(DeskControl(primary: true))
                                 .disabled(chat.app.isEmpty)
                             Spacer()
                         }
+                        #if os(macOS)
                         DeskRule()
                         Toggle("Arrange windows side by side", isOn: Binding(get: { chat.arrange }, set: { run("set_chat_app", ["arrange": $0]) }))
                             .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .medium))
@@ -44,6 +53,7 @@ struct AssistantSettingsView: View {
                                     .buttonStyle(DeskControl())
                             }
                         }
+                        #endif
                         if let message = bridge.launchMessage { Text(message).font(.caption).foregroundStyle(Desk.secondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +63,8 @@ struct AssistantSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("Allow local assistant control", isOn: Binding(get: { bridge.isEnabled }, set: { run("set_local_assistant_control", ["enabled": $0]) }))
                             .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .semibold))
-                        Text("Compatible apps running under your Mac account can read this service, edit slides and change live displays while this is on.")
+                            .disabled(AssistantBridge.unavailableHere != nil)
+                        Text(AssistantBridge.unavailableHere ?? "Compatible apps running under your Mac account can read this service, edit slides and change live displays while this is on.")
                             .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
                         if bridge.isEnabled {
                             DeskRule()
@@ -69,25 +80,9 @@ struct AssistantSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .deskCard(padding: 14)
                 }
-                #else
-                VStack(alignment: .leading, spacing: 14) {
-                    Picker("Chat app", selection: Binding(get: { chat.app }, set: { run("set_chat_app", ["name": $0]) })) {
-                        Text("ChatGPT").tag("ChatGPT")
-                        Text("Claude").tag("Claude")
-                    }
-                    .pickerStyle(.segmented)
-                    Button("Open \(chat.name)") { run("open_chat_app") }.buttonStyle(DeskControl(primary: true))
-                    Text("The link opens in the app or browser. Local chatbot control is available in Screens for Mac.")
-                        .font(.callout).foregroundStyle(Desk.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .deskCard(padding: 14)
-                #endif
             }
         }
-        #if os(macOS)
         .onAppear { bridge.start(store: store) }
-        #endif
     }
 
     private func run(_ name: String, _ args: JSONRecord = [:], closeOnSuccess: Bool = false) {
@@ -112,9 +107,7 @@ extension ChatAppSettings {
         Task {
             do { try await store.performAsync("open_chat_app") }
             catch {
-                #if os(macOS)
                 AssistantBridge.shared.launchMessage = error.localizedDescription
-                #endif
                 showSettings(in: store)
             }
         }
@@ -126,25 +119,6 @@ extension ChatAppSettings {
     }
 }
 
-#if os(iOS)
-struct AssistantLaunchButton: View {
-    let store: StudioStore
-    var showsTitleInToolbar = false
-    @ObservedObject private var chat = ChatAppSettings.shared
-
-    var body: some View {
-        Button { chat.launchFromToolbar(store: store) } label: {
-            if showsTitleInToolbar {
-                MobileToolbarLabel(ChatAppSettings.toolbarTitle, icon: "sparkles", showsTitle: true)
-            } else {
-                Label(ChatAppSettings.toolbarTitle, systemImage: "sparkles")
-            }
-        }
-        .accessibilityIdentifier("workspace-chat")
-        .help(chat.toolbarHelp)
-    }
-}
-#endif
 
 #if os(macOS)
 @MainActor

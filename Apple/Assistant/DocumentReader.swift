@@ -66,13 +66,36 @@ enum DocumentReader {
             guard let type = types[url.pathExtension.lowercased()] else { throw StudioError("Screens cannot read .\(url.pathExtension) files. Save it as PDF, Word or text.") }
             text = try NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil).string
             #else
-            throw StudioError("Open this document on a Mac.")
+            // iPadOS reads RTF and web pages itself. Word and OpenDocument files are zip files of XML, read here.
+            switch url.pathExtension.lowercased() {
+            case "rtf": text = try NSAttributedString(url: url, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil).string
+            case "rtfd": text = try NSAttributedString(url: url, options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil).string
+            case "html", "htm": text = try NSAttributedString(url: url, options: [.documentType: NSAttributedString.DocumentType.html], documentAttributes: nil).string
+            case "docx": text = try Self.wordsInXML(url, part: "word/document.xml", paragraph: "</w:p>")
+            case "odt": text = try Self.wordsInXML(url, part: "content.xml", paragraph: "</text:p>")
+            default: throw StudioError("Screens cannot read .\(url.pathExtension) files. Save it as PDF, Word or text.")
+            }
             #endif
         }
         let clean = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { throw StudioError("No words were found in \(url.lastPathComponent).") }
         return (title, clean)
     }
+
+    #if os(iOS)
+    /// The words of a Word or OpenDocument file: its XML part with each paragraph on a line and the markup taken out.
+    private static func wordsInXML(_ url: URL, part: String, paragraph: String) throws -> String {
+        let folder = try FileFormats.unpack(url)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let xml = try? String(contentsOf: folder.appendingPathComponent(part), encoding: .utf8) else {
+            throw StudioError("\(url.lastPathComponent) could not be read. Save it as PDF or text.")
+        }
+        let lines = xml.replacingOccurrences(of: paragraph, with: "\n")
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        return lines.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&apos;", with: "'").replacingOccurrences(of: "&amp;", with: "&")
+    }
+    #endif
 
     /// A Google file shared as anyone with the link, through Google's own export address.
     private static func google(_ url: URL) async throws -> (String, String) {

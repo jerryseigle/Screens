@@ -101,7 +101,7 @@ struct EditorLivePill: View {
                         .font(Desk.font(size: 12, weight: .semibold))
                         .frame(maxWidth: 150, alignment: .leading)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .macMenuStyle().menuIndicator(.hidden).fixedSize()
                 .deskIcon("Display that Clear All acts on")
                 .accessibilityValue((output?.name ?? "No display") + (live ? ", showing content" : ", clear"))
                 ClearAllButton(active: live) { if let output { run("clear_output", ["output_id": output.id]) } }

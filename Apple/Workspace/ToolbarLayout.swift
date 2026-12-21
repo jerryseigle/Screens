@@ -270,4 +270,142 @@ struct ToolbarDragSource: NSViewRepresentable {
         }
     }
 }
+#else
+import Combine
+import SwiftUI
+
+/// Whether Ask AI is in the toolbar. When an operator takes it out with Customize Toolbar, it waits at the foot of
+/// the Display panel beside Send to instead, so it always has exactly one home (Jerry, December 2026).
+@MainActor
+final class ToolbarPresence: ObservableObject {
+    static let shared = ToolbarPresence()
+    @Published fileprivate(set) var askAIInToolbar = true
+}
+
+/// Which buttons the iPad toolbar shows and in what order, the same buttons and commands as the Mac's toolbar.
+/// Customize Toolbar arranges them by hand, these commands do the same, and the iPad remembers the result.
+@MainActor
+final class ToolbarLayout: ObservableObject {
+    static let shared = ToolbarLayout()
+
+    /// A button an operator can place: the name commands use and the name Customize Toolbar shows.
+    struct Entry {
+        let name: String
+        let title: String
+        let symbol: String
+    }
+
+    static let entries: [Entry] = [
+        Entry(name: "modes", title: "Workspace", symbol: "square.grid.2x2"),
+        Entry(name: "playback", title: "Playback", symbol: "play.fill"),
+        Entry(name: "layers", title: "Clear Layers", symbol: "xmark.circle.fill"),
+        Entry(name: "live", title: "Live", symbol: "antenna.radiowaves.left.and.right"),
+        Entry(name: "ask_ai", title: ChatAppSettings.toolbarTitle, symbol: "sparkles"),
+        Entry(name: "flexible_space", title: "Flexible Space", symbol: "arrow.left.and.right"),
+        Entry(name: "space", title: "Space", symbol: "space")
+    ]
+    static let defaultItems = ["modes", "playback", "layers", "live", "ask_ai"]
+    /// The order a narrowing window gives buttons up to the overflow menu, as on the Mac: Ask AI first.
+    static let overflowOrder = ["ask_ai", "live", "playback", "layers"]
+    private static let key = "screens.toolbar.items"
+
+    @Published private(set) var items: [String]
+    /// Buttons a narrow window has moved into the » menu, where they still work.
+    @Published var overflow: [String] = []
+    /// Customize Toolbar is open.
+    @Published fileprivate(set) var customizing = false
+    /// The operator window's toolbar is showing.
+    var hasToolbar = false
+
+    private init() {
+        let saved = ScreensPreferences.current.stringArray(forKey: Self.key) ?? Self.defaultItems
+        items = saved.filter { name in Self.entries.contains { $0.name == name } }
+        ToolbarPresence.shared.askAIInToolbar = items.contains("ask_ai")
+    }
+
+    static func isSpace(_ name: String) -> Bool { name == "flexible_space" || name == "space" }
+    static func title(_ name: String) -> String { entries.first { $0.name == name }?.title ?? name }
+
+    private func apply(_ next: [String]) {
+        items = next
+        ScreensPreferences.current.set(next, forKey: Self.key)
+        ToolbarPresence.shared.askAIInToolbar = next.contains("ask_ai")
+    }
+
+    private func state() -> JSONRecord {
+        let missing = Self.entries.filter { !Self.isSpace($0.name) && !items.contains($0.name) }.map(\.name)
+        return ["items": items, "available": missing, "overflow": overflow, "default_items": Self.defaultItems,
+                "customizing": customizing, "has_toolbar": hasToolbar, "ask_ai_in_display_panel": !ToolbarPresence.shared.askAIInToolbar]
+    }
+
+    /// Puts a button into the toolbar at this position, or moves it there if it is already in. Without a position it
+    /// goes back to its standard place: after the buttons that come before it in the default arrangement.
+    @discardableResult
+    func add(_ name: String, at position: Int? = nil) -> Int {
+        var placed = items.filter { $0 != name }
+        let index: Int
+        if let position {
+            index = min(max(position, 0), placed.count)
+        } else {
+            let before = Self.defaultItems.prefix(while: { $0 != name })
+            index = (placed.lastIndex(where: { before.contains($0) }) ?? -1) + 1
+        }
+        placed.insert(name, at: index)
+        apply(placed)
+        return index
+    }
+
+    static func register(in store: StudioStore) { shared.register(in: store) }
+
+    private func register(in store: StudioStore) {
+        let names = Self.entries.map(\.name)
+        let layout = CommandField.structure([
+            CommandField("items", "array", "The toolbar's buttons and spaces, left to right.", items: ["type": "string", "enum": names]),
+            CommandField("available", "array", "Buttons that are not in the toolbar and can be added.", items: ["type": "string", "enum": names]),
+            CommandField("overflow", "array", "Buttons in the toolbar that a narrow window has moved into its » menu, where they still work. Widening the window brings them back.", items: ["type": "string", "enum": names]),
+            CommandField("default_items", "array", "The arrangement reset_toolbar_layout restores.", items: ["type": "string", "enum": names]),
+            CommandField("customizing", "boolean", "Customize Toolbar is open."),
+            CommandField("has_toolbar", "boolean", "The operator window's toolbar is installed. Without it, items shows the default arrangement."),
+            CommandField("ask_ai_in_display_panel", "boolean", "Ask AI is out of the toolbar, so its button sits at the foot of the Display panel beside Send to. open_chat_app does what either button does.")
+        ])
+        store.registerNativeTool(name: "get_toolbar_layout", description: "Read which buttons the toolbar shows, in order, which can be added, and whether Customize Toolbar is open. modes is Run, Edit, Bible, Media, Themes and Controls; playback is the previous item, Next and next item buttons; layers is Clear All and the layer buttons; live opens the streaming and recording studio; ask_ai opens the chatbot, and moves to the foot of the Display panel when it is left out of the toolbar. In a narrow window Ask AI goes into the overflow menu first, then Live, then playback, then layers.",
+                                 inputs: CommandField.structure([]), outputSchema: layout, readOnly: true) { [unowned self] _ in state() }
+        store.registerNativeTool(name: "set_toolbar_layout", description: "Arrange the toolbar's buttons and spaces left to right, as Customize Toolbar does. Leave a button out to remove it. Each button can appear once; flexible_space and space can repeat. The iPad remembers the arrangement.",
+                                 inputs: CommandField.structure([CommandField("items", "array", "Buttons and spaces, left to right.", items: ["type": "string", "enum": names])]),
+                                 outputSchema: layout) { [unowned self] args in
+            guard let requested = args["items"] as? [String] else { throw StudioError("List the toolbar's buttons in order.") }
+            for name in requested where !names.contains(name) {
+                throw StudioError("\(name) is not a toolbar button. Choose from \(names.joined(separator: ", ")).")
+            }
+            let buttons = requested.filter { !Self.isSpace($0) }
+            if Set(buttons).count != buttons.count { throw StudioError("Place each toolbar button only once.") }
+            apply(requested)
+            return state()
+        }
+        let buttonNames = Self.entries.filter { !Self.isSpace($0.name) }.map(\.name)
+        store.registerNativeTool(name: "add_toolbar_button", description: "Put one button into the toolbar, as choosing Move to Toolbar from Ask AI's menu at the foot of the Display panel does. A button already in the toolbar moves to the position. Without a position it returns to its standard place.",
+                                 inputs: CommandField.structure([
+                                    CommandField("item", "string", "The button to put in the toolbar.", choices: buttonNames),
+                                    CommandField("position", "integer", "Where it goes, counted from 0 at the left of the toolbar's items as get_toolbar_layout lists them. Leave it out for the button's standard place.", required: false, min: 0)
+                                 ]), outputSchema: layout) { [unowned self] args in
+            guard let name = args["item"] as? String, buttonNames.contains(name) else {
+                throw StudioError("Choose a toolbar button: \(buttonNames.joined(separator: ", ")).")
+            }
+            add(name, at: (args["position"] as? NSNumber)?.intValue)
+            return state()
+        }
+        store.registerNativeTool(name: "reset_toolbar_layout", description: "Put the toolbar back to its standard arrangement, as Restore Default in Customize Toolbar does.",
+                                 inputs: CommandField.structure([]), outputSchema: layout) { [unowned self] _ in
+            apply(Self.defaultItems)
+            return state()
+        }
+        store.registerNativeTool(name: "show_toolbar_customization", description: "Open or close Customize Toolbar, as View › Customize Toolbar… does. set_toolbar_layout makes the same changes without it.",
+                                 inputs: CommandField.structure([CommandField("visible", "boolean", "Open Customize Toolbar.")]),
+                                 outputSchema: layout) { [unowned self] args in
+            guard let visible = args["visible"] as? Bool else { throw StudioError("Choose whether Customize Toolbar is open.") }
+            customizing = visible
+            return state()
+        }
+    }
+}
 #endif

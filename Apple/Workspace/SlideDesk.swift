@@ -117,6 +117,7 @@ struct SlideDesk: View {
                             Text("Announcements").tag(true)
                         }
                     } label: {
+#if os(macOS)
                         HStack(spacing: 4) {
                             Image(systemName: item.playsAsAnnouncement ? "megaphone" : itemSymbol(item.kind))
                             if !tight {
@@ -127,8 +128,12 @@ struct SlideDesk: View {
                         .font(Desk.font(size: 10.5, weight: .semibold)).foregroundStyle(itemTint(item.kind))
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(itemTint(item.kind).opacity(0.14), in: Capsule())
+#else
+                        MacMenuTitle(tight ? nil : (item.playsAsAnnouncement ? "Announcements" : (item.kind == .announcement ? "Slide" : item.kind.rawValue.capitalized)),
+                                     systemImage: item.playsAsAnnouncement ? "megaphone" : itemSymbol(item.kind))
+#endif
                     }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .macMenuStyle().menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Presentation playback layer")
                     .accessibilityValue(item.playsAsAnnouncement ? "Announcements" : "Slide")
                     .help("Choose this presentation’s playback layer")
@@ -207,7 +212,7 @@ struct SlideDesk: View {
                 Button("Redo") { run("redo", [:]) }.disabled(!store.canRedo)
             } label: {
                 Image(systemName: "slider.horizontal.3").frame(width: 24, height: 26)
-            }.menuStyle(.borderlessButton).fixedSize().deskIcon("Slide view options")
+            }.macMenuStyle().fixedSize().deskIcon("Slide view options")
         }.padding(.horizontal, 16).frame(height: 34)
     }
 

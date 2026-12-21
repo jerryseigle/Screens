@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -44,7 +47,7 @@ struct CloudAccountSettings: Codable, Equatable {
         #if os(macOS)
         Host.current().localizedName ?? "Mac"
         #else
-        "iPad"
+        UIDevice.current.name
         #endif
     }
 }
@@ -313,6 +316,8 @@ final class CloudAccount: ObservableObject {
     static var open: (URL) -> Void = { url in
         #if os(macOS)
         NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
         #endif
     }
 

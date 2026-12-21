@@ -1,8 +1,11 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import WebKit
 
-/// One end of a live video connection between two Macs, using the WebRTC that comes with macOS. A web view off screen
+/// One end of a live video connection between two computers, using the WebRTC that comes with macOS and iPadOS. A web view off screen
 /// holds the connection; Screens hands it pictures to send, or asks it for the newest picture received. The video goes
 /// straight from one Mac to the other. Nothing on the web is loaded.
 ///
@@ -17,7 +20,9 @@ final class LiveVideoLink: NSObject, WKScriptMessageHandler, WKNavigationDelegat
     }
 
     private let web: WKWebView
+    #if os(macOS)
     private let window: NSWindow
+    #endif
     private var waiting: [(String, JSONRecord)] = []
     private var ready = false
     var on: ((Event) -> Void)?
@@ -33,16 +38,22 @@ final class LiveVideoLink: NSObject, WKScriptMessageHandler, WKNavigationDelegat
         }
         let size = CGRect(x: 0, y: 0, width: 320, height: 180)
         web = WKWebView(frame: size, configuration: configuration)
+        #if os(macOS)
         // Far off every screen: a page in no window, or in a hidden one, stops drawing.
         window = NSWindow(contentRect: size.offsetBy(dx: -20_000, dy: -20_000), styleMask: .borderless, backing: .buffered, defer: false)
+        #endif
         super.init()
         configuration.userContentController.add(self, name: "screens")
         web.navigationDelegate = self
+        #if os(macOS)
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true
         window.collectionBehavior = [.stationary, .ignoresCycle, .canJoinAllSpaces]
         window.contentView = web
         window.orderBack(nil)
+        #else
+        HiddenWebHost.attach(web)
+        #endif
         // WebRTC needs a secure address for the page. This names one without loading it.
         web.loadHTMLString(Self.page, baseURL: URL(string: "https://app.churchpolished.com/"))
     }
@@ -52,8 +63,12 @@ final class LiveVideoLink: NSObject, WKScriptMessageHandler, WKNavigationDelegat
         on = nil
         web.evaluateJavaScript("if (pc) pc.close()") { _, _ in }
         web.configuration.userContentController.removeAllScriptMessageHandlers()
+        #if os(macOS)
         window.contentView = nil
         window.close()
+        #else
+        web.removeFromSuperview()
+        #endif
     }
 
     // MARK: Connecting
@@ -177,5 +192,24 @@ final class LiveVideoLink: NSObject, WKScriptMessageHandler, WKNavigationDelegat
     }
     </script>
     """
+}
+
+#if os(iOS)
+/// iPadOS runs a web page only while it is in a window, so the hidden pages Screens uses (live video links and web
+/// pages on displays) sit behind everything in the operator's window, too faint to see and never touched.
+@MainActor
+enum HiddenWebHost {
+    static func attach(_ web: WKWebView) {
+        web.alpha = 0.011
+        web.isUserInteractionEnabled = false
+        web.accessibilityElementsHidden = true
+        guard let window = OperatorInterface.activeWindow ?? UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
+            // Before the window is up, try again shortly.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if web.superview == nil { attach(web) } }
+            return
+        }
+        window.insertSubview(web, at: 0)
+    }
 }
 #endif

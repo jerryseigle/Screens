@@ -180,7 +180,7 @@ extension OperatorInterface {
         }
         let editTitles = Set(["Undo edit", "Redo edit", "Copy Slide", "Paste Slide", "Duplicate Slide",
                              "Bold", "Italic", "Underline", "Strikethrough", "Clear Formatting"])
-            .union(EditorSlideCommands.CanvasMenuTitle.allCases.map(\.rawValue))
+            .union(EditorEditMenuItems.CanvasMenuTitle.allCases.map(\.rawValue))
         // View's own items are Screens' modes and panels; the system adds Enter Full Screen, which stays out.
         let viewTitles = Set(["Run", "Edit", "Bible", "Media Browser", "Themes…", "Show Sidebar", "Hide Sidebar", "Show Mode",
                               "Customize Toolbar…"])

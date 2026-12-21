@@ -81,9 +81,13 @@ struct TimelineBar: View {
             Text(Self.title(track)).font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.primary)
             Spacer(minLength: 0)
             Menu { addItems(track) } label: {
+#if os(macOS)
                 Image(systemName: track == .audio ? "ellipsis.circle" : "plus.circle").foregroundStyle(Desk.secondary)
+#else
+                MacMenuTitle(nil, systemImage: track == .audio ? "ellipsis.circle" : "plus.circle")
+#endif
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .macMenuStyle().menuIndicator(.hidden).fixedSize()
             .help(track == .audio ? "Choose the audio" : "Add to \(Self.title(track)) at the playhead")
             .accessibilityLabel(track == .audio ? "Audio track" : "Add to \(Self.title(track))")
         }

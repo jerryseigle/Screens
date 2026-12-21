@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// Pictures, videos and sounds in folders on this Mac, shown in place: new files appear without importing, and a
@@ -102,18 +104,20 @@ enum MediaFolders {
                 return record
             }]
         }
-        #if os(macOS)
-        store.registerNativeTool(name: "show_media_in_finder", description: "Show a linked video, or a file in a media folder, selected in the Mac's Finder, as Show in Finder does in the Media bin.",
+        store.registerNativeTool(name: "show_media_in_finder", description: "Show a linked video, or a file in a media folder, in the Mac's Finder or the iPad's Files app, as Show in Finder or Show in Files does in the Media bin.",
                                  inputs: CommandField.structure([CommandField("media_id", "string", "A linked video from list_media.", required: false),
                                                                  CommandField("path", "string", "Full path from list_folder_media.", required: false)]), outputSchema: PresentationCommands.ack) { [weak store] args in
             let asset = (args["media_id"] as? String).flatMap { id in store?.service.media.first { $0.id == id } }
             if args["media_id"] != nil, asset?.path == nil { throw StudioError("That media is kept inside the library, so it has no file of its own to show.") }
             guard let path = asset?.path ?? args["path"] as? String else { throw StudioError("Give a media_id or a path.") }
             guard FileManager.default.fileExists(atPath: path) else { throw StudioError("That file has moved or is missing.") }
+            #if os(macOS)
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            #else
+            FilesApp.show(URL(fileURLWithPath: path))
+            #endif
             return ["ok": true]
         }
-        #endif
         store.registerNativeAsyncTool(name: "use_folder_media", description: "Use a picture, video or sound from a media folder. Pictures and videos join the service media once (using a file again reuses it) and can play on the Media layer at once; sounds join the music library and can play at once.",
                                       inputs: CommandField.structure([CommandField("path", "string", "Full path from list_folder_media."),
                                                                       CommandField("play", "boolean", "Play it now: pictures and videos on the Media layer of every following display, sounds in the music player.", required: false)]),

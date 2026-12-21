@@ -52,7 +52,8 @@ final class VideoInputs: NSObject, ObservableObject {
         #if os(macOS)
         let types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera]
         #else
-        let types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera, .external]
+        // The iPad's own cameras, and a camera or capture card on its USB-C port.
+        let types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera, .builtInUltraWideCamera, .external]
         #endif
         let found = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .unspecified).devices
         devices = found.map { device in
@@ -65,7 +66,7 @@ final class VideoInputs: NSObject, ObservableObject {
             }
             #else
             let kind: String = switch device.deviceType {
-            case .builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera: "built_in"
+            case .builtInWideAngleCamera, .builtInUltraWideCamera: "built_in"
             case .external: "external"
             default: "other"
             }

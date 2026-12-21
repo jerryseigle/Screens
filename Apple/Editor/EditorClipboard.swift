@@ -24,8 +24,7 @@ enum EditorClipboard {
             board.clearContents()
             guard board.setData(data, forType: .init(contentType.identifier)) else { throw StudioError("The slide could not be copied.") }
             #else
-            let board = namedPasteboard()
-            board.setData(data, forPasteboardType: contentType.identifier)
+            UIPasteboard.general.setData(data, forPasteboardType: contentType.identifier)
             #endif
             return ["ok": true]
         }
@@ -39,7 +38,7 @@ enum EditorClipboard {
                 ? NSPasteboard(name: .init("com.churchpolished.screens.editor-test")) : NSPasteboard.general
             let data = board.data(forType: .init(contentType.identifier))
             #else
-            let data = namedPasteboard().data(forPasteboardType: contentType.identifier)
+            let data = UIPasteboard.general.data(forPasteboardType: contentType.identifier)
             #endif
             guard let data else { throw StudioError("Copy a Screens slide before using Paste Slide.") }
             return try paste(data: data, target: args, store: store)
@@ -62,13 +61,6 @@ enum EditorClipboard {
         return try store.perform("paste_slide_clip", args)
     }
 
-    #if os(iOS)
-    private static func namedPasteboard() -> UIPasteboard {
-        if ProcessInfo.processInfo.arguments.contains("--screens-ui-test"),
-           let test = UIPasteboard(name: .init("com.churchpolished.screens.editor-test"), create: true) { return test }
-        return .general
-    }
-    #endif
 }
 
 /// Standard ⌘C and ⌘V apply only when a filmstrip cue has keyboard focus. Native text fields keep their normal editing shortcuts.
@@ -76,7 +68,20 @@ extension View {
     @ViewBuilder
     func slideCopyPaste(store: StudioStore, item: ServiceItem, slide: StudioSlide, report: @escaping (String) -> Void) -> some View {
         #if os(macOS)
-        self.onCopyCommand {
+        slideCopyPasteHandlers(store: store, item: item, slide: slide, report: report)
+        #else
+        // iPadOS 27 answers Command-C and Command-V the same way; earlier versions copy and paste from the slide's menu.
+        if #available(iOS 27, *) {
+            slideCopyPasteHandlers(store: store, item: item, slide: slide, report: report)
+        } else {
+            self
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    private func slideCopyPasteHandlers(store: StudioStore, item: ServiceItem, slide: StudioSlide, report: @escaping (String) -> Void) -> some View {
+        onCopyCommand {
             do {
                 let data = try EditorClipboard.encoded(slideID: slide.id, store: store)
                 let provider = NSItemProvider()
@@ -97,14 +102,31 @@ extension View {
                 }
             }
         }
-        #else
-        self
-        #endif
+    }
+    #else
+    @available(iOS 27, *)
+    private func slideCopyPasteHandlers(store: StudioStore, item: ServiceItem, slide: StudioSlide, report: @escaping (String) -> Void) -> some View {
+        copyable((try? EditorClipboard.encoded(slideID: slide.id, store: store)).map { [CopiedSlide(data: $0)] } ?? [])
+            .pasteDestination(for: CopiedSlide.self) { clips in
+                guard let data = clips.first?.data else { return }
+                do { try EditorClipboard.paste(data: data, target: ["item_id": item.id, "after_slide_id": slide.id], store: store) }
+                catch { report(error.localizedDescription) }
+            }
+    }
+    #endif
+}
+
+struct EditorSlideCommands: Commands {
+    @ObservedObject var store: StudioStore
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) { EditorEditMenuItems(store: store) }
     }
 }
 
-#if os(macOS)
-struct EditorSlideCommands: Commands {
+/// Screens' own items in the Edit menu: text styles, the editor's canvas and arrangement, and slides. The Mac's menu
+/// bar and the iPad's ••• menu both show them.
+struct EditorEditMenuItems: View {
     enum CanvasMenuTitle: String, CaseIterable {
         case grid = "Show Grid"
         case snap = "Snap to Grid"
@@ -151,8 +173,8 @@ struct EditorSlideCommands: Commands {
         return current.textLength > 0 && slide.objects.contains { $0.id == current.objectID && $0.elementKind == .text }
     }
 
-    var body: some Commands {
-        CommandGroup(after: .pasteboard) {
+    var body: some View {
+        Group {
             // Text styles live in Edit rather than a Format menu of their own: Screens formats little outside the
             // slide editor, which has its own format bar.
             Divider()
@@ -289,6 +311,17 @@ struct EditorSlideCommands: Commands {
     private func execute(_ name: String, _ args: JSONRecord) {
         do { try store.perform(name, args) }
         catch { ServiceFiles.shared.issue = error.localizedDescription }
+    }
+}
+
+#if os(iOS)
+/// A copied slide on the iPad's clipboard, in the same form the Mac copies it.
+@available(iOS 27, *)
+struct CopiedSlide: Transferable {
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(contentType: EditorClipboard.contentType) { $0.data } importing: { CopiedSlide(data: $0) }
     }
 }
 #endif

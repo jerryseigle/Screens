@@ -3,26 +3,49 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Show a camera or capture card in a live video object on your slides.</string>
+	<string>Show a camera or capture card on the Video layer or in a live video object on your slides.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ndi._tcp</string>
+		<string>_screens-sync._tcp</string>
+		<string>_screens-check._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Find and send NDI video, control and be controlled by equipment on your network such as ProPresenter, Companion and lighting, and show live video between two computers running Screens.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Include your selected microphone or mixer input when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
+	<string>Play sound from your mixer, audio interface or capture card through Screens, include it when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Hear section calls on the guide track, follow the singer, and time songs from their recordings. Recognition runs on this device.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Screens</string>
+	<string>ChurchPolished Screens</string>
 	<key>ScreensPlanningCenterClientID</key>
 	<string>$(SCREENS_PLANNING_CENTER_CLIENT_ID)</string>
 	<key>ScreensTwitchClientID</key>
 	<string>$(SCREENS_TWITCH_CLIENT_ID)</string>
 	<key>ScreensYouTubeClientID</key>
 	<string>$(SCREENS_YOUTUBE_CLIENT_ID)</string>
+	<key>ScreensCloudAddress</key>
+	<string>$(SCREENS_CLOUD_ADDRESS)</string>
 	<key>CFBundleURLTypes</key>
-	<array><dict>
-		<key>CFBundleURLName</key><string>Planning Center sign-in</string>
-		<key>CFBundleURLSchemes</key><array><string>com.churchpolished.screens</string></array>
-	</dict></array>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Sign-in to Planning Center and Screens Cloud</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.churchpolished.screens</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -45,87 +68,74 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Screens</string>
+	<string>ChurchPolished Screens</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
-	<key>UIApplicationSceneManifest</key>
-	<dict>
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<true/>
-		<key>UISceneConfigurations</key>
-		<dict>
-			<key>UIWindowSceneSessionRoleApplication</key>
-			<array>
-				<dict>
-					<key>UISceneConfigurationName</key>
-					<string>Operator</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).OperatorSceneDelegate</string>
-				</dict>
-			</array>
-			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
-			<array>
-				<dict>
-					<key>UISceneConfigurationName</key>
-					<string>Audience</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).AudienceSceneDelegate</string>
-				</dict>
-			</array>
-		</dict>
-	</dict>
-	<key>UILaunchScreen</key>
-	<dict/>
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.media-reference</string>
-			<key>UTTypeDescription</key><string>Screens media reference</string>
-			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.media-reference</string>
+			<key>UTTypeDescription</key>
+			<string>Screens media reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.slide-reference</string>
-			<key>UTTypeDescription</key><string>Screens slide reference</string>
-			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.slide-reference</string>
+			<key>UTTypeDescription</key>
+			<string>Screens slide reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.section-reference</string>
-			<key>UTTypeDescription</key><string>Screens song section reference</string>
-			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.section-reference</string>
+			<key>UTTypeDescription</key>
+			<string>Screens song section reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.slide-object</string>
-			<key>UTTypeDescription</key><string>Screens slide object reference</string>
-			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.slide-object</string>
+			<key>UTTypeDescription</key>
+			<string>Screens slide object reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.slide-clip</string>
-			<key>UTTypeDescription</key><string>Portable Screens slide</string>
-			<key>UTTypeConformsTo</key><array><string>public.json</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.slide-clip</string>
+			<key>UTTypeDescription</key>
+			<string>Portable Screens slide</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.churchpolished.screens.presentation</string>
-			<key>UTTypeDescription</key><string>Screens presentation reference</string>
-			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.presentation</string>
+			<key>UTTypeDescription</key>
+			<string>Screens presentation reference</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
@@ -145,5 +155,45 @@
 			</dict>
 		</dict>
 	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Audience display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).AudienceSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 </dict>
 </plist>

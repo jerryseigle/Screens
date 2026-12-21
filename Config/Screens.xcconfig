@@ -1,0 +1,7 @@
+// Build settings shared by every configuration of the Screens app.
+
+// NDI is built into the app from the NDI SDK for Apple, which is never committed (Vendor/NDI is ignored). On iPhone and
+// iPad the library is linked in, because iPadOS runs only code built into the app; NDI's library has no slice for
+// Apple silicon simulators, so it is linked for devices only and the simulator runs without NDI. Without the SDK this
+// file is skipped and Screens builds with NDI unavailable.
+#include? "../Vendor/NDI/link.xcconfig"

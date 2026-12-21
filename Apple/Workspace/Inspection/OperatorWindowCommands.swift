@@ -106,6 +106,44 @@ enum OperatorWindowCommands {
             changing = false
             return snapshot(window)
         }
+        #else
+        // iPadOS places, sizes and minimizes its windows itself, so these read the window and explain the rest.
+        let info = CommandField.structure([
+            CommandField("window_id", "string", "The Screens operator window."),
+            CommandField("title", "string", "The name of the operator window."),
+            CommandField("app_name", "string", "The application name used in the About window."),
+            CommandField("about_description", "string", "The description in About ChurchPolished Screens.", required: false),
+            CommandField("about_credits", "string", "The full credits and attribution notice in About ChurchPolished Screens.", required: false),
+            CommandField("mode", "string", "windowed or full_screen."),
+            CommandField("frame", "object", "The window's place and size on its screen, in points."),
+            CommandField("screens", "array", "The screen holding the window.", items: ["type": "object"])
+        ])
+        store.registerNativeTool(name: "get_operator_window", description: "Read the operator window's title, size and whether it fills the screen.",
+                                 inputs: CommandField.structure([]), outputSchema: info, readOnly: true) { _ in
+            guard let window = OperatorInterface.activeWindow else { throw StudioError("Open the Screens operator window first.") }
+            let frame = window.convert(window.bounds, to: window.screen.coordinateSpace)
+            let screen = window.screen.bounds
+            func rect(_ r: CGRect) -> JSONRecord { ["x": r.minX, "y": r.minY, "width": r.width, "height": r.height] }
+            return ["window_id": "operator", "title": AboutScreens.name, "app_name": AboutScreens.name,
+                    "about_description": AboutScreens.summary + " " + AboutScreens.detail, "about_credits": AboutScreens.credits,
+                    "mode": frame.size == screen.size ? "full_screen" : "windowed", "frame": rect(frame),
+                    "screens": [["id": "main", "name": "This iPad", "frame": rect(screen), "work_area": rect(screen)]]]
+        }
+        store.registerNativeTool(name: "get_app_license", description: "Read the complete license agreement included with this copy of ChurchPolished Screens.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("text", "string", "The full license text.")]), readOnly: true) { _ in
+            ["text": try AboutSection.license.text()]
+        }
+        store.registerNativeTool(name: "open_app_license", description: "Open About ChurchPolished Screens showing the license agreement.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("opened", "boolean", "The license was opened.")])) { _ in
+            AboutWindow.shared.show()
+            AboutWindow.shared.setSection(.license)
+            return ["opened": true]
+        }
+        store.registerNativeAsyncTool(name: "set_operator_window", description: "On Mac, moves, resizes, zooms, minimizes or fills the screen with the operator window. iPadOS does this itself, so here it explains how.",
+                                      inputs: CommandField.structure([CommandField("mode", "string", "Operator window mode.", required: false)]),
+                                      outputSchema: info) { _ in
+            throw StudioError("iPadOS places and sizes its windows itself. Use the buttons at the top of the window, or drag its corner, to change it.")
+        }
         #endif
     }
 

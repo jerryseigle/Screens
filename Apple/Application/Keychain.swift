@@ -21,6 +21,7 @@ enum Keychain {
         if let value = read(item(account)).value { return value }
         return copyFromEarlierName(account) ?? moveFromLoginKeychain(account)
         #else
+        // Screens on iPad has only ever kept its secrets in the data protection keychain.
         return read(item(account)).value
         #endif
     }

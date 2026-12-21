@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Settings › Displays: each display with its name, where it goes, what it is for and its own settings. On iPhone and
-/// iPad it is a page of the workspace.
+/// Settings › Displays: each display with its name, where it goes, what it is for and its own settings.
 struct DisplaySetupDesk: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var router = OutputRouter.shared
@@ -29,7 +28,6 @@ struct DisplaySetupDesk: View {
                     .buttonStyle(DeskControl(floating: true))
             }
             DeskPageColumn(maxWidth: 760, spacing: DisplayReorder.spacing) {
-                #if os(macOS)
                 HStack(spacing: 10) {
                     Text("Not sure which screen is which? Identify shows each display's number and name on its screen.")
                         .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
@@ -42,7 +40,6 @@ struct DisplaySetupDesk: View {
                         .buttonStyle(DeskControl())
                         .accessibilityIdentifier("add-display")
                 }
-                #endif
                 let groups = MacDisplays.shared.groups(store.ownOutputs)
                 ForEach(groups, id: \.computer) { group in
                     if groups.count > 1 { SectionCaption(label: group.name).frame(maxWidth: .infinity, alignment: .leading) }
@@ -227,6 +224,8 @@ private struct DisplayNameField: View {
         .onSubmit { Self.save(output, run: run) }
         #if os(macOS)
         .onExitCommand { run("set_displays_page", ["renaming_output_id": ""]) }
+        #else
+        .onKeyPress(.escape) { run("set_displays_page", ["renaming_output_id": ""]); return .handled }
         #endif
         .onChange(of: focused) { _, now in if !now, settled { Self.save(output, run: run) } }
         .onDisappear { Self.save(output, run: run) }

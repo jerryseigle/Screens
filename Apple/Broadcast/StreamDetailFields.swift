@@ -78,15 +78,11 @@ struct StreamDetailFields: View {
                 if let file = StreamPictures.file(details.picture), let image = CGImageSourceCreateWithURL(file as CFURL, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) {
                     Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
-                        #if os(macOS)
                         Button("Change…", action: choosePicture)
-                        #endif
                         Button("Remove") { set(["picture_path": ""]) }
                     }
                 } else {
-                    #if os(macOS)
                     Button("Choose Picture…", action: choosePicture)
-                    #endif
                 }
             }
         } label: {

@@ -92,7 +92,7 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 
 ### 2.5 iPhone and iPad
 
-The same rules, adapted to the space. Small screens keep a More menu because they have no menu bar. Mac is built first.
+The same rules, adapted to the space. Small screens keep a More (•••) menu that holds the Mac's menu bar, menu for menu (`MenuBarItems.swift`), then Settings, and nothing else. Mac is built first.
 
 ---
 

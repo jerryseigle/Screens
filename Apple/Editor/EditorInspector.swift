@@ -146,7 +146,7 @@ struct EditorInspector: View {
                             Button { selectNew("duplicate_slide_object", ["object_id": object.id]) } label: { MenuPictureLabel("Duplicate object", systemImage: "plus.square.on.square") }
                             Button(role: .destructive) { run("delete_slide_object", ["object_id": object.id]) } label: { MenuPictureLabel("Delete object", systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis").frame(minWidth: 24, minHeight: 24) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.secondary).deskIcon("Object actions")
+                        .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.secondary).deskIcon("Object actions")
                     }
                     .font(Desk.font(size: 12, weight: .medium)).padding(.leading, 9).padding(.trailing, 4).frame(minHeight: 32)
                     .background(selection == object.id ? Desk.selected : Color.clear, in: Desk.rounded(8))
@@ -183,7 +183,7 @@ struct EditorInspector: View {
                     SlideLabelMenu(store: store, item: item, slide: slide, offersEdit: false, showsCurrent: true, run: run)
                     Spacer()
                 }
-                .font(.callout).menuStyle(.borderlessButton)
+                .font(.callout).macMenuStyle()
             }
             HStack(spacing: 12) {
                 SlideMediaMenu(store: store, slide: slide, run: run)

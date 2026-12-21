@@ -3,6 +3,8 @@ import Foundation
 #if os(macOS)
 import AppKit
 import CoreGraphics
+#else
+import UIKit
 #endif
 
 /// A display connected to a signed-in computer, remembered even while that computer is off.
@@ -55,7 +57,7 @@ final class KnownScreens: ObservableObject {
         #if os(macOS)
         id.split(separator: "/").last.map { key in localDisplays().contains { $0.key == key } } ?? false
         #else
-        true
+        id.split(separator: "/").last.map { key in localDisplays().contains { $0.key == key } } ?? false
         #endif
     }
 
@@ -68,6 +70,14 @@ final class KnownScreens: ObservableObject {
             .sink { [weak self] _ in self?.placeAssignedOutputs() }
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.placed = [:]
+                self?.report()
+                self?.placeAssignedOutputs()
+            }
+        }
+        #else
+        NotificationCenter.default.addObserver(forName: AudienceScreens.changed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.placed = [:]
                 self?.report()
@@ -96,6 +106,20 @@ final class KnownScreens: ObservableObject {
             return (key, screen, pixels, rows)
         }
     }
+    #else
+    /// This device's own screen, then each connected display in the order it connected. A connected display is
+    /// known by its number, because iPadOS tells Screens nothing else about it.
+    static func localDisplays() -> [(key: String, id: String, name: String, width: Int, height: Int)] {
+        var result: [(key: String, id: String, name: String, width: Int, height: Int)] = []
+        if let screen = AudienceScreens.shared.operatorScreen {
+            result.append((AudienceScreens.builtInKey, AudienceScreens.builtInID, "This \(UIDevice.current.model)",
+                           Int(screen.nativeBounds.width), Int(screen.nativeBounds.height)))
+        }
+        for screen in AudienceScreens.shared.screens {
+            result.append((screen.key, screen.id, screen.name, Int(screen.pixelSize.width), Int(screen.pixelSize.height)))
+        }
+        return result
+    }
     #endif
 
     /// Tells the cloud which displays are connected here, then refreshes the list of every computer's displays.
@@ -104,6 +128,12 @@ final class KnownScreens: ObservableObject {
         guard account.isSignedIn else { return }
         #if os(macOS)
         let displays = Self.localDisplays().map { ["key": $0.key, "system_name": $0.screen.localizedName, "width": $0.width, "height": $0.height] as JSONRecord }
+        Task {
+            _ = try? await account.call("PUT", "screens", body: ["displays": displays])
+            try? await refresh()
+        }
+        #else
+        let displays = Self.localDisplays().map { ["key": $0.key, "system_name": $0.name, "width": $0.width, "height": $0.height] as JSONRecord }
         Task {
             _ = try? await account.call("PUT", "screens", body: ["displays": displays])
             try? await refresh()
@@ -179,6 +209,21 @@ final class KnownScreens: ObservableObject {
             placed[output.id] = assignment
             if OutputRouter.shared.routes[output.id] == destination { continue }
             _ = try? store.perform("open_output", ["output_id": output.id, "destination_id": destination])
+        }
+        #else
+        guard let store else { return }
+        let computerID = CloudAccount.shared.settings.computerID
+        let local = Self.localDisplays()
+        for output in store.ownOutputs {
+            guard let assignment = output.assignedScreen, placed[output.id] != assignment else { continue }
+            if AudienceSwitch.shared.heldOff, !output.isStageScreen { continue }
+            let parts = assignment.split(separator: "/").map(String.init)
+            // The device's own screen holds the operator's window, so it is never covered by itself.
+            guard parts.count == 2, parts[0] == computerID, let match = local.first(where: { $0.key == parts[1] }),
+                  match.id != AudienceScreens.builtInID else { continue }
+            placed[output.id] = assignment
+            if OutputRouter.shared.routes[output.id] == match.id { continue }
+            _ = try? store.perform("open_output", ["output_id": output.id, "destination_id": match.id])
         }
         #endif
     }

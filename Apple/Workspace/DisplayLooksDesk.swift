@@ -85,7 +85,7 @@ struct DisplayLooksDesk: View {
                             } label: {
                                 Image(systemName: "ellipsis").frame(width: 24, height: 24)
                             }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .macMenuStyle().menuIndicator(.hidden).fixedSize()
                             .deskIcon("Options for " + preset.name)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -131,7 +131,7 @@ private struct DisplayLookSettings: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 24, height: 24)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().deskIcon("Look options for " + output.name)
+                }.macMenuStyle().menuIndicator(.hidden).fixedSize().deskIcon("Look options for " + output.name)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 18) {
@@ -213,7 +213,7 @@ private struct DisplayLookSettings: View {
                     } label: {
                         Text("Choose layers").font(Desk.font(size: 11, weight: .medium))
                     }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose layers for " + output.name)
+                    .macMenuStyle().fixedSize().accessibilityLabel("Choose layers for " + output.name)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(LiveChannel.allCases) { layer in
@@ -291,7 +291,7 @@ private struct DisplayLookSettings: View {
                                 run("create_lower_third", ["name": "Lower third " + style, "style": style, "output_id": output.id])
                             }
                         }
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.macMenuStyle().fixedSize()
                 }
             }.padding(.top, 7)
         } label: {

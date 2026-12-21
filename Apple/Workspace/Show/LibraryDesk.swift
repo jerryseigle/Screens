@@ -120,7 +120,7 @@ struct LibraryDesk: View {
                         ForEach(MotionLoop.Style.allCases, id: \.self) { style in
                             Button(style.rawValue.capitalized) { Task { await perform("make_motion_background", ["style": style.rawValue, "palette": palette]) } }
                         }
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.macMenuStyle().fixedSize()
                 }
                 DeskRule()
                 ForEach(Graphics.Provider.allCases, id: \.self) { provider in
@@ -174,7 +174,7 @@ struct LibraryDesk: View {
                         ForEach(library.backups.prefix(20), id: \.self) { backup in
                             Button(backup.lastPathComponent) { run("restore_backup", ["backup_id": backup.lastPathComponent]) }
                         }
-                    }.menuStyle(.borderlessButton).fixedSize().disabled(library.backups.isEmpty)
+                    }.macMenuStyle().fixedSize().disabled(library.backups.isEmpty)
                     Spacer()
                 }
                 DeskRule()

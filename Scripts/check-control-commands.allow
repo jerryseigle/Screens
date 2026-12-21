@@ -7,11 +7,11 @@
 
 # Helpers in other files that run the command.
 control | Application/OperatorRoot.swift | files.finishReview(accept: | finishReview runs resolve_service_file.
-control | Application/ScreensApp.swift | WorkspaceMenuAction.openFile.perform | Runs choose_service_file.
-control | Application/ScreensApp.swift | WorkspaceMenuAction.exportFile.perform | Runs export_service_file.
-control | Workspace/WorkspaceMenu.swift | action.perform(in: store) | Runs open_workspace_view or the menu action's own command.
-control | Assistant/AssistantSettingsView.swift | chat.launchFromToolbar | Runs open_chat_app.
 control | Workspace/DisplayPanel.swift | chat.launchFromToolbar | Runs open_chat_app.
+control | Workspace/IOSWorkspaceToolbar.swift | chat.launchFromToolbar | Runs open_chat_app.
+control | Workspace/IOSWorkspaceToolbar.swift | mode.activate(run) | Runs open_workspace_view, or show_media_browser, show_theme_browser or toggle_controls_drawer.
+control | Workspace/KeyMappings.swift | store.dispatch(item.command, item.arguments) | Runs run_macro, or toggle_overlay for an overlay's key.
+control | Output/OperatorScreenCover.swift | .onTapGesture(perform: show) | Shows the round X for a moment, as moving the pointer does; the X runs close_main_display_output.
 control | Editor/SlideEditorWorkspace.swift | TransitionEditTarget | Runs open_transition_controls.
 control | Workspace/SlideDesk.swift | TransitionEditTarget | Runs open_transition_controls.
 control | Workspace/SlideMenu.swift | TransitionEditTarget | Runs open_transition_controls.
@@ -75,4 +75,5 @@ panel | ServiceLibrary/ServiceConnectionsView.swift | openURL(url) | open_planni
 panel | Workspace/Inspection/OperatorWindowCommands.swift | NSWorkspace.shared.open( | open_app_license.
 control | Workspace/DisplaySetupDesk.swift | DisplayNameField.save(output, run: run) | rename_output, then set_displays_page closes the field.
 control | Settings/SettingsControls.swift | .onEnded { focused = true } | Only gives the list the keyboard so the Delete key reaches it; Delete runs the same remove as the Remove button, whose command each list names.
+control | Workspace/IOSWorkspaceToolbar.swift | send(#selector(UIResponderStandardEditActions | Cut, Copy, Paste, Delete and Select All are the system's own text editing on whatever has the keyboard, as in every Mac Edit menu.
 state | Workspace/CloudControls.swift | hovering | A tooltip shown only while the pointer is over the signed-out icon; get_cloud_status reports whether the icon shows, and the note says the same thing.

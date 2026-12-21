@@ -269,11 +269,7 @@ final class ScreensAudio: ObservableObject {
 
     /// The main output's device, whether chosen or the Mac's default.
     var outputDeviceUID: String {
-        #if os(macOS)
         routing.outputDeviceUID.isEmpty ? AudioDevices.defaultOutputUID() : routing.outputDeviceUID
-        #else
-        routing.outputDeviceUID
-        #endif
     }
 
     private func startMeters() {

@@ -48,9 +48,7 @@ struct DisplayRoleRow: View {
     /// since on a Mac this row sits in the Settings window.
     private func opening(_ command: String, _ arguments: [String: Any]) {
         run(command, arguments)
-        #if os(macOS)
         if command.hasPrefix("open_") { OperatorInterface.bringForward() }
-        #endif
     }
 }
 
@@ -191,7 +189,7 @@ struct CanvasesSection: View {
                         ForEach(store.ownOutputs) { output in
                             MenuCheckChoice(title: output.name, checked: chosen.contains(output.id)) { run("set_canvas_displays", ["output_ids": chosen.contains(output.id) ? chosen.filter { $0 != output.id } : chosen + [output.id]]) }
                         }
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.macMenuStyle().fixedSize()
                     Button("Make canvas") {
                         run("create_canvas", ["name": "Canvas \(store.showSetup.canvases.count + 1)", "output_ids": chosen])
                         run("set_canvas_displays", ["output_ids": []])

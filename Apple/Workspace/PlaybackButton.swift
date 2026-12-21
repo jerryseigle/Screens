@@ -156,7 +156,7 @@ struct PlaybackScopePicker: View {
                   systemImage: oneDisplay ? "display" : "rectangle.on.rectangle")
                 .font(Desk.font(size: 12, weight: .medium)).lineLimit(1)
                 .frame(maxWidth: oneDisplay ? nameWidth : nil, alignment: .leading)
-        }.menuStyle(.borderlessButton).tint(Desk.primary)
+        }.macMenuStyle().tint(Desk.primary)
             .fixedSize().deskIcon("Where slide clicks and Next send").accessibilityValue(currentLabel)
     }
 }

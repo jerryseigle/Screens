@@ -93,12 +93,16 @@ struct MediaBrowser: View {
             Divider()
             Button { perform("open_file_chooser", ["purpose": "media_folder"]) } label: { MenuPictureLabel("Add a folder…", systemImage: "folder.badge.plus") }
         } label: {
+#if os(macOS)
             HStack(spacing: 4) {
                 Text(folder?.name ?? "Media").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.secondary)
             }
+#else
+            MacMenuTitle(folder?.name ?? "Media", systemImage: "chevron.down")
+#endif
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .macMenuStyle().menuIndicator(.hidden).fixedSize()
         .accessibilityLabel("Media source")
         .help("Show the service's media or a folder on this Mac")
     }
@@ -175,10 +179,8 @@ struct MediaBrowser: View {
                     Button("Create slide from media") { placeFile(file, at: .append(item.id)) }
                 }
             }
-            #if os(macOS)
             Divider()
-            Button("Show in Finder") { perform("show_media_in_finder", ["path": file.url.path]) }
-            #endif
+            Button("Show in \(FilesApp.name)") { perform("show_media_in_finder", ["path": file.url.path]) }
         }
     }
 
@@ -237,16 +239,14 @@ struct MediaBrowser: View {
         .help(browser.missingLinked.contains(entry.id) ? entry.name + " cannot be found. Right-click to find it." : "Play " + entry.name + " on " + targetName)
         .onDrag { DeskDrag.provider(type: DeskDrag.asset, value: entry.id) }
         .contextMenu {
-            #if os(macOS)
             if case .asset(let asset) = entry, asset.isLinked {
                 if browser.missingLinked.contains(asset.id) {
                     Button("Find Moved Video…") { perform("open_file_chooser", ["purpose": "moved_video", "media_id": asset.id]) }
                 } else {
-                    Button("Show in Finder") { perform("show_media_in_finder", ["media_id": asset.id]) }
+                    Button("Show in \(FilesApp.name)") { perform("show_media_in_finder", ["media_id": asset.id]) }
                 }
                 Divider()
             }
-            #endif
             if let slide = store.selectedSlide {
                 Button("Attach to selected slide") { place(entry, at: .background(slide.id)) }
             }

@@ -103,3 +103,62 @@ final class OperatorScreenCover: NSView {
     }
 }
 #endif
+
+#if os(iOS)
+import SwiftUI
+
+/// Covers the operator's window with the display filling this device's own screen (Fill this screen). Touching the
+/// screen or moving the pointer shows a round white X that brings the operator's window back, as Escape does.
+struct OperatorScreenCover: View {
+    @ObservedObject var store: StudioStore
+    let outputID: String
+    @State private var showsExit = false
+    @State private var hiding: Task<Void, Never>?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black
+            AudienceView(store: store, outputID: outputID)
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(perform: show)
+                .onContinuousHover { phase in if case .active = phase { show() } }
+            if showsExit {
+                Button(action: leave) {
+                    Image(systemName: "xmark").font(.system(size: 19, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 48, height: 48)
+                        .background(.white, in: Circle())
+                        .shadow(color: .black.opacity(0.45), radius: 8)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 28).padding(.trailing, 28)
+                .accessibilityLabel("Back to Screens")
+                .accessibilityIdentifier("leave-audience-view")
+                .transition(.opacity)
+            }
+        }
+        .ignoresSafeArea()
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .focusable()
+        .focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(.escape) { leave(); return .handled }
+        .accessibilityAction(named: "Back to Screens") { leave() }
+    }
+
+    private func show() {
+        withAnimation(.easeInOut(duration: 0.2)) { showsExit = true }
+        hiding?.cancel()
+        hiding = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { showsExit = false }
+        }
+    }
+
+    private func leave() {
+        do { _ = try store.perform("close_main_display_output") } catch { ServiceFiles.shared.issue = error.localizedDescription }
+    }
+}
+#endif

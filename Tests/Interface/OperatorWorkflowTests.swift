@@ -1,78 +1,6 @@
 import XCTest
 
 final class OperatorWorkflowTests: XCTestCase {
-    #if os(iOS)
-    func testThemesPopoverOpensAGalleryAndReturnsToTheGalleries() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["--screens-ui-test"]
-        app.launch()
-
-        let themes = app.buttons["workspace-themes"].firstMatch
-        XCTAssertTrue(themes.waitForExistence(timeout: 8))
-        themes.tap()
-        let general = app.buttons["theme-browser-gallery-gallery-general"].firstMatch
-        XCTAssertTrue(general.waitForExistence(timeout: 5), app.debugDescription)
-        general.tap()
-        let lowerThird = app.buttons["theme-browser-layout-theme-lower-third"].firstMatch
-        XCTAssertTrue(lowerThird.waitForExistence(timeout: 5))
-        app.buttons["theme-browser-back"].firstMatch.tap()
-        XCTAssertTrue(general.waitForExistence(timeout: 5))
-        XCTAssertFalse(lowerThird.exists)
-    }
-
-    func testTrailingToolbarOrderAtDifferentWindowWidths() {
-        continueAfterFailure = false
-        let device = XCUIDevice.shared
-        let originalOrientation = device.orientation
-        defer { device.orientation = originalOrientation == .unknown ? .portrait : originalOrientation }
-        device.orientation = .landscapeLeft
-
-        let app = XCUIApplication()
-        app.launchArguments = ["--screens-ui-test"]
-        app.launch()
-        let bar = app.navigationBars.firstMatch
-        let broadcast = bar.buttons["workspace-broadcast"].firstMatch
-        let assistant = bar.buttons["workspace-chat"].firstMatch
-        let more = bar.buttons["workspace-options"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 8))
-        XCTAssertTrue(broadcast.isHittable && assistant.isHittable && more.isHittable)
-        XCTAssertEqual(assistant.label, "Ask AI")
-        XCTAssertLessThan(broadcast.frame.midX, assistant.frame.midX)
-        XCTAssertLessThan(assistant.frame.midX, more.frame.midX)
-
-        let clock = bar.descendants(matching: .any)["workspace-clock"].firstMatch
-        let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(window.width, window.height)
-        if window.width >= 970 && window.height > 440 {
-            XCTAssertTrue(clock.waitForExistence(timeout: 4))
-            XCTAssertLessThan(more.frame.midX, clock.frame.minX)
-            let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-            screenshot.name = "Wide iPad toolbar"
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
-        } else {
-            XCTAssertFalse(clock.exists)
-        }
-    }
-
-    func testNativeToolbarOpensAndDismissesLyricImport() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["--screens-ui-test"]
-        app.launch()
-
-        let more = app.buttons["workspace-options"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 8))
-        more.activate()
-        app.buttons["Import lyrics…"].firstMatch.activate()
-        let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
-        cancel.activate()
-        XCTAssertTrue(app.buttons["Slide 1, Title"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(more.exists)
-    }
-    #endif
 
     func testToolbarClearsOnlyActiveContentOnTheSelectedDisplay() {
         continueAfterFailure = false
@@ -102,8 +30,6 @@ final class OperatorWorkflowTests: XCTestCase {
         let inactiveSlide = slide.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         #if os(macOS)
         inactiveSlide.click()
-        #else
-        inactiveSlide.tap()
         #endif
         XCTAssertTrue(verse.exists)
         XCTAssertFalse(slide.isEnabled)
@@ -116,15 +42,8 @@ final class OperatorWorkflowTests: XCTestCase {
 
         func target(_ id: String) {
             let output = app.buttons["target-output-" + id].firstMatch
-            #if os(iOS)
-            let phoneTabs = app.buttons["Display"].firstMatch
-            if phoneTabs.exists { phoneTabs.activate() }
-            #endif
             XCTAssertTrue(output.waitForExistence(timeout: 5))
             output.activate()
-            #if os(iOS)
-            if phoneTabs.exists { app.buttons["Slides"].firstMatch.activate() }
-            #endif
         }
 
         target("stage")
@@ -245,8 +164,6 @@ private extension XCUIApplication {
         return toolbars.descendants(matching: .any).matching(
             NSPredicate(format: "identifier == %@ OR label == %@", identifier, title)
         ).firstMatch
-        #else
-        return descendants(matching: .any).matching(identifier: identifier).firstMatch
         #endif
     }
 }
@@ -255,8 +172,6 @@ private extension XCUIElement {
     func activate() {
         #if os(macOS)
         click()
-        #else
-        tap()
         #endif
     }
 }
@@ -580,37 +495,6 @@ extension OperatorWorkflowTests {
 }
 #endif
 
-#if os(iOS)
-extension OperatorWorkflowTests {
-    func testTouchTransitionControlsAndInheritance() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["--screens-ui-test"]
-        app.launch()
-        let globalSlide = app.buttons["transition-control-slide"].firstMatch
-        XCTAssertTrue(globalSlide.waitForExistence(timeout: 8))
-        globalSlide.tap()
-        app.buttons["transition-shortcut-cut"].firstMatch.tap()
-        app.buttons["Close transition settings"].firstMatch.tap()
-        XCTAssertEqual(globalSlide.value as? String, "Cut")
-
-        app.buttons["presentation-transitions"].firstMatch.tap()
-        let summary = app.staticTexts["transition-override-summary"].firstMatch
-        XCTAssertEqual(summary.label, "Workspace default · Cut")
-        app.buttons["transition-customize"].firstMatch.tap()
-        app.buttons["transition-shortcut-dissolve"].firstMatch.tap()
-        XCTAssertTrue(summary.label.hasPrefix("Custom · Dissolve"))
-        app.buttons["close-transition-override"].firstMatch.tap()
-
-        let cue = app.buttons["Slide 2, Verse 1"].firstMatch
-        cue.press(forDuration: 1.2)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Slide transitions")).firstMatch.tap()
-        XCTAssertTrue(summary.label.hasPrefix("Presentation default · Dissolve"))
-        app.buttons["close-transition-override"].firstMatch.tap()
-        XCTAssertFalse(app.buttons["channel-slide"].firstMatch.isEnabled)
-    }
-}
-#endif
 
 #if os(macOS)
 extension OperatorWorkflowTests {

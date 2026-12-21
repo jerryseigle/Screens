@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// The Settings window: everything a church sets up once or rarely, in the style of macOS System Settings. A
@@ -325,9 +327,24 @@ extension EnvironmentValues {
     @Entry var inSettingsWindow = false
 }
 
-#if os(macOS)
 /// The Screens app icon centered on a black 1920 × 1080 picture, used as the logo until the church chooses one.
 enum AppIconLogo {
+    #if os(iOS)
+    static func make() -> MediaAsset? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1920, height: 1080), format: format)
+        let icon = Bundle.main.iconFile.flatMap { UIImage(named: $0) }
+        let data = renderer.pngData { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1920, height: 1080))
+            // iPadOS shows its icons with rounded corners; the logo does the same.
+            UIBezierPath(roundedRect: CGRect(x: 660, y: 240, width: 600, height: 600), cornerRadius: 134).addClip()
+            icon?.draw(in: CGRect(x: 660, y: 240, width: 600, height: 600))
+        }
+        return MediaAsset(id: MediaAsset.identifier(for: data), name: "Screens icon", mimeType: "image/png", data: data)
+    }
+    #else
     static func make() -> MediaAsset? {
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                             isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -341,6 +358,7 @@ enum AppIconLogo {
         guard let data = bitmap.representation(using: .png, properties: [:]) else { return nil }
         return MediaAsset(id: MediaAsset.identifier(for: data), name: "Screens icon", mimeType: "image/png", data: data)
     }
+    #endif
 }
 
 /// Lets the command layer open Settings: placed in the operator window, which can open other windows.
@@ -349,8 +367,14 @@ struct SettingsWindowBridge: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onAppear {
+                #if os(iOS)
+                // iPadOS brings the open window forward rather than making another.
+                SettingsWindowState.shared.opener = { AppWindows.open("settings") }
+                YouTubeLive.shared.openChatWindow = { AppWindows.open("stream-chat") }
+                #else
                 SettingsWindowState.shared.opener = { openWindow(id: "settings") }
                 YouTubeLive.shared.openChatWindow = { openWindow(id: "stream-chat") }
+                #endif
                 if ShowSetup.defaultLogo == nil { ShowSetup.defaultLogo = AppIconLogo.make() }
             }
     }
@@ -368,12 +392,44 @@ struct SettingsWindowView: View {
         store.dispatch(name, args) { ServiceFiles.shared.report($0.localizedDescription, inSettings: true) }
     }
 
+    /// Back and forward through the pages visited, before the page title as in System Settings.
+    private var history: some View {
+        ControlGroup {
+            Button { run("go_settings_history", ["direction": "back"]) } label: { Image(systemName: "chevron.left") }
+                .disabled(!settings.canGoBack(in: store)).help("Back")
+            Button { run("go_settings_history", ["direction": "forward"]) } label: { Image(systemName: "chevron.right") }
+                .disabled(!settings.canGoForward(in: store)).help("Forward")
+        }
+        .controlGroupStyle(.navigation)
+    }
+
     var body: some View {
         NavigationSplitView {
             sidebar.navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
         } detail: {
             if settings.page.access(in: store) == .open {
+                #if os(iOS)
+                // The Mac's window has its own close button; on iPad, Done goes back to the main window.
+                NavigationStack {
+                    detail.navigationTitle(settings.title(of: settings.page, browser: planning.browser))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            // Back and forward, then the page title beside them, as in the Mac's window.
+                            ToolbarItem(placement: .topBarLeading) { history }
+                            ToolbarItem(placement: .topBarLeading) {
+                                Text(settings.title(of: settings.page, browser: planning.browser)).font(.headline).lineLimit(1).fixedSize()
+                            }.iosToolbarOwnGlass()
+                            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Done") { run("close_settings") }.fontWeight(.semibold)
+                            }
+                        }
+                }
+                // The Mac's settings draw gray push buttons with a border and switches in the accent color.
+                .buttonStyle(.bordered).tint(Desk.primary).toggleStyle(SwitchToggleStyle(tint: Color(uiColor: .systemBlue)))
+                #else
                 detail.navigationTitle(settings.title(of: settings.page, browser: planning.browser))
+                #endif
             }
         }
         // Planning Center's steps and the window's pages move together, whichever moved first.
@@ -382,17 +438,9 @@ struct SettingsWindowView: View {
             if let step = settings.planningStep(for: next, showing: planning.browser.page) { run("set_planning_browser", step) }
         }
         // Back and forward sit before the page title, as in System Settings.
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                ControlGroup {
-                    Button { run("go_settings_history", ["direction": "back"]) } label: { Image(systemName: "chevron.left") }
-                        .disabled(!settings.canGoBack(in: store)).help("Back")
-                    Button { run("go_settings_history", ["direction": "forward"]) } label: { Image(systemName: "chevron.right") }
-                        .disabled(!settings.canGoForward(in: store)).help("Forward")
-                }
-                .controlGroupStyle(.navigation)
-            }
-        }
+        #if os(macOS)
+        .toolbar { ToolbarItem(placement: .navigation) { history } }
+        #endif
         .searchable(text: Binding(get: { settings.search }, set: { run("set_settings_search", ["query": $0]) }), placement: .sidebar, prompt: "Search")
         .preferredColorScheme(.dark)
         // Settings are this Mac's, even while the main window runs another one.
@@ -404,7 +452,11 @@ struct SettingsWindowView: View {
         } message: { Text(files.issue ?? "") }
         .onAppear {
             settings.windowAppeared(true)
+            #if os(iOS)
+            settings.closer = { AppWindows.dismiss("settings") }
+            #else
             settings.closer = { dismissWindow(id: "settings") }
+            #endif
         }
         .onChange(of: SettingsPage.allCases.filter { $0.access(in: store) == .open }, initial: true) { _, allowed in
             if !allowed.contains(settings.page) {
@@ -446,7 +498,7 @@ struct SettingsWindowView: View {
     /// The app at the top of the sidebar, where System Settings puts the account.
     private var appRow: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+            ScreensAppIcon.image.resizable().frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Screens").font(.system(size: 13, weight: .semibold))
                 Text("ChurchPolished").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -515,7 +567,7 @@ private struct AboutSettingsPage: View {
         Form {
             Section {
                 VStack(spacing: 8) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+                    ScreensAppIcon.image.resizable().frame(width: 96, height: 96)
                     Text(AboutScreens.name).font(.system(size: 22, weight: .bold))
                     Text(AboutScreens.versionLine).foregroundStyle(.secondary)
                     Text("ChurchPolished").font(.callout).foregroundStyle(.secondary)
@@ -665,4 +717,3 @@ private struct ShowModeSettingsPage: View {
         .formStyle(.grouped)
     }
 }
-#endif

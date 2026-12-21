@@ -326,7 +326,7 @@ private struct PlaylistTracks: View {
         } label: {
             Image(systemName: "ellipsis")
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().deskIcon("Playlist options")
+        .macMenuStyle().menuIndicator(.hidden).fixedSize().deskIcon("Playlist options")
     }
 
     private var list: some View {

@@ -107,9 +107,6 @@ struct ServiceConnectionsView: View {
                 .font(.caption).foregroundStyle(Desk.secondary)
             Text(PlanningCenterAuthorization.callback).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
             TextField("Public client ID", text: Binding(get: { account.draftClientID }, set: { setForm(["public_id_draft": $0]) })).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
             Button("Save sign-in setup") {
                 do {
                     try store.perform("set_planning_public_client_id", ["public_client_id": account.draftClientID])
@@ -124,9 +121,6 @@ struct ServiceConnectionsView: View {
             Text("For a private connection to one church, enter a personal token. Credentials are kept for this app session.")
                 .font(.caption).foregroundStyle(Desk.secondary)
             TextField("Application ID", text: $applicationID).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
             SecureField("Token secret", text: $secret).textFieldStyle(.roundedBorder)
             Button("Connect token") {
                 perform {

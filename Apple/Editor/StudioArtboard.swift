@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import GameController
 #endif
 
 /// The editable canvas shared by the slide editor and the theme editor. Moving and resizing preview here
@@ -325,7 +327,10 @@ private struct CanvasDragKeys {
         let flags = NSEvent.modifierFlags
         return CanvasDragKeys(free: flags.contains(.command), shift: flags.contains(.shift), option: flags.contains(.option))
         #else
-        return CanvasDragKeys()
+        // The keys held on an iPad's keyboard, read as the Mac reads its own.
+        guard let keys = GCKeyboard.coalesced?.keyboardInput else { return CanvasDragKeys() }
+        func held(_ codes: GCKeyCode...) -> Bool { codes.contains { keys.button(forKeyCode: $0)?.isPressed == true } }
+        return CanvasDragKeys(free: held(.leftGUI, .rightGUI), shift: held(.leftShift, .rightShift), option: held(.leftAlt, .rightAlt))
         #endif
     }
 }
@@ -435,13 +440,14 @@ private struct ResizePointer: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        if #available(macOS 15.0, *) {
+        if #available(macOS 15.0, iOS 18.0, *) {
             content.pointerStyle(.frameResize(position: position))
         } else {
             content
         }
         #else
-        content
+        // iPadOS's pointer highlights what it is over; it has no resize arrows.
+        content.hoverEffect(.highlight)
         #endif
     }
 
@@ -607,13 +613,13 @@ private struct GuidePointer: ViewModifier {
     let vertical: Bool
     func body(content: Content) -> some View {
         #if os(macOS)
-        if #available(macOS 15.0, *) {
+        if #available(macOS 15.0, iOS 18.0, *) {
             content.pointerStyle(.frameResize(position: vertical ? .trailing : .bottom))
         } else {
             content
         }
         #else
-        content
+        content.hoverEffect(.highlight)
         #endif
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Standalone parser checks that also run on the iOS simulator, without a desktop transport.
+/// Standalone parser checks that run without a desktop transport.
 @main
 struct VerifyProtocol {
     @MainActor

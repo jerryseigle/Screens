@@ -103,8 +103,6 @@ final class WebPages: ObservableObject {
         private var timer: Timer?
         #if os(macOS)
         private let window: NSWindow
-        #else
-        private let window: UIWindow
         #endif
 
         init(key: Key) {
@@ -120,10 +118,7 @@ final class WebPages: ObservableObject {
             window.contentView = webView
             window.orderBack(nil)
             #else
-            window = UIWindow(frame: frame.offsetBy(dx: -20_000, dy: 0))
-            window.isUserInteractionEnabled = false
-            window.addSubview(webView)
-            window.isHidden = false
+            HiddenWebHost.attach(webView)
             #endif
             super.init()
             webView.navigationDelegate = self
@@ -146,7 +141,7 @@ final class WebPages: ObservableObject {
             #if os(macOS)
             window.orderOut(nil)
             #else
-            window.isHidden = true
+            webView.removeFromSuperview()
             #endif
         }
 

@@ -91,11 +91,7 @@ final class BandFollowing: ObservableObject {
         }
         store.registerNativeAsyncTool(name: "request_speech_access", description: "Ask macOS to allow on-device speech recognition, which the guide track, vocal following and timing from audio use. The operator decides in the macOS prompt, or in System Settings, which opens once they have said no.",
                                       inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("speech", "string", "authorized, denied, restricted or not_determined.")])) { _ in
-            #if os(macOS)
             await Permissions.shared.request(.speechRecognition)
-            #else
-            _ = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
-            #endif
             return ["speech": Self.describe(SFSpeechRecognizer.authorizationStatus())]
         }
     }

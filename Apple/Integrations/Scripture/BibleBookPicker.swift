@@ -289,7 +289,7 @@ struct BibleChoicesPicker: View {
                 Menu {
                     Button("Remove from This Mac") { runAsync("remove_bible", ["bible_id": entry.id]) }
                 } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More for \(entry.name)")
+                    .macMenuStyle().menuIndicator(.hidden).fixedSize().help("More for \(entry.name)")
             } else if library.downloading.contains(entry.id) {
                 ProgressView().controlSize(.small)
             } else if entry.owned || entry.price == 0 {

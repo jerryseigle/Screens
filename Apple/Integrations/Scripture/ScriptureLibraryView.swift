@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import GameController
+#endif
 
 /// The Bible page: choose a passage with the menus or by typing it, and its whole chapter fills the page as slides. Click
 /// one to show it. The bar above chooses the template and which of its text boxes take the verse and the reference.
@@ -87,7 +90,7 @@ struct ScriptureLibraryView: View {
                 Picker("Search by", selection: Binding(get: { state.mode }, set: { edit(["mode": $0.rawValue]) })) {
                     Text("Passage").tag(ScriptureBrowser.Mode.reference)
                     Text("Words").tag(ScriptureBrowser.Mode.words)
-                }.labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).fixedSize().accessibilityLabel("Search by")
+                }.labelsHidden().macPopUpPicker().buttonStyle(.borderless).fixedSize().accessibilityLabel("Search by")
             }
             .font(Desk.font(size: 13)).padding(.leading, 12).padding(.trailing, 4).frame(height: 32).frame(minWidth: 190)
             .background(.white.opacity(0.07), in: Capsule())
@@ -134,7 +137,7 @@ struct ScriptureLibraryView: View {
 
     private func menu(_ title: String, help: String, @ViewBuilder _ content: () -> some View) -> some View {
         Menu(content: content) { Text(title).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1) }
-            .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 10).frame(height: 30)
+            .macMenuStyle().fixedSize().padding(.horizontal, 10).frame(height: 30)
             .background(.white.opacity(0.07), in: Capsule())
             .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
             .help(help).accessibilityLabel(help + ": " + title)
@@ -290,16 +293,23 @@ struct ScriptureLibraryView: View {
 
     /// Shows a slide, or with Shift chooses everything from the first chosen verse to it without showing anything.
     private func choose(_ slide: StudioSlide) {
-        #if os(macOS)
-        if NSEvent.modifierFlags.contains(.shift), let translation, let text = try? Bibles.text(translation), let place = browser.location, let picked = try? text.locate(slide.label),
+        if Self.shiftHeld, let translation, let text = try? Bibles.text(translation), let place = browser.location, let picked = try? text.locate(slide.label),
            let book = text.books.first(where: { $0.id == place.bookID }), place.chapter == place.endChapter, picked.chapter == place.chapter,
            let first = place.verse, let verse = picked.verse {
             let last = place.endVerse ?? first
             preview(reference(book, place.chapter, min(first, verse), verse < first ? last : picked.endVerse ?? verse))
             return
         }
-        #endif
         run("show_scripture", ["slide_id": slide.id])
+    }
+
+    /// Whether Shift is held on the Mac's keyboard or one connected to the iPad.
+    private static var shiftHeld: Bool {
+        #if os(macOS)
+        NSEvent.modifierFlags.contains(.shift)
+        #else
+        [GCKeyCode.leftShift, .rightShift].contains { GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: $0)?.isPressed == true }
+        #endif
     }
 
     private var actionBar: some View {
@@ -313,7 +323,7 @@ struct ScriptureLibraryView: View {
                 .textFieldStyle(.plain).font(Desk.font(size: 12.5)).deskField().frame(maxWidth: 160)
             Menu {
                 ForEach(browser.sectionNames(in: store), id: \.self) { name in Button(name) { edit(["section": name]) } }
-            } label: { Image(systemName: "list.bullet") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose service section")
+            } label: { Image(systemName: "list.bullet") }.macMenuStyle().fixedSize().accessibilityLabel("Choose service section")
             Button("Add to service") { run("add_previewed_scripture") }.buttonStyle(DeskControl(primary: true)).disabled(!state.canAdd)
         }
         .disabled(state.reference == nil)

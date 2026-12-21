@@ -137,7 +137,7 @@ private struct StageMessagePanel: View {
                     ForEach(stageScreens) { output in
                         Button(output.name) { run("show_stage_message", ["text": words, "flash": flash, "output_id": output.id]) }
                     }
-                }.menuStyle(.borderlessButton).fixedSize().disabled(words.isEmpty)
+                }.macMenuStyle().fixedSize().disabled(words.isEmpty)
             }
             Button("Hide") { run("hide_stage_message", [:]) }.buttonStyle(DeskControl()).disabled(showing.isEmpty)
                 .help("Take the stage message down from every stage screen")
@@ -249,7 +249,7 @@ struct StageLayoutPicker: View {
             } label: {
                 Text(current?.name ?? "Choose a layout").font(Desk.font(size: 12)).lineLimit(1)
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .macMenuStyle().fixedSize()
             .help("The stage layout " + output.name + " shows")
             .accessibilityIdentifier("stage-layout-" + output.id)
             if editable(store), let current {

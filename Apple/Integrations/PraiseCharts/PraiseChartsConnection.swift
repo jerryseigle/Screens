@@ -4,6 +4,8 @@ import Network
 import Security
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// PraiseCharts: search the church's PraiseCharts library and catalog, make slides from a song's lyrics, and add
@@ -186,6 +188,8 @@ final class PraiseChartsConnection: ObservableObject {
         }
         #if os(macOS)
         NSWorkspace.shared.open(URL(string: Self.api + "/oauth/authorize?oauth_token=" + Self.encode(token))!)
+        #else
+        await UIApplication.shared.open(URL(string: Self.api + "/oauth/authorize?oauth_token=" + Self.encode(token))!)
         #endif
         var approval: [String: String]?
         let deadline = Date().addingTimeInterval(300)

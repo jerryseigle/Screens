@@ -158,7 +158,7 @@ struct StepComposer: View {
             } label: {
                 Label(entry?.title ?? (command.isEmpty ? "Any command" : command), systemImage: entry?.symbol ?? "terminal").font(Desk.font(size: 12, weight: .semibold))
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .macMenuStyle().fixedSize()
             fields
             if !choices.notice("steps").isEmpty {
                 Text(choices.notice("steps")).font(Desk.font(size: 11)).foregroundStyle(Desk.live)

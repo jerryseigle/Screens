@@ -1,5 +1,8 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import UniformTypeIdentifiers
 
 /// The Mac file panels that buttons such as Import files… and Move… open. Each one has a command that opens it, and
@@ -57,7 +60,12 @@ final class FileChooser: ObservableObject {
     private var purpose: Purpose?
     private var status = Status.idle
     private var detail: String?
+    #if os(macOS)
     private var panel: NSSavePanel?
+    #else
+    private var panel: UIDocumentPickerViewController?
+    private var answer: PickerAnswer?
+    #endif
     private weak var store: StudioStore?
 
     private init() {}
@@ -86,7 +94,11 @@ final class FileChooser: ObservableObject {
         store.registerNativeTool(name: "close_file_chooser", description: "Close the file panel opened by open_file_chooser without choosing, as Cancel does.",
                                  inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
             guard let panel else { throw StudioError("No file panel is open.") }
+            #if os(macOS)
             panel.cancel(nil)
+            #else
+            panel.dismiss(animated: true)
+            #endif
             finish(.cancelled)
             return record
         }
@@ -101,6 +113,9 @@ final class FileChooser: ObservableObject {
 
     private func finish(_ next: Status, _ words: String? = nil) {
         panel = nil
+        #if os(iOS)
+        answer = nil
+        #endif
         status = next
         detail = words
     }
@@ -112,6 +127,9 @@ final class FileChooser: ObservableObject {
         guard panel == nil else { throw StudioError("Finish with the file panel that is open first.") }
         guard status != .working else { throw StudioError("Screens is still using the last file chosen.") }
         let use = try action(for: purpose, args, in: store)
+        #if os(iOS)
+        try present(purpose, args, in: store, use: use)
+        #else
         let next: NSSavePanel
         if purpose == .exportKeyMappings {
             next = NSSavePanel()
@@ -147,12 +165,76 @@ final class FileChooser: ObservableObject {
         } else {
             next.begin(completionHandler: answered)
         }
+        #endif
     }
+
+    /// Uses the chosen files, as each panel's OK does.
+    private func use(_ paths: [String], for purpose: Purpose, with use: @escaping ([String]) async throws -> Void) {
+        finish(.working)
+        Task { @MainActor in
+            do {
+                try await use(paths)
+                self.finish(.completed)
+            } catch {
+                self.finish(.failed, error.localizedDescription)
+                // Pages with a line under their heading have already said so there.
+                if !Self.reportsOnPage(purpose) { ServiceFiles.shared.issue = error.localizedDescription }
+            }
+        }
+    }
+
+    #if os(iOS)
+    /// The iPad's document picker in place of the Mac's file panel, with the same choices for each purpose. Folders
+    /// stay open to Screens while it runs; a file is copied in for Screens to read.
+    private func present(_ purpose: Purpose, _ args: JSONRecord, in store: StudioStore, use: @escaping ([String]) async throws -> Void) throws {
+        guard let host = OperatorInterface.activeWindow?.rootViewController.map(Self.topmost) else { throw StudioError("Open the Screens window first.") }
+        let folders: [Purpose] = [.mediaFolder, .moveLibrary, .exportKeyMappings]
+        let types = folders.contains(purpose) ? [UTType.folder] : Self.types(for: purpose)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: !folders.contains(purpose))
+        picker.allowsMultipleSelection = [.music, .importFiles, .importToLibrary, .picturesAsSlides].contains(purpose)
+        let answer = PickerAnswer { [weak self] urls in
+            guard let self, self.panel === picker else { return }
+            guard !urls.isEmpty else { return self.finish(.cancelled) }
+            // A folder chosen in Files is Screens' to use only while it says so.
+            if folders.contains(purpose) { urls.forEach { _ = $0.startAccessingSecurityScopedResource() } }
+            var paths = urls.map(\.path)
+            if purpose == .exportKeyMappings { paths = [urls[0].appendingPathComponent("Screens Key Mappings.json").path] }
+            self.use(paths, for: purpose, with: use)
+        }
+        picker.delegate = answer
+        self.answer = answer
+        self.purpose = purpose
+        panel = picker
+        status = .choosing
+        detail = nil
+        host.present(picker, animated: true)
+    }
+
+    private static func topmost(_ controller: UIViewController) -> UIViewController {
+        controller.presentedViewController.map(topmost) ?? controller
+    }
+
+    /// What each purpose may choose, as the Mac's panel allows.
+    private static func types(for purpose: Purpose) -> [UTType] {
+        switch purpose {
+        case .logo: DeskMediaFiles.allowed
+        case .tickerFile: [.plainText, .text]
+        case .movedVideo: [.mpeg4Movie, .quickTimeMovie]
+        case .music: [.audio, .folder]
+        case .timeSong, .slidesFromRecording: [.audio, .movie]
+        case .importKeyMappings: [.json]
+        case .streamPicture, .usualStreamPicture: [.image]
+        case .importFiles, .importToLibrary, .picturesAsSlides, .sermonNotes, .openLibrary: [.item, .folder]
+        case .mediaFolder, .moveLibrary, .exportKeyMappings: [.folder]
+        }
+    }
+    #endif
 
     private static func reportsOnPage(_ purpose: Purpose) -> Bool {
         [.importFiles, .importToLibrary, .picturesAsSlides, .sermonNotes, .timeSong, .slidesFromRecording].contains(purpose)
     }
 
+    #if os(macOS)
     private func configure(_ panel: NSOpenPanel, for purpose: Purpose, _ args: JSONRecord, in store: StudioStore) {
         switch purpose {
         case .logo:
@@ -188,6 +270,7 @@ final class FileChooser: ObservableObject {
         case .sermonNotes, .openLibrary, .exportKeyMappings: break
         }
     }
+    #endif
 
     // MARK: What the choice does
 
@@ -246,6 +329,21 @@ final class FileChooser: ObservableObject {
         case .streamPicture: return one("set_stream_details", "picture_path")
         case .usualStreamPicture: return one("set_usual_stream_details", "picture_path")
         }
+    }
+}
+
+#if os(iOS)
+/// Hears how the document picker ended.
+private final class PickerAnswer: NSObject, UIDocumentPickerDelegate {
+    let answered: @MainActor ([URL]) -> Void
+    init(_ answered: @escaping @MainActor ([URL]) -> Void) { self.answered = answered }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        MainActor.assumeIsolated { answered(urls) }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        MainActor.assumeIsolated { answered([]) }
     }
 }
 #endif

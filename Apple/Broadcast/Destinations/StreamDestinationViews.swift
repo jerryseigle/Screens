@@ -98,7 +98,7 @@ struct StreamDestinationsSection: View {
                     Button { run("remove_stream_destination", ["destination_id": destination.id]) } label: { MenuPictureLabel("Remove", systemImage: "trash") }
                 }
             } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More for \(destination.name)").accessibilityLabel("More for \(destination.name)")
+                .macMenuStyle().menuIndicator(.hidden).fixedSize().help("More for \(destination.name)").accessibilityLabel("More for \(destination.name)")
             Toggle("", isOn: Binding(get: { destination.enabled }, set: { run("update_stream_destination", ["destination_id": destination.id, "enabled": $0]) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(broadcast.streaming && destination.signedIn)
                 .accessibilityLabel("Stream to \(destination.name)")

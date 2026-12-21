@@ -140,13 +140,13 @@ struct SettingsListBox<Rows: View, Add: View, More: View>: View {
             .background(Color.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             HStack(spacing: 14) {
                 add
-                    .menuStyle(.borderlessButton)
+                    .macMenuStyle()
                     .menuIndicator(.visible)
                     .fixedSize()
                 Button(action: remove) { Label(removeTitle, systemImage: "minus") }
                     .buttonStyle(.borderless)
                     .disabled(!canRemove)
-                more.menuStyle(.borderlessButton).fixedSize()
+                more.macMenuStyle().fixedSize()
                 Spacer()
             }
             .labelStyle(.titleAndIcon)
@@ -203,7 +203,7 @@ struct SettingsRowStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                if #available(macOS 15, *) {
+                if #available(macOS 15, iOS 18, *) {
                     // The first line is the name; any lines after it are help, in smaller secondary text.
                     Group(subviews: configuration.label) { lines in
                         ForEach(Array(lines.enumerated()), id: \.offset) { index, line in

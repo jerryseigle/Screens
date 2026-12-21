@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// The Flow Editor: every slide's words of the selected presentation in one column beside the slides, in the order
@@ -120,12 +122,11 @@ struct FlowEditorColumn: View {
                 Menu { boxMenu(slide, index: index, cursor: cursor) } label: {
                     Image(systemName: "chevron.down").font(Desk.font(size: 9, weight: .semibold)).frame(width: 18, height: 16)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .macMenuStyle().menuIndicator(.hidden).fixedSize()
                 .deskIcon("Slide \(index + 1) menu")
             }
             .contentShape(Rectangle())
             .onTapGesture { run("select_slide", ["slide_id": slide.id]) }
-            #if os(macOS)
             FlowWordsView(text: slide.flowWords,
                           spans: slide.flowTextIndex.flatMap { slide.objects[$0].spans } ?? [],
                           size: flow.textSize,
@@ -136,9 +137,6 @@ struct FlowEditorColumn: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Slide \(index + 1) words")
                 .opacity(slide.isDisabled ? 0.5 : 1)
-            #else
-            Text(slide.flowWords).font(Desk.font(size: flow.textSize))
-            #endif
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(.white.opacity(selected ? 0.08 : 0.04), in: Desk.controlShape)
@@ -157,7 +155,6 @@ struct FlowEditorColumn: View {
 
     // MARK: Actions
 
-    #if os(macOS)
     private func actions(for slideID: String) -> FlowWordsActions {
         FlowWordsActions(
             commit: { words in run("set_slide_words", ["slide_id": slideID, "text": words]) },
@@ -174,7 +171,6 @@ struct FlowEditorColumn: View {
             format: { style in run("format_selected_words", ["style": style]) },
             focused: { FlowEditorState.shared.focusTaken(slideID) })
     }
-    #endif
 
     private func splitAtCursor() {
         FlowEditorState.shared.saveTyping()
@@ -211,7 +207,6 @@ struct FlowEditorColumn: View {
     }
 }
 
-#if os(macOS)
 /// What a slide's words in the Flow Editor can ask the column to do.
 struct FlowWordsActions {
     let commit: (String) -> Void
@@ -224,6 +219,8 @@ struct FlowWordsActions {
     let format: (String) -> Void
     let focused: () -> Void
 }
+
+#if os(macOS)
 
 /// One slide's words, growing to fit them. Typing saves after a short pause, so a burst of typing is one undo step.
 private struct FlowWordsView: NSViewRepresentable {
@@ -448,6 +445,240 @@ final class FlowTextView: NSTextView {
         }
         coordinator?.format(style)
         return true
+    }
+}
+#else
+/// One slide's words, growing to fit them, as on Mac. Typing saves after a short pause, so a burst of typing is one
+/// undo step.
+private struct FlowWordsView: UIViewRepresentable {
+    let text: String
+    let spans: [TextSpan]
+    let size: Double
+    let cursor: (start: Int, length: Int)?
+    let focusRequested: Bool
+    let actions: FlowWordsActions
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> FlowTextView {
+        let view = FlowTextView()
+        view.coordinator = context.coordinator
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.isScrollEnabled = false
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.textContainerInset = UIEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
+        view.textContainer.lineFragmentPadding = 2
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        context.coordinator.view = view
+        return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: FlowTextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fit.height))
+    }
+
+    func updateUIView(_ view: FlowTextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        guard !coordinator.dirty else { return }
+        if coordinator.shown != text || coordinator.shownSpans != spans || coordinator.shownSize != size {
+            let keep = view.selectedRange
+            coordinator.applying = true
+            view.textStorage.setAttributedString(RichWords.attributed(text, spans: spans, size: CGFloat(size)))
+            view.typingAttributes = RichWords.base(size: CGFloat(size))
+            view.selectedRange = NSRange(location: min(keep.location, (text as NSString).length), length: 0)
+            coordinator.applying = false
+            coordinator.shown = text
+            coordinator.shownSpans = spans
+            coordinator.shownSize = size
+            view.invalidateIntrinsicContentSize()
+        }
+        if let cursor, view.isFirstResponder || focusRequested {
+            let wanted = RichWords.utf16Range(text, start: cursor.start, length: cursor.length)
+            if view.selectedRange != wanted {
+                coordinator.applying = true
+                view.selectedRange = wanted
+                coordinator.applying = false
+            }
+        }
+        if focusRequested {
+            // Taking the keyboard waits for the view to be in its window, as a slide made by Split slide is not yet.
+            DispatchQueue.main.async {
+                if !view.isFirstResponder { view.becomeFirstResponder() }
+                view.scrollRangeToVisible(view.selectedRange)
+                actions.focused()
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate, FlowTyping {
+        var parent: FlowWordsView?
+        weak var view: UITextView?
+        var shown: String?
+        var shownSpans: [TextSpan] = []
+        var shownSize: Double = 0
+        var dirty = false
+        var applying = false
+        private var pending: Task<Void, Never>?
+
+        func textViewDidBeginEditing(_ textView: UITextView) { FlowEditorState.shared.typing = self }
+
+        func textViewDidChange(_ textView: UITextView) {
+            guard !applying else { return }
+            dirty = true
+            FlowEditorState.shared.typing = self
+            textView.invalidateIntrinsicContentSize()
+            let words = textView.text ?? ""
+            pending?.cancel()
+            pending = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(430))
+                guard !Task.isCancelled else { return }
+                self?.save(words)
+            }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) { saveNow() }
+
+        func saveNow() {
+            guard dirty, let view else { return }
+            pending?.cancel()
+            save(view.text ?? "")
+        }
+
+        private func save(_ words: String) {
+            guard dirty, let parent else { return }
+            dirty = false
+            if words != parent.text { parent.actions.commit(words) }
+            reportSelection()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !applying, !dirty, textView.isFirstResponder else { return }
+            reportSelection()
+        }
+
+        private func reportSelection() {
+            guard let view, let parent else { return }
+            let range = RichWords.characters(view.text ?? "", range: view.selectedRange)
+            if parent.cursor?.start != range.start || parent.cursor?.length != range.length { parent.actions.select(range.start, range.length) }
+        }
+
+        /// Where the cursor is, in characters, with typing in progress saved first.
+        func savedCursor() -> (start: Int, length: Int) {
+            saveNow()
+            guard let view else { return (0, 0) }
+            return RichWords.characters(view.text ?? "", range: view.selectedRange)
+        }
+
+        func split() { parent?.actions.split(savedCursor().start) }
+
+        func joinPrevious() {
+            saveNow()
+            parent?.actions.joinPrevious()
+        }
+
+        func joinNext() -> Bool {
+            saveNow()
+            return parent?.actions.joinNext() ?? false
+        }
+
+        func move(_ direction: Int) {
+            saveNow()
+            parent?.actions.move(direction)
+        }
+
+        /// Command-B, I and U format the selected words, as the Edit menu does, after saving any typing.
+        func format(_ style: String) {
+            let range = savedCursor()
+            guard range.length > 0 else { return }
+            parent?.actions.select(range.start, range.length)
+            parent?.actions.format(style)
+        }
+    }
+}
+
+/// The text view for one slide's words: plain-text pasting, a height that fits the words, and the keys that split,
+/// join and move between slides, as on Mac.
+final class FlowTextView: UITextView {
+    fileprivate weak var coordinator: FlowWordsView.Coordinator?
+
+    // Undo belongs to the app's history, which already covers saved words.
+    override var undoManager: UndoManager? { nil }
+
+    override func paste(_ sender: Any?) {
+        if let words = UIPasteboard.general.string { insertText(words) }
+    }
+
+    /// Delete at the very start joins this slide to the one before, from a hardware keyboard or the on-screen one.
+    override func deleteBackward() {
+        if selectedRange == NSRange(location: 0, length: 0) { coordinator?.joinPrevious(); return }
+        super.deleteBackward()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands: [UIKeyCommand] = []
+        func add(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) {
+            let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
+            command.wantsPriorityOverSystemBehavior = true
+            commands.append(command)
+        }
+        // Shift-Return splits the slide at the cursor; Return alone starts a new line on the same slide.
+        add("\r", .shift, #selector(splitKey))
+        for key in ["b", "i", "u"] { add(key, .command, #selector(formatKey(_:))) }
+        // Option and Command with an arrow move the cursor by word or line here, as in any text, rather than
+        // stepping the live slide as they do from the Presentation menu.
+        for arrow in [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow] {
+            for flags: UIKeyModifierFlags in [.alternate, .command, [.alternate, .shift], [.command, .shift]] {
+                add(arrow, flags, #selector(moveCursor(_:)))
+            }
+        }
+        return commands
+    }
+
+    @objc private func splitKey() { coordinator?.split() }
+
+    @objc private func formatKey(_ command: UIKeyCommand) {
+        switch command.input {
+        case "b": coordinator?.format("bold")
+        case "i": coordinator?.format("italic")
+        default: coordinator?.format("underline")
+        }
+    }
+
+    @objc private func moveCursor(_ command: UIKeyCommand) {
+        guard let range = selectedTextRange else { return }
+        let horizontal = command.input == UIKeyCommand.inputLeftArrow || command.input == UIKeyCommand.inputRightArrow
+        let forward = command.input == UIKeyCommand.inputRightArrow || command.input == UIKeyCommand.inputDownArrow
+        let extend = command.modifierFlags.contains(.shift)
+        let unit: UITextGranularity = command.modifierFlags.contains(.alternate) ? (horizontal ? .word : .paragraph) : (horizontal ? .line : .document)
+        let from = forward ? range.end : range.start
+        let moved = tokenizer.position(from: from, toBoundary: unit, inDirection: forward ? .storage(.forward) : .storage(.backward))
+            ?? (forward ? endOfDocument : beginningOfDocument)
+        let anchor = forward ? range.start : range.end
+        selectedTextRange = extend ? textRange(from: forward ? anchor : moved, to: forward ? moved : anchor) : textRange(from: moved, to: moved)
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard presses.count == 1, let key = presses.first?.key, key.modifierFlags.subtracting([.numericPad]).isEmpty,
+              selectedRange.length == 0 else { return super.pressesBegan(presses, with: event) }
+        let end = (text as NSString).length
+        switch key.keyCode {
+        // Forward delete at the end joins the next slide to this one.
+        case .keyboardDeleteForward where selectedRange.location == end:
+            if coordinator?.joinNext() == true { return }
+        // Up at the start or down at the end carries on into the next slide's words.
+        case .keyboardUpArrow where selectedRange.location == 0:
+            coordinator?.move(-1); return
+        case .keyboardDownArrow where selectedRange.location == end:
+            coordinator?.move(1); return
+        default: break
+        }
+        super.pressesBegan(presses, with: event)
     }
 }
 #endif

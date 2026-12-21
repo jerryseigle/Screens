@@ -43,7 +43,11 @@ final class LiveSources: ObservableObject {
             sources += windows.map(\.record)
             var notes: [String] = []
             if !NDIRuntime.shared.available { notes.append("Install the free NDI Tools from ndi.video to use NDI sources and outputs.") }
+            #if os(macOS)
             if screenAccess != "granted" { notes.append("Allow Screens under Screen & System Audio Recording in System Settings to show other apps' windows. request_screen_recording_access asks macOS.") }
+            #else
+            notes.append("iPadOS doesn't let apps show other apps' windows, so window sources are on Mac only.")
+            #endif
             return ["sources": sources, "ndi_available": NDIRuntime.shared.available, "screen_recording": screenAccess, "notes": notes]
         }
         store.registerNativeAsyncTool(name: "request_screen_recording_access", description: "Ask macOS to let Screens show other apps' windows. The operator decides in the macOS prompt, or in System Settings, which opens once macOS has already asked. Screens must be opened again afterward.",
@@ -51,6 +55,9 @@ final class LiveSources: ObservableObject {
             #if os(macOS)
             await Permissions.shared.request(.screenRecording)
             screenAccess = CGPreflightScreenCaptureAccess() ? "granted" : "denied"
+            #else
+            screenAccess = "denied"
+            throw StudioError("iPadOS doesn't let apps show other apps' windows, so there is nothing to allow.")
             #endif
             return ["screen_recording": screenAccess]
         }
@@ -84,6 +91,7 @@ final class LiveSources: ObservableObject {
             if captures[source.id] == nil { captures[source.id] = WindowCapture(key: source.id) }
             return captures[source.id]?.frame
             #else
+            // iPadOS lets no app show another app's windows.
             return nil
             #endif
         case .camera:

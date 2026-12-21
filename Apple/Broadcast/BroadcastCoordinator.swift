@@ -199,6 +199,7 @@ final class BroadcastCoordinator: ObservableObject {
             #if os(macOS)
             let directory = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
             #else
+            // The app's Documents folder, which the Files app shows as Screens.
             let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             #endif
             let folder = recordingDirectory ?? directory.appendingPathComponent("Screens Recordings", isDirectory: true)

@@ -82,6 +82,35 @@ final class SlideHotKeys {
     #endif
 }
 
+#if os(iOS)
+/// Slide hot keys in the operator window on iPad: each letter a slide of the selected or live presentation has, or a
+/// section pressed with its letter alone, answers in Run as the Mac's key listener does. A field being typed in keeps
+/// its letters, because iPadOS gives typing first claim on plain keys.
+struct SlideHotKeyShortcuts: View {
+    @ObservedObject var store: StudioStore
+    @ObservedObject private var navigation = DeskNavigation.shared
+
+    private var letters: [String] {
+        guard navigation.destination == .run, navigation.form == nil else { return [] }
+        let live = store.shownSession.servicePlayback.flatMap { position in store.service.items.first { $0.slides.contains { $0.id == position.slideID } } }
+        return SlideHotKey.letters.filter { letter in
+            [store.selectedItem, live].contains { $0?.slide(withHotKey: letter) != nil }
+                || store.showSetup.sectionsAndLabels.sections.contains { $0.pressedAlone && $0.hotKey?.uppercased() == letter }
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(letters, id: \.self) { letter in
+                Button("Hot key \(letter)") { store.dispatch("press_slide_hot_key", ["key": letter]) { _ in } }
+                    .keyboardShortcut(KeyEquivalent(Character(letter.lowercased())), modifiers: [])
+            }
+        }
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    }
+}
+#endif
+
 /// A slide's hot key drawn as a key on a keyboard, on its tile and beside its caption.
 struct HotKeyCap: View {
     let letter: String

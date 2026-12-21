@@ -1,5 +1,8 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// One page of Welcome to Screens, in the order Continue goes through them: the welcome, Screens Cloud, a short tour
@@ -39,7 +42,7 @@ enum WelcomePage: String, CaseIterable, Identifiable {
 /// Welcome to Screens: the window that opens the first time Screens starts, and again from Help › Welcome to Screens.
 /// Its buttons, the menu item and the welcome commands all change this one state.
 @MainActor
-final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
+final class WelcomeTour: NSObject, ObservableObject {
     static let shared = WelcomeTour()
     /// A title bar strip, the 578-point page and the footer.
     static let size = CGSize(width: 960, height: 674)
@@ -49,11 +52,21 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var page: WelcomePage = .welcome
     /// The last command a button ran that failed, shown in the window's footer until the next one.
     @Published private(set) var issue: String?
-    private var window: NSWindow?
     private(set) weak var store: StudioStore?
+    #if os(macOS)
+    private var window: NSWindow?
 
     var visible: Bool { window?.isVisible == true }
     var visibleWindow: NSWindow? { visible ? window : nil }
+    #else
+    /// Welcome to Screens on iPad and iPhone: a sheet over the operator's window, so the app shows behind it as it
+    /// does behind the Mac's window.
+    @Published fileprivate(set) var isOpen = false
+    fileprivate weak var hostWindow: UIWindow?
+
+    var visible: Bool { isOpen }
+    var visibleWindow: UIWindow? { isOpen ? hostWindow : nil }
+    #endif
 
     /// Whether the welcome has been finished or closed on this Mac, so it opens by itself only once.
     var finished: Bool {
@@ -71,6 +84,22 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    #if os(iOS)
+    func show(page: WelcomePage? = nil) {
+        if let page { self.page = page }
+        isOpen = true
+    }
+
+    func close() { closed() }
+
+    /// The operator closed the sheet, which counts as finishing it, so it never opens by itself again.
+    fileprivate func closed() {
+        guard isOpen else { return }
+        isOpen = false
+        finished = true
+        issue = nil
+    }
+    #else
     func show(page: WelcomePage? = nil) {
         if let page { self.page = page }
         let window = window ?? makeWindow()
@@ -82,6 +111,7 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
     func close() {
         window?.performClose(nil)
     }
+    #endif
 
     func go(to page: WelcomePage) {
         issue = nil
@@ -90,9 +120,14 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Short and quiet, and none when the operator has turned motion off.
     static var motion: Animation? {
+        #if os(macOS)
         OperatorAppearance.shared.motionEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .easeInOut(duration: 0.3) : nil
+        #else
+        OperatorAppearance.shared.motionEnabled && !UIAccessibility.isReduceMotionEnabled ? .easeInOut(duration: 0.3) : nil
+        #endif
     }
 
+    #if os(macOS)
     func windowWillClose(_ notification: Notification) {
         // Closing the window counts as finishing it, so it never opens by itself again.
         finished = true
@@ -124,6 +159,7 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
         window.center()
         return window
     }
+    #endif
 
     /// Runs a command for one of the window's controls, keeping any problem in the window it came from.
     func run(_ name: String, _ arguments: JSONRecord = [:]) {
@@ -193,7 +229,7 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
             }
             return snapshot()
         }
-        store.registerNativeTool(name: "finish_welcome", description: "Close Welcome to Screens and mark it finished on this Mac, as Get started on its last page does. It opens again from Help › Welcome to Screens.",
+        store.registerNativeTool(name: "finish_welcome", description: "Close Welcome to Screens and mark it finished on this computer, as Get started on its last page and Skip setup during the setup steps do. It opens again from Help › Welcome to Screens.",
                                  inputs: CommandField.structure([]), outputSchema: state) { [unowned self] _ in
             finished = true
             close()
@@ -208,6 +244,43 @@ final class WelcomeTour: NSObject, ObservableObject, NSWindowDelegate {
         ]
         if let issue { result["issue"] = issue }
         return result
+    }
+}
+
+#if os(macOS)
+extension WelcomeTour: NSWindowDelegate {}
+#else
+/// Welcome to Screens as a sheet over the operator's window on iPad and iPhone: the same pages, at the Mac's size
+/// where the screen has room and scaled down to fit where it hasn't.
+struct WelcomeSheet: ViewModifier {
+    @ObservedObject private var welcome = WelcomeTour.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { welcome.isOpen }, set: { if !$0 { welcome.run("show_welcome", ["visible": false]) } })) {
+            card.presentationBackground(Color(white: 0.08))
+        }
+    }
+
+    @ViewBuilder private var card: some View {
+        let size = WelcomeTour.size
+        let room = OperatorInterface.activeWindow?.bounds.size ?? size
+        let scale = min(1, (room.width - 40) / size.width, (room.height - 60) / size.height)
+        let page = WelcomeView(welcome: welcome, store: welcome.store ?? ScreensSession.store)
+            .overlay(alignment: .topLeading) { closeButton }
+            .scaleEffect(scale)
+            .frame(width: size.width * scale, height: size.height * scale)
+            .background { WindowAnchor { WelcomeTour.shared.hostWindow = $0 } }
+        if #available(iOS 18, *) {
+            page.presentationSizing(.fitted)
+        } else {
+            page.presentationDetents([.large])
+        }
+    }
+
+    /// The card's close button, where the Mac's window has its own.
+    private var closeButton: some View {
+        WindowCloseButton { welcome.run("show_welcome", ["visible": false]) }
+            .padding(.leading, 10).frame(height: WelcomeTour.titleBar)
     }
 }
 #endif

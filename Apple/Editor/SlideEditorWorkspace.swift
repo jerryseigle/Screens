@@ -156,7 +156,7 @@ struct SlideEditorWorkspace: View {
             }
             .labelStyle(.iconOnly)
         }
-        .buttonStyle(DeskRowButton(radius: 14)).menuStyle(.borderlessButton).fixedSize()
+        .buttonStyle(DeskRowButton(radius: 14)).macMenuStyle().fixedSize()
         .tint(Desk.primary)
         .font(Desk.font(size: 12, weight: .semibold))
         .padding(.horizontal, 6)
@@ -213,21 +213,9 @@ struct SlideEditorWorkspace: View {
             MenuPictureLabel("Paste slide after this", systemImage: "doc.on.clipboard")
         }
         let duplicate = Button { run("duplicate_slide", ["slide_id": slide.id]) } label: { MenuPictureLabel("Duplicate slide", systemImage: "plus.square.on.square") }
-        #if os(macOS)
         copy
         paste
         duplicate
-        #else
-        if shortcuts {
-            copy.keyboardShortcut("c", modifiers: [.command, .shift])
-            paste.keyboardShortcut("v", modifiers: [.command, .shift])
-            duplicate.keyboardShortcut("d", modifiers: [.command, .shift])
-        } else {
-            copy
-            paste
-            duplicate
-        }
-        #endif
         Divider()
         Button { TransitionEditTarget.slide(item.id, slide.id).open(in: store) } label: { MenuPictureLabel("Slide transitions…", systemImage: "circle.lefthalf.filled") }
         Button(role: .destructive) { run("delete_slide", ["slide_id": slide.id]) } label: { MenuPictureLabel("Delete slide", systemImage: "trash") }

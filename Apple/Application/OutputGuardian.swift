@@ -1,15 +1,22 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Combine
+import CoreImage
 import Foundation
 
-/// Holds the screens if Screens quits unexpectedly. A small helper (Screens started with --output-guardian) watches
-/// the app. While the app runs it saves what each physical display shows, as a picture and as live state. If the
-/// app stops without quitting normally, the helper covers each display with its last picture, opens Screens again,
-/// and steps aside once Screens has put every display back where it was.
+/// Holds the screens if Screens quits unexpectedly. While the app runs it saves what each display shows. On Mac a
+/// small helper (Screens started with --output-guardian) watches the app: if the app stops without quitting
+/// normally, the helper covers each display with its last picture, opens Screens again, and steps aside once Screens
+/// has put every display back where it was. iPadOS lets no helper run, so there Screens itself puts every display
+/// back the next time it opens after an unexpected quit.
 @MainActor
 enum OutputGuardian {
+    #if os(macOS)
     static var helper: Process?
+    #endif
     private static var observation: AnyCancellable?
     private static var capture: FeedCapture?
     static let folder = LibraryPaths.cache.appendingPathComponent("Guardian")
@@ -27,6 +34,52 @@ enum OutputGuardian {
         var live: ShowLive?
     }
 
+    /// Whether the guardian is watching now.
+    static var running: Bool {
+        #if os(macOS)
+        helper?.isRunning ?? false
+        #else
+        watching
+        #endif
+    }
+
+    /// Stops watching, for when the operator turns the guardian off.
+    static func stop() {
+        #if os(macOS)
+        helper?.terminate()
+        #else
+        watching = false
+        cleanExit()
+        #endif
+    }
+
+    #if os(iOS)
+    private static var watching = false
+
+    /// Marks this run as not yet finished, so the next launch knows if it ended unexpectedly.
+    static func launchHelper() {
+        guard enabled, !watching else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("clean-exit"))
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("running").path, contents: Data())
+        watching = true
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { cleanExit() }
+        }
+    }
+
+    /// A normal quit: the next launch leaves the displays alone.
+    static func cleanExit() {
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("clean-exit").path, contents: Data())
+    }
+
+    /// The last run ended without quitting normally while the guardian was on.
+    private static var endedUnexpectedly: Bool {
+        let manager = FileManager.default
+        return manager.fileExists(atPath: folder.appendingPathComponent("running").path)
+            && !manager.fileExists(atPath: folder.appendingPathComponent("clean-exit").path)
+    }
+    #else
     static func launchHelper() {
         guard enabled, helper?.isRunning != true, !ProcessInfo.processInfo.arguments.contains("--screens-ui-test"),
               let executable = Bundle.main.executableURL else { return }
@@ -47,6 +100,7 @@ enum OutputGuardian {
         FileManager.default.createFile(atPath: folder.appendingPathComponent("clean-exit").path, contents: Data())
         helper?.terminate()
     }
+    #endif
 
     /// Saves the live state and a picture of each display shown on a physical screen.
     static func writeSnapshot(_ store: StudioStore) {
@@ -59,6 +113,8 @@ enum OutputGuardian {
         }
         let snapshot = Snapshot(outputs: store.session.outputs, routes: routes, displays: displays, position: store.session.servicePlayback, live: store.session.showLive)
         if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: folder.appendingPathComponent("live.json"), options: .atomic) }
+        #if os(macOS)
+        // The helper covers each display with these pictures; iPadOS has no helper to show them.
         if capture == nil { capture = try? FeedCapture(size: .fullHD) }
         for (id, _) in routes {
             guard let output = store.ownOutputs.first(where: { $0.id == id }), let buffer = capture?.image(for: output) else { continue }
@@ -67,11 +123,17 @@ enum OutputGuardian {
                 try? data.write(to: folder.appendingPathComponent(id + ".jpg"), options: .atomic)
             }
         }
+        #endif
     }
 
     /// After an unexpected quit, puts each display back as it was and tells the helper it can step aside.
     static func restoreIfNeeded(store: StudioStore?) {
-        guard let store, ProcessInfo.processInfo.arguments.contains("--restore-live"),
+        #if os(macOS)
+        let reopened = ProcessInfo.processInfo.arguments.contains("--restore-live")
+        #else
+        let reopened = enabled && endedUnexpectedly
+        #endif
+        guard let store, reopened,
               let data = try? Data(contentsOf: folder.appendingPathComponent("live.json")),
               let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
         store.updateLive { session in
@@ -90,6 +152,7 @@ enum OutputGuardian {
         }
     }
 
+    #if os(macOS)
     // MARK: The helper process
 
     /// Runs the guardian instead of the app when Screens is started with --output-guardian. Never returns.
@@ -144,7 +207,10 @@ enum OutputGuardian {
     }
 
     private struct GuardianSnapshot: Codable { var displays: [String: UInt32] }
+    #endif
 }
+
+#if os(macOS)
 
 private final class GuardianDelegate: NSObject, NSApplicationDelegate {
     let parent: Int32
@@ -155,14 +221,5 @@ private final class GuardianDelegate: NSObject, NSApplicationDelegate {
         screens.terminate()
         return .terminateCancel
     }
-}
-#else
-/// iPhone and iPad keep the screens in the same app, so there is no separate guardian.
-@MainActor
-enum OutputGuardian {
-    final class Helper { var isRunning: Bool { false }; func terminate() {} }
-    static var enabled: Bool { get { false } set {} }
-    static var helper: Helper? { nil }
-    static func launchHelper() {}
 }
 #endif

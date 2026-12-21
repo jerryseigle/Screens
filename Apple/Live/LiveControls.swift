@@ -56,14 +56,9 @@ struct LiveClearStrip: View {
             }
             .font(Desk.font(size: 12, weight: .semibold))
             .foregroundStyle(active ? Desk.live : Desk.secondary)
-            #if os(iOS)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            #else
             // A little tighter on Mac, so all seven layers fit beside the sidebar without scrolling.
             .padding(.horizontal, 8)
             .frame(minHeight: 28)
-            #endif
             .background {
                 Capsule().fill(Desk.live.opacity(active ? 0.17 : 0)).operatorFeedback(for: active)
             }
@@ -98,11 +93,7 @@ struct ClearAllButton: View {
             .font(Desk.font(size: 12, weight: .bold))
             .foregroundStyle(active ? Desk.label(on: .live) : Desk.quiet)
             .padding(.horizontal, 12)
-            #if os(iOS)
-            .frame(minHeight: 44)
-            #else
             .frame(minHeight: 30)
-            #endif
             .background {
                 Capsule().fill(active ? AnyShapeStyle(Desk.live.gradient) : AnyShapeStyle(.white.opacity(0.06)))
                     .operatorFeedback(for: active)
@@ -248,7 +239,7 @@ struct LiveComposer: View {
                         .disabled(store.serviceFollowerIDs.isEmpty)
                 } label: {
                     Image(systemName: "rectangle.on.rectangle")
-                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
+                }.macMenuStyle().fixedSize().accessibilityLabel("Other destinations").disabled(draft.sendAction(in: store) == nil)
                 Button {
                     run("send_live_draft", [:])
                 } label: {

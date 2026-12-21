@@ -3,8 +3,6 @@ import Combine
 #if os(macOS)
 import AppKit
 import CoreGraphics
-#else
-import UIKit
 #endif
 
 struct OutputDestination: Identifiable {
@@ -44,7 +42,7 @@ final class OutputRouter: NSObject, ObservableObject {
     private let pointerGuard = AudiencePointerGuard()
     private let mainDisplayEscape = MainDisplayEscape()
     #else
-    private var externalWindows: [String: UIWindow] = [:]
+    private let mainDisplayEscape = MainDisplayEscape()
     #endif
 
     var destinations: [OutputDestination] {
@@ -55,10 +53,8 @@ final class OutputRouter: NSObject, ObservableObject {
             return OutputDestination(id: id, name: screen.localizedName)
         }
         #else
-        let localID: String? = nil
-        let otherScreens = externalWindows.keys.sorted().enumerated().map { index, key in
-            OutputDestination(id: key, name: "External display \(index + 1)")
-        }
+        let localID = AudienceScreens.builtInID
+        let otherScreens = AudienceScreens.shared.screens.map { OutputDestination(id: $0.id, name: $0.name) }
         #endif
         return [OutputDestination(id: "preview", name: "Preview window", fullScreenID: localID)] + otherScreens
     }
@@ -89,6 +85,11 @@ final class OutputRouter: NSObject, ObservableObject {
         destinationState.append(CommandField("audience_on", "boolean", "The Audience button is green: an audience display is on a screen. Change it with set_audience_screens."))
         destinationState.append(CommandField("operator_covered_by", "string", "The output filling the operator's own screen over the Screens window, when one is. Moving the mouse shows an X that closes it, as Escape and close_main_display_output do.", required: false))
         destinationState.append(CommandField("identifying", "boolean", "Whether Identify Displays cards are on the screens now (identify_displays)."))
+        #else
+        destinationState.append(CommandField("main_destination_id", "string", "This device's own screen. Escape and the X release the display filling it."))
+        destinationState.append(CommandField("audience_on", "boolean", "The Audience button is green: an audience display is on a screen. Change it with set_audience_screens."))
+        destinationState.append(CommandField("operator_covered_by", "string", "The display filling this device's own screen over the Screens window, when one is. Touching the screen shows an X that closes it, as Escape and close_main_display_output do.", required: false))
+        destinationState.append(CommandField("identifying", "boolean", "Whether Identify Displays cards are on the screens now (identify_displays)."))
         #endif
         store.registerNativeTool(name: "list_output_destinations",
                                  description: "Read the connected displays and the operator’s Display panel, including its Live, Clear, Preview or Cued status for each output. While running another Mac the cards are that Mac's and the destinations are this one's.",
@@ -109,6 +110,11 @@ final class OutputRouter: NSObject, ObservableObject {
             var state: JSONRecord = ["destinations": choices, "routes": routes, "output_cards": cards]
             #if os(macOS)
             state["main_destination_id"] = Self.destinationID(CGMainDisplayID())
+            state["identifying"] = DisplayIdentifier.shared.showing
+            state["audience_on"] = store.map { !AudienceSwitch.shared.showing($0, self).isEmpty } ?? false
+            state["operator_covered_by"] = operatorCoverID
+            #else
+            state["main_destination_id"] = AudienceScreens.builtInID
             state["identifying"] = DisplayIdentifier.shared.showing
             state["audience_on"] = store.map { !AudienceSwitch.shared.showing($0, self).isEmpty } ?? false
             state["operator_covered_by"] = operatorCoverID
@@ -134,9 +140,7 @@ final class OutputRouter: NSObject, ObservableObject {
                 throw StudioError("This output has no open audience window.")
             }
             close(id)
-            #if os(macOS)
             AudienceSwitch.shared.forget(id)
-            #endif
             return ["output_id": id]
         }
         store.registerNativeTool(name: "close_physical_outputs",
@@ -169,6 +173,13 @@ final class OutputRouter: NSObject, ObservableObject {
         NotificationCenter.default.removeObserver(self, name: NSApplication.willTerminateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(closeWindowsOnQuit),
                                                name: NSApplication.willTerminateNotification, object: nil)
+        #else
+        mainDisplayEscape.register(in: store, router: self)
+        AudienceSwitch.shared.register(in: store, router: self)
+        DisplayIdentifier.shared.register(in: store)
+        NotificationCenter.default.removeObserver(self, name: AudienceScreens.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(screenConfigurationChanged),
+                                               name: AudienceScreens.changed, object: nil)
         #endif
     }
 
@@ -218,18 +229,20 @@ final class OutputRouter: NSObject, ObservableObject {
         windows[id] = window
         window.orderFrontRegardless()
         #else
-        if target != "preview" {
-            for other in routes.keys.filter({ $0 != id && routes[$0] == target }) { close(other) }
-        }
+        if routes[id] == target { return }
+        // Acquire the new destination before releasing the output's previous one.
         if routes[id] != nil { close(id) }
-        if target == "preview" {
-            if let old = localPreview { close(old) }
-            localPreview = id
-        } else if let window = externalWindows[target] {
-            window.rootViewController = UIHostingController(rootView: AudienceView(store: store, outputID: id))
-            window.isHidden = false
-        } else {
-            throw StudioError("That display has disconnected.")
+        switch target {
+        case "preview":
+            AudienceScreens.shared.openPreview(id)
+        case AudienceScreens.builtInID:
+            if let previous = operatorCoverID { routes.removeValue(forKey: previous) }
+            AudienceScreens.shared.cover = id
+        default:
+            guard let screen = AudienceScreens.shared.screen(target) else { throw StudioError("That display has disconnected.") }
+            // The screen goes straight from one display to the next, so the room never sees black in between.
+            if let previous = routes.first(where: { $0.value == target })?.key { routes.removeValue(forKey: previous) }
+            screen.show(AudienceView(store: store, outputID: id))
         }
         #endif
         routes[id] = target
@@ -237,6 +250,8 @@ final class OutputRouter: NSObject, ObservableObject {
         if target != "preview" { AudienceSwitch.shared.placed(id, on: target) }
         updateOperatorCover()
         if escapableOutputID == id { NSApp.activate() }
+        #else
+        if target != "preview" { AudienceSwitch.shared.placed(id, on: target) }
         #endif
     }
 
@@ -249,12 +264,45 @@ final class OutputRouter: NSObject, ObservableObject {
         }
         updateOperatorCover()
         #else
-        if target == "preview" { localPreview = nil }
-        else if let target, let window = externalWindows[target] {
-            window.rootViewController = UIHostingController(rootView: Color.black.ignoresSafeArea())
+        switch target {
+        case "preview": AudienceScreens.shared.closePreview(id)
+        case AudienceScreens.builtInID: if AudienceScreens.shared.cover == id { AudienceScreens.shared.cover = nil }
+        case let screen?: AudienceScreens.shared.screen(screen)?.show(Optional<EmptyView>.none)
+        default: break
         }
         #endif
     }
+
+    #if os(iOS)
+    /// The pixel size of the screen an output is open on, for a stage layout that matches its screen.
+    func screenPixelSize(forOutput outputID: String) -> CanvasSize? {
+        guard let route = routes[outputID] else { return nil }
+        let size: CGSize
+        if route == AudienceScreens.builtInID {
+            guard let screen = AudienceScreens.shared.operatorScreen else { return nil }
+            size = screen.nativeBounds.size
+        } else {
+            guard let screen = AudienceScreens.shared.screen(route) else { return nil }
+            size = screen.pixelSize
+        }
+        return CanvasSize(width: Double(size.width), height: Double(size.height)).clamped()
+    }
+
+    func isOnScreen(_ outputID: String) -> Bool { routes[outputID].map { $0 != "preview" } ?? false }
+
+    var operatorScreenID: String? { AudienceScreens.builtInID }
+
+    /// The output filling this device's own screen.
+    var operatorCoverID: String? { routes.first { $0.value == AudienceScreens.builtInID }?.key }
+
+    /// A display connected or disconnected: outputs on one that left close, and the panel refreshes.
+    @objc private func screenConfigurationChanged() {
+        for (id, target) in routes where target != "preview" && target != AudienceScreens.builtInID {
+            if AudienceScreens.shared.screen(target) == nil { close(id) }
+        }
+        objectWillChange.send()
+    }
+    #endif
 
     #if os(macOS)
     static func destinationID(_ display: CGDirectDisplayID) -> String { "monitor-\(display)" }
@@ -323,22 +371,6 @@ final class OutputRouter: NSObject, ObservableObject {
         // The pointer stays on a covered operator screen, because moving it is how the operator finds the X.
         pointerGuard.update(audienceScreenIDs: Set(routes.filter { $0.key != covered && $0.value != "preview" }.values))
     }
-    #else
-    func attach(_ window: UIWindow, sessionID: String, store: StudioStore) {
-        externalWindows[sessionID] = window
-        window.rootViewController = UIHostingController(rootView: Color.black.ignoresSafeArea())
-        window.isHidden = false
-        if let first = store.ownOutputs.first(where: { routes[$0.id] == nil }) {
-            _ = try? store.perform("open_output", ["output_id": first.id, "destination_id": sessionID])
-        }
-        objectWillChange.send()
-    }
-
-    func detach(sessionID: String) {
-        for id in routes.keys.filter({ routes[$0] == sessionID }) { close(id) }
-        externalWindows.removeValue(forKey: sessionID)
-        objectWillChange.send()
-    }
     #endif
 }
 
@@ -378,9 +410,7 @@ struct OutputWindowButton: View {
                 Button("Close audience window") { perform("close_output", ["output_id": outputID]) }
             }
         } label: { Image(systemName: "rectangle.on.rectangle") }
-        #if os(macOS)
-        .menuStyle(.borderlessButton)
-        #endif
+        .macMenuStyle()
         .fixedSize()
         .accessibilityLabel("Open audience window")
         .help("Choose where to show this output")

@@ -154,9 +154,6 @@ struct WorkspacePromptAlert: ViewModifier {
     func body(content: Content) -> some View {
         content.alert(prompt.open?.title ?? "", isPresented: Binding(get: { prompt.open != nil }, set: { _ in }), presenting: prompt.open) { open in
             TextField(open.fieldName, text: Binding(get: { prompt.open?.text ?? open.text }, set: { run("set_workspace_prompt", ["text": $0]) }))
-                #if os(iOS)
-                .keyboardType(open.kind.isTiming ? .decimalPad : .default)
-                #endif
                 .accessibilityLabel(open.kind.isTiming ? "Seconds before advancing" : open.fieldName)
             Button("Cancel", role: .cancel) { run("finish_workspace_prompt", ["save": false]) }
             Button(open.button) { run("finish_workspace_prompt", ["save": true]) }.disabled(prompt.open?.ready != true)

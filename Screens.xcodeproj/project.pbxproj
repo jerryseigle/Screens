@@ -23,8 +23,9 @@
 
 /* Begin PBXFileReference section */
 		22F64EE2C0F234AFB057774A /* ScreensUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ScreensUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A2B3C4D5E6F708192A3B4C5 /* iOS.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = iOS.plist; sourceTree = "<group>"; };
+		5C1DA0E7B2F64A0C9E3D7B21 /* Screens.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Screens.xcconfig; sourceTree = "<group>"; };
 		633AE9DA0DDD405B0D39B7EC /* macOS.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = macOS.plist; sourceTree = "<group>"; };
-		639C3E9A07AA52F6BEE7D122 /* iOS.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = iOS.plist; sourceTree = "<group>"; };
 		99340753354DDC8E253306AB /* Screens.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Screens.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE7447F1C5338F00D4AF0033 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		F99D81D228CDC26879043D32 /* OperatorWorkflowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OperatorWorkflowTests.swift; sourceTree = "<group>"; };
@@ -81,8 +82,9 @@
 		646BF99D22605A27ED62DF79 /* Config */ = {
 			isa = PBXGroup;
 			children = (
+				1A2B3C4D5E6F708192A3B4C5 /* iOS.plist */,
 				633AE9DA0DDD405B0D39B7EC /* macOS.plist */,
-				639C3E9A07AA52F6BEE7D122 /* iOS.plist */,
+				5C1DA0E7B2F64A0C9E3D7B21 /* Screens.xcconfig */,
 			);
 			name = Config;
 			path = Config;
@@ -313,13 +315,12 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -377,14 +378,13 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -393,6 +393,7 @@
 		};
 		6762826B12E2BB449A02EEDF /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5C1DA0E7B2F64A0C9E3D7B21 /* Screens.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -403,17 +404,19 @@
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Config/iOS.plist;
-				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
-				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
-				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
-				SCREENS_TWITCH_CLIENT_ID = "";
-				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
+				INFOPLIST_FILE = Config/macOS.plist;
+				"INFOPLIST_FILE[sdk=iphone*]" = Config/iOS.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
+				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
+				SCREENS_TWITCH_CLIENT_ID = "";
+				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -424,9 +427,7 @@
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -435,13 +436,11 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens.uitests;
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Screens;
 			};
 			name = Debug;
@@ -451,19 +450,18 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.churchpolished.screens.uitests;
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Screens;
 			};
 			name = Release;
 		};
 		DE6B07EB3BB0CC323DA219CD /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5C1DA0E7B2F64A0C9E3D7B21 /* Screens.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -475,17 +473,19 @@
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Config/iOS.plist;
-				"INFOPLIST_FILE[sdk=macosx*]" = Config/macOS.plist;
-				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
-				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
-				SCREENS_TWITCH_CLIENT_ID = "";
-				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
+				INFOPLIST_FILE = Config/macOS.plist;
+				"INFOPLIST_FILE[sdk=iphone*]" = Config/iOS.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SCREENS_CLOUD_ADDRESS = "https://cloud.churchpolished.com";
+				SCREENS_PLANNING_CENTER_CLIENT_ID = d0916ce329bd82ca67040f2d95c3ce2b7c407ac45b23ee4ac6895c76d6968e5e;
+				SCREENS_TWITCH_CLIENT_ID = "";
+				SCREENS_YOUTUBE_CLIENT_ID = "867380674333-nrn8uehhjen1efit1o512hj6nl8idohg.apps.googleusercontent.com";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -496,9 +496,7 @@
 				PRODUCT_NAME = Screens;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};

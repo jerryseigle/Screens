@@ -4,7 +4,7 @@ import Foundation
 import CoreAudio
 #endif
 
-/// The Mac's sound devices: where Screens can send sound, and where the guide track and vocal come in.
+/// The computer's sound devices: where Screens can send sound, and where the guide track and vocal come in.
 enum AudioDevices {
     struct Device: Identifiable, Equatable {
         let id: String
@@ -26,10 +26,16 @@ enum AudioDevices {
             return Device(id: uid, name: name, inputChannels: channels(id, kAudioDevicePropertyScopeInput), outputChannels: channels(id, kAudioDevicePropertyScopeOutput))
         }
         #else
+        // iPadOS has one sound route at a time: the inputs it offers (the built-in microphone, an interface or mixer on
+        // USB-C, a headset), and the output sound plays through now.
         let session = AVAudioSession.sharedInstance()
-        let inputs = (session.availableInputs ?? []).map { Device(id: $0.uid, name: $0.portName, inputChannels: $0.channels?.count ?? 1, outputChannels: 0) }
-        let outputs = session.currentRoute.outputs.map { Device(id: $0.uid, name: $0.portName, inputChannels: 0, outputChannels: $0.channels?.count ?? 2) }
-        return inputs + outputs
+        let inputs = (session.availableInputs ?? []).map { port in
+            Device(id: port.uid, name: port.portName, inputChannels: max(port.channels?.count ?? 0, 1), outputChannels: 0)
+        }
+        let outputs = session.currentRoute.outputs.map { port in
+            Device(id: port.uid, name: port.portName, inputChannels: 0, outputChannels: max(port.channels?.count ?? 0, 2))
+        }
+        return outputs + inputs.filter { input in !outputs.contains { $0.id == input.id } }
         #endif
     }
 
@@ -43,6 +49,14 @@ enum AudioDevices {
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return "" }
         return string(device, kAudioDevicePropertyDeviceUID) ?? ""
+    }
+    #else
+    /// Where sound plays now on iPad.
+    static func defaultOutputUID() -> String { AVAudioSession.sharedInstance().currentRoute.outputs.first?.uid ?? "" }
+
+    /// Whether an input is the device's own microphone.
+    static func isBuiltIn(_ uid: String) -> Bool {
+        AVAudioSession.sharedInstance().availableInputs?.first { $0.uid == uid }?.portType == .builtInMic
     }
     #endif
 
@@ -93,7 +107,8 @@ enum AudioDevices {
             let device = uid.isEmpty ? defaultOutputUID() : uid
             return all().first { $0.id == device }?.outputChannels ?? 2
             #else
-            return 2
+            let device = uid.isEmpty ? defaultOutputUID() : uid
+            return all().first { $0.id == device }?.outputChannels ?? 2
             #endif
         }
         store.registerNativeTool(name: "list_audio_devices", description: "List this Mac's sound devices with their input and output channels, for choosing the main output and Listen devices in Settings › Audio, the sound of video inputs and audio inputs in Settings › Inputs, and the guide track and vocal inputs.",

@@ -1,12 +1,15 @@
 #if os(macOS)
 import AppKit
 import QuartzCore
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// About ChurchPolished Screens: a compact card that expands downward to show the license or the acknowledgments.
 /// The app menu item, the window's buttons and the about commands all change this one state.
 @MainActor
-final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
+final class AboutWindow: NSObject, ObservableObject {
     static let shared = AboutWindow()
     static let width: CGFloat = 420
     static let documentHeight: CGFloat = 300
@@ -16,14 +19,45 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
     /// The document on screen. It trails `section` while collapsing, so the window closes over the text instead of an empty gap.
     @Published private(set) var shownSection: AboutSection?
     @Published private(set) var versionCopied = false
-    private var window: NSWindow?
-    private var collapsedHeight: CGFloat = 0
     private var copyReset: Task<Void, Never>?
     private weak var commandStore: StudioStore?
+    #if os(macOS)
+    private var window: NSWindow?
+    private var collapsedHeight: CGFloat = 0
 
     var visible: Bool { window?.isVisible == true }
     var visibleWindow: NSWindow? { visible ? window : nil }
+    #else
+    /// The About window on iPad, a window of its own as on Mac.
+    static let windowID = "about"
+    @Published fileprivate(set) var isOpen = false
+    fileprivate weak var hostWindow: UIWindow?
 
+    var visible: Bool { isOpen }
+    var visibleWindow: UIWindow? { isOpen ? hostWindow : nil }
+
+    func show() {
+        AppWindows.open(Self.windowID)
+        isOpen = true
+    }
+
+    func close() { AppWindows.dismiss(Self.windowID) }
+
+    /// The operator closed the window: the next opening starts compact.
+    fileprivate func closed() {
+        isOpen = false
+        section = nil
+        shownSection = nil
+    }
+
+    func setSection(_ choice: AboutSection?) {
+        guard choice != section else { return }
+        section = choice
+        shownSection = choice
+    }
+    #endif
+
+    #if os(macOS)
     func show() {
         let window = window ?? makeWindow()
         self.window = window
@@ -47,11 +81,17 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    #endif
+
     @discardableResult
     func copyVersion() -> String {
         let text = AboutScreens.versionReport
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
         versionCopied = true
         copyReset?.cancel()
         copyReset = Task { [weak self] in
@@ -62,6 +102,7 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
         return text
     }
 
+    #if os(macOS)
     func windowWillClose(_ notification: Notification) {
         // The next opening starts compact.
         section = nil
@@ -122,6 +163,7 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
             MainActor.assumeIsolated { completion() }
         }
     }
+    #endif
 
     // MARK: - Commands
 
@@ -177,6 +219,10 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
         }
         store.registerNativeTool(name: "move_about_window", description: "Move the open About window as dragging its background does. Reads back the frame accepted by macOS. Use get_operator_window for monitor frames.",
                                  inputs: CommandField.structure(coordinates), outputSchema: state) { [unowned self] args in
+            #if os(iOS)
+            guard visibleWindow != nil else { throw StudioError("Open the About window first.") }
+            throw StudioError("iPadOS places its windows itself. Drag the window by its top edge to move it.")
+            #else
             guard let window = visibleWindow else { throw StudioError("Open the About window first.") }
             let values = CommandValues(raw: args)
             let origin = CGPoint(x: values.number("x", default: window.frame.minX), y: values.number("y", default: window.frame.minY))
@@ -186,6 +232,7 @@ final class AboutWindow: NSObject, ObservableObject, NSWindowDelegate {
             }
             window.setFrameOrigin(window.constrainFrameRect(requested, to: screen).origin)
             return snapshot()
+            #endif
         }
         store.registerNativeTool(name: "copy_app_version", description: "Copy the app name, version and build to the clipboard, as clicking the version in About ChurchPolished Screens does.",
                                  inputs: CommandField.structure([]),
@@ -253,7 +300,7 @@ private struct AboutIdentity: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage)
+            ScreensAppIcon.image
                 .resizable().interpolation(.high)
                 .frame(width: 92, height: 92)
                 .shadow(color: Desk.accent.opacity(0.35), radius: 18, y: 6)
@@ -403,6 +450,50 @@ private struct AboutBackdrop: View {
                            startRadius: 0, endRadius: 260)
         }
         .accessibilityHidden(true)
+    }
+}
+
+#if os(macOS)
+extension AboutWindow: NSWindowDelegate {}
+#else
+/// About ChurchPolished Screens in its own iPad window.
+struct AboutWindowScene: View {
+    @ObservedObject private var about = AboutWindow.shared
+
+    var body: some View {
+        ScrollView {
+            AboutView(about: about).animation(.easeInOut(duration: 0.24), value: about.shownSection)
+        }
+        .background { AboutBackdrop() }
+        .overlay(alignment: .topLeading) {
+            WindowCloseButton { _ = try? ScreensSession.store.perform("show_about_window", ["visible": false]) }.padding(14)
+        }
+        .background { WindowAnchor { AboutWindow.shared.hostWindow = $0; AppWindows.remember(AboutWindow.windowID, $0) } }
+        .onAppear { about.isOpen = true }
+        .onDisappear { about.closed() }
+    }
+}
+
+#endif
+
+/// The app's icon, as the Dock or Home Screen shows it.
+enum ScreensAppIcon {
+    static var image: Image {
+        #if os(macOS)
+        Image(nsImage: NSApp.applicationIconImage)
+        #else
+        return Image(uiImage: Bundle.main.iconFile.flatMap { UIImage(named: $0) } ?? UIImage())
+        #endif
+    }
+}
+
+#if os(iOS)
+extension Bundle {
+    /// The app icon's file, as the Home Screen shows it.
+    var iconFile: String? {
+        let icons = object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        return (primary?["CFBundleIconFiles"] as? [String])?.last
     }
 }
 #endif

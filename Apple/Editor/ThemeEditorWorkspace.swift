@@ -100,7 +100,7 @@ struct ThemeEditorWorkspace: View {
                         Button("New Layout from Selected Slide") { createLayout(in: gallery, from: slide) }
                     }
                 } label: { Image(systemName: "plus").frame(width: 26, height: 26).contentShape(Rectangle()) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.primary)
+                    .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.primary)
                     .deskIcon("New layout")
                     .accessibilityIdentifier("theme-editor-new-layout")
             }
@@ -285,7 +285,7 @@ struct ThemeEditorWorkspace: View {
                 Label("Web", systemImage: "globe").padding(.horizontal, 9).frame(height: 28)
             }.accessibilityLabel("Add web page")
         }
-        .buttonStyle(DeskRowButton(radius: 14)).menuStyle(.borderlessButton).fixedSize()
+        .buttonStyle(DeskRowButton(radius: 14)).macMenuStyle().fixedSize()
         .tint(Desk.primary)
         .font(Desk.font(size: 12, weight: .semibold))
         .padding(.horizontal, 6)
@@ -579,7 +579,7 @@ struct ThemeEditorWorkspace: View {
         Menu(content: items) {
             Image(systemName: "ellipsis").frame(width: 24, height: 20).contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.secondary)
+        .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.secondary)
         .deskIcon(label)
     }
 

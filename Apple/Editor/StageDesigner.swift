@@ -45,9 +45,7 @@ enum StageDesigner {
     /// Each display's own size, so a stage layout can match the screen it is shown on.
     @MainActor static func displaySizes(in store: StudioStore) -> [(output: StudioOutput, size: CanvasSize, source: String)] {
         store.outputs.map { output in
-            #if os(macOS)
             if let screen = OutputRouter.shared.screenPixelSize(forOutput: output.id) { return (output, screen, "screen") }
-            #endif
             let settings = store.showSetup.outputSettings[output.id] ?? OutputSettings()
             return (output, CanvasSize(width: Double(settings.width), height: Double(settings.height)).clamped(), "settings")
         }
@@ -118,7 +116,7 @@ struct StageElementsMenu: View {
         } label: {
             Label("Stage", systemImage: "person.wave.2").font(Desk.font(size: 12, weight: .semibold))
         }
-        .menuStyle(.borderlessButton).fixedSize().tint(Desk.accent)
+        .macMenuStyle().fixedSize().tint(Desk.accent)
         .padding(.horizontal, 6)
         .help("Add live information for the band or speaker")
         .accessibilityIdentifier("stage-elements-menu")
@@ -154,7 +152,7 @@ struct StageLayoutsHeader: View {
                     }
                 }
             } label: { Image(systemName: "plus").frame(width: 26, height: 26).contentShape(Rectangle()) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Desk.primary)
+                .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.primary)
                 .deskIcon("New stage layout")
                 .accessibilityIdentifier("stage-designer-new-layout")
         }
@@ -316,7 +314,7 @@ struct StageLayoutSizeRow: View {
                     Text(size.title).font(Desk.font(size: 12)).lineLimit(1)
                 }
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .macMenuStyle().fixedSize()
             .help("The shape of the stage screen this layout is for")
             HStack(spacing: 6) {
                 NumberField(value: size.width, width: 64) { choose(CanvasSize(width: $0, height: size.height).clamped()) }

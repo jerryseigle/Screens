@@ -22,7 +22,6 @@ final class OperatorAppearance {
         }
     }
 
-    #if os(macOS)
     enum TitleFont: String, CaseIterable {
         case avenirNext = "avenir_next"
         case system, rounded
@@ -35,7 +34,6 @@ final class OperatorAppearance {
             }
         }
     }
-    #endif
 
     /// Liquid Glass floats panels and controls over the workspace. Solid keeps them opaque.
     enum SurfaceStyle: String, CaseIterable {
@@ -86,9 +84,7 @@ final class OperatorAppearance {
         case insertionSpacing = "slide_insertion_spacing"
         case panelRadius = "panel_corner_radius", cardRadius = "card_corner_radius", slideRadius = "slide_corner_radius"
         case panelInset = "panel_inset", backdropGlow = "backdrop_glow"
-        #if os(macOS)
         case toolbarBrandSize = "toolbar_brand_size"
-        #endif
         case toolbarClockSize = "toolbar_clock_size"
         var label: String {
             switch self {
@@ -105,9 +101,7 @@ final class OperatorAppearance {
             case .slideRadius: "Slide preview corner radius"
             case .panelInset: "Space around floating panels"
             case .backdropGlow: "Backdrop glow"
-            #if os(macOS)
             case .toolbarBrandSize: "Toolbar logo and name size"
-            #endif
             case .toolbarClockSize: "Clock size"
             }
         }
@@ -124,10 +118,8 @@ final class OperatorAppearance {
             case .slideRadius: "Corner radius in points of slide and media previews in the operator workspace. Audience output keeps square corners."
             case .panelInset: "Gap in points between the window edge and the floating panels. Use 0 to dock them."
             case .backdropGlow: "Strength of the accent-colored glow behind the workspace, from 0 (off) to 1."
-            #if os(macOS)
-            case .toolbarBrandSize: "Size of the Mac title in points. The logo scales with it."
-            #endif
-            case .toolbarClockSize: "Size of the local time in points: under the service list on Mac, and in the toolbar on iPhone and iPad when it has room."
+            case .toolbarBrandSize: SystemWords.device == "Mac" ? "Size of the Mac title in points. The logo scales with it." : "Size of the toolbar title in points. The logo scales with it."
+            case .toolbarClockSize: "Size of the local time in points, under the service list."
             }
         }
         var standard: Double {
@@ -143,9 +135,7 @@ final class OperatorAppearance {
             case .slideRadius: 8
             case .panelInset: 8
             case .backdropGlow: 0.5
-            #if os(macOS)
             case .toolbarBrandSize: 17
-            #endif
             case .toolbarClockSize: 16
             }
         }
@@ -163,9 +153,7 @@ final class OperatorAppearance {
             case .slideRadius: 0...20
             case .panelInset: 0...20
             case .backdropGlow: 0...1
-            #if os(macOS)
             case .toolbarBrandSize: 16...28
-            #endif
             case .toolbarClockSize: 14...24
             }
         }
@@ -185,9 +173,7 @@ final class OperatorAppearance {
     private(set) var typeface: Typeface
     private(set) var motionEnabled: Bool
     private(set) var surfaceStyle: SurfaceStyle
-    #if os(macOS)
     private(set) var titleFont: TitleFont
-    #endif
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -195,9 +181,7 @@ final class OperatorAppearance {
         motionEnabled = saved?["motion_enabled"] as? Bool ?? true
         typeface = Typeface(rawValue: saved?["typeface"] as? String ?? "") ?? .system
         surfaceStyle = SurfaceStyle(rawValue: saved?["surface_style"] as? String ?? "") ?? .glass
-        #if os(macOS)
         titleFont = TitleFont(rawValue: saved?["toolbar_title_font"] as? String ?? "") ?? .avenirNext
-        #endif
         colors = (saved?["colors"] as? [String: String] ?? [:]).filter {
             Tone(rawValue: $0.key) != nil && Self.rgba($0.value) != nil
         }
@@ -231,9 +215,7 @@ final class OperatorAppearance {
     private func appearanceRecord(colors: [String: String], dimensions: [String: Double]) -> JSONRecord {
         var record: JSONRecord = ["typeface": typeface.rawValue, "colors": colors, "dimensions": dimensions,
                                   "motion_enabled": motionEnabled, "surface_style": surfaceStyle.rawValue]
-        #if os(macOS)
         record["toolbar_title_font"] = titleFont.rawValue
-        #endif
         return record
     }
 
@@ -257,10 +239,8 @@ final class OperatorAppearance {
                 CommandField("colors", schema: CommandField.structure(palette), required: required),
                 CommandField("dimensions", schema: CommandField.structure(sizing), required: required)
             ]
-            #if os(macOS)
-            fields.append(CommandField("toolbar_title_font", "string", "Typeface for the Mac toolbar title. Default avenir_next.",
+            fields.append(CommandField("toolbar_title_font", "string", SystemWords.device == "Mac" ? "Typeface for the Mac toolbar title. Default avenir_next." : "Typeface for the toolbar title. Default avenir_next.",
                                        required: required, choices: TitleFont.allCases.map(\.rawValue)))
-            #endif
             return CommandField.structure(fields)
         }
         let full = schema(required: true)
@@ -275,9 +255,7 @@ final class OperatorAppearance {
             if let name = args["typeface"] as? String, let choice = Typeface(rawValue: name) { typeface = choice }
             if let enabled = args["motion_enabled"] as? Bool { motionEnabled = enabled }
             if let name = args["surface_style"] as? String, let style = SurfaceStyle(rawValue: name) { surfaceStyle = style }
-            #if os(macOS)
             if let name = args["toolbar_title_font"] as? String, let font = TitleFont(rawValue: name) { titleFont = font }
-            #endif
             defaults.set(appearanceRecord(colors: colors, dimensions: dimensions), forKey: key)
             return state()
         }
@@ -288,9 +266,7 @@ final class OperatorAppearance {
             typeface = .system
             surfaceStyle = .glass
             motionEnabled = true
-            #if os(macOS)
             titleFont = .avenirNext
-            #endif
             defaults.removeObject(forKey: key)
             return state()
         }
@@ -321,13 +297,11 @@ struct AppearanceDesk: View {
                 })) {
                     ForEach(OperatorAppearance.Typeface.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
-                #if os(macOS)
                 Picker("Title bar font", selection: Binding(get: { appearance.titleFont }, set: {
                     update(["toolbar_title_font": $0.rawValue])
                 })) {
                     ForEach(OperatorAppearance.TitleFont.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                #endif
                 Section("Workspace sizing") {
                     ForEach(OperatorAppearance.Dimension.allCases, id: \.self) { setting in
                         VStack(alignment: .leading) {

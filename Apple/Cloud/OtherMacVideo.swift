@@ -17,9 +17,7 @@ final class OtherMacVideo: ObservableObject {
     /// The network blocks it and the add-on would help.
     @Published private(set) var offersAddOn = false
 
-    #if os(macOS)
     private var link: LiveVideoLink?
-    #endif
     private var session = ""
     private var carried = ""
     private var picture: CGImage?
@@ -81,10 +79,8 @@ final class OtherMacVideo: ObservableObject {
         ticker = nil
         work.forEach { $0.cancel() }
         work = []
-        #if os(macOS)
         link?.close()
         link = nil
-        #endif
     }
 
     private func send(_ fields: JSONRecord) {
@@ -92,7 +88,6 @@ final class OtherMacVideo: ObservableObject {
     }
 
     private func connect() {
-        #if os(macOS)
         let session = UUID().uuidString
         self.session = session
         state = .connecting
@@ -125,7 +120,6 @@ final class OtherMacVideo: ObservableObject {
         let timer = Timer(timeInterval: 1 / LiveVideoGrid.picturesPerSecond, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.link?.requestPicture() } }
         RunLoop.main.add(timer, forMode: .common)
         ticker = timer
-        #endif
     }
 
     private func change(to name: String) {
@@ -141,7 +135,6 @@ final class OtherMacVideo: ObservableObject {
 
     /// Checks in every minute. Screens Cloud counts the time only while Cloudflare carries the video.
     private func count() {
-        #if os(macOS)
         let session = session
         work.append(Task { [weak self] in
             while !Task.isCancelled {
@@ -153,7 +146,6 @@ final class OtherMacVideo: ObservableObject {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         })
-        #endif
     }
 
     private func blocked() {
@@ -176,9 +168,7 @@ final class OtherMacVideo: ObservableObject {
         guard body["session"] as? String == session, !session.isEmpty else { return }
         switch body["do"] as? String {
         case "signal":
-            #if os(macOS)
             if let signal = body["signal"] as? JSONRecord { link?.take(signal) }
-            #endif
         case "layout":
             let enlarged = body["enlarged"] as? String ?? ""
             layout = (body["inputs"] as? [String] ?? [], enlarged.isEmpty ? nil : enlarged)
@@ -197,7 +187,6 @@ final class OtherMacVideo: ObservableObject {
 final class VideoToVisitors {
     static let shared = VideoToVisitors()
 
-    #if os(macOS)
     private struct Sending {
         let session: String
         let link: LiveVideoLink
@@ -206,12 +195,10 @@ final class VideoToVisitors {
     }
     private var sending: [String: Sending] = [:]
     private var timer: Timer?
-    #endif
     private static let mostInputs = 16
 
     /// Takes a visitor's message about video. Returns whether they are watching now, or nil when that didn't change.
     func take(_ body: JSONRecord, from id: String) -> Bool? {
-        #if os(macOS)
         let session = body["session"] as? String ?? ""
         let enlarged = (body["enlarged"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         switch body["do"] as? String {
@@ -254,31 +241,23 @@ final class VideoToVisitors {
             return false
         default: return nil
         }
-        #else
-        return nil
-        #endif
     }
 
     func stop(_ id: String) {
-        #if os(macOS)
         sending.removeValue(forKey: id)?.link.close()
         if sending.isEmpty { timer?.invalidate(); timer = nil }
-        #endif
     }
 
     /// Someone here turned live video off.
     func stopAll() {
-        #if os(macOS)
         for (id, one) in sending {
             send(["do": "stopped", "session": one.session, "reason": "Someone at \(CloudAccount.shared.settings.computerName) turned live video off."], to: id)
             stop(id)
         }
-        #endif
     }
 
     private func send(_ fields: JSONRecord, to id: String) { WorkspaceSync.shared.send(fields.merging(["kind": "video"]) { $1 }, to: id) }
 
-    #if os(macOS)
     private func run() {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 1 / LiveVideoGrid.picturesPerSecond, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.draw() } }
@@ -301,5 +280,4 @@ final class VideoToVisitors {
             if let picture = drawn[key] { one.link.send(picture) }
         }
     }
-    #endif
 }
