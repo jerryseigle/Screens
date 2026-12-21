@@ -17,6 +17,7 @@ enum Desk {
     static var selected: Color { OperatorAppearance.shared.color(.selected) }
     static var live: Color { OperatorAppearance.shared.color(.live) }
     static var next: Color { OperatorAppearance.shared.color(.next) }
+    static var warning: Color { OperatorAppearance.shared.color(.warning) }
     static var guide: Color { OperatorAppearance.shared.color(.guide) }
     static var slideGuide: Color { OperatorAppearance.shared.color(.slideGuide) }
     static var themeGuide: Color { OperatorAppearance.shared.color(.themeGuide) }

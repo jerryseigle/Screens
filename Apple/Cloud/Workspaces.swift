@@ -214,21 +214,52 @@ final class Workspaces: ObservableObject {
 
     // MARK: Making and changing
 
-    enum Start: String, CaseIterable { case empty, thisLibrary = "this_library" }
-
-    /// Makes a workspace and opens it, empty or as a copy of what is open now.
-    func create(name: String, from start: Start, inCloud: Bool) async throws -> Workspace {
+    /// Makes an empty workspace and opens it: one blank service, with this computer's displays, Looks and themes to start from.
+    func create(name: String, inCloud: Bool) async throws -> Workspace {
         guard let store else { throw CloudError.unreachable }
+        return try await make(name: name, inCloud: inCloud, contents: Self.empty(named: name.trimmingCharacters(in: .whitespacesAndNewlines), from: store.session))
+    }
+
+    /// Makes a copy of any workspace, with all its services, presentations, themes, Looks, show setup and music, and
+    /// opens it. The original stays as it is. A cloud workspace that isn't on this computer downloads first.
+    func duplicate(_ id: String, name: String, inCloud: Bool) async throws -> Workspace {
+        guard let store else { throw CloudError.unreachable }
+        let source = try require(id)
+        let contents: StudioSession
+        if id == openID {
+            contents = store.session.persisted()
+        } else {
+            if source.isCloud, !isHere(source) { try await download(source) }
+            if let data = try? Data(contentsOf: Self.file(id, "library")) {
+                contents = try JSONDecoder().decode(StudioSession.self, from: data)
+            } else if id == Workspace.thisMacID {
+                contents = Self.empty(named: "Sunday Service", from: store.session)
+            } else {
+                throw StudioError("This Mac's copy of \(source.name) is missing. Open it once, then duplicate it.")
+            }
+        }
+        return try await make(name: name, inCloud: inCloud, contents: contents)
+    }
+
+    private func make(name: String, inCloud: Bool, contents: StudioSession) async throws -> Workspace {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         try StudioValidation.name(name, "Workspace name")
         try requireFree(name)
         let workspace = inCloud ? try await createInCloud(name) : Workspace(id: UUID().uuidString.lowercased(), name: name)
-        try write(start == .empty ? Self.empty(named: name, from: store.session) : store.session, workspace.id)
+        try write(contents, workspace.id)
         if inCloud { try sync.save(.init(), for: workspace.id) }
         saved.workspaces.append(workspace)
         try save()
         try await open(workspace.id)
         return workspace
+    }
+
+    /// A name for a copy that no workspace has yet: "Sunday copy", then "Sunday copy 2".
+    func copyName(of id: String) -> String {
+        let base = (find(id)?.name ?? "Workspace") + " copy"
+        var name = base, number = 2
+        while all.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { name = "\(base) \(number)"; number += 1 }
+        return name
     }
 
     private func createInCloud(_ name: String) async throws -> Workspace {

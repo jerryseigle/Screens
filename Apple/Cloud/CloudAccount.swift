@@ -369,10 +369,14 @@ final class CloudAccount: ObservableObject {
     // MARK: State
 
     /// Everything Settings › Cloud shows, for get_cloud_status.
+    /// The yellow icon beside the workspace menu: signed out while there are workspaces besides This Mac, so a
+    /// workspace kept here never looks like it syncs. A Mac that only ever uses This Mac, or has no internet, sees nothing.
+    var showsSignedOutWarning: Bool { !isSignedIn && Workspaces.shared.all.count > 1 && InternetConnection.shared.isOnline }
+
     var statusRecord: JSONRecord {
         let sync = WorkspaceSync.shared, workspaces = Workspaces.shared
         var record: JSONRecord = [
-            "signed_in": isSignedIn, "signing_in": signingIn,
+            "signed_in": isSignedIn, "signing_in": signingIn, "signed_out_warning": showsSignedOutWarning,
             "computer_id": settings.computerID, "computer_name": settings.computerName,
             "remote_control": settings.remoteControl, "remote_video": settings.remoteVideo, "visitors": MacVisitors.shared.statusRecord, "website": Self.address,
             "secrets_storage": Keychain.storage,

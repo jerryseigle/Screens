@@ -13,7 +13,7 @@ enum CloudCommands {
 
         // MARK: Account
 
-        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, or waiting for the browser (signing_in); a Mac that Screens Cloud no longer accepts is signed out, the organization (church), person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, any problem shown in an alert, and where sign-ins and keys are kept (secrets_storage: data_protection, or login_keychain in a copy built without a developer team), never what they are. The website manages people, computers, storage and billing.",
+        store.registerNativeTool(name: "get_cloud_status", description: "Read everything Settings › Cloud shows: whether this computer is signed in to Screens Cloud, or waiting for the browser (signing_in); a Mac that Screens Cloud no longer accepts is signed out; whether the pulsing yellow signed-out icon shows beside the workspace menu (signed_out_warning), which opens Settings › Cloud when clicked, the organization (church), person and role, the storage used, its limit and whether it is running low (storage_running_low, when an owner sees Get More Storage…), the open workspace, sync state, unsent changes, whether Screens Web may run this Mac, the open workspace's media, any problem shown in an alert, and where sign-ins and keys are kept (secrets_storage: data_protection, or login_keychain in a copy built without a developer team), never what they are. The website manages people, computers, storage and billing.",
                                  inputs: none, readOnly: true) { _ in account.statusRecord }
         store.registerNativeAsyncTool(name: "check_cloud_account", description: "Read the account, the storage used and the list of workspaces from the cloud now, as Settings › Cloud does when it opens, and return get_cloud_status.",
                                       inputs: none, readOnly: true) { _ in
@@ -149,12 +149,18 @@ enum CloudCommands {
             try? await workspaces.refresh()
             return ["workspaces": workspaces.all.map(workspaces.record)]
         }
-        store.registerNativeAsyncTool(name: "create_workspace", description: "Make a workspace and open it, as New workspace does: empty, with this computer's displays, Looks and themes to start from, or a copy of what is open now. Keep it in the cloud for every signed-in computer, or only on this one.",
+        store.registerNativeAsyncTool(name: "create_workspace", description: "Make an empty workspace and open it, as New workspace does: one blank service, with this computer's displays, Looks and themes to start from. Keep it in the cloud for every signed-in computer, or only on this one. To start from another workspace, use duplicate_workspace.",
                                       inputs: CommandField.structure([CommandField("name", "string", "Workspace name, such as Sunday Services."),
-                                                                      CommandField("start_from", "string", "empty (the default), or this_library for a copy of what is open now.", required: false, choices: Workspaces.Start.allCases.map(\.rawValue)),
                                                                       CommandField("in_cloud", "boolean", "Keep it in the cloud. Defaults to true while signed in.", required: false)]), outputSchema: workspace) { args in
-            let made = try await workspaces.create(name: args["name"] as? String ?? "", from: Workspaces.Start(rawValue: args["start_from"] as? String ?? "") ?? .empty,
-                                                   inCloud: args["in_cloud"] as? Bool ?? account.isSignedIn)
+            let made = try await workspaces.create(name: args["name"] as? String ?? "", inCloud: args["in_cloud"] as? Bool ?? account.isSignedIn)
+            return workspaces.record(workspaces.find(made.id) ?? made)
+        }
+        store.registerNativeAsyncTool(name: "duplicate_workspace", description: "Make a copy of any workspace and open it, as Duplicate… in a workspace's menu in Settings › Cloud › Workspaces does: all its services, presentations, themes, Looks, show setup and music. The original stays as it is. Keep the copy in the cloud for every signed-in computer, or only on this one.",
+                                      inputs: CommandField.structure([workspaceID,
+                                                                      CommandField("name", "string", "The copy's name. Defaults to the workspace's name with copy after it.", required: false),
+                                                                      CommandField("in_cloud", "boolean", "Keep the copy in the cloud. Defaults to true while signed in.", required: false)]), outputSchema: workspace) { args in
+            if workspaces.find(id(args)) == nil { try? await workspaces.refresh() }
+            let made = try await workspaces.duplicate(id(args), name: args["name"] as? String ?? workspaces.copyName(of: id(args)), inCloud: args["in_cloud"] as? Bool ?? account.isSignedIn)
             return workspaces.record(workspaces.find(made.id) ?? made)
         }
         store.registerNativeAsyncTool(name: "open_workspace", description: "Open a workspace on this computer. Unsent edits go out first, one that isn't on this computer downloads, and what is live on each display stays live. Use this_mac for this computer's own library.",

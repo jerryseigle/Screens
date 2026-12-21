@@ -26,7 +26,8 @@ A workspace is a whole library: services, presentations, themes, Looks, show set
 | Cloud | In the cloud and on this computer, so it opens without the internet |
 | Cloud with an arrow | In the cloud. It downloads when it is opened |
 
-- **New Workspace…** starts empty (with this computer's displays, Looks and themes) or as a copy of what is open, in the cloud or only here.
+- While this Mac is signed out and has workspaces besides This Mac, a yellow icon pulses beside the workspace menu at the top of the Service panel, unless the Mac has no internet. Hovering says the workspaces aren't syncing, and clicking opens Settings › Cloud to sign in.
+- **New Workspace…** asks for a name and whether to keep it in the cloud, and starts empty with this computer's displays, Looks and themes. **Duplicate…** in any workspace's menu makes a copy of that workspace, in the cloud or only here.
 - **Keep in the Cloud…** moves one from this computer to the cloud.
 - **Remove…** takes a cloud workspace off this Mac, or, for owners, deletes it for everyone. One that is only here is deleted.
 - Opening another workspace keeps what is live on each display live.

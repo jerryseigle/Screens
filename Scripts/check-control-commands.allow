@@ -74,3 +74,5 @@ panel | Integrations/PraiseCharts/PraiseChartsConnection.swift | NSWorkspace.sha
 panel | ServiceLibrary/ServiceConnectionsView.swift | openURL(url) | open_planning_account_page.
 panel | Workspace/Inspection/OperatorWindowCommands.swift | NSWorkspace.shared.open( | open_app_license.
 control | Workspace/DisplaySetupDesk.swift | DisplayNameField.save(output, run: run) | rename_output, then set_displays_page closes the field.
+control | Settings/SettingsControls.swift | .onEnded { focused = true } | Only gives the list the keyboard so the Delete key reaches it; Delete runs the same remove as the Remove button, whose command each list names.
+state | Workspace/CloudControls.swift | hovering | A tooltip shown only while the pointer is over the signed-out icon; get_cloud_status reports whether the icon shows, and the note says the same thing.

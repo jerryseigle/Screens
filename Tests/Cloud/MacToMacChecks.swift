@@ -183,7 +183,7 @@ struct MacToMacChecks {
     static func building() async throws {
         church = (try await web("POST", "churches", ["name": "Two Macs"]) as! JSONRecord)["id"] as! String
         try await signIn("Booth Mac")
-        let id = try await store.performAsync("create_workspace", ["name": "Sunday", "start_from": "this_library", "in_cloud": true])["workspace_id"] as! String
+        let id = try await store.performAsync("duplicate_workspace", ["workspace_id": Workspaces.shared.openID, "name": "Sunday", "in_cloud": true])["workspace_id"] as! String
         let macro = try store.perform("create_macro", ["name": "Check"])["macro_id"] as! String
         try store.perform("update_macro", ["macro_id": macro, "actions": [["command": "show_quick_message", "arguments": ["text": "From a macro"]] as JSONRecord]])
         let timer = try store.perform("create_timer", ["name": "Check timer", "kind": "countdown"])["timer_id"] as! String

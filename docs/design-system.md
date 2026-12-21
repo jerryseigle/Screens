@@ -105,6 +105,7 @@ All of these come from `Apple/Workspace/WorkspaceStyle.swift` (the `Desk` namesp
 |---|---|---|---|
 | `Desk.live` | red `#FF5F57` | On air, active, clears what is live | Live badges, active layer buttons, Clear All when something is showing, destructive actions on live content |
 | `Desk.next` | green `#4FD6A0` | Up next, ready, done | Next badges, "in this service" checks, success |
+| `Desk.warning` | yellow `#FFC53D` | Needs fixing before a service | The signed-out icon beside the workspace menu |
 | `Desk.accent` | blue `#5CB0FF` | Selected, primary action, link | Selection, primary buttons, toggles that are on, links |
 | `Desk.selected` | blue, 19% | Selected background | Selected rows and tiles |
 | `Desk.primary` | `#F5F5F7` | Main text | Titles and body text |
@@ -117,6 +118,7 @@ All of these come from `Apple/Workspace/WorkspaceStyle.swift` (the `Desk` namesp
 Rules:
 - Red appears only for live and for actions that clear or remove what is live. Never use red for decoration. Sound meters are the one exception, as on a digital mixer: their clip light at the top is red only when sound reaches 0 dBFS and distorts, never as a warning, so an operator can run hot without being told it is broken (Jerry, December 2026). The other exception is the icon of a Mac in the menu at the top of the Display panel: green while that Mac is on and red while it is off, with its name in the usual text color (Jerry, December 2026). The Audience button's icon at the foot of that panel is green while the audience screens are on and red while they are off, the same way.
 - Green appears only for next, ready and success.
+- Yellow (`Desk.warning`) appears only for something the operator must fix, such as this Mac being signed out of Screens Cloud while it has workspaces besides This Mac. That icon keeps pulsing until someone signs in, because it is there to be noticed (Jerry, December 2026), holds still when motion is off, and opens Settings › Cloud when clicked.
 - Use `Desk.label(on:)` or `Desk.onAccent` for text on colored fills, so it stays readable when the operator changes colors.
 - Slide and media colors chosen by the church (hex strings in presentations) are content, not interface, and are allowed anywhere on a slide.
 - The Settings window follows macOS system colors. Its sidebar tile colors, defined on `SettingsPage.tint`, and the streaming services' tile colors in `StreamServices.swift` are the only fixed palettes in the interface. Service tiles use a symbol or letters, never a service's logo.

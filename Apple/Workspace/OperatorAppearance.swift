@@ -45,6 +45,8 @@ final class OperatorAppearance {
 
     enum Tone: String, CaseIterable {
         case canvas, panel, header, inset, edge, primary, secondary, quiet, accent, selected, live, next
+        /// Something the operator has to fix before a service, such as this Mac being signed out of Screens Cloud.
+        case warning
         case checkerDark = "checker_dark", checkerLight = "checker_light"
         /// Alignment guides drawn in the slide and theme editors.
         case guide
@@ -67,6 +69,7 @@ final class OperatorAppearance {
             case .selected: "#5CB0FF30"
             case .live: "#FF5F57"
             case .next: "#4FD6A0"
+            case .warning: "#FFC53D"
             case .checkerDark: "#1B1C1F"
             case .checkerLight: "#2B2C30"
             case .guide: "#FFD60A"

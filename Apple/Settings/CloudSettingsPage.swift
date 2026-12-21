@@ -192,6 +192,8 @@ struct CloudSettingsPage: View {
     @ViewBuilder private func actions(_ workspace: Workspace) -> some View {
         Button("Open") { perform("open_workspace", ["workspace_id": workspace.id], failure: "Couldn't open the workspace") }
             .disabled(workspace.id == workspaces.openID || workspaces.opening != nil)
+        Button("Duplicate…") { setPage(["prompt": "duplicate_workspace", "prompt_target": workspace.id]) }
+            .disabled(workspaces.opening != nil)
         if workspace.id != Workspace.thisMacID {
             Button("Rename…") { setPage(["prompt": "rename_workspace", "prompt_target": workspace.id]) }
             if !workspace.isCloud, account.isSignedIn {
@@ -286,7 +288,10 @@ private struct CloudPrompts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: isOpen("new_workspace")) { newWorkspace }
+            .sheet(isPresented: isOpen("new_workspace")) { newWorkspace(title: "New workspace", action: "Create", failure: "Couldn't make the workspace") }
+            .sheet(isPresented: isOpen("duplicate_workspace")) {
+                newWorkspace(title: "Duplicate \(target?.name ?? "workspace")", action: "Duplicate", failure: "Couldn't duplicate the workspace")
+            }
             .alert("Rename workspace", isPresented: asks("rename_workspace")) {
                 TextField("Name", text: name)
                 Button("Rename") { answer("confirm", failure: "Couldn't rename the workspace") }
@@ -325,15 +330,12 @@ private struct CloudPrompts: ViewModifier {
             + (account.isOwner ? " Deleting it for everyone can't be undone." : "")
     }
 
-    private var newWorkspace: some View {
+    /// New workspace and Duplicate ask the same two things: a name, and whether to keep it in the cloud.
+    private func newWorkspace(title: String, action: String, failure: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("New workspace").font(.headline).padding([.horizontal, .top], 20)
+            Text(title).font(.headline).padding([.horizontal, .top], 20)
             Form {
                 TextField("Name", text: name, prompt: Text("Sunday Services"))
-                Picker("Start with", selection: Binding(get: { page.startFrom }, set: { setPage(["start_from": $0]) })) {
-                    Text("An empty workspace").tag(Workspaces.Start.empty.rawValue)
-                    Text("A copy of \(workspaces.open.name)").tag(Workspaces.Start.thisLibrary.rawValue)
-                }
                 Toggle(isOn: Binding(get: { page.inCloud }, set: { setPage(["in_cloud": $0]) })) {
                     Text("Keep in the cloud")
                     Text(account.isSignedIn ? "Everyone at \(account.settings.churchName) can open it." : "Sign in on the Account tab first.")
@@ -344,12 +346,12 @@ private struct CloudPrompts: ViewModifier {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { answer("cancel") }.keyboardShortcut(.cancelAction)
-                Button("Create") { answer("confirm", failure: "Couldn't make the workspace") }.keyboardShortcut(.defaultAction)
+                Button(action) { answer("confirm", failure: failure) }.keyboardShortcut(.defaultAction)
                     .disabled(page.promptName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 440, height: 290)
+        .frame(width: 440, height: 240)
     }
 }
 

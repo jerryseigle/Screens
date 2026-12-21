@@ -7,6 +7,7 @@ struct WorkspaceSwitcher: View {
     @ObservedObject private var account = CloudAccount.shared
     @ObservedObject private var workspaces = Workspaces.shared
     @ObservedObject private var sync = WorkspaceSync.shared
+    @ObservedObject private var internet = InternetConnection.shared
 
     var body: some View {
         if account.isSignedIn || workspaces.all.count > 1 {
@@ -28,6 +29,7 @@ struct WorkspaceSwitcher: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 .accessibilityLabel("Workspace: \(workspaces.open.name)")
+                if account.showsSignedOutWarning { SignedOutWarning(run: run) }
                 Spacer(minLength: 0)
                 if workspaces.opening != nil {
                     ProgressView().controlSize(.small)
@@ -46,6 +48,41 @@ struct WorkspaceSwitcher: View {
         case .offline, .signedOut: Desk.secondary
         default: Desk.quiet
         }
+    }
+}
+
+/// The yellow icon beside the workspace menu while this Mac is signed out of Screens Cloud and has workspaces besides
+/// This Mac, so nobody prepares a service thinking it syncs. It keeps pulsing until someone signs in, because it is
+/// there to be noticed, and holds still when motion is off. Hovering says why; clicking opens Settings › Cloud.
+private struct SignedOutWarning: View {
+    let run: DeskRun
+    static let message = "Your workspaces aren't syncing. Sign in to Screens Cloud to keep them up to date on every computer."
+    @Environment(\.operatorMotionEnabled) private var motionEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            hovering = false
+            run("set_cloud_page", ["tab": "account"])
+            run("open_settings", ["page": "cloud"])
+        } label: {
+            // The pulse redraws constantly, which keeps a macOS tooltip from ever appearing, so hovering shows its
+            // own note instead.
+            TimelineView(.animation(paused: !motionEnabled || reduceMotion || hovering)) { context in
+                let phase = (sin(context.date.timeIntervalSinceReferenceDate * .pi / 0.8) + 1) / 2
+                Image(systemName: "exclamationmark.triangle.fill").font(Desk.font(size: 11)).foregroundStyle(Desk.warning)
+                    .opacity(motionEnabled && !reduceMotion && !hovering ? 0.3 + 0.7 * phase : 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .popover(isPresented: $hovering, arrowEdge: .bottom) {
+            Text(Self.message).font(Desk.font(size: 11.5)).fixedSize(horizontal: false, vertical: true)
+                .frame(width: 240, alignment: .leading).padding(10)
+        }
+        .accessibilityLabel(Self.message)
+        .accessibilityHint("Opens Settings › Cloud to sign in.")
     }
 }
 

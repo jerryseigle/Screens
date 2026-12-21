@@ -111,7 +111,7 @@ struct CloudAccountChecks {
         let computer = account.settings.computerID
         check(store.recoveryMessage == nil, "the library opens: \(store.recoveryMessage ?? "")")
         check(workspaces.openID == Workspace.thisMacID && workspaces.all.count == 1 && store.service.title == "My own service", "a new computer opens its own library")
-        let old = try await store.performAsync("create_workspace", ["name": "Local", "start_from": "this_library", "in_cloud": false])["workspace_id"] as! String
+        let old = try await store.performAsync("duplicate_workspace", ["workspace_id": Workspace.thisMacID, "name": "Local", "in_cloud": false])["workspace_id"] as! String
         try store.perform("rename_service", ["title": "Workspace service"])
         try store.perform("import_media", ["name": "Check picture", "mime_type": "image/png", "data": picture.base64EncodedString()])
         check(!workspaces.open.isCloud, "kept only on this Mac")
@@ -123,7 +123,7 @@ struct CloudAccountChecks {
         print("This Mac and a workspace kept only on it stay apart.")
 
         // Signing in, then a workspace goes up.
-        await refuses("the cloud without signing in") { _ = try await workspaces.create(name: "X", from: .empty, inCloud: true) }
+        await refuses("the cloud without signing in") { _ = try await workspaces.create(name: "X", inCloud: true) }
         church = (try await web("POST", "churches", ["name": "Check Church"]) as! JSONRecord)["id"] as! String
         try await signIn()
         check(account.settings.churchName == "Check Church" && account.isOwner, "whose account it is")
@@ -164,12 +164,12 @@ struct CloudAccountChecks {
 
         // Another workspace never mixes with this one.
         let before = store.service.title
-        let youth = try await store.performAsync("create_workspace", ["name": "Youth", "start_from": "empty", "in_cloud": true])["workspace_id"] as! String
+        let youth = try await store.performAsync("create_workspace", ["name": "Youth", "in_cloud": true])["workspace_id"] as! String
         check(store.service.title == "Youth" && store.service.items.isEmpty && store.changeHistory.isEmpty, "an empty workspace")
         try await wait("Youth syncs") { sync.state == .upToDate && sync.pendingCount == 0 }
         check(try await title(youth) == ["Youth"], "only its own service")
         check(try await title(cloud).contains(before), "the first workspace is as it was")
-        await refuses("a name that is taken") { _ = try await workspaces.create(name: "youth", from: .empty, inCloud: true) }
+        await refuses("a name that is taken") { _ = try await workspaces.create(name: "youth", inCloud: true) }
         try store.perform("rename_service", ["title": "Youth night"])
         try await workspaces.open(cloud)
         check(store.service.title == before, "back to the first")

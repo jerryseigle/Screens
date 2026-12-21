@@ -110,6 +110,8 @@ struct SettingsListBox<Rows: View, Add: View, More: View>: View {
     @ViewBuilder let add: Add
     /// Anything else the chosen row offers, after Remove.
     @ViewBuilder let more: More
+    /// Clicking a row gives the list the keyboard, so the Delete key does what Remove does.
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -121,6 +123,15 @@ struct SettingsListBox<Rows: View, Add: View, More: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: 104, maxHeight: 168)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .simultaneousGesture(TapGesture().onEnded { focused = true })
+            .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+                guard canRemove else { return .ignored }
+                remove()
+                return .handled
+            }
             .overlay {
                 if !canRemove {
                     Text(empty).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
