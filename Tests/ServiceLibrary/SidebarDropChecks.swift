@@ -2,7 +2,8 @@ import AppKit
 import UniformTypeIdentifiers
 @testable import Screens
 
-/// Runs against a Debug build of the Mac app, including its native drag providers and command registry.
+/// Runs against a Debug build of the Mac app, including its native drag providers and command registry, with the King
+/// James Version's file in Screens' format (kjv.json) as its first argument.
 @main
 struct SidebarDropChecks {
     static func provider(_ type: UTType, _ bytes: Data) -> NSItemProvider {
@@ -26,7 +27,8 @@ struct SidebarDropChecks {
         ServiceFiles.shared.registerCommands(in: store, exchangeDirectory: exchange)
         LyricImportDraft.shared.register(in: store)
         EditorWorkspaceState.shared.register(in: store)
-        ScriptureLibrary.registerCommands(in: store, databaseURL: URL(fileURLWithPath: "Apple/Integrations/Scripture/WorldEnglishBible.sqlite"))
+        try Bibles.openForChecks(JSONDecoder().decode(BibleFileContents.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))))
+        ScriptureLibrary.registerCommands(in: store)
         ScriptureBrowser.shared.register(in: store)
         try store.perform("show_slide", ["output_id":"main", "slide_id":"amazing-grace-1"])
         let onAir = store.outputs
@@ -149,7 +151,7 @@ struct SidebarDropChecks {
         precondition(store.selectedItem?.section == "Message" && store.outputs == onAir)
         try store.perform("undo")
         try store.perform("set_scripture_browser", ["action": "back_to_matches"])
-        precondition(ScriptureBrowser.shared.state.offset == 25 && ScriptureBrowser.shared.state.reference == nil)
+        precondition(ScriptureBrowser.shared.state.offset == 25 && ScriptureBrowser.shared.state.showsMatches)
 
         let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQdGoHAAFyAOsxvdBBAAAAAElFTkSuQmCC")!
         let imageURL = folder.appendingPathComponent("image.png")
@@ -194,11 +196,12 @@ struct SidebarDropChecks {
         try store.perform("select_slide", ["slide_id":"amazing-grace-1"])
         try store.perform("next_slide", ["output_id":"main"])
         precondition(store.selectedOutput?.cue(in: incoming)?.slide.id == "amazing-grace-1")
-        if CommandLine.arguments.count > 1 {
+        // A large video, given as the second argument, checks keeping big media outside the service file.
+        if CommandLine.arguments.count > 2 {
             let big = StudioStore(storageURL: nil)
             let files = ServiceFiles()
             files.registerCommands(in: big, exchangeDirectory: exchange)
-            let movie = URL(fileURLWithPath: CommandLine.arguments[1])
+            let movie = URL(fileURLWithPath: CommandLine.arguments[2])
             let choice = try big.perform("choose_media_files")
             await files.picked(.success([movie]), store: big)
             let imported = try big.perform("get_file_operation", choice)

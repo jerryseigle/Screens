@@ -92,7 +92,7 @@ Drafts save automatically. Use the workspace menu to export a service to another
 
 ## Bring in service content
 
-- **Bible** looks up passages in the bundled 66-book World English Bible, Protestant Edition, and lets you add a passage to your draft. Internet access is optional for this workflow. The publisher notice is bundled with the text.
+- **Bible** shows a whole chapter as slides from a Bible downloaded from Screens Cloud, starting with the free King James Version, and works without the internet once it is on the Mac.
 - **Import lyrics** accepts pasted lyrics or a plain-text lyric sheet, including SongSelect text exports. Review the slides and supplied credits before adding them. The import preserves the song's CCLI number and the church's license number separately, and can add an editable credits slide.
 - **Connections** offers browser sign-in to Planning Center Services. Screens' own public Planning Center application (redirect address `com.churchpolished.screens://planning-center/authorized`) is built in through `SCREENS_PLANNING_CENTER_CLIENT_ID`, so a church operator signs in, reviews a plan and imports it. Matching items retain their prepared slides on reimport. A build with that setting empty asks for a client ID in Connections and can also connect with a personal access token. The browser sign-in stays saved in the Keychain until Disconnect; a personal token lasts for the session. MultiTracks and Loop Community are planned sources. [Planning Center authentication](https://api.planningcenteronline.com/docs/overview/authentication)
 
@@ -170,6 +170,6 @@ Live SongSelect sign-in, automatic copyright reporting, additional platform impl
 
 ## License
 
-Screens is free to use and its source is public under the [Screens Source-Available License 1.0](LICENSE). You may study and modify the app. If you distribute it, offer network access to it, or put a modified version or software incorporating covered Screens code into use, publish the corresponding source under the same license. The license prohibits resale and charging for access to Screens or covered versions. Third-party components retain their own terms. See the [third-party notices](Apple/Resources/ThirdPartyNotices.txt) and the [World English Bible notice](Apple/Integrations/Scripture/WorldEnglishBible-Notice.html).
+Screens is free to use and its source is public under the [Screens Source-Available License 1.0](LICENSE). You may study and modify the app. If you distribute it, offer network access to it, or put a modified version or software incorporating covered Screens code into use, publish the corresponding source under the same license. The license prohibits resale and charging for access to Screens or covered versions. Third-party components retain their own terms. See the [third-party notices](Apple/Resources/ThirdPartyNotices.txt).
 
 On Mac, **ChurchPolished Screens → About ChurchPolished Screens** shows the version and credits. **License** and **Acknowledgments** expand the window to show the full license and the third-party notices. Click the version to copy it for a support request. The window's words are kept in [AboutContent.swift](Apple/Application/AboutContent.swift).

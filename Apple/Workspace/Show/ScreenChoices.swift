@@ -38,7 +38,7 @@ final class ScreenChoices: ObservableObject {
     /// Settings › Cloud: the tab shown, the workspace chosen in the list, and the prompt that is open with what it is about.
     struct CloudPage: Equatable {
         static let tabs = ["account", "workspaces"]
-        static let prompts = ["new_workspace", "rename_workspace", "keep_in_cloud", "remove_workspace", "sign_out"]
+        static let prompts = ["new_workspace", "rename_workspace", "keep_in_cloud", "remove_workspace", "sign_out", "switch_organization"]
         var tab = "account"
         var selectedWorkspaceID: String?
         var prompt: String?
@@ -608,12 +608,12 @@ final class ScreenChoices: ObservableObject {
             if let open = args["broadcast_routing_open"] as? Bool { audioPage.broadcastRoutingOpen = open }
             return snapshot()
         }
-        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, choose a workspace in the list, or open or close a prompt (New workspace, Rename…, Keep in the Cloud…, removing or deleting a workspace, Sign Out…) and fill in what it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt.",
+        store.registerNativeTool(name: "set_cloud_page", description: "Change Settings › Cloud without pressing its buttons: switch between its Account and Workspaces tabs, choose a workspace in the list, or open or close a prompt (New workspace, Rename…, Keep in the Cloud…, removing or deleting a workspace, Sign Out…, Switch on the Switch Organization page) and fill in what it asks for. Only the inputs given change. finish_cloud_prompt answers the open prompt.",
                                  inputs: CommandField.structure([
                                     CommandField("tab", "string", "The tab to show.", required: false, choices: CloudPage.tabs),
                                     CommandField("selected_workspace_id", "string", "The workspace chosen in the list, from list_workspaces.", required: false),
                                     CommandField("prompt", "string", "The prompt to open, or none to close it.", required: false, choices: CloudPage.prompts + ["none"]),
-                                    CommandField("prompt_target", "string", "The workspace_id the prompt is about. Defaults to the one chosen in the list.", required: false),
+                                    CommandField("prompt_target", "string", "The workspace_id the prompt is about, which defaults to the one chosen in the list; for switch_organization, the organization's id from list_cloud_organizations.", required: false),
                                     CommandField("prompt_name", "string", "The name typed into New workspace or Rename.", required: false),
                                     CommandField("start_from", "string", "For New workspace: empty, or a copy of what is open now.", required: false, choices: Workspaces.Start.allCases.map(\.rawValue)),
                                     CommandField("in_cloud", "boolean", "For New workspace: Keep in the cloud.", required: false)
@@ -638,6 +638,12 @@ final class ScreenChoices: ObservableObject {
                     guard workspace.id != Workspace.thisMacID else { throw StudioError("This Mac is the computer's own library, so it can't be renamed, moved or removed.") }
                     page.promptTarget = workspace.id
                     page.promptName = workspace.name
+                case "switch_organization":
+                    guard let id = args["prompt_target"] as? String, let organization = CloudAccount.shared.organizations.first(where: { $0.id == id && !$0.current }) else {
+                        throw StudioError("Choose another organization from list_cloud_organizations.")
+                    }
+                    page.promptTarget = organization.id
+                    page.promptName = organization.name
                 default: break
                 }
             }
@@ -647,7 +653,7 @@ final class ScreenChoices: ObservableObject {
             cloudPage = page
             return snapshot()
         }
-        store.registerNativeAsyncTool(name: "finish_cloud_prompt", description: "Answer the prompt open in Settings › Cloud, as its buttons do. confirm makes, renames, keeps in the cloud, signs out, or removes the workspace from this Mac (for one kept only here, that deletes it). delete_for_everyone deletes a cloud workspace from every computer, as that button does for owners.",
+        store.registerNativeAsyncTool(name: "finish_cloud_prompt", description: "Answer the prompt open in Settings › Cloud, as its buttons do. confirm makes, renames, keeps in the cloud, signs out, switches organization, or removes the workspace from this Mac (for one kept only here, that deletes it). delete_for_everyone deletes a cloud workspace from every computer, as that button does for owners.",
                                       inputs: CommandField.structure([CommandField("answer", "string", "The button to press.", choices: ["confirm", "delete_for_everyone", "cancel"])]), outputSchema: state) { [self, weak store] args in
             let page = cloudPage
             guard let store, let prompt = page.prompt else { throw StudioError("No prompt is open in Settings › Cloud.") }
@@ -668,6 +674,7 @@ final class ScreenChoices: ObservableObject {
                 let inCloud = Workspaces.shared.find(target)?.isCloud == true
                 if answer == "delete_for_everyone" || !inCloud { _ = try await store.performAsync("delete_workspace", ["workspace_id": target]) }
                 else { _ = try await store.performAsync("remove_workspace_copy", ["workspace_id": target, "discard_unsent": true]) }
+            case "switch_organization": _ = try await store.performAsync("switch_cloud_organization", ["church_id": target])
             default: _ = try await store.performAsync("sign_out_of_cloud", [:])
             }
             return snapshot()

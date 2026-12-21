@@ -38,8 +38,19 @@ enum CloudCommands {
             try await account.signOut()
             return account.statusRecord
         }
-        store.registerNativeTool(name: "open_cloud_website", description: "Open a page of the Screens Cloud website in this computer's browser: account (the workspaces, as Manage Account… opens), people, computers, storage, billing (the plans, as Get More Storage… opens), or web for Screens Web in the open workspace.",
-                                 inputs: CommandField.structure([CommandField("page", "string", "The page. Defaults to account.", required: false, choices: ["account", "people", "computers", "storage", "billing", "web"])]),
+        let organizations = CommandField.structure([
+            CommandField("organizations", "array", "Every organization the person signed in here is in, with id, name, role (owner or editor) and current.", items: ["type": "object"])])
+        store.registerNativeAsyncTool(name: "list_cloud_organizations", description: "List the organizations the person signed in on this Mac belongs to, as Settings › Cloud › Switch Organization shows them. switch_cloud_organization moves this Mac into one.",
+                                      inputs: none, outputSchema: organizations) { _ in
+            ["organizations": try await account.loadOrganizations().map { ["id": $0.id, "name": $0.name, "role": $0.role, "current": $0.current] as JSONRecord }]
+        }
+        store.registerNativeAsyncTool(name: "switch_cloud_organization", description: "Move this Mac into another organization the person signed in here belongs to, as Switch in Settings › Cloud › Switch Organization does after its question, with no trip to the website. The last edits go out and This Mac opens, the old organization's Bibles leave this Mac and their places are freed, and that organization's workspaces and Bibles become available. What is live on each display stays live.",
+                                      inputs: CommandField.structure([CommandField("church_id", "string", "The organization's id, from list_cloud_organizations.")])) { args in
+            try await account.switchOrganization(to: args["church_id"] as? String ?? "")
+            return account.statusRecord
+        }
+        store.registerNativeTool(name: "open_cloud_website", description: "Open a page of the Screens Cloud website in this computer's browser: account (the workspaces, as Manage Account… opens), people, computers, bibles, storage, billing (the plans, as Get More Storage… opens), or web for Screens Web in the open workspace.",
+                                 inputs: CommandField.structure([CommandField("page", "string", "The page. Defaults to account.", required: false, choices: ["account", "people", "computers", "bibles", "storage", "billing", "web"])]),
                                  outputSchema: CommandField.structure([CommandField("address", "string", "The address opened.")])) { args in
             let name = args["page"] as? String ?? "account"
             return ["address": try account.openWebsite(CloudAccount.Page.allCases.first { $0.rawValue == name } ?? .account)]

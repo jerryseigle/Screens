@@ -12,7 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case media, imports, integrations, cloud, remoteControl = "remote_control", sync
     case ai, showMode = "show_mode", library
     /// Pages opened from a row on another page, with Back to return, as System Settings opens its own.
-    case ndiDiscovery = "ndi_discovery", timecode, permissions
+    case ndiDiscovery = "ndi_discovery", timecode, permissions, organizations = "cloud_organizations"
     /// Planning Center's steps inside Integrations: its service types, a service type's plans, and one plan to import.
     case planningCenter = "planning_center", planningPlans = "planning_plans", planningPlan = "planning_plan"
 
@@ -43,6 +43,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "NDI Input Discovery"
         case .timecode: "Timecode"
         case .permissions: "Permissions"
+        case .organizations: "Switch Organization"
         case .planningCenter: "Planning Center"
         case .planningPlans: "Plans"
         case .planningPlan: "Plan"
@@ -74,6 +75,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "magnifyingglass"
         case .timecode: "clock.arrow.2.circlepath"
         case .permissions: "hand.raised"
+        case .organizations: "arrow.left.arrow.right"
         case .planningCenter, .planningPlans: "calendar"
         case .planningPlan: "list.bullet.rectangle"
         }
@@ -104,6 +106,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: Color(red: 0.55, green: 0.56, blue: 0.60)
         case .timecode: Color(red: 0.93, green: 0.66, blue: 0.13)
         case .permissions: Color(red: 0.25, green: 0.47, blue: 0.96)
+        case .organizations: Color(red: 0.20, green: 0.62, blue: 0.95)
         }
     }
 
@@ -133,6 +136,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"
         case .timecode: "timecode ltc smpte mtc midi time code frame rate offset timeline playback rig follow chase"
         case .permissions: "permissions privacy security allow camera microphone screen recording speech recognition local network accessibility files folders"
+        case .organizations: "switch organization organizations church churches account change move"
         case .planningCenter, .planningPlans, .planningPlan: ""
         }
     }
@@ -142,6 +146,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .ndiDiscovery, .timecode: .inputs
         case .permissions: .general
+        case .organizations: .cloud
         case .planningCenter, .planningPlans, .planningPlan: .integrations
         default: nil
         }
@@ -278,7 +283,7 @@ final class SettingsWindowState: ObservableObject {
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations (and Planning Center's planning_center, planning_plans and planning_plan steps, which set_planning_browser also moves between), cloud, remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations (and Planning Center's planning_center, planning_plans and planning_plan steps, which set_planning_browser also moves between), cloud (and its cloud_organizations page, Switch Organization), remote control, sync, ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
@@ -487,6 +492,7 @@ struct SettingsWindowView: View {
             case .ndiDiscovery: NDIDiscoverySettingsPage(store: store, run: run)
             case .timecode: TimecodeSettingsPage(store: store, run: run)
             case .permissions: PermissionsSettingsPage(run: run)
+            case .organizations: CloudOrganizationsSettingsPage(store: store, run: run)
             case .planningCenter, .planningPlans, .planningPlan: PlanningCenterImportView(store: store, onFinish: {})
             case .sync: BandDesk(store: store, run: run, done: {})
             case .ai: AISettingsPage(store: store, run: run)

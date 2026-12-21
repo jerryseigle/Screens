@@ -17,6 +17,8 @@ struct OperatorCoverageChecks {
         OperatorInterface.record(.wide, for: window)
         defer { window.orderOut(nil) }
         let store = ScreensSession.configured(StudioStore(storageURL: nil))
+        // Bibles come from Screens Cloud, so the Scripture reads use two chapters of the King James Version in its format.
+        try Bibles.openForChecks(JSONDecoder().decode(BibleFileContents.self, from: Data(contentsOf: URL(fileURLWithPath: "Tests/Scripture/psalm-23-and-john-3.json"))))
         let client = AssistantSession(store: store)
         func request(_ method: String, _ fields: JSONRecord = [:]) async throws -> JSONRecord {
             var params = fields

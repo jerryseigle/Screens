@@ -107,6 +107,7 @@ struct CloudSettingsPage: View {
                 Text(account.settings.personName)
                 Text([account.settings.personEmail, account.settings.role.capitalized].filter { !$0.isEmpty && $0 != account.settings.personName }.joined(separator: " · "))
             }
+            SettingsLinkRow(page: .organizations, run: run)
         }
         Section {
             VStack(alignment: .leading, spacing: 8) {
@@ -356,5 +357,66 @@ private struct CloudPrompts: ViewModifier {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 440, height: 290)
+    }
+}
+
+/// Settings › Cloud › Switch Organization, opened from its row on the Account tab: every organization the person signed
+/// in here belongs to, with Switch beside the others. Switching asks first, because the open workspace closes. Every
+/// control runs a command from CloudCommands or ScreenChoices.
+struct CloudOrganizationsSettingsPage: View {
+    @ObservedObject var store: StudioStore
+    let run: (String, JSONRecord) -> Void
+    @ObservedObject private var account = CloudAccount.shared
+    @ObservedObject private var choices = ScreenChoices.shared
+
+    private var page: ScreenChoices.CloudPage { choices.cloudPage }
+
+    var body: some View {
+        Form {
+            if !account.isSignedIn {
+                Section { Text("Sign in on the Account tab first.").foregroundStyle(.secondary) }
+            } else {
+                Section {
+                    if account.organizations.isEmpty {
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading your organizations…").foregroundStyle(.secondary) }
+                    }
+                    ForEach(account.organizations) { organization in
+                        LabeledContent {
+                            if organization.current {
+                                Text("This Mac is in it").foregroundStyle(.secondary)
+                            } else if account.switchingTo == organization.id {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button("Switch") { run("set_cloud_page", ["prompt": "switch_organization", "prompt_target": organization.id]) }
+                                    .disabled(account.switchingTo != nil)
+                            }
+                        } label: {
+                            Text(organization.name)
+                            Text(organization.role == "owner" ? "Owner" : "Editor")
+                        }
+                    }
+                } footer: {
+                    Text("This Mac works in one organization at a time, with its workspaces and Bibles. Anyone added to another organization by email can switch to it here.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .task { if account.isSignedIn { store.dispatch("list_cloud_organizations", [:]) { account.report($0, title: "Couldn't read your organizations") } } }
+        // macOS closes an alert before it runs the button that was pressed, so every button answers it instead.
+        .alert("Switch to \(page.promptName)?", isPresented: Binding(get: { page.prompt == "switch_organization" }, set: { _ in })) {
+            Button("Switch") { answer("confirm") }
+            Button("Cancel", role: .cancel) { answer("cancel") }
+        } message: {
+            Text("This Mac sends its last edits and leaves \(account.settings.churchName): its workspaces close here and its Bibles come off this Mac. Then \(page.promptName)'s workspaces and Bibles are available. What is live on each display stays live.")
+        }
+        .alert(account.problem?.title ?? "", isPresented: Binding(get: { account.problem != nil }, set: { _ in })) {
+            Button("OK") { run("dismiss_cloud_problem", [:]) }
+        } message: {
+            Text(account.problem?.message ?? "")
+        }
+    }
+
+    private func answer(_ answer: String) {
+        store.dispatch("finish_cloud_prompt", ["answer": answer]) { account.report($0, title: "Couldn't switch organization") }
     }
 }

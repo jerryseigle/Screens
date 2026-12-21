@@ -1,230 +1,340 @@
 import SwiftUI
 
-@MainActor
-final class ScriptureBrowser: ObservableObject {
-    static let shared = ScriptureBrowser()
-    enum Mode: String { case reference, words }
-    let pageSize = 25
-    struct ViewState {
-        var mode = Mode.reference
-        var query = "John 3:16"
-        var section = "Word"
-        var reference: String?
-        var preview: [ScriptureVerse] = []
-        var matches: [ScriptureVerse] = []
-        var offset = 0
-        var hasMore = false
-        var searched = false
-
-        var canSearch: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        var canAdd: Bool {
-            reference != nil && !section.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && preview.contains { !$0.text.isEmpty }
-        }
-
-        var fields: JSONRecord {
-            var result: JSONRecord = ["mode": mode.rawValue, "query": query, "section": section, "offset": offset,
-                                      "has_more": hasMore, "searched": searched, "can_search": canSearch, "can_add": canAdd, "matches": matches.map(verse), "preview": preview.map(verse)]
-            if let reference { result["reference"] = reference }
-            return result
-        }
-
-        private func verse(_ verse: ScriptureVerse) -> JSONRecord { ["reference": verse.reference, "text": verse.text] }
-    }
-    @Published private(set) var state = ViewState()
-    @Published var issue: String?
-
-    func sectionNames(in store: StudioStore) -> [String] {
-        Set(store.service.items.map(\.section)).union(["Word"]).sorted()
-    }
-
-    private func report(_ action: () throws -> Void) rethrows -> JSONRecord {
-        do {
-            try action()
-            issue = nil
-            return ["ok": true]
-        } catch {
-            issue = error.localizedDescription
-            throw error
-        }
-    }
-
-    func register(in store: StudioStore) {
-        let mode = CommandField("mode", "string", "Look up a reference or search for words.", required: false, choices: ["reference", "words"])
-        let query = CommandField("query", "string", "Text in the operator's Bible search field.", required: false)
-        let section = CommandField("section", "string", "Destination service section.", required: false)
-        let offset = CommandField("offset", "integer", "Starting index for a word-search page. Defaults to zero.", required: false, min: 0)
-        let reference = CommandField("reference", "string", "Verse or passage to preview.", required: false)
-        let verse = CommandField.structure([CommandField("reference", "string", "Verse reference."), CommandField("text", "string", "Published verse text.")])
-        let result = CommandField.structure([mode, query, section, offset, reference, CommandField("has_more", "boolean", "Another word-search page is available."),
-                                            CommandField("page_size", "integer", "Number of matches per page."),
-                                            CommandField("previous_offset", "integer", "Offset for the previous results page.", required: false),
-                                            CommandField("next_offset", "integer", "Offset for the next results page.", required: false),
-                                            CommandField("can_search", "boolean", "The current query enables Search."),
-                                            CommandField("can_add", "boolean", "The preview can be added to its destination."),
-                                            CommandField("sections", "array", "The destination choices shown in the Bible workspace.", items: ["type": "string"]),
-                                            CommandField("issue", "string", "The message shown in the Bible workspace.", required: false),
-                                            CommandField("searched", "boolean", "A word search has run."), CommandField("matches", "array", "Current page of matches.", items: verse),
-                                            CommandField("preview", "array", "Verses in the preview.", items: verse)])
-        store.registerNativeTool(name: "get_scripture_browser", description: "Read the Bible workspace search mode, typed query, results, selected passage and destination section.",
-                                 inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { [self, weak store] _ in
-            guard let store else { throw StudioError("The Bible workspace has closed.") }
-            var fields = state.fields
-            fields["page_size"] = pageSize
-            if state.offset > 0 { fields["previous_offset"] = max(0, state.offset - pageSize) }
-            if state.hasMore { fields["next_offset"] = state.offset + pageSize }
-            fields["sections"] = sectionNames(in: store)
-            fields["issue"] = issue
-            return fields
-        }
-        store.registerNativeTool(name: "set_scripture_browser", description: "Update the operator's Bible workspace. Use search to run the query, preview with a reference to show a passage, or back_to_matches to return to results. Open the bible workspace to show it.",
-                                 inputs: CommandField.structure([mode, query, section, offset, reference, CommandField("action", "string", "Optional browser action.", required: false,
-                                                                                                                   choices: ["search", "preview", "back_to_matches"])]),
-                                 outputSchema: PresentationCommands.ack) { [self, weak store] args in
-            guard let store else { throw StudioError("The Bible workspace has closed.") }
-            return try report { try update(args, in: store) }
-        }
-        store.registerNativeTool(name: "add_previewed_scripture", description: "Add the Bible passage currently previewed by the operator to its chosen service section and return to Run. Live outputs continue playing.",
-                                 inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { [self, weak store] _ in
-            try report {
-                guard let store, let reference = state.reference else { throw StudioError("Preview a Bible passage first.") }
-                guard state.canAdd else { throw StudioError("Choose a service section and a passage that contains text.") }
-                try store.perform("add_scripture_passage", ["reference": reference, "section": state.section.trimmingCharacters(in: .whitespacesAndNewlines)])
-                try store.perform("open_workspace_view", ["view": "run"])
-            }
-        }
-    }
-
-    private func update(_ args: JSONRecord, in store: StudioStore) throws {
-        var next = state
-        let mode = (args["mode"] as? String).flatMap(Mode.init(rawValue:)) ?? state.mode
-        let query = args["query"] as? String ?? (mode == state.mode ? state.query : "")
-        if mode != state.mode || query != state.query {
-            next = ViewState(mode: mode, query: query, section: state.section)
-        }
-        if let section = args["section"] as? String { next.section = section }
-        switch args["action"] as? String {
-        case "search" where mode == .words:
-            let offset = args["offset"] as? Int ?? 0
-            let result = try store.perform("search_scripture", ["query": query, "limit": pageSize, "offset": offset])
-            next.matches = try StudioJSON.decode([ScriptureVerse].self, from: result["verses"] ?? [])
-            next.hasMore = result["has_more"] as? Bool == true
-            next.offset = offset
-            next.searched = true
-            next.reference = nil
-            next.preview = []
-        case "preview", "search":
-            let selected = args["action"] as? String == "preview" ? args["reference"] as? String : query
-            guard let selected else { throw StudioError("Specify the Bible reference to preview.") }
-            let result = try store.perform("get_scripture_passage", ["reference": selected])
-            next.preview = try StudioJSON.decode([ScriptureVerse].self, from: result["verses"] ?? [])
-            next.reference = result["reference"] as? String
-        case "back_to_matches":
-            next.preview = []
-            next.reference = nil
-        default: break
-        }
-        state = next
-    }
-}
-
+/// The Bible page: choose a passage with the menus or by typing it, and its whole chapter fills the page as slides. Click
+/// one to show it. The bar above chooses the template and which of its text boxes take the verse and the reference.
 struct ScriptureLibraryView: View {
     @ObservedObject var store: StudioStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.deskClose) private var deskClose
+    @Environment(\.operatorMotionEnabled) private var motionEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func finish() { if let deskClose { deskClose() } else { dismiss() } }
     @ObservedObject private var browser = ScriptureBrowser.shared
+    @ObservedObject private var library = BibleLibrary.shared
+
+    private var setup: BibleSetup { store.showSetup.bible }
+    private var translation: BibleTranslation? { library.inUse(setup.translation) }
 
     var body: some View {
-        let state = browser.state
         VStack(spacing: 0) {
-            DeskHeading(title: "Bible", symbol: "book", detail: "World English Bible · Protestant Edition", done: finish)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
-                        TextField(state.mode == .reference ? "Book, chapter, or verse range" : "Word or phrase", text: Binding(get: { state.query }, set: { edit(["query": $0]) }))
-                            .textFieldStyle(.plain).onSubmit { search() }
-                    }
-                    .font(Desk.font(size: 14)).padding(.horizontal, 12).frame(height: 36)
-                    .background(.white.opacity(0.07), in: Capsule())
-                    .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
-                    Button("Search") { search() }.buttonStyle(DeskControl(primary: true)).controlSize(.large)
-                        .disabled(!state.canSearch)
+            DeskHeading(title: "Bible", symbol: "book", detail: translation?.name ?? "Download a Bible from the Bible menu", done: finish)
+            passageBar
+            templateBar
+            if let problem = browser.issue ?? library.problem {
+                Text(problem).font(Desk.font(size: 12)).foregroundStyle(Desk.live).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            DeskRule().padding(.horizontal, 20)
+            if browser.state.showsMatches { found } else { chapterGrid }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .focusable().focusEffectDisabled()
+        .onKeyPress(.rightArrow) { run("step_scripture", ["action": "next"]); return .handled }
+        .onKeyPress(.leftArrow) { run("step_scripture", ["action": "previous"]); return .handled }
+        .onAppear {
+            library.refreshQuietly()
+            browser.refresh(in: store)
+            if browser.state.reference == nil && !browser.state.searched && browser.state.mode == .reference && !browser.state.query.isEmpty { search() }
+        }
+        .onChange(of: setup.translation) { browser.refresh(in: store) }
+    }
+
+    // MARK: Choosing the passage
+
+    private var passageBar: some View {
+        let state = browser.state, place = browser.location
+        let books = translation.flatMap { try? Bibles.text($0) }?.books ?? []
+        let book = books.first { $0.id == place?.bookID }
+        return HStack(spacing: 8) {
+            menu(translation?.abbreviation ?? "Bible", help: "Bible") { bibleChoices }
+            menu(book?.name ?? "Book", help: "Book") {
+                ForEach(["Old Testament": books.prefix(39), "New Testament": books.dropFirst(39)].sorted { $0.key > $1.key }, id: \.key) { part in
+                    Menu(part.key) { ForEach(Array(part.value)) { book in Button(book.name) { preview("\(book.referenceName) 1:1") } } }
                 }
+            }
+            if let book, let place {
+                menu(String(place.chapter), help: "Chapter") {
+                    ForEach(1...book.verseCounts.count, id: \.self) { chapter in
+                        Button(String(chapter)) { preview("\(book.referenceName) \(chapter):1") }
+                    }
+                }
+                let count = book.verseCounts.indices.contains(place.chapter - 1) ? book.verseCounts[place.chapter - 1] : 1
+                let first = place.verse ?? 1, last = place.endChapter == place.chapter ? place.endVerse ?? count : count
+                menu(place.verse.map(String.init) ?? "All", help: "First verse") {
+                    Button("Whole chapter") { preview("\(book.referenceName) \(place.chapter)") }
+                    Divider()
+                    ForEach(1...count, id: \.self) { verse in
+                        Button(String(verse)) { preview(reference(book, place.chapter, verse, max(verse, verse == first ? last : verse))) }
+                    }
+                }
+                Text("to").font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
+                menu(String(last), help: "Last verse") {
+                    ForEach(first...max(first, count), id: \.self) { verse in
+                        Button(String(verse)) { preview(reference(book, place.chapter, first, verse)) }
+                    }
+                }
+            }
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Desk.quiet)
+                TextField(state.mode == .reference ? "John 3:16–18" : "Word or phrase", text: Binding(get: { state.query }, set: { edit(["query": $0]) }))
+                    .textFieldStyle(.plain).onSubmit { search() }
                 Picker("Search by", selection: Binding(get: { state.mode }, set: { edit(["mode": $0.rawValue]) })) {
                     Text("Passage").tag(ScriptureBrowser.Mode.reference)
-                    Text("Word search").tag(ScriptureBrowser.Mode.words)
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Search by").frame(maxWidth: 260)
-                if let problem = browser.issue { Text(problem).font(.callout).foregroundStyle(Desk.live) }
-            }.padding(.horizontal, 20).padding(.bottom, 12)
-            DeskRule().padding(.horizontal, 20)
-            if let reference = state.reference {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if state.mode == .words { Button("Back to matches") { edit(["action": "back_to_matches"]) }.buttonStyle(.plain).foregroundStyle(Desk.accent) }
-                        Text(reference).font(.system(size:30,weight:.semibold,design:.serif)).tracking(-0.4)
-                        ForEach(state.preview) { verse in
-                            VStack(alignment:.leading,spacing:4) {
-                                if state.preview.count > 1 { Text(verse.reference).font(.caption.bold()).foregroundStyle(Desk.accent) }
-                                Text(verbatim: verse.text.isEmpty ? "This edition has no text at this verse number." : verse.text)
-                                    .font(.system(size:20,design:.serif)).lineSpacing(6).textSelection(.enabled)
-                            }
-                        }
-                    }.frame(maxWidth:680,alignment:.leading).padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth:.infinity,alignment:.leading)
+                    Text("Words").tag(ScriptureBrowser.Mode.words)
+                }.labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).fixedSize().accessibilityLabel("Search by")
+            }
+            .font(Desk.font(size: 13)).padding(.leading, 12).padding(.trailing, 4).frame(height: 32).frame(minWidth: 190)
+            .background(.white.opacity(0.07), in: Capsule())
+            .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+            Button("Search") { search() }.buttonStyle(DeskControl(primary: true)).disabled(!state.canSearch)
+        }
+        .padding(.horizontal, 20).padding(.bottom, 8)
+    }
+
+    /// The Bible menu: every Bible from Screens Cloud, to choose, download or buy. Every one works without the internet
+    /// once it is on this Mac.
+    @ViewBuilder private var bibleChoices: some View {
+        if library.entries.isEmpty && library.keptEntries.isEmpty {
+            Text(CloudAccount.shared.isSignedIn ? "No Bibles yet" : "Sign in to Screens Cloud in Settings › Cloud to download Bibles")
+        }
+        ForEach(library.entries + library.keptEntries) { entry in
+            if library.isDownloaded(entry.id) {
+                choose(entry.id, entry.name)
+            } else if library.downloading.contains(entry.id) {
+                Text("\(entry.name): downloading…")
+            } else if entry.owned || entry.price == 0 {
+                Button("\(entry.name): Download") { runAsync("download_bible", ["bible_id": entry.id]) }
+            } else {
+                Button("\(entry.name): Buy for \(entry.priceText)…") { runAsync("buy_bible", ["bible_id": entry.id]) }
+            }
+        }
+        Divider()
+        Button("Refresh List") { runAsync("refresh_bibles") }.disabled(!CloudAccount.shared.isSignedIn)
+        // Removing frees this Mac's place in the purchase, so the Bible can go on another computer, and choosing it
+        // again downloads a fresh copy.
+        let onThisMac = (library.entries + library.keptEntries).filter { library.isDownloaded($0.id) }
+        if !onThisMac.isEmpty {
+            Menu("Remove from This Mac") {
+                ForEach(onThisMac) { entry in
+                    Button(entry.name) { runAsync("remove_bible", ["bible_id": entry.id]) }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    HStack(spacing:8) {
-                        Text("Add to section").font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.secondary).fixedSize()
-                        TextField("Service section", text: Binding(get: { state.section }, set: { edit(["section": $0]) }))
-                            .textFieldStyle(.plain).font(Desk.font(size: 12.5)).deskField()
-                        Menu {
-                            ForEach(browser.sectionNames(in: store),id: \.self) { name in Button(name) { edit(["section": name]) } }
-                        } label: { Image(systemName:"list.bullet") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose service section")
-                        Button("Add to service") { add() }.buttonStyle(DeskControl(primary:true))
-                            .disabled(!state.canAdd)
+            }
+        }
+    }
+
+    private func choose(_ id: String, _ name: String) -> some View {
+        Toggle(name, isOn: Binding(get: { translation?.id == id }, set: { _ in run("set_bible_setup", ["translation": id]) }))
+    }
+
+    /// Runs a command that waits, such as a download, showing what went wrong on the page.
+    private func runAsync(_ name: String, _ fields: JSONRecord = [:]) {
+        store.dispatch(name, fields) { error in browser.issue = error.localizedDescription }
+    }
+
+    private func reference(_ book: ScriptureText.Book, _ chapter: Int, _ first: Int, _ last: Int) -> String {
+        "\(book.referenceName) \(chapter):\(first)" + (last > first ? "–\(last)" : "")
+    }
+
+    private func menu(_ title: String, help: String, @ViewBuilder _ content: () -> some View) -> some View {
+        Menu(content: content) { Text(title).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1) }
+            .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 10).frame(height: 30)
+            .background(.white.opacity(0.07), in: Capsule())
+            .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+            .help(help).accessibilityLabel(help + ": " + title)
+    }
+
+    // MARK: The template
+
+    private var templateBar: some View {
+        let template = store.session.bibleTemplate, boxes = BibleSetup.boxes(in: template)
+        let verse = setup.verseBox(in: template), place = setup.referenceBox(in: template)
+        let sample = browser.slides(in: store).first
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                caption("Template")
+                menu(template.name, help: "Template") {
+                    Toggle("Screens' design", isOn: Binding(get: { setup.themeID == nil }, set: { _ in run("set_bible_setup", ["theme_id": ""]) }))
+                    Divider()
+                    ThemeGalleryMenus(store: store) { theme in
+                        Button { run("set_bible_setup", ["theme_id": theme.id]) } label: {
+                            Label { Text(theme.name) } icon: {
+                                if let picture = ThemeMenuArtwork.picture(of: theme, on: sample, in: store) { picture } else { Image(systemName: "rectangle.dashed") }
+                            }.labelStyle(.titleAndIcon)
+                        }
                     }
-                    .padding(.leading, 16).padding(.trailing, 8).frame(height: 46)
-                    .deskGlass(in: Capsule())
-                    .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
-                }
-            } else if state.mode == .words, state.searched {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:2) {
-                        if state.matches.isEmpty, browser.issue == nil { Text("No matching verses.").foregroundStyle(Desk.secondary).padding() }
-                        ForEach(state.matches) { verse in
-                            Button { edit(["action": "preview", "reference": verse.reference]) } label: {
-                                VStack(alignment:.leading,spacing:3) {
-                                    Text(verse.reference).font(Desk.font(size: 13, weight: .semibold)).foregroundStyle(Desk.accent)
-                                    Text(verbatim:verse.text).font(.system(size: 14, design: .serif)).foregroundStyle(Desk.primary.opacity(0.86)).lineLimit(3)
-                                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
-                            }.buttonStyle(DeskRowButton(radius: 10))
+                    Divider()
+                    Menu("New template") {
+                        ForEach(BibleTemplates.designs, id: \.self) { design in
+                            Button(BibleTemplates.title(design)) { run("create_bible_template", ["design": design]); run("open_workspace_view", ["view": "themes"]) }
                         }
-                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                    }
+                    Button("Edit template…") {
+                        guard let id = setup.themeID else { return }
+                        run("open_workspace_view", ["view": "themes"])
+                        run("select_presentation_theme", ["theme_id": id])
+                    }.disabled(setup.themeID == nil)
                 }
-                if state.offset > 0 || state.hasMore {
-                    HStack {
-                        Button("Previous") { search(startingAt:max(0, state.offset - browser.pageSize)) }.disabled(state.offset == 0)
-                        Spacer()
-                        Button("Next") { search(startingAt: state.offset + browser.pageSize) }.disabled(!state.hasMore)
-                    }.buttonStyle(DeskControl(floating: true)).padding(.horizontal, 16).padding(.vertical, 10)
+                caption("Verse")
+                menu(boxes.first { $0.id == verse }?.name ?? "No text box", help: "The text box the verse goes in") {
+                    ForEach(boxes, id: \.id) { box in
+                        Toggle(box.name, isOn: Binding(get: { box.id == verse }, set: { _ in run("set_bible_setup", ["verse_box": box.id]) }))
+                    }
                 }
-            } else { Spacer() }
-        }.frame(maxWidth:.infinity,maxHeight:.infinity)
-        .onAppear { if state.reference == nil && !state.searched && state.mode == .reference && !state.query.isEmpty { search() } }
+                caption("Reference")
+                menu(place == BibleSetup.withVerse ? "With verse" : boxes.first { $0.id == place }?.name ?? "With verse", help: "The text box the reference goes in") {
+                    Toggle("With verse", isOn: Binding(get: { place == BibleSetup.withVerse }, set: { _ in run("set_bible_setup", ["reference_box": BibleSetup.withVerse]) }))
+                    Divider()
+                    ForEach(boxes.filter { $0.id != verse }, id: \.id) { box in
+                        Toggle(box.name, isOn: Binding(get: { box.id == place }, set: { _ in run("set_bible_setup", ["reference_box": box.id]) }))
+                    }
+                }
+                menu(setup.reference.title, help: "What the reference names and where it shows") {
+                    ForEach(BibleSetup.ReferenceStyle.allCases, id: \.self) { style in
+                        Toggle(style.title, isOn: Binding(get: { setup.reference == style }, set: { _ in run("set_bible_setup", ["reference": style.rawValue]) }))
+                    }
+                }
+                menu("Options", help: "How verses are divided into slides") {
+                    Toggle("New slide for each verse", isOn: Binding(get: { setup.breaksOnVerse }, set: { run("set_bible_setup", ["break_on_verse": $0]) }))
+                    Toggle("Show verse numbers", isOn: Binding(get: { setup.showsVerseNumbers }, set: { run("set_bible_setup", ["verse_numbers": $0]) }))
+                    Toggle("Show translation", isOn: Binding(get: { setup.showsTranslation }, set: { run("set_bible_setup", ["show_translation": $0]) }))
+                }
+            }.padding(.horizontal, 20)
+        }.padding(.bottom, 10)
     }
 
-    private func edit(_ fields: JSONRecord) {
-        do { try store.perform("set_scripture_browser", fields) }
-        catch { browser.issue = error.localizedDescription }
+    private func caption(_ text: String) -> some View {
+        Text(text).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).fixedSize()
     }
 
-    private func search(startingAt offset: Int = 0) {
-        edit(["action": "search", "offset": offset])
+    // MARK: Words found
+
+    private static let columns = [GridItem(.adaptive(minimum: 250), spacing: 14, alignment: .top)]
+
+    /// The verses a word search found. Choosing one opens its chapter there, where a click shows it.
+    private var found: some View {
+        let state = browser.state
+        return VStack(spacing: 0) {
+            ScrollView {
+                if state.matches.isEmpty {
+                    DeskEmpty(icon: "magnifyingglass", title: "No verses have those words. Try fewer words, or another spelling.").padding(.top, 60)
+                } else {
+                    LazyVGrid(columns: Self.columns, spacing: 14) {
+                        ForEach(state.matches) { verse in
+                            Button { preview(verse.reference) } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(verse.reference).font(Desk.font(size: 12.5, weight: .semibold)).foregroundStyle(Desk.accent)
+                                    Text(verbatim: verse.text).font(Desk.font(size: 12.5)).foregroundStyle(Desk.primary).multilineTextAlignment(.leading).lineLimit(5)
+                                    Spacer(minLength: 0)
+                                }.frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading).deskCard(padding: 12).contentShape(Rectangle())
+                            }.buttonStyle(DeskTileButton()).help("Open \(verse.reference)")
+                        }
+                    }.padding(20)
+                }
+            }
+            if state.offset > 0 || state.hasMore {
+                HStack {
+                    Button("Previous results") { search(startingAt: max(0, state.offset - browser.pageSize)) }.disabled(state.offset == 0)
+                    Spacer()
+                    Button("More results") { search(startingAt: state.offset + browser.pageSize) }.disabled(!state.hasMore)
+                }.buttonStyle(DeskControl()).padding(.horizontal, 20).padding(.vertical, 8)
+            }
+        }
     }
 
-    private func add() {
-        do { try store.perform("add_previewed_scripture") }
-        catch { browser.issue = error.localizedDescription }
+    // MARK: Slides
+
+    /// Every slide of the chapter, with the chosen passage ringed in blue and the live slide in red.
+    private var chapterGrid: some View {
+        let chapter = browser.chapter(in: store), live = browser.liveSlideID(in: store)
+        let template = store.session.bibleTemplate
+        // With the whole chapter chosen there is nothing to tell apart.
+        let rings = chapter.chosen.count < chapter.slides.count
+        return VStack(spacing: 0) {
+            if browser.state.searched {
+                Button { edit(["action": "back_to_matches"]) } label: { Label("Back to results", systemImage: "chevron.left") }
+                    .buttonStyle(DeskControl()).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10)
+            }
+            ScrollViewReader { reader in
+                ScrollView {
+                    if chapter.slides.isEmpty {
+                        DeskEmpty(icon: "book", title: "Choose a passage above, then click a slide to show it.").padding(.top, 60)
+                    } else {
+                        LazyVGrid(columns: Self.columns, spacing: 14) {
+                            ForEach(Array(chapter.slides.enumerated()), id: \.element.id) { index, slide in
+                                let isLive = slide.id == live, isChosen = rings && chapter.chosen.contains(index)
+                                Button { choose(slide) } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        SlideCanvas(slide: slide, media: template.media.first { $0.id == slide.backgroundMediaID }, showTransparency: true)
+                                            .environment(\.slideObjectMedia, template.media + store.service.media)
+                                            .aspectRatio(16 / 9, contentMode: .fit)
+                                            .deskPreviewFrame(ring: isLive ? Desk.live : isChosen ? Desk.accent : nil, emphasized: isLive || isChosen)
+                                            .overlay(alignment: .topLeading) { if isLive { DeskPill(text: "LIVE", color: Desk.live).padding(6) } }
+                                        Text(slide.label).font(Desk.font(size: 12, weight: .medium)).foregroundStyle(Desk.primary).lineLimit(1)
+                                    }.contentShape(Rectangle())
+                                }
+                                .buttonStyle(DeskTileButton()).help("Show \(slide.label). Shift-click to choose everything up to it.")
+                                .accessibilityLabel("Show \(slide.label)").accessibilityAddTraits(isChosen ? .isSelected : [])
+                                .id(slide.id)
+                            }
+                        }.padding(20)
+                    }
+                }
+                .onChange(of: browser.jumps) { scroll(reader, anchor: .center) }
+                // Next and Previous move on without the pointer, so the grid follows them only when it has to.
+                .onChange(of: live) { if let live { withAnimation(motionEnabled && !reduceMotion ? .easeInOut(duration: 0.2) : nil) { reader.scrollTo(live) } } }
+                .onAppear { scroll(reader, anchor: .center) }
+            }
+        }
     }
 
+    private func scroll(_ reader: ScrollViewProxy, anchor: UnitPoint) {
+        if let first = browser.chosenSlides(in: store).first { reader.scrollTo(first.id, anchor: anchor) }
+    }
+
+    /// Shows a slide, or with Shift chooses everything from the first chosen verse to it without showing anything.
+    private func choose(_ slide: StudioSlide) {
+        #if os(macOS)
+        if NSEvent.modifierFlags.contains(.shift), let translation, let text = try? Bibles.text(translation), let place = browser.location, let picked = try? text.locate(slide.label),
+           let book = text.books.first(where: { $0.id == place.bookID }), place.chapter == place.endChapter, picked.chapter == place.chapter,
+           let first = place.verse, let verse = picked.verse {
+            let last = place.endVerse ?? first
+            preview(reference(book, place.chapter, min(first, verse), verse < first ? last : picked.endVerse ?? verse))
+            return
+        }
+        #endif
+        run("show_scripture", ["slide_id": slide.id])
+    }
+
+    private var actionBar: some View {
+        let state = browser.state
+        return HStack(spacing: 8) {
+            Button { run("step_scripture", ["action": "previous"]) } label: { Label("Previous", systemImage: "chevron.left") }.buttonStyle(DeskControl())
+            Button { run("step_scripture", ["action": "next"]) } label: { Label("Next", systemImage: "chevron.right") }.buttonStyle(DeskControl())
+            Spacer(minLength: 8)
+            Text("Add to section").font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.secondary).fixedSize()
+            TextField("Service section", text: Binding(get: { state.section }, set: { edit(["section": $0]) }))
+                .textFieldStyle(.plain).font(Desk.font(size: 12.5)).deskField().frame(maxWidth: 160)
+            Menu {
+                ForEach(browser.sectionNames(in: store), id: \.self) { name in Button(name) { edit(["section": name]) } }
+            } label: { Image(systemName: "list.bullet") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Choose service section")
+            Button("Add to service") { run("add_previewed_scripture") }.buttonStyle(DeskControl(primary: true)).disabled(!state.canAdd)
+        }
+        .disabled(state.reference == nil)
+        .padding(.leading, 10).padding(.trailing, 8).frame(height: 46)
+        .deskGlass(in: Capsule())
+        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
+    }
+
+    // MARK: Commands
+
+    private func run(_ name: String, _ fields: JSONRecord = [:]) {
+        do { try store.perform(name, fields) } catch { browser.issue = error.localizedDescription }
+    }
+
+    private func edit(_ fields: JSONRecord) { run("set_scripture_browser", fields) }
+
+    private func preview(_ reference: String) { edit(["action": "preview", "reference": reference]) }
+
+    private func search(startingAt offset: Int = 0) { edit(["action": "search", "offset": offset]) }
 }

@@ -12,6 +12,5 @@
 
 ## Service preparation and chatbot setup
 
-- [ ] Add the King James Version to the Bible browser alongside the World English Bible. Let operators choose whether verse numbers appear and how much Scripture fits on each slide.
 - [ ] Let an operator or chatbot assign matching media across a whole service in one action.
 - [ ] Provide a one-click Claude Desktop installer for the existing Screens MCP connection.

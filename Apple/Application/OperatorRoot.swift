@@ -21,6 +21,7 @@ enum ScreensSession {
         ServiceFiles.shared.registerCommands(in: store)
         ScriptureLibrary.registerCommands(in: store)
         ScriptureBrowser.shared.register(in: store)
+        BibleLibrary.shared.register(in: store)
         LyricImportDraft.shared.register(in: store)
         PlanningCenterConnection.shared.registerCommands(in: store)
         ChatAppSettings.shared.register(in: store)

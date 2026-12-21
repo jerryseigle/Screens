@@ -66,6 +66,12 @@ final class CloudAccount: ObservableObject {
     @Published private(set) var limitBytes: Int64 = 0
     /// The browser is open on the sign-in page and Screens is waiting for it.
     @Published private(set) var signingIn = false
+    /// An organization the person signed in here belongs to, for Switch Organization.
+    struct Organization: Identifiable, Equatable { let id: String; let name: String; let role: String; let current: Bool }
+    /// The organizations the person signed in here is in, read when Switch Organization opens.
+    @Published private(set) var organizations: [Organization] = []
+    /// The organization being switched to, while it happens.
+    @Published private(set) var switchingTo: String?
     /// The last problem from something a person started, shown as an alert in Settings › Cloud until it is dismissed.
     @Published private(set) var problem: (title: String, message: String)?
 
@@ -178,6 +184,45 @@ final class CloudAccount: ObservableObject {
         return true
     }
 
+    // MARK: Switching organizations
+
+    /// Reads every organization the person signed in here belongs to.
+    func loadOrganizations() async throws -> [Organization] {
+        guard isSignedIn else { throw StudioError("Sign in to Screens Cloud first.") }
+        let rows = try await call("GET", "app/organizations") as? [JSONRecord] ?? []
+        organizations = rows.compactMap { row in
+            guard let id = row["id"] as? String, let name = row["name"] as? String else { return nil }
+            return Organization(id: id, name: name, role: row["role"] as? String ?? "editor", current: row["current"] as? Bool == true)
+        }
+        return organizations
+    }
+
+    /// Moves this Mac into another organization the same person is in, with no trip to the website. The last edits go
+    /// out first and This Mac opens, as signing out does; the old organization's Bibles leave this Mac, and Screens Cloud
+    /// frees their places. What is live on each display stays live.
+    func switchOrganization(to id: String) async throws {
+        guard isSignedIn else { throw StudioError("Sign in to Screens Cloud first.") }
+        guard id != settings.churchID else { throw StudioError("This Mac is already in that organization.") }
+        switchingTo = id
+        defer { switchingTo = nil }
+        try await Workspaces.shared.leaveCloud()
+        let answer = try await call("POST", "app/switch", body: ["church_id": id])
+        guard let pass = (answer as? JSONRecord)?["pass"] as? String else { throw CloudError.unreachable }
+        let account = try await send("GET", "account", body: nil, pass: pass) as? JSONRecord ?? [:]
+        WorkspaceSync.shared.close()
+        CloudMedia.shared.forget()
+        KnownScreens.shared.forgetAll()
+        BibleLibrary.shared.forgetAll()
+        Keychain.set(Self.passKey, pass)
+        self.pass = pass
+        take(account)
+        settings.signInEnded = false
+        organizations = organizations.map { Organization(id: $0.id, name: $0.name, role: $0.role, current: $0.id == id) }
+        try await Workspaces.shared.signedIn()
+        KnownScreens.shared.report()
+        BibleLibrary.shared.refreshQuietly()
+    }
+
     /// Sends the last edits, goes back to This Mac and forgets the account. Copies of cloud workspaces stay on this
     /// computer, out of sight, so edits that couldn't be sent go out after signing in again.
     func signOut() async throws {
@@ -197,6 +242,9 @@ final class CloudAccount: ObservableObject {
         usedBytes = 0
         CloudMedia.shared.forget()
         KnownScreens.shared.forgetAll()
+        organizations = []
+        // The organization's Bibles leave this Mac with it. Signing the computer out above freed their places.
+        BibleLibrary.shared.forgetAll()
     }
 
     /// Reads who is signed in, the church's name and the space used.
@@ -299,7 +347,7 @@ final class CloudAccount: ObservableObject {
             if let pass, request.value(forHTTPHeaderField: "authorization") == "Bearer \(pass)" { settings.signInEnded = true }
             throw CloudError.signedOut
         case 507: throw CloudError.storageFull(message ?? "Your cloud storage is full.")
-        case 400..<500 where message != nil && status != 429: throw CloudError.refused(status, message ?? "")
+        case 400..<500 where message != nil: throw CloudError.refused(status, message ?? "")
         default: throw CloudError.unreachable
         }
     }
