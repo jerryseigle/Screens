@@ -21,7 +21,7 @@ struct ScriptureLibraryView: View {
             passageBar
             templateBar
             if let problem = browser.issue ?? library.problem {
-                Text(problem).font(Desk.font(size: 12)).foregroundStyle(Desk.live).frame(maxWidth: .infinity, alignment: .leading)
+                Text(problem).font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.bottom, 8)
             }
             DeskRule().padding(.horizontal, 20)
@@ -38,6 +38,11 @@ struct ScriptureLibraryView: View {
             if browser.state.reference == nil && !browser.state.searched && browser.state.mode == .reference && !browser.state.query.isEmpty { search() }
         }
         .onChange(of: setup.translation) { browser.refresh(in: store) }
+        // A Bible that finishes downloading opens the passage typed before it arrived.
+        .onChange(of: library.usable.map(\.id)) {
+            browser.refresh(in: store)
+            if browser.state.reference == nil && browser.state.mode == .reference && !browser.state.query.isEmpty { search() }
+        }
     }
 
     // MARK: Choosing the passage
@@ -47,12 +52,12 @@ struct ScriptureLibraryView: View {
         let books = translation.flatMap { try? Bibles.text($0) }?.books ?? []
         let book = books.first { $0.id == place?.bookID }
         return HStack(spacing: 8) {
-            menu(translation?.abbreviation ?? "Bible", help: "Bible") { bibleChoices }
-            menu(book?.name ?? "Book", help: "Book") {
-                ForEach(["Old Testament": books.prefix(39), "New Testament": books.dropFirst(39)].sorted { $0.key > $1.key }, id: \.key) { part in
-                    Menu(part.key) { ForEach(Array(part.value)) { book in Button(book.name) { preview("\(book.referenceName) 1:1") } } }
+            pill(translation?.abbreviation ?? "Bible", help: "Bible", disabled: false) { run("show_bible_choices", ["visible": !browser.biblesOpen]) }
+                .popover(isPresented: Binding(get: { browser.biblesOpen }, set: { if !$0, browser.biblesOpen { run("show_bible_choices", ["visible": false]) } }),
+                         arrowEdge: .bottom) {
+                    BibleChoicesPicker(store: store).frame(width: BibleChoicesPicker.size.width, height: BibleChoicesPicker.size.height).preferredColorScheme(.dark)
                 }
-            }
+            bookButton(book?.name ?? "Book", disabled: books.isEmpty)
             if let book, let place {
                 menu(String(place.chapter), help: "Chapter") {
                     ForEach(1...book.verseCounts.count, id: \.self) { chapter in
@@ -92,40 +97,6 @@ struct ScriptureLibraryView: View {
         .padding(.horizontal, 20).padding(.bottom, 8)
     }
 
-    /// The Bible menu: every Bible from Screens Cloud, to choose, download or buy. Every one works without the internet
-    /// once it is on this Mac.
-    @ViewBuilder private var bibleChoices: some View {
-        if library.entries.isEmpty && library.keptEntries.isEmpty {
-            Text(CloudAccount.shared.isSignedIn ? "No Bibles yet" : "Sign in to Screens Cloud in Settings › Cloud to download Bibles")
-        }
-        ForEach(library.entries + library.keptEntries) { entry in
-            if library.isDownloaded(entry.id) {
-                choose(entry.id, entry.name)
-            } else if library.downloading.contains(entry.id) {
-                Text("\(entry.name): downloading…")
-            } else if entry.owned || entry.price == 0 {
-                Button("\(entry.name): Download") { runAsync("download_bible", ["bible_id": entry.id]) }
-            } else {
-                Button("\(entry.name): Buy for \(entry.priceText)…") { runAsync("buy_bible", ["bible_id": entry.id]) }
-            }
-        }
-        Divider()
-        Button("Refresh List") { runAsync("refresh_bibles") }.disabled(!CloudAccount.shared.isSignedIn)
-        // Removing frees this Mac's place in the purchase, so the Bible can go on another computer, and choosing it
-        // again downloads a fresh copy.
-        let onThisMac = (library.entries + library.keptEntries).filter { library.isDownloaded($0.id) }
-        if !onThisMac.isEmpty {
-            Menu("Remove from This Mac") {
-                ForEach(onThisMac) { entry in
-                    Button(entry.name) { runAsync("remove_bible", ["bible_id": entry.id]) }
-                }
-            }
-        }
-    }
-
-    private func choose(_ id: String, _ name: String) -> some View {
-        Toggle(name, isOn: Binding(get: { translation?.id == id }, set: { _ in run("set_bible_setup", ["translation": id]) }))
-    }
 
     /// Runs a command that waits, such as a download, showing what went wrong on the page.
     private func runAsync(_ name: String, _ fields: JSONRecord = [:]) {
@@ -134,6 +105,31 @@ struct ScriptureLibraryView: View {
 
     private func reference(_ book: ScriptureText.Book, _ chapter: Int, _ first: Int, _ last: Int) -> String {
         "\(book.referenceName) \(chapter):\(first)" + (last > first ? "–\(last)" : "")
+    }
+
+    /// The Book button. It opens the pop-up of books, chapters and verses, as the Themes button opens its pop-up.
+    private func bookButton(_ title: String, disabled: Bool) -> some View {
+        pill(title, help: "Book", disabled: disabled) { run("set_bible_book_picker", ["visible": browser.picker == nil]) }
+            .popover(isPresented: Binding(get: { browser.picker != nil }, set: { if !$0, browser.picker != nil { run("set_bible_book_picker", ["visible": false]) } }),
+                     arrowEdge: .bottom) {
+                BibleBookPicker(store: store).frame(width: BibleBookPicker.size.width, height: BibleBookPicker.size.height).preferredColorScheme(.dark)
+            }
+    }
+
+    /// A button in the passage bar that opens a pop-up, with the bar's menus' look.
+    private func pill(_ title: String, help: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title).font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(.white.opacity(0.07), in: Capsule())
+            .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).foregroundStyle(Desk.accent).disabled(disabled).fixedSize()
+        .help(help).accessibilityLabel(help + ": " + title)
     }
 
     private func menu(_ title: String, help: String, @ViewBuilder _ content: () -> some View) -> some View {

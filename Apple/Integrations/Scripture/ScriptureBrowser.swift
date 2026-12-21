@@ -37,6 +37,10 @@ final class ScriptureBrowser: ObservableObject {
     }
     @Published private(set) var state = ViewState()
     @Published var issue: String?
+    /// The pop-up the Book button opens, while it is open: every book, then a book's chapters, then a chapter's verses.
+    @Published var picker: BookPicker?
+    /// The pop-up the Bible button opens, listing every Bible to choose, download or buy.
+    @Published var biblesOpen = false
     /// Counts the passages chosen by name, so the page brings them into view. A clicked slide is in view already.
     @Published private(set) var jumps = 0
     typealias Chapter = (slides: [StudioSlide], chosen: Range<Int>)
@@ -107,6 +111,7 @@ final class ScriptureBrowser: ObservableObject {
             guard let store else { throw StudioError("The Bible workspace has closed.") }
             return try report { try update(args, in: store) }
         }
+        registerBookPicker(in: store)
         store.registerNativeTool(name: "add_previewed_scripture", description: "Add the Bible passage currently previewed by the operator to its chosen service section and return to Run. Live outputs continue playing.",
                                  inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { [self, weak store] _ in
             try report {
@@ -193,6 +198,8 @@ final class ScriptureBrowser: ObservableObject {
     func refresh(in store: StudioStore) {
         let wanted = BibleLibrary.shared.inUse(store.showSetup.bible.translation)
         guard wanted != state.translation else { return }
+        // A Bible arriving, such as the first download, answers a message saying there was none.
+        if wanted != nil { issue = nil }
         var next = state
         next.translation = wanted
         next.matches = []; next.searched = false; next.showsMatches = false; next.hasMore = false; next.offset = 0
