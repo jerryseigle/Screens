@@ -5,8 +5,8 @@ import SwiftUI
 /// from there up to full scale, so a hot signal reads as close to the top without looking broken. The red clip light
 /// comes on only when the sound reaches 0 dBFS, where digital audio distorts, and stays on for a moment so it is not
 /// missed. The level falls back smoothly after each peak, and one segment holds the loudest recent peak. Unlit
-/// segments stay faintly tinted so the scale reads even in silence. Meters redraw on their own 30 times a second, so
-/// the page around them stays still.
+/// segments stay faintly tinted so the scale reads even in silence. Meters read the sound 30 times a second and draw
+/// in a layer of their own (SoundMeterView), because a SwiftUI clock would lay out the whole window with each reading.
 struct SoundMeter: View {
     /// Reads the meter now, from a PeakMeter on the sound thread.
     let read: () -> MeterReading
@@ -37,32 +37,8 @@ struct SoundMeter: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-            let reading = read()
-            Canvas { context, size in
-                let length = vertical ? size.height : size.width
-                let segment: CGFloat = 3, gap: CGFloat = 2
-                let count = max(2, Int((length + gap) / (segment + gap)))
-                let pitch = (length + gap) / CGFloat(count)
-                // The last segment is the clip light; the ones before it span the scale up to full scale.
-                let scale = count - 1
-                let lit = Self.position(reading.level) * Double(scale)
-                let held = reading.hold > -70 ? min(scale - 1, Int(Self.position(reading.hold) * Double(scale))) : -1
-                for index in 0..<count {
-                    let start = CGFloat(index) * pitch
-                    let rect = vertical
-                        ? CGRect(x: 0, y: size.height - start - (pitch - gap), width: size.width, height: pitch - gap)
-                        : CGRect(x: start, y: 0, width: pitch - gap, height: size.height)
-                    let color = index == scale ? Color.red : Self.color(at: (Double(index) + 0.5) / Double(scale))
-                    let on = index == scale ? reading.clipped : Double(index) + 0.5 <= lit || index == held
-                    context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(on ? color : color.opacity(0.16)))
-                }
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Level")
-            .accessibilityValue(reading.clipped ? "Clipping" : reading.level > -70 ? "\(Int(reading.level.rounded(.down))) dB" : "Silent")
-        }
-        .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
+        SoundMeterLayer(read: read, vertical: vertical)
+            .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
     }
 }
 

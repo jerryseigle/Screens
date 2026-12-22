@@ -107,7 +107,8 @@ private struct MusicPlayerBar: View {
     }
 
     private var timeline: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+        // Each tick lays out the window, so it comes no more often than the seconds beside the track need.
+        TimelineView(.periodic(from: .now, by: music.playing ? 0.5 : 1)) { _ in
             let duration = loaded ? max(music.duration, 0.01) : 1
             let position = loaded ? min(scrub ?? music.elapsed, duration) : 0
             HStack(spacing: 8) {
@@ -290,7 +291,8 @@ private struct PlaylistTracks: View {
                         .monospacedDigit().accessibilityLabel("Crossfade seconds")
                 }
             }
-            .toggleStyle(.switch).controlSize(.mini).font(Desk.font(size: 11.5)).disabled(!editable(store))
+            // How a playlist plays is a running choice, like its volume and Fade out, so Show mode leaves it open.
+            .toggleStyle(.switch).controlSize(.mini).font(Desk.font(size: 11.5))
             if editable(store) {
                 Button { addFiles() } label: { Image(systemName: "plus") }.buttonStyle(DeskIconButton(size: 26)).deskIcon("Add songs from this Mac")
             }
