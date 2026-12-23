@@ -1,6 +1,6 @@
 # Screens
 
-Screens is native church presentation software from ChurchPolished. This build runs on Mac; Screens for iPhone and iPad is being rebuilt from the Mac app on the branch `ios`. It opens with a sample Sunday service so an operator can try the workflow immediately.
+Screens is native church presentation software from ChurchPolished. It runs on Mac, and on iPhone and iPad from the same code, which has so far been tried only in the simulator. It opens with a sample Sunday service so an operator can try the workflow immediately.
 
 ## Run the Apple app
 
