@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ChurchPolished: media and tech help for churches</title>
   <meta name="description" content="Software, training and audio, video and lighting installation for churches, made so volunteers can run it with confidence.">
-  <meta name="theme-color" content="#0b2a20">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="ChurchPolished: media and tech help for churches">
   <meta property="og:description" content="Software, training and audio, video and lighting installation for churches, made so volunteers can run it with confidence.">
   <meta property="og:image" content="https://churchpolished.com/pictures/share-company.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.png">
-  <link rel="preload" href="/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -23,58 +23,34 @@
     <details class="pages"><summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></summary><nav aria-label="Pages"><a href="/software/">Software</a><a href="/training/">Training</a><a href="/conference/">Conference</a><a href="/integration/">Integration</a><a href="/about/">About</a><a href="https://app.churchpolished.com">Sign in</a></nav></details>
   </header>
   <main>
-    <section class="hero night on-dark">
-      <h1><span>Sunday,</span><span>polished.</span></h1>
-      <div class="intro">
-        <p class="lead">We help churches with their media and tech. Software your volunteers can learn, training that sticks, and sound, video and lighting put in properly.</p>
-        <div class="buttons"><a class="button lime" href="/contact/">Tell us about your church</a><a class="button clear" href="#help">See what we do</a></div>
+    <section class="opener"><h1>Church tech that feels <em class="pop ">good</em> on <em class="pop cool">Sunday</em></h1><p class="lead">Friendly software, training that makes sense, and gear that’s put in right.</p><div class="buttons"><a class="button " href="/contact/">Tell us about your church</a><a class="button quiet" href="/screens/">Get Screens free</a></div></section>
+    <div class="candy stage"><div class="window"><img src="/pictures/screens-ipad.webp" width="1800" height="1350" alt="Screens running a Sunday service, with one slide live in red and the next in green"></div><img class="handset" src="/pictures/screens-iphone-macros.webp" width="720" height="1565" alt="Screens on iPhone with large colored buttons">
+      <div class="note one"><span class="gem red small" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 19.5a10.6 10.6 0 0 1 0-15M19.5 4.5a10.6 10.6 0 0 1 0 15"/></svg></span><div>Verse 1 is live<small>On every screen</small></div></div><div class="note two"><span class="gem amber small" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><div>Walk-in music<small>Fading out</small></div></div></div>
+    <section class="cards" id="help">
+      <a class="card lavender" href="/software/"><span class="gem " aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="3"/><path d="M8 21h8M12 17v4"/></svg></span><h3>Software</h3><p>Apps for the booth. Screens is here, and Lights and Sounds are next.</p></a>
+      <a class="card blush" href="/training/"><span class="gem pink" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></span><h3>Training</h3><p>Free and paid video lessons, plus time with your own team.</p></a>
+      <a class="card cream" href="/conference/"><span class="gem amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9V6.5h18V9a3 3 0 0 0 0 6v2.5H3V15a3 3 0 0 0 0-6z"/><path d="M14 7v2M14 11v2M14 15v2"/></svg></span><h3>Conference</h3><p>Worship, sound, lights, cameras and slides, learning together.</p></a>
+      <a class="card peach" href="/integration/"><span class="gem orange" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><circle cx="12" cy="14.5" r="3.5"/><path d="M12 6.5h.01"/></svg></span><h3>Integration</h3><p>Gear picked for your room, installed, and taught to your crew.</p></a>
+    </section>
+    <section class="slide plain" id="download" style="margin-bottom:0;padding-bottom:0"><div class="middle-text"><h2>Meet <em class="pop cool">Screens</em></h2><p class="lead">Our new app puts songs, Scripture and media on every display in your church. This is a small one you can play with right here.</p></div></section>
+    <div class="candy demo-stage sky">
+      <div class="demo" id="demo">
+        <div class="top"><b>Go on, run the service</b><span>Tap a slide to put it on the big screen</span></div>
+        <div class="screen" role="img" aria-label="The big screen"><div class="art"></div><div class="words" aria-live="polite"></div><div class="name off">Pastor James<small>Lead pastor</small></div></div>
+        <div class="slides" role="group" aria-label="Slides"></div>
+        <div class="desk">
+          <button type="button" class="go" data-do="next">Next</button>
+          <button type="button" class="space" data-do="tag">Name tag</button>
+          <button type="button" data-do="slide">Clear slide</button>
+          <button type="button" data-do="picture">Clear picture</button>
+          <button type="button" data-do="all">Clear all</button>
+        </div>
       </div>
-      <div class="venue" id="venue"><svg class="room-art" viewBox="0 0 1200 560" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A church stage with a band, a big screen, speakers and stage lights">
-<rect width="1200" height="560" fill="#174434"/><path d="M0 440h1200v120H0z" fill="#123a2c"/>
-<g class="beams"><path d="M190 58h20L425 440H235z" fill="#cbb9ff"/><path d="M410 58h20L395 440H205z" fill="#ffb3da"/><path d="M770 58h20L995 440H805z" fill="#ffb3da"/><path d="M990 58h20L965 440H775z" fill="#cbb9ff"/><path d="M590 58h20L695 440H505z" fill="#c9dea0"/></g>
-<rect x="110" y="36" width="980" height="12" rx="6" fill="#0b2a20"/><rect x="183" y="44" width="34" height="26" rx="8" fill="#0b2a20"/><rect x="403" y="44" width="34" height="26" rx="8" fill="#0b2a20"/><rect x="583" y="44" width="34" height="26" rx="8" fill="#0b2a20"/><rect x="763" y="44" width="34" height="26" rx="8" fill="#0b2a20"/><rect x="983" y="44" width="34" height="26" rx="8" fill="#0b2a20"/>
-<rect x="378" y="98" width="444" height="256" rx="18" fill="#0b2a20"/>
-<g class="picture-on"><rect x="390" y="110" width="420" height="232" rx="10" fill="#ff6b2c"/><path d="M390 300l110-84 84 62 96-92 130 104v42a10 10 0 0 1-10 10H400a10 10 0 0 1-10-10z" fill="#d1430c"/><circle cx="736" cy="164" r="27" fill="#ffd23f"/><text x="600" y="236" text-anchor="middle" fill="#fff" font-family="Bricolage,sans-serif" font-weight="800" font-size="46" letter-spacing="-1.5">Good morning!</text></g>
-<g class="waves" fill="none" stroke="#c9dea0" stroke-width="9" stroke-linecap="round"><path d="M208 176q30 44 0 88"/><path d="M236 154q48 66 0 132"/><path d="M264 132q64 88 0 176"/><path d="M992 176q-30 44 0 88"/><path d="M964 154q-48 66 0 132"/><path d="M936 132q-64 88 0 176"/></g>
-<g fill="#0b2a20"><rect x="124" y="120" width="62" height="200" rx="12"/><rect x="1014" y="120" width="62" height="200" rx="12"/></g><g fill="#2a6a50"><circle cx="155" cy="155" r="19"/><circle cx="155" cy="220" r="19"/><circle cx="155" cy="285" r="19"/><circle cx="1045" cy="155" r="19"/><circle cx="1045" cy="220" r="19"/><circle cx="1045" cy="285" r="19"/></g>
-<path d="M250 412h700l46 60H204z" fill="#edf1ea"/><path d="M204 472h792v26H204z" fill="#cbb9ff"/>
-<g transform="translate(600 436) scale(1.05)" fill="#0b2a20"><circle cx="0" cy="-96" r="17"/><path d="M-24 0v-46a24 26 0 0 1 48 0V0z"/></g><path d="M600 350l22-8M622 342v94" stroke="#0b2a20" stroke-width="6" stroke-linecap="round"/>
-<g transform="translate(420 440) scale(1)" fill="#ff6b2c"><circle cx="0" cy="-96" r="17"/><path d="M-24 0v-46a24 26 0 0 1 48 0V0z"/><path d="M-34-22 40-52" stroke="#0b2a20" stroke-width="9" stroke-linecap="round"/><ellipse cx="-14" cy="-28" rx="22" ry="16" fill="#0b2a20"/></g>
-<g transform="translate(790 436) scale(1)" fill="#ffb3da"><circle cx="0" cy="-96" r="17"/><path d="M-24 0v-46a24 26 0 0 1 48 0V0z"/></g><rect x="742" y="386" width="96" height="16" rx="8" fill="#0b2a20"/><path d="M758 402l-8 36M822 402l8 36" stroke="#0b2a20" stroke-width="7"/>
-<g fill="#0b2a20"><circle cx="60" cy="506" r="27"/><path d="M16 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="170" cy="516" r="27"/><path d="M126 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="284" cy="504" r="27"/><path d="M240 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="400" cy="518" r="27"/><path d="M356 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="514" cy="508" r="27"/><path d="M470 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="632" cy="518" r="27"/><path d="M588 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="748" cy="504" r="27"/><path d="M704 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="862" cy="516" r="27"/><path d="M818 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="978" cy="506" r="27"/><path d="M934 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="1092" cy="518" r="27"/><path d="M1048 570v-14a44 34 0 0 1 88 0v14z"/><circle cx="1180" cy="508" r="27"/><path d="M1136 570v-14a44 34 0 0 1 88 0v14z"/></g></svg>
-        <div class="switches" role="group" aria-label="Run the room"><b>Go on, run the room</b><button type="button" aria-pressed="true" data-part="lights">Lights</button><button type="button" aria-pressed="true" data-part="sound">Sound</button><button type="button" aria-pressed="true" data-part="screens">Screens</button></div>
-      </div>
-    </section>
-
-    <section class="four" id="help">
-      <a class="tile wide lime" href="/software/"><h3>Software for the booth</h3><p>Apps made for church production, simple enough for this week’s new volunteer. Screens is here now, with more on the way.</p><div class="picture chips"><span>Screens</span><span>Lights</span><span>Sounds</span><span>Planning</span></div></a>
-      <a class="tile slim pink" href="/training/"><h3>Training that sticks</h3><p>Free and paid video lessons, plus hands-on training with your own team.</p><div class="picture"><div class="lesson-art"><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M20 12l28 18-28 18z" fill="#fff"/></svg></div></div></a>
-      <a class="tile slim lilac" href="/conference/"><h3>A conference for the crew</h3><p>Worship leaders, sound, lights, cameras and slides, learning together.</p><div class="picture"><div class="pass"><small>Crew pass</small>All<br>access</div></div></a>
-      <a class="tile wide tangerine" href="/integration/"><h3>Gear, chosen and installed</h3><p>We recommend audio, video and lighting that suits your room and your budget. Then we install it and teach your team to run it.</p><div class="picture chips"><span>Audio</span><span>Video</span><span>Lighting</span><span>Streaming</span></div></a>
-    </section>
-
-    <section class="slide app" id="download">
-      <div class="split">
-        <div class="stack"><span class="badge">New from ChurchPolished</span><h2>Meet Screens</h2></div>
-        <div class="stack"><p class="lead">Songs, Scripture, media and messages on every display in your church. It’s free to use, and a new volunteer can learn it on Sunday morning.</p><div class="buttons"><a class="button" href="/screens/">See Screens</a><a class="button clear" href="https://app.churchpolished.com/download/mac">Download for Mac</a></div></div>
-      </div>
-      <a href="/screens/"><img src="/pictures/screens-ipad.webp" width="1800" height="1350" alt="Screens running a Sunday service, with one slide live in red and the next in green"></a>
-    </section>
-
-    <section class="slide forest on-dark">
-      <div class="split"><h2>From “it’s buzzing again” to a calm Sunday</h2><p class="lead">Every church and every room is different, so we start with yours.</p></div>
-      <ol class="steps">
-        <li><h3>We listen</h3><p>Tell us what goes wrong, who runs it and what you already own.</p></li>
-        <li><h3>We plan</h3><p>You get a clear plan for the room, with what matters most first.</p></li>
-        <li><h3>We install</h3><p>Gear goes in, gets labeled, and gets tested before anyone walks in.</p></li>
-        <li><h3>We train</h3><p>Your volunteers run it themselves while we’re still in the room.</p></li>
-      </ol>
-    </section>
-
-    <section class="slide plain">
-      <div class="split top"><h2>Good questions</h2><div class="faq"><details><summary>We’re a small church. Is this for us?</summary><p>Yes. A lot of what we make is for churches where one or two volunteers do everything. Start with the free software and lessons, and call us when you need more.</p></details><details><summary>Do we have to replace all our gear?</summary><p>No. We look at what you have first and keep what still does its job.</p></details><details><summary>Can you train our team without selling us anything?</summary><p>Yes. Training stands on its own, online or at your church.</p></details><details><summary>Is Screens really free?</summary><p>Yes, the app is free to use. Screens Cloud, which keeps your computers in sync, is optional.</p></details></div></div>
-    </section>
-    <section class="slide tangerine ask"><h2>What would make Sunday easier?</h2><p class="lead">Tell us about your church, your room and your team. We’ll help you find the next step.</p><a class="button" href="/contact/">Get in touch</a></section>
+    </div>
+    <section class="slide plain" style="padding-top:clamp(28px,3vw,44px)"><div class="middle-text" style="margin:0"><div class="buttons" style="justify-content:center"><a class="button " href="https://app.churchpolished.com/download/mac">Download for Mac</a><a class="button quiet" href="/screens/">See everything it does</a></div><p class="fine" style="margin:0">Free to use. iPhone and iPad are coming soon.</p></div></section>
+    <section class="slide lavender"><div class="middle-text"><h2>From “it’s buzzing again” to a calm Sunday</h2><p class="lead">Every church and every room is different, so we start with yours.</p></div><ol class="steps"><li><h3>We listen</h3><p>Tell us what goes wrong, who runs it and what you already own.</p></li><li><h3>We plan</h3><p>You get a clear plan for the room, with what matters most first.</p></li><li><h3>We install</h3><p>Gear goes in, gets labeled, and gets tested before anyone walks in.</p></li><li><h3>We train</h3><p>Your volunteers run it themselves while we’re still in the room.</p></li></ol></section>
+    <section class="slide plain"><div class="split top"><h2>Good questions</h2><div class="faq"><details><summary>We’re a small church. Is this for us?</summary><p>Yes. A lot of what we make is for churches where one or two volunteers do everything. Start with the free software and lessons, and call us when you need more.</p></details><details><summary>Do we have to replace all our gear?</summary><p>No. We look at what you have first and keep what still does its job.</p></details><details><summary>Can you train our team without selling us anything?</summary><p>Yes. Training stands on its own, online or at your church.</p></details><details><summary>Is Screens really free?</summary><p>Yes, the app is free to use. Screens Cloud, which keeps your computers in sync, is optional.</p></details></div></div></section>
+    <section class="slide vivid ask"><h2>What would make Sunday easier?</h2><p class="lead">Tell us about your church, your room and your team. We’ll help you find the next step.</p><a class="button " href="/contact/">Get in touch</a></section>
   </main>
   <footer class="company">
     <div class="sign">Sunday, polished.</div>
@@ -86,6 +62,6 @@
     </div>
     <p>© 2026 ChurchPolished. NDI® is a registered trademark of Vizrt NDI AB. Learn more at <a href="https://ndi.video/">ndi.video</a>. Mac, iPhone and iPad are trademarks of Apple Inc.</p>
   </footer>
-  <script src="/venue.js" defer></script>
+  <script src="/demo.js" defer></script>
 </body>
 </html>
