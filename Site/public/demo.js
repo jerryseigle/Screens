@@ -12,7 +12,7 @@ const ART = {
   sun: '<rect width="160" height="90" fill="#ff6b2c"/><circle cx="80" cy="92" r="62" fill="#ff8f3f"/><circle cx="80" cy="92" r="44" fill="#ffb84d"/><circle cx="80" cy="92" r="26" fill="#ffe08a"/>',
   hills: '<rect width="160" height="90" fill="#5b3fc4"/><circle cx="122" cy="26" r="11" fill="#ffb3da"/><path d="M0 62 38 34l30 26 34-34 58 40v24H0z" fill="#42299e"/><path d="M0 78 46 56l40 20 40-18 34 16v16H0z" fill="#2c1a75"/>',
   waves: '<rect width="160" height="90" fill="#0e6b4b"/><path d="M0 34q20-14 40 0t40 0 40 0 40 0v56H0z" fill="#0c5a3f"/><path d="M0 54q20-14 40 0t40 0 40 0 40 0v36H0z" fill="#0a4832"/><path d="M0 74q20-14 40 0t40 0 40 0 40 0v16H0z" fill="#083626"/>',
-  party: '<rect width="160" height="90" fill="#d42e7f"/><g fill="#ffb3da"><circle cx="18" cy="16" r="6"/><circle cx="142" cy="72" r="9"/><circle cx="62" cy="80" r="4"/></g><g fill="#d3f83f"><path d="m132 10 14 6-12 9z"/><path d="m14 66 16 4-11 12z"/><path d="m88 6 9 3-7 7z"/></g><g fill="#ff6b2c"><rect x="40" y="6" width="12" height="12" rx="3" transform="rotate(20 46 12)"/><rect x="112" y="76" width="10" height="10" rx="3" transform="rotate(35 117 81)"/></g>',
+  party: '<rect width="160" height="90" fill="#d42e7f"/><g fill="#ffb3da"><circle cx="18" cy="16" r="6"/><circle cx="142" cy="72" r="9"/><circle cx="62" cy="80" r="4"/></g><g fill="#c9dea0"><path d="m132 10 14 6-12 9z"/><path d="m14 66 16 4-11 12z"/><path d="m88 6 9 3-7 7z"/></g><g fill="#ff6b2c"><rect x="40" y="6" width="12" height="12" rx="3" transform="rotate(20 46 12)"/><rect x="112" y="76" width="10" height="10" rx="3" transform="rotate(35 117 81)"/></g>',
 };
 
 const demo = document.getElementById("demo");
