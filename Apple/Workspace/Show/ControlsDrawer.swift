@@ -9,7 +9,6 @@ struct ControlsDrawer: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var workspace = ShowWorkspace.shared
     let run: DeskRun
-    var compact = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,16 +44,13 @@ struct ControlsDrawer: View {
     }
 }
 
-@MainActor func editable(_ store: StudioStore) -> Bool { ShowWorkspace.shared.allows(.macros, in: store) && !ShowWorkspace.shared.showModeActive }
+@MainActor func editable(_ store: StudioStore) -> Bool { !PhoneLayout.isPhone && ShowWorkspace.shared.allows(.macros, in: store) && !ShowWorkspace.shared.showModeActive }
 
 // MARK: Macros
 
 struct MacrosTab: View {
     @ObservedObject var store: StudioStore
-    @ObservedObject private var keys = KeyMappings.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
-    @ObservedObject private var automation = ShowAutomation.shared
-    @ObservedObject private var other = OtherMac.shared
     let run: DeskRun
     var tileHeight: CGFloat = 64
 
@@ -64,7 +60,7 @@ struct MacrosTab: View {
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
-                    ForEach(store.showSetup.macros) { macro in tile(macro) }
+                    ForEach(store.showSetup.macros) { macro in MacroTile(store: store, macro: macro, run: run, height: tileHeight) }
                     if editable(store) {
                         Button {
                             run("create_macro", ["name": "New macro"])
@@ -80,8 +76,19 @@ struct MacrosTab: View {
             }
         }
     }
+}
 
-    private func tile(_ macro: ShowMacro) -> some View {
+/// One macro as a colored button that runs it, in the Controls drawer and on iPhone's Controls page.
+struct MacroTile: View {
+    @ObservedObject var store: StudioStore
+    let macro: ShowMacro
+    let run: DeskRun
+    var height: CGFloat = 64
+    @ObservedObject private var keys = KeyMappings.shared
+    @ObservedObject private var automation = ShowAutomation.shared
+    @ObservedObject private var other = OtherMac.shared
+
+    var body: some View {
         let lit = store.showLive.momentMacroID == macro.id
         let running = other.isRunningMacro(macro.id)
         let color = Color(slideHex: macro.color)
@@ -97,7 +104,7 @@ struct MacrosTab: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.white)
-            .padding(10).frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .topLeading)
+            .padding(10).frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
             .background(color.opacity(lit ? 0.95 : 0.55).gradient, in: Desk.rounded(12))
             .overlay { Desk.rounded(12).strokeBorder(lit ? .white : running ? .white.opacity(0.6) : .clear, lineWidth: lit ? 2 : 1) }
             .shadow(color: lit ? color.opacity(0.6) : .clear, radius: 8)
@@ -705,7 +712,6 @@ struct MessageEditor: View {
 
 struct OverlaysTab: View {
     @ObservedObject var store: StudioStore
-    @ObservedObject private var keys = KeyMappings.shared
     @ObservedObject private var workspace = ShowWorkspace.shared
     let run: DeskRun
 
@@ -715,14 +721,22 @@ struct OverlaysTab: View {
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
-                    ForEach(store.showSetup.overlays) { overlay in tile(overlay) }
+                    ForEach(store.showSetup.overlays) { overlay in OverlayTile(store: store, overlay: overlay, run: run) }
                     if editable(store) { NewOverlayTile(store: store, run: run) }
                 }.padding(.horizontal, 12).padding(.bottom, 12)
             }
         }
     }
+}
 
-    private func tile(_ overlay: OverlayDesign) -> some View {
+/// One overlay as a small picture that shows or hides it, in the Controls drawer and on iPhone's Controls page.
+struct OverlayTile: View {
+    @ObservedObject var store: StudioStore
+    let overlay: OverlayDesign
+    let run: DeskRun
+    @ObservedObject private var keys = KeyMappings.shared
+
+    var body: some View {
         let up = store.outputs.contains { $0.channels?.overlays?.contains { $0.overlayID == overlay.id } == true }
         let layout = store.presentationThemes.first { $0.id == overlay.layoutID }
         return Button { run("toggle_overlay", ["overlay_id": overlay.id]) } label: {

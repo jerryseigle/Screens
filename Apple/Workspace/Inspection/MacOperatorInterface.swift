@@ -4,19 +4,14 @@ import SwiftUI
 import WebKit
 
 struct OperatorWindowAnchor: NSViewRepresentable {
-    let layout: WorkspaceLayout
     final class Anchor: NSView {
-        var layoutClass: WorkspaceLayout? { didSet { recordLayout() } }
-        func recordLayout() {
-            if let window, let layoutClass { OperatorInterface.record(layoutClass, for: window) }
-        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            recordLayout()
+            if let window { OperatorInterface.windows.add(window) }
         }
     }
     func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ view: Anchor, context: Context) { view.layoutClass = layout }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }
 
 /// Capture only a menu opened by an identified control on the operator window.

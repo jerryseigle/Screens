@@ -15,7 +15,7 @@ struct OperatorWindowChecks {
         window.toolbar = NSToolbar(identifier: "Screens.WindowParityTest")
         window.orderBack(nil)
         defer { window.orderOut(nil) }
-        OperatorInterface.record(.wide, for: window)
+        OperatorInterface.windows.add(window)
         let initial = try store.perform("get_operator_window")
         precondition(initial["can_zoom"] as? Bool == true && initial["zoomed"] as? Bool == false)
         for visible in [false, false, true] {

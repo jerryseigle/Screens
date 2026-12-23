@@ -14,7 +14,6 @@ enum WorkspacePreference: String, CaseIterable {
     case transparency = "show_transparency"
     case compactSlides = "compact_slides"
     case backgrounds = "show_backgrounds"
-    case phoneBackgrounds = "show_phone_backgrounds"
 
     var key: String { "studio.workspace." + rawValue }
     var initial: Bool { self == .transparency }
@@ -22,9 +21,8 @@ enum WorkspacePreference: String, CaseIterable {
     var purpose: String {
         switch self {
         case .transparency: return "Use a transparency grid behind draft song lyrics."
-        case .compactSlides: return "Use smaller slide thumbnails. On a phone, use a thumbnail grid in place of the cue list."
+        case .compactSlides: return "Use smaller slide thumbnails."
         case .backgrounds: return "Open the on-demand media browser on the operator workspace."
-        case .phoneBackgrounds: return "Open the on-demand media browser on the operator workspace."
         }
     }
 }
@@ -38,8 +36,7 @@ enum WorkspacePreferences {
         func values() -> JSONRecord {
             [WorkspacePreference.transparency.rawValue: settings.object(forKey: WorkspacePreference.transparency.key) as? Bool ?? true,
              WorkspacePreference.compactSlides.rawValue: SlideViewSettings.shared.isCompact,
-             WorkspacePreference.backgrounds.rawValue: DeskNavigation.shared.mediaOpen,
-             WorkspacePreference.phoneBackgrounds.rawValue: DeskNavigation.shared.mediaOpen]
+             WorkspacePreference.backgrounds.rawValue: DeskNavigation.shared.mediaOpen]
         }
         store.registerNativeTool(name: "get_workspace_preferences", description: "Read the operator's slide view preferences.",
                                  inputs: CommandField.structure([]), outputSchema: result, readOnly: true) { _ in values() }
@@ -55,7 +52,7 @@ enum WorkspacePreferences {
             case .compactSlides:
                 try store?.perform("set_slide_view", ["zoom": value ? SlideGridScale.compactZoom : SlideViewSettings.shared.defaultZoom,
                                                        "layout": value ? "grid" : "automatic"])
-            case .backgrounds, .phoneBackgrounds:
+            case .backgrounds:
                 try store?.perform("show_media_browser", ["visible":value])
             case .transparency: break
             }

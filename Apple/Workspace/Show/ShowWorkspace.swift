@@ -107,6 +107,7 @@ final class ShowWorkspace: ObservableObject {
     private func revealDrawer() {
         let navigation = DeskNavigation.shared
         if ![.run, .show].contains(navigation.destination) { navigation.open(.run) }
+        if PhoneLayout.isPhone { PhoneLayout.shared.showControl() }
     }
 
     func register(in store: StudioStore) {

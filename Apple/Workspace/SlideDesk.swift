@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SlideDesk: View {
     @ObservedObject var store: StudioStore
-    let phoneLayout: Bool
     @Binding var showTransparency: Bool
     @ObservedObject private var layout = SlideViewSettings.shared
     @ObservedObject private var playback = PlaybackButtonSettings.shared
@@ -38,7 +37,7 @@ struct SlideDesk: View {
                                           action: "Add slide", tapped: { show(.addSlide(item)) })
                                     .deskMediaDrop(store: store, target: .append(item.id))
                             } else if useList {
-                                phoneCues(item, entries: entries, tall: phoneLayout && geo.size.height > 445, marks: marks)
+                                slideList(item, entries: entries, marks: marks)
                             } else {
                                 ScrollView {
                                     let row = scale.row(at: layout.sliderPosition(in: scale))
@@ -73,7 +72,6 @@ struct SlideDesk: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .onChange(of: scale.available, initial: true) { _, width in layout.setAvailableWidth(width) }
-                .onChange(of: phoneLayout, initial: true) { _, compact in layout.currentPhoneLayout = compact }
         }
         .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onChange(of: useList) { _, _ in dropPreview.clear() }
@@ -81,14 +79,14 @@ struct SlideDesk: View {
         .modifier(WorkspacePromptAlert(run: run))
     }
 
-    /// The Timeline shows above the slides in Run on a Mac-sized window, as the Flow Editor does.
+    /// The Timeline shows above the slides in Run, as the Flow Editor does.
     private var showsTimeline: Bool {
-        layout.showsTimeline && !phoneLayout && DeskNavigation.shared.destination == .run
+        layout.showsTimeline && DeskNavigation.shared.destination == .run
     }
 
-    /// The Flow Editor shows beside the slides in Run on a Mac-sized window, not in Show mode or on a phone.
+    /// The Flow Editor shows beside the slides in Run, not in Show mode.
     private var showsFlowEditor: Bool {
-        layout.showsFlowEditor && !phoneLayout && DeskNavigation.shared.destination == .run
+        layout.showsFlowEditor && DeskNavigation.shared.destination == .run
     }
 
     private func enterCustomTiming(_ target: SlideTimingTarget, _ seconds: Double?) {
@@ -149,7 +147,7 @@ struct SlideDesk: View {
             .buttonStyle(DeskControl(floating: true))
             .accessibilityLabel("Arrangements").accessibilityAddTraits(layout.showsArrangements ? .isSelected : [])
             .help(layout.showsArrangements ? "Hide the arrangement bar" : "Show the song's sections and arrangements above the slides")
-            if !phoneLayout && DeskNavigation.shared.destination == .run {
+            if DeskNavigation.shared.destination == .run {
                 Button { run("set_slide_view", ["timeline": !layout.showsTimeline]) } label: {
                     Group {
                         if tight { Image(systemName: "timeline.selection") }
@@ -175,12 +173,10 @@ struct SlideDesk: View {
             }
             .buttonStyle(DeskControl(floating: true)).accessibilityLabel("Presentation transitions")
             .accessibilityIdentifier("presentation-transitions")
-            if !phoneLayout {
-                Button {
-                    if let selected = store.selectedSlide { show(.editSlide(selected)) }
-                } label: { Label("Edit", systemImage: "pencil") }
-                .buttonStyle(DeskControl(floating: true)).disabled(store.selectedSlide == nil).deskIcon("Edit")
-            }
+            Button {
+                if let selected = store.selectedSlide { show(.editSlide(selected)) }
+            } label: { Label("Edit", systemImage: "pencil") }
+            .buttonStyle(DeskControl(floating: true)).disabled(store.selectedSlide == nil).deskIcon("Edit")
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
     }
@@ -216,20 +212,9 @@ struct SlideDesk: View {
         }.padding(.horizontal, 16).frame(height: 34)
     }
 
-    private func phoneCues(_ item: ServiceItem, entries: [ArrangedSlide], tall: Bool, marks: SlideMarks) -> some View {
+    private func slideList(_ item: ServiceItem, entries: [ArrangedSlide], marks: SlideMarks) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if tall, let slide = store.selectedSlide {
-                    ZStack(alignment: .topLeading) {
-                        SlideCanvas(slide: slide, media: store.media(for: slide), showTransparency: showTransparency)
-                            .deskPreviewFrame(ring: Desk.accent)
-                        badge("Selected", color: Desk.accent)
-                    }
-                    .frame(maxHeight: 186)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 8)
-                    .accessibilityLabel("Selected slide, \(slide.text)")
-                }
                 ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
                     reorderable(listRow(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged),
                                 item: item, entry: entry, axis: .vertical, columns: nil, arranged: entries.isArranged)
@@ -382,17 +367,7 @@ struct SlideDesk: View {
     }
 
     private func take(_ slide: StudioSlide, entry: ArrangedSlide, arranged: Bool) {
-        // A disabled slide never goes live, so clicking it only selects it.
-        if slide.isDisabled {
-            run("select_slide", ["slide_id": slide.id])
-        } else if playback.scope == .service {
-            var args: JSONRecord = ["slide_id": slide.id]
-            // A repeated chorus says which time it is, so Next carries on from that place in the arrangement.
-            if arranged, !entry.leftOut { args["occurrence"] = entry.occurrence }
-            run("take_service_slide", args)
-        } else if let output = store.selectedOutput {
-            run("show_slide", ["output_id": output.id, "slide_id": slide.id])
-        }
+        takeSlide(slide, entry: entry, arranged: arranged, in: store, scope: playback.scope, run: run)
     }
 
     private func badge(_ text: String, color: Color, filled: Bool = false) -> some View {
@@ -405,7 +380,7 @@ struct SlideDesk: View {
             .padding(7)
     }
 
-    private var useList: Bool { layout.effectiveLayout(phoneLayout: phoneLayout) == .list }
+    private var useList: Bool { layout.layout == .list }
 
     private func layoutButton(_ mode: SlideLayout, symbol: String, active: Bool) -> some View {
         Button { run("set_slide_view", ["layout": mode.rawValue]) } label: {
@@ -442,13 +417,28 @@ struct SlideDesk: View {
         .font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary)
         .padding(.horizontal, 14).frame(height: 38)
         .deskGlass(in: Capsule())
-        .padding(.horizontal, phoneLayout ? 8 : 12).padding(.top, 6).padding(.bottom, phoneLayout ? 6 : Desk.panelInset)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, Desk.panelInset)
     }
 
 }
 
+/// What clicking a slide does, in the slide grid and on iPhone's Slides tab: it goes where Send to says.
+@MainActor func takeSlide(_ slide: StudioSlide, entry: ArrangedSlide, arranged: Bool, in store: StudioStore, scope: PlaybackScope, run: DeskRun) {
+    // A disabled slide never goes live, so clicking it only selects it.
+    if slide.isDisabled {
+        run("select_slide", ["slide_id": slide.id])
+    } else if scope == .service {
+        var args: JSONRecord = ["slide_id": slide.id]
+        // A repeated chorus says which time it is, so Next carries on from that place in the arrangement.
+        if arranged, !entry.leftOut { args["occurrence"] = entry.occurrence }
+        run("take_service_slide", args)
+    } else if let output = store.selectedOutput {
+        run("show_slide", ["output_id": output.id, "slide_id": slide.id])
+    }
+}
+
 /// Which entry in the grid's order carries Live, Next and Selected, so only one copy of a repeated chorus is marked.
-private struct SlideMarks {
+struct SlideMarks {
     let live: String?
     let next: String?
     let selected: String?
@@ -470,7 +460,7 @@ private struct SlideMarks {
     }
 }
 
-private extension Array where Element == ArrangedSlide {
+extension Array where Element == ArrangedSlide {
     /// True when an arrangement sets the order, rather than the master.
     var isArranged: Bool { contains { $0.passIndex != nil } }
 }

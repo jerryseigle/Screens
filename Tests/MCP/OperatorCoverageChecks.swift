@@ -14,7 +14,7 @@ struct OperatorCoverageChecks {
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.title = "SCREENS"
         window.orderBack(nil)
-        OperatorInterface.record(.wide, for: window)
+        OperatorInterface.windows.add(window)
         defer { window.orderOut(nil) }
         let store = ScreensSession.configured(StudioStore(storageURL: nil))
         // Bibles come from Screens Cloud, so the Scripture reads use two chapters of the King James Version in its format.

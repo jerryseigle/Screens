@@ -20,6 +20,30 @@ struct KeyMappingsSettingsPage: View {
 
     private var page: ScreenChoices.KeyMappingsPage { choices.keyMappingsPage }
 
+    private var search: some View {
+        TextField("Search commands or keys", text: Binding(get: { page.query }, set: { run("set_key_mappings_page", ["query": $0]) }))
+            .textFieldStyle(.roundedBorder)
+    }
+
+    @ViewBuilder private func filters(customized customizedCount: Int, conflicts conflictCount: Int) -> some View {
+        Toggle("Customized (\(customizedCount))", isOn: Binding(get: { page.customized }, set: { run("set_key_mappings_page", ["customized": $0]) }))
+            .checkboxToggle()
+        Toggle("Conflicts (\(conflictCount))", isOn: Binding(get: { page.conflicts }, set: { run("set_key_mappings_page", ["conflicts": $0]) }))
+            .checkboxToggle()
+        Menu {
+            Button("Import Key Mappings…") { run("open_file_chooser", ["purpose": "import_key_mappings"]) }
+            Button("Export Key Mappings…") { run("open_file_chooser", ["purpose": "export_key_mappings"]) }
+            Divider()
+            Button("Reset Key Mappings…") { run("set_key_mappings_page", ["confirming_reset": true]) }
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .macMenuStyle()
+        .fixedSize()
+        .help("Import, export or reset key mappings")
+        .accessibilityLabel("Key mapping options")
+    }
+
     var body: some View {
         let all = keys.entries(in: store)
         let clashes = keys.conflicts(in: all)
@@ -39,25 +63,16 @@ struct KeyMappingsSettingsPage: View {
             .padding(.top, 12)
             Form {
                 Section {
-                    HStack(spacing: 10) {
-                        TextField("Search commands or keys", text: Binding(get: { page.query }, set: { run("set_key_mappings_page", ["query": $0]) }))
-                            .textFieldStyle(.roundedBorder)
-                        Toggle("Customized (\(customizedCount))", isOn: Binding(get: { page.customized }, set: { run("set_key_mappings_page", ["customized": $0]) }))
-                            .checkboxToggle()
-                        Toggle("Conflicts (\(conflictCount))", isOn: Binding(get: { page.conflicts }, set: { run("set_key_mappings_page", ["conflicts": $0]) }))
-                            .checkboxToggle()
-                        Menu {
-                            Button("Import Key Mappings…") { run("open_file_chooser", ["purpose": "import_key_mappings"]) }
-                            Button("Export Key Mappings…") { run("open_file_chooser", ["purpose": "export_key_mappings"]) }
-                            Divider()
-                            Button("Reset Key Mappings…") { run("set_key_mappings_page", ["confirming_reset": true]) }
-                        } label: {
-                            Image(systemName: "gearshape")
+                    if PhoneLayout.isPhone {
+                        VStack(alignment: .leading, spacing: 10) {
+                            search
+                            HStack(spacing: 10) { filters(customized: customizedCount, conflicts: conflictCount).lineLimit(1).font(.footnote) }
                         }
-                        .macMenuStyle()
-                        .fixedSize()
-                        .help("Import, export or reset key mappings")
-                        .accessibilityLabel("Key mapping options")
+                    } else {
+                        HStack(spacing: 10) {
+                            search
+                            filters(customized: customizedCount, conflicts: conflictCount)
+                        }
                     }
                 } footer: {
                     Text("Menu commands, macros and overlays use Command, Control or Option with a key, or a function key, so they never fire while someone types. A section takes a letter alone, pressed in Run as a slide's hot key is, or Control with a letter. A slide's own letter is set with Hot key… on the slide and comes first in its presentation.")

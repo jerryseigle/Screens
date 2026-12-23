@@ -21,6 +21,14 @@ struct MediaBrowser: View {
             catch { ServiceFiles.shared.issue = error.localizedDescription }
         })
     }
+    /// On iPhone the bin is a tab of its own, with cards large enough to see and to tap.
+    private var inPhoneTab: Bool { PhoneLayout.isPhone }
+    private var cardWidth: CGFloat { inPhoneTab ? 150 : 92 }
+    private var cardGap: CGFloat { inPhoneTab ? 12 : 9 }
+    private var nameSize: CGFloat { inPhoneTab ? 14 : 10 }
+    private var edge: CGFloat { inPhoneTab ? 16 : 10 }
+    private var cardRadius: CGFloat { inPhoneTab ? 11 : min(Desk.slideRadius, 6) }
+
     var body: some View {
         let targetName = playback.scope.destination(in: store).label
         VStack(alignment: .leading, spacing: 0) {
@@ -32,10 +40,10 @@ struct MediaBrowser: View {
                     catch { files.issue = error.localizedDescription }
                 } label: { Image(systemName: "square.and.arrow.down") }
                     .deskIcon("Import media")
-                Button(action: close) { Image(systemName: "xmark") }.deskIcon("Close media browser")
-            }.buttonStyle(DeskIconButton(size: 26)).padding(.leading, 14).padding(.trailing, 8).padding(.top, horizontal ? 4 : 10).padding(.bottom, horizontal ? 0 : 6)
+                if !inPhoneTab { Button(action: close) { Image(systemName: "xmark") }.deskIcon("Close media browser") }
+            }.buttonStyle(DeskIconButton(size: inPhoneTab ? 40 : 26)).padding(.leading, inPhoneTab ? 16 : 14).padding(.trailing, 8).padding(.top, horizontal || inPhoneTab ? 4 : 10).padding(.bottom, horizontal ? 0 : 6)
             if !horizontal || !browser.query.isEmpty {
-                DeskSearchField(prompt: "Search media", text: search).padding(.horizontal, 10).padding(.bottom, 8)
+                DeskSearchField(prompt: "Search media", text: search).padding(.horizontal, edge).padding(.bottom, 8)
             }
             if files.operation?.kind == .media, files.operation?.phase == .loading { ProgressView().controlSize(.small).padding(5) }
             if let folder = browser.folder(in: store) {
@@ -44,13 +52,14 @@ struct MediaBrowser: View {
                 ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(entries) { entry in card(entry, targetName: targetName).frame(width: 104) } }.padding(.horizontal, 12).padding(.vertical, 6) }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 9)], alignment: .leading, spacing: 11) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth), spacing: cardGap)], alignment: .leading, spacing: inPhoneTab ? 14 : 11) {
                         ForEach(entries) { card($0, targetName: targetName) }
-                    }.padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
+                    }.padding(.horizontal, edge).padding(.top, 2).padding(.bottom, 10)
                     if entries.isEmpty { Text("No matching media").font(.caption).foregroundStyle(Desk.secondary) }
                 }
             }
-            if !horizontal, browser.folderID == nil, let entry = entries.first(where: { $0.id == playingID }) {
+            // On iPhone the same actions are in each card's menu, which leaves the room to the media.
+            if !horizontal, !inPhoneTab, browser.folderID == nil, let entry = entries.first(where: { $0.id == playingID }) {
                 DeskRule().padding(.horizontal, 10)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(entry.name).font(Desk.font(size: 13, weight: .semibold)).lineLimit(1)
@@ -99,7 +108,14 @@ struct MediaBrowser: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Desk.secondary)
             }
 #else
-            MacMenuTitle(folder?.name ?? "Media", systemImage: "chevron.down")
+            if inPhoneTab {
+                HStack(spacing: 7) {
+                    Text(folder?.name ?? "Service media").font(Desk.font(size: 17, weight: .semibold)).foregroundStyle(Desk.primary).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(Desk.font(size: 10, weight: .bold)).foregroundStyle(Desk.secondary)
+                }.frame(minHeight: 40).contentShape(Rectangle())
+            } else {
+                MacMenuTitle(folder?.name ?? "Media", systemImage: "chevron.down")
+            }
 #endif
         }
         .macMenuStyle().menuIndicator(.hidden).fixedSize()
@@ -123,9 +139,9 @@ struct MediaBrowser: View {
                 ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(found) { folderCard($0, targetName: targetName).frame(width: 104) } }.padding(.horizontal, 12).padding(.vertical, 6) }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 9)], alignment: .leading, spacing: 11) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth), spacing: cardGap)], alignment: .leading, spacing: inPhoneTab ? 14 : 11) {
                         ForEach(found) { folderCard($0, targetName: targetName) }
-                    }.padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
+                    }.padding(.horizontal, edge).padding(.top, 2).padding(.bottom, 10)
                     if found.isEmpty {
                         Text(browser.query.isEmpty ? "No pictures, videos or sounds in \(folder.name) yet." : "No matching files")
                             .font(.caption).foregroundStyle(Desk.secondary).multilineTextAlignment(.center).padding(12)
@@ -153,8 +169,8 @@ struct MediaBrowser: View {
                     .overlay(alignment: .topTrailing) {
                         if used != nil { Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(Desk.next).padding(4).help("In this service's media") }
                     }
-                    .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: min(Desk.slideRadius, 6))
-                Label(file.name, systemImage: file.symbol).font(Desk.font(size: 10, weight: .medium)).lineLimit(1)
+                    .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: cardRadius)
+                Label(file.name, systemImage: file.symbol).font(Desk.font(size: nameSize, weight: .medium)).lineLimit(1)
                     .foregroundStyle(playing ? Desk.primary : Desk.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(DeskTileButton())
@@ -228,8 +244,8 @@ struct MediaBrowser: View {
                             .help(badge.help)
                     }
                 }
-                .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: min(Desk.slideRadius, 6))
-                Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: 10, weight: .medium)).lineLimit(1)
+                .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: cardRadius)
+                Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: nameSize, weight: .medium)).lineLimit(1)
                     .foregroundStyle(playing ? Desk.primary : Desk.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(DeskTileButton())

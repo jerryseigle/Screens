@@ -6,8 +6,8 @@ import Foundation
 struct WorkspaceCommandChecks {
     @MainActor static func main() throws {
         let store = StudioStore(storageURL: nil)
-        var currentLayout: WorkspaceLayout?
-        DeskNavigation.shared.register(in: store, currentLayout: { currentLayout })
+        var hasWindow = false
+        DeskNavigation.shared.register(in: store, hasWindow: { hasWindow })
         let suite = "screens-workspace-fixture-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -37,16 +37,11 @@ struct WorkspaceCommandChecks {
         let beforeClock = OperatorClock.text(at: .now)
         let clock = try checked("get_workspace_view")["clock"] as? String
         precondition(clock == beforeClock || clock == OperatorClock.text(at: .now))
-        currentLayout = .wide
-        let wide = try checked("get_workspace_view")
-        precondition(wide["visible_panels"] as? [String] == ["service", "slides", "displays"])
-        currentLayout = .compact
-        let compact = try checked("set_workspace_panel", ["panel": "service"])
-        precondition(compact["visible_panels"] as? [String] == ["service"])
-        currentLayout = .medium
-        let medium = try checked("get_workspace_view")
-        precondition(medium["visible_panels"] as? [String] == ["service", "slides"])
-        currentLayout = .wide
+        let beforeWindow = try checked("get_workspace_view")
+        precondition(beforeWindow["visible_panels"] == nil)
+        hasWindow = true
+        let window = try checked("get_workspace_view")
+        precondition(window["visible_panels"] as? [String] == ["service", "slides", "displays"])
 
         try checked("open_service_form", ["form": "new_service"])
         try checked("set_operator_form_draft", ["location": "sidebar", "title": "Fixture"])
@@ -56,8 +51,6 @@ struct WorkspaceCommandChecks {
         expectError("get_operator_form_draft", ["location": "sidebar"])
         let rows = try checked("get_service_browser")["rows"] as! [JSONRecord]
         precondition(!rows.isEmpty && rows.allSatisfy { ($0["title"] as? String)?.localizedCaseInsensitiveContains("Grace") == true })
-        try checked("set_workspace_panel", ["panel": "displays"])
-        precondition(DeskNavigation.shared.page == .displays)
         try checked("open_workspace_form", ["form": "rename_output", "output_id": "main"])
         precondition(ScreenChoices.shared.displaysPage.renamingOutputID == "main")
         try checked("set_displays_page", ["name": "Fixture display"])
@@ -190,12 +183,7 @@ struct WorkspaceCommandChecks {
         let withDisplays = try checked("set_editor_display_panel", ["visible": true])
         precondition(withDisplays["visible_panels"] as? [String] == ["slides", "displays"] && withDisplays["editor_display_panel_visible"] as? Bool == true)
         try checked("set_editor_display_panel", ["visible": keepsDisplays])
-        currentLayout = .compact
-        let phoneDisplays = try checked("set_editor_display_panel", ["visible": true])
-        precondition(phoneDisplays["visible_panels"] as? [String] == ["displays"] && phoneDisplays["top_bar_visible"] as? Bool == false)
-        let phoneEditor = try checked("set_editor_display_panel", ["visible": false])
-        precondition(phoneEditor["visible_panels"] as? [String] == ["slides"] && phoneEditor["top_bar_visible"] as? Bool == true)
-        currentLayout = nil
+        hasWindow = false
         try checked("show_theme_browser", ["visible": false, "scope": "slide"])
         let initialTarget = store.selectedOutput?.id
         let lookView = try checked("open_workspace_view", ["view": "looks", "look_output_id": "stage"])
@@ -353,7 +341,7 @@ struct WorkspaceCommandChecks {
 
     @MainActor private static func checkCanvasPointEditing() throws {
         let store = StudioStore(storageURL: nil)
-        DeskNavigation.shared.register(in: store, currentLayout: { .wide })
+        DeskNavigation.shared.register(in: store, hasWindow: { true })
         EditorWorkspaceState.shared.register(in: store)
         EditorCanvasOptions.shared.register(in: store)
         PenTool.shared.register(in: store)

@@ -39,6 +39,7 @@ enum ScreensSession {
         EditorCanvasOptions.shared.register(in: store)
         MediaBrowserState.shared.register(in: store)
         DeskNavigation.shared.register(in: store)
+        PhoneLayout.shared.register(in: store)
         SlideViewSettings.shared.register(in: store)
         FlowEditorState.shared.register(in: store)
         TimelineBarState.shared.register(in: store)
@@ -65,6 +66,7 @@ struct OperatorRoot: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var files = ServiceFiles.shared
     @ObservedObject private var router = OutputRouter.shared
+    @ObservedObject private var phone = PhoneLayout.shared
 
     var body: some View {
         WorkspaceView(store: store)
@@ -75,8 +77,9 @@ struct OperatorRoot: View {
             .modifier(AudienceWindowOpener())
             .overlay { OperatorScreenOverlays(store: store) }
             .modifier(WelcomeSheet())
-            // The time, date and battery stay off while Screens fills the screen; iPadOS shows them in a window.
-            .statusBarHidden()
+            // The time, date and battery stay off while Screens fills an iPad's screen; iPadOS shows them in a window.
+            // An iPhone keeps them, since the top corners hold nothing else.
+            .statusBarHidden(!PhoneLayout.isPhone)
             #endif
             .environment(\.accessibilityEnabled, true)
             .onAppear {
@@ -94,7 +97,7 @@ struct OperatorRoot: View {
                     Text("Open “\(service.title)” in your service library?")
                 }
             }
-            .alert("Screens", isPresented: Binding(get: { files.issue != nil && !files.issueInSettings }, set: { _ in })) {
+            .alert("Screens", isPresented: Binding(get: { files.issue != nil && !files.issueInSettings && phone.sheet == nil }, set: { _ in })) {
                 Button("OK") { _ = try? store.perform("dismiss_workspace_alert") }
             } message: { Text(files.issue ?? "") }
     }

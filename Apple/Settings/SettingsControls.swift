@@ -138,19 +138,20 @@ struct SettingsListBox<Rows: View, Add: View, More: View>: View {
                 }
             }
             .background(Color.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            HStack(spacing: 14) {
+            HStack(spacing: PhoneLayout.isPhone ? 10 : 14) {
                 add
                     .macMenuStyle()
                     .menuIndicator(.visible)
                     .fixedSize()
                 Button(action: remove) { Label(removeTitle, systemImage: "minus") }
                     .buttonStyle(.borderless)
+                    .fixedSize()
                     .disabled(!canRemove)
                 more.macMenuStyle().fixedSize()
                 Spacer()
             }
             .labelStyle(.titleAndIcon)
-            .font(.callout)
+            .font(PhoneLayout.isPhone ? .footnote : .callout)
             .padding(.top, 8)
         }
     }
@@ -201,21 +202,46 @@ struct SettingsListRow: View {
 /// centered against both on the right. Grouped forms otherwise line the control up with the name's first line.
 struct SettingsRowStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                if #available(macOS 15, iOS 18, *) {
-                    // The first line is the name; any lines after it are help, in smaller secondary text.
-                    Group(subviews: configuration.label) { lines in
-                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            if index == 0 { line } else { line.font(.callout).foregroundStyle(.secondary) }
-                        }
-                    }
-                } else {
-                    configuration.label
-                }
+        if PhoneLayout.isPhone {
+            PhoneRowLayout { name(configuration); HStack(spacing: 8) { configuration.content } }
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                name(configuration).frame(maxWidth: .infinity, alignment: .leading)
+                configuration.content
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            configuration.content
         }
+    }
+
+#if os(macOS)
+    private static let help = HierarchicalShapeStyle.secondary
+#else
+    private static let help = Color(uiColor: .secondaryLabel)
+#endif
+
+    private func name(_ configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if #available(macOS 15, iOS 18, *) {
+                // The first line is the name; any lines after it are help, in smaller secondary text.
+                Group(subviews: configuration.label) { lines in
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                        if index == 0 { line } else { line.font(.callout).foregroundStyle(Self.help) }
+                    }
+                }
+            } else {
+                configuration.label
+            }
+        }
+    }
+}
+
+extension View {
+    /// The one main button of a Settings page, in the system's accent color. On iPhone and iPad the page gives its buttons
+    /// white words, which a filled button would take as its fill.
+    @ViewBuilder func settingsMainButton() -> some View {
+#if os(macOS)
+        buttonStyle(.borderedProminent)
+#else
+        buttonStyle(.borderedProminent).tint(Color(uiColor: .systemBlue)).foregroundStyle(.white)
+#endif
     }
 }

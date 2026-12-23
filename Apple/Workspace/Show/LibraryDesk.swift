@@ -62,20 +62,30 @@ struct LibraryDesk: View {
 
     // MARK: Imports
 
+    @ViewBuilder private var importFiles: some View {
+        Button("Import files…") { run("open_file_chooser", ["purpose": "import_files"]) }.buttonStyle(DeskControl(primary: true))
+        Button("Import to library…") { run("open_file_chooser", ["purpose": "import_to_library"]) }.buttonStyle(DeskControl())
+        Button("ProPresenter library") { Task { await perform("import_propresenter_library", [:]) } }.buttonStyle(DeskControl())
+    }
+
+    @ViewBuilder private var importOthers: some View {
+        Button("Pictures or PDF as slides…") { run("open_file_chooser", ["purpose": "pictures_as_slides"]) }.buttonStyle(DeskControl())
+        Button("Sermon notes as slides…") { run("open_file_chooser", ["purpose": "sermon_notes"]) }.buttonStyle(DeskControl())
+        Button("Fill Planning Center songs") { Task { await perform("fill_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
+        Button("Arrange Planning Center songs") { Task { await perform("arrange_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
+            .help("Give songs already in this service Planning Center's song order, without changing their slides.")
+    }
+
     private var imports: some View {
         DeskSection(title: "Bring songs and slides in", detail: "ProPresenter, Keynote, OpenLyrics, ChordPro, SongSelect, pictures, PDFs and sermon notes") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Button("Import files…") { run("open_file_chooser", ["purpose": "import_files"]) }.buttonStyle(DeskControl(primary: true))
-                    Button("Import to library…") { run("open_file_chooser", ["purpose": "import_to_library"]) }.buttonStyle(DeskControl())
-                    Button("ProPresenter library") { Task { await perform("import_propresenter_library", [:]) } }.buttonStyle(DeskControl())
-                }
-                HStack {
-                    Button("Pictures or PDF as slides…") { run("open_file_chooser", ["purpose": "pictures_as_slides"]) }.buttonStyle(DeskControl())
-                    Button("Sermon notes as slides…") { run("open_file_chooser", ["purpose": "sermon_notes"]) }.buttonStyle(DeskControl())
-                    Button("Fill Planning Center songs") { Task { await perform("fill_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
-                    Button("Arrange Planning Center songs") { Task { await perform("arrange_planning_songs", [:]) } }.buttonStyle(DeskControl()).disabled(!store.service.id.hasPrefix("planning-center/"))
-                        .help("Give songs already in this service Planning Center's song order, without changing their slides.")
+                if PhoneLayout.isPhone {
+                    // Two rows of these are wider than an iPhone, so each has its own line.
+                    importFiles
+                    importOthers
+                } else {
+                    HStack { importFiles }
+                    HStack { importOthers }
                 }
                 DeskRule()
                 SettingRow(title: "PraiseCharts", detail: PraiseChartsConnection.shared.signedIn ? "Signed in." : "Sign in to search your PraiseCharts library and bring songs in with their chords.") {
@@ -146,7 +156,7 @@ struct LibraryDesk: View {
                     Picker("", selection: Binding(get: { routing.outputDeviceUID }, set: { run("set_audio_routing", ["output_device_uid": $0]) })) {
                         Text("Mac's default output").tag("")
                         ForEach(AudioDevices.all().filter { $0.outputChannels > 0 }) { Text($0.name).tag($0.id) }
-                    }.frame(width: 260)
+                    }.choiceWidth(260)
                 }
                 ForEach([("Music", "music_level", routing.musicLevel), ("Video sound", "video_level", routing.videoLevel), ("Clips", "clip_level", routing.clipLevel), ("Main", "master_level", routing.masterLevel)], id: \.1) { title, key, value in
                     SettingRow(title: title) { Slider(value: Binding(get: { value }, set: { run("set_audio_routing", [key: $0]) }), in: 0...1).frame(width: 220) }

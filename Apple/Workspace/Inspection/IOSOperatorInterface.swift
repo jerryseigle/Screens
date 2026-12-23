@@ -7,15 +7,15 @@ import WebKit
 /// controls through UIKit's accessibility, so get_operator_interface, activate_operator_control and
 /// scroll_operator_area work the same on every device.
 struct OperatorWindowAnchor: UIViewRepresentable {
-    let layout: WorkspaceLayout
     final class Anchor: UIView {
-        var layoutClass: WorkspaceLayout? { didSet { recordLayout() } }
-        func recordLayout() {
-            if let window, let layoutClass { OperatorInterface.record(layoutClass, for: window) }
-        }
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            recordLayout()
+            guard let window else { return }
+            OperatorInterface.windows.add(window)
+            // iPadOS shows only one column at a time in a narrow window. Telling it the
+            // window has regular width keeps the Mac's layout, with the service, slides and displays side by side.
+            // An iPhone has a layout of its own (PhoneWorkspace).
+            if !PhoneLayout.isPhone { window.traitOverrides.horizontalSizeClass = .regular }
         }
     }
     func makeUIView(context: Context) -> Anchor {
@@ -24,7 +24,7 @@ struct OperatorWindowAnchor: UIViewRepresentable {
         anchor.isAccessibilityElement = false
         return anchor
     }
-    func updateUIView(_ view: Anchor, context: Context) { view.layoutClass = layout }
+    func updateUIView(_ view: Anchor, context: Context) {}
 }
 
 extension OperatorInterface {
@@ -37,6 +37,8 @@ extension OperatorInterface {
     /// Brings the operator window to the front, for a button in another window, such as Settings, that opens a page there.
     /// It may be behind another window filling the screen, such as Settings.
     static func bringForward() {
+        // On iPhone what is in front is a page over the same window.
+        if PhoneLayout.isPhone { return PhoneLayout.shared.show(nil) }
         let behind = windows.allObjects.first { $0.windowScene.map { $0.activationState != .unattached } ?? false }
         if let session = (activeWindow ?? behind)?.windowScene?.session {
             UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil)

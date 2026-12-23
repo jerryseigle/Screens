@@ -28,6 +28,7 @@ struct BroadcastDesk: View {
     @ObservedObject private var account = YouTubeAccount.shared
     @ObservedObject private var other = OtherMac.shared
     @Environment(\.deskClose) private var deskClose
+    @Environment(\.hidesDeskHeading) private var inPhoneTab
     private var settings: BroadcastSettings { broadcast.current }
     @ObservedObject private var destinations = StreamDestinations.shared
 
@@ -37,6 +38,7 @@ struct BroadcastDesk: View {
                         detail: "Stream and record one display.", done: { deskClose?() }) {
                 BroadcastBadge()
             }
+            if inPhoneTab { phoneActions }
             DeskPageColumn(maxWidth: 760, spacing: 16) {
                 if let mac = other.mac, other.isRunning {
                     program.frame(maxWidth: 520)
@@ -44,7 +46,7 @@ struct BroadcastDesk: View {
                         .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
                 } else { studio }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !inPhoneTab { actionBar } }
         }
         .sheet(isPresented: Binding(get: { youTube.sheet == .start || youTube.sheet == .edit }, set: { if !$0, youTube.sheet == .start || youTube.sheet == .edit { closeSheet() } })) { StreamSheet(store: store) }
         .alert("End the stream?", isPresented: sheet(.end)) {
@@ -71,22 +73,44 @@ struct BroadcastDesk: View {
 
     private var actionBar: some View {
         HStack {
-            Button {
-                action(other.recording ? "stop_recording" : "start_recording")
-            } label: {
-                Label(
-                    other.recording ? "Stop recording" : "Record",
-                    systemImage: other.recording ? "stop.circle.fill" : "record.circle")
-            }.buttonStyle(DeskControl(floating: true))
+            recordButton.buttonStyle(DeskControl(floating: true))
             Spacer()
-            Button(action: streamPressed) {
-                Label(other.streaming ? "End stream" : startTitle, systemImage: "dot.radiowaves.left.and.right")
-            }.buttonStyle(DeskControl(primary: true))
+            streamButton.buttonStyle(DeskControl(primary: true))
         }
         .padding(.horizontal, 10).frame(height: 46)
         .deskGlass(in: Capsule())
         .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, Desk.panelInset)
-        .disabled(broadcast.configuring || youTube.phase == .preparing || youTube.phase == .ending)
+        .disabled(changing)
+    }
+
+    /// On iPhone they are two large buttons under the display, apart from the Clear button and the tabs at the bottom.
+    private var phoneActions: some View {
+        HStack(spacing: 10) {
+            #if os(iOS)
+            recordButton.buttonStyle(PhoneButton())
+            streamButton.buttonStyle(PhoneButton(primary: true))
+            #endif
+        }
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
+        .disabled(changing)
+    }
+
+    private var changing: Bool { broadcast.configuring || youTube.phase == .preparing || youTube.phase == .ending }
+
+    private var recordButton: some View {
+        Button {
+            action(other.recording ? "stop_recording" : "start_recording")
+        } label: {
+            Label(
+                other.recording ? "Stop recording" : "Record",
+                systemImage: other.recording ? "stop.circle.fill" : "record.circle")
+        }
+    }
+
+    private var streamButton: some View {
+        Button(action: streamPressed) {
+            Label(other.streaming ? "End stream" : startTitle, systemImage: "dot.radiowaves.left.and.right")
+        }
     }
 
     private var startTitle: String { !other.isRunning && StreamStart.needsSheet ? "Start stream…" : "Start stream" }
@@ -103,14 +127,22 @@ struct BroadcastDesk: View {
 
     /// This Mac's own stream and recording: the picture, how it is going, YouTube and its chat.
     @ViewBuilder private var studio: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                program.frame(minWidth: 320)
-                metrics(vertical: true).frame(width: 170)
+        if inPhoneTab {
+            // The live view is already at the top of an iPhone, so the picture being streamed is small here.
+            HStack(alignment: .top, spacing: 12) {
+                program.frame(width: 196)
+                metrics(vertical: true)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                program
-                metrics(vertical: false)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    program.frame(minWidth: 320)
+                    metrics(vertical: true).frame(width: 170)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    program
+                    metrics(vertical: false)
+                }
             }
         }
         if let error = broadcast.displayedIssue {

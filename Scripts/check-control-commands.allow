@@ -13,6 +13,7 @@ control | Workspace/IOSWorkspaceToolbar.swift | mode.activate(run) | Runs open_w
 control | Workspace/KeyMappings.swift | store.dispatch(item.command, item.arguments) | Runs run_macro, or toggle_overlay for an overlay's key.
 control | Output/OperatorScreenCover.swift | .onTapGesture(perform: show) | Shows the round X for a moment, as moving the pointer does; the X runs close_main_display_output.
 control | Editor/SlideEditorWorkspace.swift | TransitionEditTarget | Runs open_transition_controls.
+control | Workspace/Phone/PhoneSlides.swift | takeSlide(slide, | Runs take_service_slide, show_slide or select_slide, as the slide grid does.
 control | Workspace/SlideDesk.swift | TransitionEditTarget | Runs open_transition_controls.
 control | Workspace/SlideMenu.swift | TransitionEditTarget | Runs open_transition_controls.
 control | Workspace/Media/MediaBrowser.swift | TransitionEditTarget | Runs open_transition_controls.
@@ -40,6 +41,8 @@ control | Workspace/WorkspaceStyle.swift | onSubmit?() | The shared field. Each 
 control | Editor/EditorInspector.swift | draft = $0; dirty = true | Saves with edit_slide_object, set_slide_notes or set_slide_chords after a pause.
 control | Workspace/Show/MusicDrawer.swift | scrub = $0 | Letting go runs seek_music.
 control | Workspace/Show/MusicDrawer.swift | volume = $0 | Letting go runs set_music_level.
+control | Workspace/Phone/PhoneControls.swift | volume = $0 | Letting go runs set_music_level.
+control | Workspace/Phone/PhoneControls.swift | scrub = $0 | Letting go runs seek_music.
 control | Workspace/SoundControls.swift | dragging = snap($0) | Letting go hands the level to the view that made the slider, which is checked.
 state | Broadcast/Destinations/StreamDestinationViews.swift | $text | A stream key is a secret and goes straight to update_stream_destination.
 state | Broadcast/Destinations/StreamDestinationViews.swift | $key | A stream key is a secret and goes straight to add_stream_destination or update_stream_destination.

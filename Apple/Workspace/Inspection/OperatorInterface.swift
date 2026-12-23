@@ -15,17 +15,7 @@ enum OperatorInterface {
     #endif
 
     static let windows = NSHashTable<Window>.weakObjects()
-    private static let layouts = NSMapTable<Window, NSString>.weakToStrongObjects()
 
-    static func record(_ layout: WorkspaceLayout, for window: Window) {
-        windows.add(window)
-        layouts.setObject(layout.rawValue as NSString, forKey: window)
-    }
-
-    static var activeLayout: WorkspaceLayout? {
-        guard let window = activeWindow, let raw = layouts.object(forKey: window) else { return nil }
-        return WorkspaceLayout(rawValue: raw as String)
-    }
     private static let controlIDs = NSMapTable<AnyObject, NSString>.weakToStrongObjects()
     private static let scrollIDs = NSMapTable<ScrollView, NSString>.weakToStrongObjects()
 

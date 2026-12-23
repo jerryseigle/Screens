@@ -130,7 +130,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .imports: "propresenter keynote openlyrics chordpro songselect pdf pictures sermon notes praisecharts"
         case .integrations: "planning center connections accounts"
         case .cloud: "account sign in sign out create account workspaces sync church people computers storage billing website media images videos audio"
-        case .remoteControl: "screens web browser phone tablet mobile remote control run take slides step clear layers"
+        case .remoteControl: "screens web browser phone tablet mobile remote control run take slides step clear layers show hide display"
         case .sync: "band playback app tracks guide track singer vocal midi markers timing"
         case .ai: "assistant chatbot claude chatgpt mcp connection image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
@@ -201,6 +201,8 @@ final class SettingsWindowState: ObservableObject {
     @Published private(set) var page = SettingsPage.general
     @Published private(set) var search = ""
     @Published private(set) var isOpen = false
+    /// On iPhone, Settings shows its list of pages, then one page over it. Mac and iPad show both side by side.
+    @Published private(set) var showsList = true
     private var back: [SettingsPage] = []
     private var forward: [SettingsPage] = []
     /// Set by the operator window, which can open other windows.
@@ -220,6 +222,16 @@ final class SettingsWindowState: ObservableObject {
     }
 
     func windowAppeared(_ open: Bool) { isOpen = open }
+
+    /// The pages open over iPhone's list: the one showing, after the pages it is reached from.
+    var trail: [SettingsPage] {
+        if showsList { return [] }
+        return switch page {
+        case .planningPlans: [.integrations, .planningCenter, page]
+        case .planningPlan: [.integrations, .planningCenter, .planningPlans, page]
+        default: (page.parent.map { [$0] } ?? []) + [page]
+        }
+    }
 
     // MARK: Planning Center's steps
 
@@ -270,6 +282,7 @@ final class SettingsWindowState: ObservableObject {
         let state = CommandField.structure([
             CommandField("open", "boolean", "The Settings window is open."),
             CommandField("page", "string", "The page Settings shows.", choices: pages),
+            CommandField("shows_list", "boolean", "On iPhone, the list of pages is showing rather than a page. Always false on Mac and iPad, which show both."),
             CommandField("search", "string", "The sidebar search."),
             CommandField("matching_pages", "array", "Pages the search matches, in sidebar order.", items: ["type": "string"]),
             CommandField("can_go_back", "boolean", "The back arrow is available."),
@@ -278,7 +291,7 @@ final class SettingsWindowState: ObservableObject {
         ])
         func snapshot(_ store: StudioStore?) -> JSONRecord {
             guard let store else { return [:] }
-            return ["open": isOpen, "page": page.rawValue, "search": search, "matching_pages": matches(in: store).map(\.rawValue),
+            return ["open": isOpen, "page": page.rawValue, "shows_list": PhoneLayout.isPhone && showsList, "search": search, "matching_pages": matches(in: store).map(\.rawValue),
                     "can_go_back": canGoBack(in: store), "can_go_forward": canGoForward(in: store),
                     "pages": SettingsPage.allCases.filter { $0.access(in: store) != .hidden }
                         .map { ["id": $0.rawValue, "title": $0.title, "access": $0.access(in: store).rawValue] }]
@@ -293,7 +306,14 @@ final class SettingsWindowState: ObservableObject {
             guard let next = requested ?? (available.contains(page) ? page : available.first),
                   available.contains(next) else { throw StudioError("Leave Show mode to open these settings.") }
             show(next)
+            showsList = requested == nil
             opener?()
+            return snapshot(store)
+        }
+        store.registerNativeTool(name: "show_settings_list", description: "On iPhone, go back to the list of Settings pages, as the Back button on a page does. Mac and iPad always show the list beside the page.",
+                                 inputs: CommandField.structure([]), outputSchema: state) { [self, weak store] _ in
+            guard PhoneLayout.isPhone else { throw StudioError("The list of pages is always showing here.") }
+            showsList = true
             return snapshot(store)
         }
         store.registerNativeTool(name: "close_settings", description: "Close the Settings window.", inputs: CommandField.structure([]), outputSchema: state) { [self, weak store] _ in
@@ -325,6 +345,8 @@ final class SettingsWindowState: ObservableObject {
 extension EnvironmentValues {
     /// Workspace pages drawn inside the Settings window take the System Settings look and leave out their own heading.
     @Entry var inSettingsWindow = false
+    /// The Live page inside an iPhone tab leaves out its heading, since the tab names it.
+    @Entry var hidesDeskHeading = false
 }
 
 /// The Screens app icon centered on a black 1920 × 1080 picture, used as the logo until the church chooses one.
@@ -403,7 +425,54 @@ struct SettingsWindowView: View {
         .controlGroupStyle(.navigation)
     }
 
-    var body: some View {
+    @ViewBuilder private var layout: some View {
+        #if os(iOS)
+        if PhoneLayout.isPhone { phone } else { columns }
+        #else
+        columns
+        #endif
+    }
+
+    #if os(iOS)
+    /// iPhone shows the list, then the chosen page over it, with Done on both to go back to the service.
+    private var phone: some View {
+        NavigationStack(path: Binding(get: { settings.trail }, set: { trail in
+            if let page = trail.last { run("open_settings", ["page": page.rawValue]) } else { run("show_settings_list") }
+        })) {
+            phoneList.navigationTitle("Settings").toolbar { done }
+                .navigationDestination(for: SettingsPage.self) { page in
+                    detail(page)
+                        .buttonStyle(.bordered).tint(Desk.primary).toggleStyle(SwitchToggleStyle(tint: Color(uiColor: .systemBlue)))
+                        .navigationTitle(settings.title(of: page, browser: planning.browser))
+                        .navigationBarTitleDisplayMode(.inline).toolbar { done }
+                }
+        }
+    }
+
+    private var done: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { Button("Done") { run("close_settings") }.fontWeight(.semibold) }
+    }
+
+    private var phoneList: some View {
+        List {
+            if settings.search.isEmpty && SettingsPage.about.access(in: store) != .hidden {
+                NavigationLink(value: SettingsPage.about) { appRow }.disabled(SettingsPage.about.access(in: store) == .locked)
+            }
+            ForEach(Array(SettingsPage.groups.enumerated()), id: \.offset) { _, group in
+                let shown = group.filter { $0.matches(settings.search) && $0.access(in: store) != .hidden }
+                if !shown.isEmpty {
+                    Section { ForEach(shown) { page in NavigationLink(value: page) { row(page) }.disabled(page.access(in: store) == .locked) } }
+                }
+            }
+            if settings.matches(in: store).isEmpty {
+                Text("No settings match \u{201C}\(settings.search)\u{201D}").foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+    #endif
+
+    private var columns: some View {
         NavigationSplitView {
             sidebar.navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
         } detail: {
@@ -411,7 +480,7 @@ struct SettingsWindowView: View {
                 #if os(iOS)
                 // The Mac's window has its own close button; on iPad, Done goes back to the main window.
                 NavigationStack {
-                    detail.navigationTitle(settings.title(of: settings.page, browser: planning.browser))
+                    detail(settings.page).navigationTitle(settings.title(of: settings.page, browser: planning.browser))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             // Back and forward, then the page title beside them, as in the Mac's window.
@@ -428,10 +497,14 @@ struct SettingsWindowView: View {
                 // The Mac's settings draw gray push buttons with a border and switches in the accent color.
                 .buttonStyle(.bordered).tint(Desk.primary).toggleStyle(SwitchToggleStyle(tint: Color(uiColor: .systemBlue)))
                 #else
-                detail.navigationTitle(settings.title(of: settings.page, browser: planning.browser))
+                detail(settings.page).navigationTitle(settings.title(of: settings.page, browser: planning.browser))
                 #endif
             }
         }
+    }
+
+    var body: some View {
+        layout
         // Planning Center's steps and the window's pages move together, whichever moved first.
         .onChange(of: planning.browser.page) { _, _ in settings.follow(planning.browser) }
         .onChange(of: settings.page) { _, next in
@@ -445,9 +518,9 @@ struct SettingsWindowView: View {
         .preferredColorScheme(.dark)
         // Settings are this Mac's, even while the main window runs another one.
         .environment(\.showsThisMac, true)
-        .frame(minWidth: 820, minHeight: 560)
+        .frame(minWidth: PhoneLayout.isPhone ? nil : 820, minHeight: PhoneLayout.isPhone ? nil : 560)
         .modifier(OperatorRemovalDialog(store: store, inSettings: true))
-        .alert("Screens", isPresented: Binding(get: { files.issue != nil && files.issueInSettings }, set: { _ in })) {
+        .alert("Screens", isPresented: Binding(get: { files.issue != nil && (files.issueInSettings || PhoneLayout.isPhone) }, set: { _ in })) {
             Button("OK") { run("dismiss_workspace_alert") }
         } message: { Text(files.issue ?? "") }
         .onAppear {
@@ -461,7 +534,7 @@ struct SettingsWindowView: View {
         .onChange(of: SettingsPage.allCases.filter { $0.access(in: store) == .open }, initial: true) { _, allowed in
             if !allowed.contains(settings.page) {
                 if let page = allowed.first { settings.show(page) }
-                else { dismissWindow(id: "settings") }
+                else { settings.closer?() }
             }
         }
         .onDisappear {
@@ -522,9 +595,9 @@ struct SettingsWindowView: View {
 
     // MARK: Pages
 
-    @ViewBuilder private var detail: some View {
+    private func detail(_ page: SettingsPage) -> some View {
         Group {
-            switch settings.page {
+            switch page {
             case .about: AboutSettingsPage(run: run)
             case .general: GeneralSettingsPage(store: store, run: run)
             case .appearance: AppearanceDesk(store: store, done: {})
@@ -554,7 +627,7 @@ struct SettingsWindowView: View {
         }
         .environment(\.inSettingsWindow, true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .id(settings.page)
+        .id(page)
     }
 }
 
@@ -632,7 +705,7 @@ private struct GeneralSettingsPage: View {
         .formStyle(.grouped)
         .sheet(isPresented: Binding(get: { choices.serviceTimesPlace == "settings" }, set: { if !$0 { close() } })) {
             ServiceTimesEditor(store: store, run: run, close: close)
-                .frame(minWidth: 560, minHeight: 360).padding()
+                .frame(minWidth: PhoneLayout.isPhone ? nil : 560, minHeight: 360).padding()
         }
     }
 }

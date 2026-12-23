@@ -122,9 +122,10 @@ struct EditorInteractionChecks {
         let resized = try await call("get_slide_view")
         precondition(resized["columns"] as? Int == 3)
         precondition((restored["zoom"] as? Double) != (resized["zoom"] as? Double))
-        grid.currentPhoneLayout = true
-        let phone = try await call("set_slide_view", ["layout": "automatic"])
-        precondition(phone["effective_layout"] as? String == "list")
+        let automatic = try await call("set_slide_view", ["layout": "automatic"])
+        precondition(automatic["effective_layout"] as? String == "grid")
+        let list = try await call("set_slide_view", ["layout": "list"])
+        precondition(list["effective_layout"] as? String == "list")
         let explicitGrid = try await call("set_slide_view", ["layout": "grid"])
         precondition(explicitGrid["effective_layout"] as? String == "grid")
 

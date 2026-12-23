@@ -55,6 +55,8 @@ final class OutputRouter: NSObject, ObservableObject {
         #else
         let localID = AudienceScreens.builtInID
         let otherScreens = AudienceScreens.shared.screens.map { OutputDestination(id: $0.id, name: $0.name) }
+        // iPhone has no preview window; a display can fill its screen.
+        if PhoneLayout.isPhone { return [OutputDestination(id: localID, name: "This iPhone")] + otherScreens }
         #endif
         return [OutputDestination(id: "preview", name: "Preview window", fullScreenID: localID)] + otherScreens
     }
@@ -238,6 +240,8 @@ final class OutputRouter: NSObject, ObservableObject {
         case AudienceScreens.builtInID:
             if let previous = operatorCoverID { routes.removeValue(forKey: previous) }
             AudienceScreens.shared.cover = id
+            // The display lies over the operator's window, beneath any page open on iPhone.
+            PhoneLayout.shared.show(nil)
         default:
             guard let screen = AudienceScreens.shared.screen(target) else { throw StudioError("That display has disconnected.") }
             // The screen goes straight from one display to the next, so the room never sees black in between.

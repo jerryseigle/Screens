@@ -92,7 +92,18 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 
 ### 2.5 iPhone and iPad
 
-The same rules, adapted to the space. Small screens keep a More (•••) menu that holds the Mac's menu bar, menu for menu (`MenuBarItems.swift`), then Settings, and nothing else. Mac is built first.
+**iPad** has the Mac's one layout at every window size. It keeps a More (•••) menu that holds the Mac's menu bar, menu for menu (`MenuBarItems.swift`), then Settings, and nothing else. Mac is built first.
+
+**iPhone** has a layout of its own over the same app, the **small device remote** (Jerry, December 2026), in `Apple/Workspace/Phone`. It is chosen by the kind of device (`PhoneLayout.isPhone`), never by window size.
+
+| Area | What belongs there |
+|---|---|
+| **Top** | The service's name, which opens the service page; the Audience button; Settings, the one button to every Settings page |
+| **Display** | One display across the whole width, as a video player shows it. The button under it chooses which display, and opens all displays and Send to. Show display on remote, on an iPhone's Settings › Remote Control page and on by default, hides both; a Displays button then joins the top |
+| **Tabs** | Slides, Bible, Media (the media bin, with larger cards), Controls and Live (streaming and recording, with Record and Start stream at its top, right under the display). Five is all Apple's tab bar holds. Controls has a row of icons at its top (`PhoneControlPicker`), one for each of the Controls drawer's tabs and Looks, and shows only the one chosen under it. Most things there are one tap. Whatever is on is red and puts a red dot on its icon, and the Look in use has a blue checkmark. Those with nothing set up come last, and Order puts them in the operator's order; anything new gets an icon there |
+| **Floating at the bottom right** | The Clear button, on every tab. There are no Previous or Next buttons; slides and verses are tapped. Clear shows how many layers are showing and opens a pop-up with the display, each layer and Clear All, which stays open until a tap outside it |
+
+Slides and verses are one large card across, and two sideways or where each still has 300 points (`PhoneLayout.slideColumns`). Slides are edited on iPad or Mac. Pages shared with the Mac and iPad stack their controls where an iPhone is too narrow. Never add another small-screen or narrow-window layout unless Jerry asks for one.
 
 ---
 
@@ -170,7 +181,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `sparkles` AI, `keyboard` key mappings.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `eraser` clearing layers on iPhone, `sparkles` AI, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion

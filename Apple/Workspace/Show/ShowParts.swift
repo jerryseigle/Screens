@@ -7,15 +7,44 @@ struct SettingRow<Control: View>: View {
     @ViewBuilder let control: () -> Control
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Desk.font(size: 12.5, weight: .medium))
-                if let detail { Text(detail).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true) }
+        Group {
+            if PhoneLayout.isPhone {
+                PhoneRowLayout { name; HStack { control().settingSwitch() } }
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    name
+                    Spacer(minLength: 8)
+                    control().settingSwitch().controlSize(.small)
+                }
             }
-            Spacer(minLength: 8)
-            control().toggleStyle(.switch).controlSize(.small)
         }
         .padding(.vertical, 3)
+    }
+
+    private var name: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(Desk.font(size: PhoneLayout.isPhone ? 15 : 12.5, weight: .medium))
+            if let detail {
+                Text(detail).font(Desk.font(size: PhoneLayout.isPhone ? 13 : 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+extension View {
+    /// A setting's switch. On iPhone and iPad it names its own color, because Settings gives its buttons white words
+    /// and a switch that is on would take that white and hide its knob.
+    @ViewBuilder func settingSwitch() -> some View {
+#if os(macOS)
+        toggleStyle(.switch)
+#else
+        toggleStyle(SwitchToggleStyle(tint: Desk.accent))
+#endif
+    }
+
+    /// The width of a choice in a setting. Under its name on an iPhone, it starts where the name does.
+    func choiceWidth(_ width: CGFloat) -> some View {
+        frame(width: width, alignment: PhoneLayout.isPhone ? .leading : .center)
     }
 }
 

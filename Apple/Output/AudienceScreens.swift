@@ -181,6 +181,8 @@ enum AppWindows {
     }
 
     static func open(_ id: String) {
+        // iPhone has one window, so these open as pages over it.
+        if PhoneLayout.isPhone, let page = PhoneLayout.Sheet(window: id) { return PhoneLayout.shared.show(page) }
         if let scene = scene(id) {
             UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil)
         } else {
@@ -189,6 +191,7 @@ enum AppWindows {
     }
     static func open<Value: Codable & Hashable>(_ id: String, value: Value) { openWindow?(id: id, value: value) }
     static func dismiss(_ id: String) {
+        if PhoneLayout.isPhone, let page = PhoneLayout.Sheet(window: id) { return PhoneLayout.shared.close(page) }
         if let scene = scene(id) {
             // Back to the main window, rather than the Home Screen, when this one filled the screen.
             OperatorInterface.bringForward()

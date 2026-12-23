@@ -50,7 +50,7 @@ struct StreamSheet: View {
             Divider()
             footer.padding(.horizontal, 20).padding(.vertical, 14)
         }
-        .frame(width: 560, height: signedIn.isEmpty && !later && !editing ? 340 : 660)
+        .deskSheetSize(width: 560, height: signedIn.isEmpty && !later && !editing ? 340 : 660)
         .interactiveDismissDisabled(busy)
     }
 

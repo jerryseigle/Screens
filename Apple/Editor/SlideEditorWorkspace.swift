@@ -25,11 +25,10 @@ struct SlideEditorWorkspace: View {
         Group {
             if let item = store.selectedItem {
                 GeometryReader { frame in
-                    let compact = frame.size.width < 560
                     if frame.size.height < 440 {
-                        ScrollView { layout(item, compact: compact, height: 590) }
+                        ScrollView { layout(item, height: 590) }
                     } else {
-                        layout(item, compact: compact, height: frame.size.height)
+                        layout(item, height: frame.size.height)
                     }
                 }
             } else {
@@ -47,7 +46,7 @@ struct SlideEditorWorkspace: View {
     }
 
     @ViewBuilder
-    private func layout(_ item: ServiceItem, compact: Bool, height: CGFloat) -> some View {
+    private func layout(_ item: ServiceItem, height: CGFloat) -> some View {
         VStack(spacing: 0) {
             if part == .whole { bar.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10) }
             if let slide = store.selectedSlide {
@@ -55,20 +54,19 @@ struct SlideEditorWorkspace: View {
                 let selected = slide.objects.first { $0.id == state.objectID }
                 let selection = Binding<String?>(get: { state.objectID }, set: { setEditor(["object_id": $0 ?? ""], slide: slide) })
                 let inspector = Binding(get: { state.page }, set: { setEditor(["inspector": $0.rawValue], slide: slide) })
-                let margin: CGFloat = compact ? 8 : 12
                 StudioArtboard(slide: slide, media: store.media(for: slide), target: ["slide_id": slide.id], selection: selection,
                                animationPreview: state.previewID, edit: { inspector.wrappedValue = .format }, run: run,
                                multiSelection: Binding(get: { state.arrangement }, set: { setEditor(["object_ids": $0.sorted()], slide: slide) }))
                     .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
-                filmstrip(item, slide: slide, compact: compact).padding(.horizontal, margin)
+                filmstrip(item, slide: slide).padding(.horizontal, 12)
                 EditorInspector(store: store, item: item, slide: slide, selected: selected,
                                 selection: selection, page: inspector,
                                 arranging: Binding(get: { state.arranging }, set: { setEditor(["arranging": $0], slide: slide) }),
                                 arrangeIDs: Binding(get: { state.arrangement }, set: { setEditor(["object_ids": $0.sorted()], slide: slide) }),
                                 run: run, selectNew: selectNew)
-                    .frame(height: min(compact ? 226 : 212, max(126, height * (compact ? 0.31 : 0.26))))
-                    .padding(.horizontal, margin).padding(.top, 8).padding(.bottom, compact ? 8 : Desk.panelInset)
+                    .frame(height: min(212, max(126, height * 0.26)))
+                    .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, Desk.panelInset)
             } else {
                 Spacer()
                 DeskEmpty(icon: "rectangle.badge.plus", title: "Add the first slide to \(item.title)",
@@ -166,7 +164,7 @@ struct SlideEditorWorkspace: View {
         Label(title, systemImage: symbol).padding(.horizontal, 9).frame(height: 28)
     }
 
-    private func filmstrip(_ item: ServiceItem, slide: StudioSlide, compact: Bool) -> some View {
+    private func filmstrip(_ item: ServiceItem, slide: StudioSlide) -> some View {
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
@@ -181,7 +179,7 @@ struct SlideEditorWorkspace: View {
                                         Text("\(index + 1)").monospacedDigit().foregroundStyle(active ? Desk.accent : Desk.quiet)
                                         Text(cue.label).lineLimit(1).foregroundStyle(active ? Desk.primary : Desk.secondary)
                                     }.font(Desk.font(size: 9.5, weight: .semibold))
-                                }.frame(width: compact ? 69 : 88)
+                                }.frame(width: 88)
                             }
                             .id(cue.id).buttonStyle(DeskTileButton()).deskIcon("Edit slide \(index + 1), \(cue.label)")
                             .accessibilityAddTraits(active ? .isSelected : [])
@@ -201,7 +199,7 @@ struct SlideEditorWorkspace: View {
                 .buttonStyle(EditorIconButton()).padding(.horizontal, 8).deskIcon("Add slide to presentation")
                 .accessibilityIdentifier("editor-new-slide")
         }
-        .frame(height: compact ? 76 : 88)
+        .frame(height: 88)
         .clipShape(Desk.rounded(min(Desk.panelRadius, 14)))
         .deskGlass(in: Desk.rounded(min(Desk.panelRadius, 14)))
     }
@@ -255,11 +253,10 @@ struct SlideEditorWorkspace: View {
 /// Brings the Display panel back beside an editor, or hides it again so the canvas has the room.
 struct EditorDisplaysToggle: View {
     let run: DeskRun
-    @Environment(\.deskLayout) private var layout
     @ObservedObject private var navigation = DeskNavigation.shared
 
     var body: some View {
-        let visible = navigation.showsDisplays(in: layout)
+        let visible = navigation.showsDisplays
         Button { run("set_editor_display_panel", ["visible": !visible]) } label: { Image(systemName: "sidebar.trailing") }
             .buttonStyle(DeskIconButton(size: 30, active: visible))
             .deskIcon(visible ? "Hide the Display panel while editing" : "Show the Display panel while editing")

@@ -70,7 +70,7 @@ struct OutputExtras: View {
                     Picker("", selection: Binding(get: { store.showLive.testPatterns[output.id]?.kind.rawValue ?? "off" }, set: { run("set_test_pattern", ["output_id": output.id, "pattern": $0]) })) {
                         Text("Off").tag("off")
                         ForEach(TestPattern.Kind.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-                    }.frame(width: 170)
+                    }.choiceWidth(170)
                 }
                 DeskRule()
                 shaping
@@ -117,7 +117,7 @@ struct OutputExtras: View {
                 Picker("", selection: Binding(get: { shape.mask?.id ?? "" }, set: { set(["mask_media_id": $0]) })) {
                     Text("None").tag("")
                     ForEach(store.service.media.filter { !$0.isMovie }) { Text($0.name).tag($0.id) }
-                }.frame(width: 170)
+                }.choiceWidth(170)
             }
             HStack {
                 Toggle("Mirror", isOn: Binding(get: { shape.flipHorizontal }, set: { set(["flip_horizontal": $0]) }))
@@ -136,7 +136,7 @@ struct OutputExtras: View {
             })) {
                 Text("Like the others").tag("")
                 ForEach(CueTransition.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
-            }.frame(width: 160)
+            }.choiceWidth(160)
         }
         return VStack(alignment: .leading, spacing: 4) {
             SettingRow(title: "This display's slide transition", detail: "Wins over the show's, the presentation's and the slide's.") { pick("slide", settings.slideTransition) }
@@ -156,7 +156,7 @@ struct OutputExtras: View {
                 HStack {
                     Picker("", selection: Binding(get: { settings.sdi.keying.rawValue }, set: { run("set_sdi_output", ["output_id": output.id, "enabled": settings.sdi.enabled, "keying": $0]) })) {
                         Text("Picture").tag("none"); Text("Card's keyer").tag("internal"); Text("Fill and key").tag("fill_and_key")
-                    }.frame(width: 130)
+                    }.choiceWidth(130)
                     Toggle("", isOn: Binding(get: { settings.sdi.enabled }, set: { run("set_sdi_output", ["output_id": output.id, "enabled": $0]) })).labelsHidden()
                 }
             }

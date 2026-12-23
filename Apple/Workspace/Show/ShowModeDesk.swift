@@ -17,7 +17,7 @@ struct ShowModeDesk: View {
         HStack(spacing: 12) {
             VStack(spacing: 10) {
                 header
-                SlideDesk(store: store, phoneLayout: false, showTransparency: .constant(false), run: run, show: show)
+                SlideDesk(store: store, showTransparency: .constant(false), run: run, show: show)
                     .deskPanel()
                 macroStrip
             }

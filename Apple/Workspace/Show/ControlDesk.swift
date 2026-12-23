@@ -44,7 +44,7 @@ struct ControlDesk: View {
                         Picker("", selection: Binding(get: { control.midiOutput }, set: { run("set_midi_settings", ["output": $0]) })) {
                             Text("First available").tag("")
                             ForEach(midi.destinations) { Text($0.name).tag($0.name) }
-                        }.frame(width: 220)
+                        }.choiceWidth(220)
                     }
                     if let tempo = midi.tempo { SettingRow(title: "Tempo from MIDI clock") { Text("\(tempo.formatted()) BPM").monospacedDigit() } }
                 }.deskCard()
@@ -57,7 +57,7 @@ struct ControlDesk: View {
                     SettingRow(title: "Channel") { NumberField(value: Double(control.noteMap.channel), width: 44) { run("set_midi_note_map", ["channel": max(1, min(16, Int($0)))]) } }
                     SettingRow(title: "Starting note", detail: "100 is the published layout.") { NumberField(value: Double(control.noteMap.base), width: 50) { run("set_midi_note_map", ["base": max(0, min(127, Int($0)))]) } }
                     if control.noteMap.enabled {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: PhoneLayout.isPhone ? 1 : 2), alignment: .leading, spacing: 4) {
                             ForEach(MIDINoteMap.Function.allCases, id: \.self) { function in
                                 HStack {
                                     Text(function.title).font(Desk.font(size: 11.5))
@@ -234,10 +234,10 @@ struct BandDesk: View {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingRow(title: "Go to sections from MIDI") { Toggle("", isOn: bind(\.midiSectionsEnabled, "midi_sections_enabled")).labelsHidden() }
                     SettingRow(title: "Channel") { NumberField(value: Double(setup.midiSectionsChannel), width: 44) { run("set_band_sync", ["midi_sections_channel": max(1, min(16, Int($0)))]) } }
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: PhoneLayout.isPhone ? 2 : 3), alignment: .leading, spacing: 4) {
                         ForEach(setup.midiSections.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }, id: \.self) { key in
                             HStack { Text(key).font(Desk.font(size: 11, weight: .semibold)).frame(width: 24, alignment: .trailing)
-                                CommitField(prompt: "Section", value: setup.midiSections[key] ?? "", width: 120) { run("set_midi_section_map", ["map": [key: $0]]) } }
+                                CommitField(prompt: "Section", value: setup.midiSections[key] ?? "", width: PhoneLayout.isPhone ? 108 : 120) { run("set_midi_section_map", ["map": [key: $0]]) } }
                         }
                     }
                 }.deskCard()
@@ -280,7 +280,7 @@ struct BandDesk: View {
                 Picker("", selection: Binding(get: { device }, set: { run("set_band_sync", [deviceKey: $0]) })) {
                     Text("Mac's default input").tag("")
                     ForEach(inputs) { Text("\($0.name) (\($0.inputChannels) ch)").tag($0.id) }
-                }.frame(width: 240)
+                }.choiceWidth(240)
             }
             SettingRow(title: "Channel") { NumberField(value: Double(channel), width: 44) { run("set_band_sync", [channelKey: max(1, Int($0))]) } }
             ForEach([SystemPermission.microphone, .speechRecognition].filter { permissions.status($0) != .authorized }) { permission in

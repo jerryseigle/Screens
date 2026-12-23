@@ -7,9 +7,21 @@ struct WorkspaceView: View {
     @AppStorage(WorkspacePreference.transparency.key, store: ScreensPreferences.current) private var transparency = WorkspacePreference.transparency.initial
 
     var body: some View {
+        #if os(iOS)
+        // iPhone has a layout of its own (Jerry, December 2026). Mac and iPad, at any window size, share the one below.
+        if PhoneLayout.isPhone {
+            styled(PhoneWorkspace(store: store, run: run) { pageContent }
+                .background { OperatorWindowAnchor().accessibilityHidden(true) })
+        } else { scaled }
+        #else
+        scaled
+        #endif
+    }
+
+    private var scaled: some View {
         GeometryReader { window in
             let scale = OperatorAppearance.shared.number(.interfaceScale)
-            workspace
+            styled(workspace)
                 .frame(width: window.size.width / scale, height: window.size.height / scale)
                 .scaleEffect(scale, anchor: .topLeading)
         }
@@ -17,37 +29,22 @@ struct WorkspaceView: View {
 
     private var workspace: some View {
         GeometryReader { size in
-            let layout = WorkspaceLayout(size: size.size)
-            let wide = layout == .wide
-            let medium = layout == .medium
-            let compact = layout == .compact
-            let inset = Desk.panelInset
-            Group {
-                if wide {
-                    nativeSidebarWorkspace(size: size.size, layout: layout)
-                } else {
-                    #if os(iOS)
-                    // The toolbar needs a navigation bar to sit in on iPad and iPhone.
-                    NavigationStack {
-                        stackedWorkspace(size: size.size, layout: layout, inset: inset, wide: wide, medium: medium, compact: compact)
-                            .modifier(IOSWorkspaceToolbar(store: store, width: size.size.width, showsBrand: true))
-                    }
-                    #else
-                    stackedWorkspace(size: size.size, layout: layout, inset: inset, wide: wide, medium: medium, compact: compact)
-                    #endif
+            nativeSidebarWorkspace(size: size.size)
+                .background { OperatorWindowAnchor().accessibilityHidden(true) }
+                #if os(macOS)
+                .background {
+                    // Trial on native-sidebar: the clock sits at the foot of the service sidebar, so the toolbar has room.
+                    MacWorkspaceToolbar(store: store, showsClock: false)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
                 }
-            }
-            .environment(\.deskLayout, layout)
-            .background { OperatorWindowAnchor(layout: layout).accessibilityHidden(true) }
-            #if os(macOS)
-            .background {
-                // Trial on native-sidebar: the clock sits at the foot of the service sidebar, so the toolbar has room.
-                MacWorkspaceToolbar(store: store, showsClock: false)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-            #endif
+                #endif
         }
+    }
+
+    /// The backdrop, colors, dialogs and closing every layout of the window shares.
+    private func styled(_ content: some View) -> some View {
+        content
         .background { DeskBackdrop().ignoresSafeArea() }
         .foregroundStyle(Desk.primary).tint(Desk.accent).preferredColorScheme(.dark)
         .transitionEditor(store: store)
@@ -58,22 +55,21 @@ struct WorkspaceView: View {
     }
 
     /// While editing, the editor bar takes the live strip's place, as ProPresenter's editor does.
-    @ViewBuilder private func topBar(layout: WorkspaceLayout, width: CGFloat) -> some View {
-        if navigation.showsTopBar(in: layout) {
-            if navigation.showsEditorBar { editorBar(compact: layout == .compact) } else {
-                // Trial on native-sidebar: the transport and layers sit in the toolbar, so there is no second row.
-                Color.clear.frame(height: 6)
-            }
+    @ViewBuilder private var topBar: some View {
+        if navigation.showsEditorBar { editorBar } else {
+            // Trial on native-sidebar: the transport and layers sit in the toolbar, so there is no second row.
+            Color.clear.frame(height: 6)
         }
     }
 
     /// Trial on the native-sidebar branch: the service list lives in the system's own sidebar, which runs the
-    /// full height of the window in Liquid Glass, and the live strip, slides and Display panel sit beside it.
-    private func nativeSidebarWorkspace(size: CGSize, layout: WorkspaceLayout) -> some View {
+    /// full height of the window in Liquid Glass, and the slides and Display panel sit beside it. This is the one
+    /// layout on Mac and iPad, at every window size (Jerry, December 2026).
+    private func nativeSidebarWorkspace(size: CGSize) -> some View {
         let inset = Desk.panelInset
         let showingSlides = navigation.destination == .run && navigation.form == nil && navigation.composer == nil
-        let serviceHidden = !navigation.showsService(in: layout)
-        let showsDisplays = navigation.showsDisplays(in: layout)
+        let serviceHidden = !navigation.showsService
+        let showsDisplays = navigation.showsDisplays
         let serviceWidth = (showingSlides ? min(218, max(180, size.width * 0.15)) : min(243, max(184, size.width * 0.169)))
             * OperatorAppearance.shared.number(.serviceWidth)
         let displayWidth = showingSlides || serviceHidden
@@ -104,9 +100,9 @@ struct WorkspaceView: View {
                 #endif
         } detail: {
             VStack(spacing: 0) {
-                topBar(layout: layout, width: size.width)
+                topBar
                 HStack(spacing: 0) {
-                    center(compact: false).padding(.trailing, showsDisplays ? 0 : inset)
+                    center.padding(.trailing, showsDisplays ? 0 : inset)
                     if showsDisplays {
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
                             .deskPanel().padding([.trailing, .bottom], inset)
@@ -122,74 +118,6 @@ struct WorkspaceView: View {
         .navigationSplitViewStyle(.balanced)
     }
 
-    private func stackedWorkspace(size: CGSize, layout: WorkspaceLayout, inset: CGFloat,
-                                  wide: Bool, medium: Bool, compact: Bool) -> some View {
-            VStack(spacing: 0) {
-                topBar(layout: layout, width: size.width)
-                if wide {
-                    let showingSlides = navigation.destination == .run && navigation.form == nil && navigation.composer == nil
-                    // Like ProPresenter, the theme editor gives the service list's room to its canvas, and both
-                    // editors give it the Display panel's room unless the operator brings the panel back.
-                    let editingThemes = !navigation.showsService(in: layout)
-                    let showsDisplays = navigation.showsDisplays(in: layout)
-                    let serviceWidth = showingSlides
-                        ? min(218, max(180, size.width * 0.15))
-                        : min(243, max(184, size.width * 0.169))
-                    let displayWidth = showingSlides || editingThemes
-                        ? min(288, max(212, size.width * 0.19))
-                        : min(342, max(218, size.width * 0.22))
-                    HStack(spacing: 0) {
-                        if !editingThemes {
-                            service.frame(width: serviceWidth * OperatorAppearance.shared.number(.serviceWidth))
-                                .deskPanel().padding([.leading, .bottom], inset)
-                        }
-                        center(compact: false).padding(.leading, editingThemes ? inset : 0).padding(.trailing, showsDisplays ? 0 : inset)
-                        if showsDisplays {
-                            displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
-                                .deskPanel().padding([.trailing, .bottom], inset)
-                        }
-                    }
-                } else if medium {
-                    HStack(spacing: 0) {
-                        if navigation.showsService(in: layout) {
-                            service.frame(width: 225 * OperatorAppearance.shared.number(.serviceWidth))
-                                .deskPanel().padding([.leading, .bottom], inset)
-                        }
-                        center(compact: false)
-                        if navigation.showsDisplays(in: layout) {
-                            displays.frame(width: min(240, size.width * 0.27) * OperatorAppearance.shared.number(.outputWidth))
-                                .deskPanel().padding([.trailing, .bottom], inset)
-                        }
-                    }
-                } else {
-                    switch navigation.page {
-                    case .slides: center(compact: true)
-                    case .service: service
-                    case .displays: displays
-                    }
-                    pageTabs
-                }
-            }
-    }
-
-    /// The phone's page switcher floats above the page it controls.
-    private var pageTabs: some View {
-        HStack(spacing: 2) {
-            ForEach(DeskPage.allCases, id: \.self) { target in
-                let active = navigation.page == target
-                Button { run("set_workspace_panel", ["panel": target.rawValue]) } label: {
-                    Label(target.title, systemImage: target.symbol).frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(active ? Desk.accent : Desk.secondary)
-                        .background { Capsule().fill(.white.opacity(active ? 0.10 : 0)).operatorFeedback(for: active) }
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain).font(Desk.font(size: 12, weight: .semibold))
-                    .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .padding(4).deskGlass(in: Capsule())
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
-    }
-
     private var service: some View {
         ServicePanel(store: store, run: run, show: show, choose: { item in
             run("select_item", ["item_id":item.id])
@@ -202,14 +130,14 @@ struct WorkspaceView: View {
         }
     }
 
-    private func center(compact: Bool) -> some View {
+    private var center: some View {
         GeometryReader { area in
             let media = navigation.showsMediaInCenter
             let side = media && area.size.width >= 660
-            let inset = compact ? 0 : Desk.panelInset
+            let inset = Desk.panelInset
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    pageContent(compact: compact)
+                    pageContent
                         .frame(maxWidth: .infinity,maxHeight: .infinity)
                     if side {
                         MediaBrowser(store: store, horizontal: false, close: toggleMedia)
@@ -219,17 +147,17 @@ struct WorkspaceView: View {
                 }
                 if media && !side {
                     MediaBrowser(store: store, horizontal: true, close: toggleMedia).frame(height: 132)
-                        .deskPanel().padding([.horizontal, .bottom], compact ? 8 : inset)
+                        .deskPanel().padding([.horizontal, .bottom], inset)
                 }
                 if showWorkspace.drawerOpen, [.run, .show].contains(navigation.destination), navigation.form == nil, navigation.composer == nil {
                     ControlsDrawer(store: store, run: run).frame(height: min(320, max(200, area.size.height * 0.36)))
-                        .deskPanel().padding([.horizontal, .bottom], compact ? 8 : inset)
+                        .deskPanel().padding([.horizontal, .bottom], inset)
                 }
             }
         }
     }
 
-    @ViewBuilder private func pageContent(compact: Bool) -> some View {
+    @ViewBuilder private var pageContent: some View {
         if let form = navigation.form {
             DeskEditorSheet(store: store, sheet: form).id(form.id)
         } else if let channel = navigation.composer {
@@ -240,7 +168,7 @@ struct WorkspaceView: View {
         } else {
             switch navigation.destination {
             case .run:
-                SlideDesk(store: store, phoneLayout: compact, showTransparency: Binding(get: { transparency }, set: { run("set_workspace_preference", ["name":WorkspacePreference.transparency.rawValue,"enabled":$0]) }), run: run, show: show)
+                SlideDesk(store: store, showTransparency: Binding(get: { transparency }, set: { run("set_workspace_preference", ["name":WorkspacePreference.transparency.rawValue,"enabled":$0]) }), run: run, show: show)
             case .edit: SlideEditorWorkspace(store: store, done: { open(.run) }, part: .content)
             case .connections: ServiceConnectionsView(store: store, onFinish: { open(.run) })
             case .broadcast: BroadcastDesk(store: store)
@@ -265,30 +193,7 @@ struct WorkspaceView: View {
     /// stands clear of them.
     private static let barTopGap: CGFloat = 12
 
-    /// Two bars share the row: where playback goes, and what is on the targeted display.
-    /// Each is only as wide as its controls.
-    private func liveBar(compact: Bool, width: CGFloat) -> some View {
-        // Leave room for the scrollable layers and Clear All even when a display has a long name.
-        let nameWidth = compact ? min(width / 3.6, 132) : min(width * 0.18, 240)
-        return DeskGlassGroup(spacing: 10) {
-            if compact {
-                VStack(spacing: 8) {
-                    displayBar(nameWidth: nameWidth, fills: true)
-                }
-            } else {
-                HStack(spacing: 0) {
-                    // On Mac the row is two matching glass pills, each only as wide as its controls: the transport,
-                    // then the selected display with Clear All and its layers.
-                    playbackBar(nameWidth: nameWidth).padding(.trailing, 10)
-                    displayBar(nameWidth: nameWidth, fills: false)
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : Self.barTopGap).padding(.bottom, compact ? 6 : 10)
-    }
-
-    @ViewBuilder private func editorBar(compact: Bool) -> some View {
+    private var editorBar: some View {
         Group {
             if navigation.destination == .themes {
                 ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .bar)
@@ -296,85 +201,9 @@ struct WorkspaceView: View {
                 SlideEditorWorkspace(store: store, done: { open(.run) }, part: .bar)
             }
         }
-        .padding(.horizontal, compact ? 10 : Desk.panelInset).padding(.top, compact ? 6 : Self.barTopGap).padding(.bottom, compact ? 6 : 10)
+        .padding(.horizontal, Desk.panelInset).padding(.top, Self.barTopGap).padding(.bottom, 10)
     }
 
-    /// Opens the controls drawer: macros, timers, messages, overlays and music.
-    private var controlsButton: some View {
-        Button { run("toggle_controls_drawer", [:]) } label: {
-            Label("Controls", systemImage: "slider.horizontal.3").font(Desk.font(size: 12, weight: .semibold))
-                .foregroundStyle(showWorkspace.drawerOpen ? Desk.accent : Desk.primary)
-                .padding(.horizontal, 13).frame(height: Desk.barHeight)
-        }
-        .buttonStyle(.plain).deskGlass(in: Capsule(), interactive: true)
-        .accessibilityIdentifier("controls-drawer-button")
-        .help("Macros, timers, messages, overlays and music")
-    }
-
-    private var barRule: some View {
-        Rectangle().fill(Desk.edge).frame(width: 1, height: 16).accessibilityHidden(true)
-    }
-
-    /// Where playback goes is chosen at the foot of the Display panel, so this pill holds only the transport.
-    private func playbackBar(nameWidth: CGFloat) -> some View {
-        transport
-            .padding(.horizontal, 3).frame(height: Desk.barHeight)
-            .deskGlass(in: Capsule())
-    }
-
-    /// On Mac the pill ends with a layer button rather than Clear All's capsule, so it needs more room at its end.
-    private static let displayBarTrailing: CGFloat = 8
-
-    /// The target display, its layers and Clear All read as one group. Clear All follows the last layer.
-    private func displayBar(nameWidth: CGFloat, fills: Bool) -> some View {
-        HStack(spacing: 6) {
-            outputPicker(nameWidth: nameWidth)
-            barRule.padding(.horizontal, 4)
-            // Clear All sits beside the display name, next to the transport, before the layers it clears.
-            clearDisplay
-            barRule.padding(.horizontal, 2)
-            LiveClearStrip(store: store, run: run, fills: fills)
-        }
-        .padding(.leading, 13).padding(.trailing, Self.displayBarTrailing).frame(height: Desk.barHeight)
-        .deskGlass(in: Capsule())
-    }
-    private var clearDisplay: some View {
-        let output = store.selectedOutput
-        let refreshDates = [Date()] + (output?.mediaClearEnd.map { [$0] } ?? [])
-        return TimelineView(.explicit(refreshDates.sorted())) { tick in
-            clearAllButton(output: output, active: output?.canClearAll(at: tick.date) == true)
-        }
-    }
-
-    private func clearAllButton(output: StudioOutput?, active: Bool) -> some View {
-        ClearAllButton(active: active) {
-            if let output { run("clear_output", ["output_id": output.id]) }
-        }
-        .accessibilityIdentifier("clear-selected-output")
-        .accessibilityLabel("Clear all on " + (output?.name ?? "display"))
-        .help("Clear every layer on " + (output?.name ?? "the selected display"))
-    }
-    private func outputPicker(nameWidth: CGFloat) -> some View {
-        Menu {
-            ForEach(store.outputs) { output in
-                Button { run("select_output", ["output_id":output.id]) } label: {
-                    if output.id == store.selectedOutput?.id { Label(output.name, systemImage: "checkmark") } else { Text(output.name) }
-                }
-            }
-        } label: {
-#if os(macOS)
-            Label(store.selectedOutput?.name ?? "Display", systemImage: "display").font(Desk.font(size: 12, weight: .semibold))
-                .foregroundStyle(Desk.accent).lineLimit(1)
-                .frame(maxWidth: nameWidth, alignment: .leading)
-#else
-            MacMenuTitle(store.selectedOutput?.name ?? "Display", systemImage: "display")
-#endif
-        }.macMenuStyle().fixedSize().deskIcon("Display for layer controls and direct sends")
-            .accessibilityValue(store.selectedOutput?.name ?? "No Display Selected")
-    }
-    private var transport: some View {
-        PlaybackTransport(run: run).disabled(store.selectedOutput == nil)
-    }
     private func open(_ view: DeskDestination) { run("open_workspace_view",["view":view.rawValue]) }
     private func toggleMedia() {
         let show = !navigation.mediaOpen
@@ -390,11 +219,6 @@ struct WorkspaceView: View {
     private func run(_ command: String, _ args: JSONRecord) {
         store.dispatch(command, args) { ServiceFiles.shared.issue = $0.localizedDescription }
     }
-}
-enum DeskPage: String, CaseIterable {
-    case service, slides, displays
-    var title: String { switch self { case .service:return "Service"; case .slides:return "Slides"; case .displays:return "Display" } }
-    var symbol: String { switch self { case .service:return "list.bullet"; case .slides:return "rectangle.grid.2x2"; case .displays:return "display" } }
 }
 
 #if os(iOS)

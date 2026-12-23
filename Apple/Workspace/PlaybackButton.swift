@@ -160,38 +160,3 @@ struct PlaybackScopePicker: View {
             .fixedSize().deskIcon("Where slide clicks and Next send").accessibilityValue(currentLabel)
     }
 }
-
-/// The transport: first slide of the previous service item, Next, and first slide of the next service item.
-/// Next steps through the current item; the outer buttons jump between items. Each runs `step_workspace_playback`,
-/// so it follows Send to at the foot of the Display panel.
-struct PlaybackTransport: View {
-    let run: DeskRun
-
-    var body: some View {
-        HStack(spacing: 2) {
-            itemButton(.previousItem, symbol: "backward.fill", id: "previous-item")
-            // Next is drawn like the layer buttons beside it, an icon and a word with no fill of its own;
-            // the blue play icon marks it as the main action.
-            Button { run("step_workspace_playback", ["action": PlaybackAction.nextSlide.rawValue]) } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "play.fill").foregroundStyle(Desk.accent)
-                    Text("Next").foregroundStyle(Desk.primary)
-                }
-                .font(Desk.font(size: 12, weight: .semibold))
-                .padding(.horizontal, 8).frame(minHeight: 28).contentShape(Capsule())
-            }
-            .buttonStyle(LayerSegmentStyle())
-            .accessibilityLabel(PlaybackAction.nextSlide.menuTitle).accessibilityIdentifier("primary-playback")
-            .keyboardShortcut(.return, modifiers: .command)
-            itemButton(.nextItem, symbol: "forward.fill", id: "next-item")
-        }
-    }
-
-    private func itemButton(_ action: PlaybackAction, symbol: String, id: String) -> some View {
-        Button { run("step_workspace_playback", ["action": action.rawValue]) } label: {
-            Image(systemName: symbol).font(Desk.font(size: 11, weight: .semibold))
-        }
-        .buttonStyle(DeskIconButton(size: 28, tint: Desk.primary))
-        .deskIcon(action.menuTitle).accessibilityIdentifier(id)
-    }
-}

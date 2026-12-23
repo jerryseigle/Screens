@@ -8,6 +8,7 @@ struct RemoteControlSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var account = CloudAccount.shared
     @ObservedObject private var addOn = LiveVideoAddOn.shared
+    @ObservedObject private var phone = PhoneLayout.shared
 
     private func perform(_ name: String, _ args: JSONRecord = [:]) {
         store.dispatch(name, args) { account.report($0, title: "Couldn't change Remote Control") }
@@ -15,6 +16,14 @@ struct RemoteControlSettingsPage: View {
 
     var body: some View {
         Form {
+            if PhoneLayout.isPhone {
+                Section {
+                    Toggle(isOn: Binding(get: { phone.showsDisplay }, set: { perform("set_phone_display_visible", ["visible": $0]) })) {
+                        Text("Show display on remote")
+                        Text("Show the display at the top of every page. Turn it off for more room.")
+                    }
+                }
+            }
             Section {
                 Toggle(isOn: Binding(get: { account.settings.remoteControl }, set: { perform("set_remote_control", ["enabled": $0]) })) {
                     Text("Let others run this Mac")

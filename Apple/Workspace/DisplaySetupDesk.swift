@@ -21,6 +21,21 @@ struct DisplaySetupDesk: View {
         }
     }
 
+    private var identifyHelp: some View {
+        Text("Not sure which screen is which? Identify shows each display's number and name on its screen.")
+            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var headerButtons: some View {
+        Button("Identify Displays") { run("identify_displays", [:]) }
+            .buttonStyle(DeskControl())
+            .help("Show each display's number and name on its screen for a few seconds (Option-Command-I)")
+            .accessibilityIdentifier("identify-displays")
+        Button { run("new_display", [:]) } label: { Label("Add display", systemImage: "plus") }
+            .buttonStyle(DeskControl())
+            .accessibilityIdentifier("add-display")
+    }
+
     private var page: some View {
         VStack(spacing: 0) {
             DeskHeading(title: "Displays", symbol: "display.2", detail: "Choose where each output appears", done: done) {
@@ -28,17 +43,17 @@ struct DisplaySetupDesk: View {
                     .buttonStyle(DeskControl(floating: true))
             }
             DeskPageColumn(maxWidth: 760, spacing: DisplayReorder.spacing) {
-                HStack(spacing: 10) {
-                    Text("Not sure which screen is which? Identify shows each display's number and name on its screen.")
-                        .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Button("Identify Displays") { run("identify_displays", [:]) }
-                        .buttonStyle(DeskControl())
-                        .help("Show each display's number and name on its screen for a few seconds (Option-Command-I)")
-                        .accessibilityIdentifier("identify-displays")
-                    Button { run("new_display", [:]) } label: { Label("Add display", systemImage: "plus") }
-                        .buttonStyle(DeskControl())
-                        .accessibilityIdentifier("add-display")
+                if PhoneLayout.isPhone {
+                    VStack(alignment: .leading, spacing: 10) {
+                        identifyHelp
+                        HStack(spacing: 10) { headerButtons }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        identifyHelp
+                        Spacer(minLength: 8)
+                        headerButtons
+                    }
                 }
                 let groups = MacDisplays.shared.groups(store.ownOutputs)
                 ForEach(groups, id: \.computer) { group in

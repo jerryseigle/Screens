@@ -11,68 +11,6 @@ extension StudioOutput {
     }
 }
 
-struct LiveClearStrip: View {
-    @ObservedObject var store: StudioStore
-    let run: DeskRun
-    /// Take the row's spare width, or stay as wide as the layer buttons.
-    var fills = true
-
-    var body: some View {
-        if let output = store.selectedOutput {
-            ViewThatFits(in: .horizontal) {
-                segments(on: output)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    segments(on: output)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
-        }
-    }
-
-    private func segments(on output: StudioOutput) -> some View {
-        HStack(spacing: 2) {
-            ForEach(LiveChannel.allCases) { channel in
-                layerButton(channel, on: output)
-            }
-        }
-        .fixedSize()
-    }
-
-    private func layerButton(_ channel: LiveChannel, on output: StudioOutput) -> some View {
-        let active = output.isActive(channel)
-        return Button {
-            run("clear_output_channel", ["output_id": output.id, "channel": channel.rawValue])
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: channel.symbol)
-                    .overlay(alignment: .topLeading) {
-                        if active {
-                            ActiveLayerLight().frame(width: 4, height: 4)
-                                .offset(x: -5, y: -1).accessibilityHidden(true)
-                        }
-                    }
-                Text(channel.title).lineLimit(1)
-            }
-            .font(Desk.font(size: 12, weight: .semibold))
-            .foregroundStyle(active ? Desk.live : Desk.secondary)
-            // A little tighter on Mac, so all seven layers fit beside the sidebar without scrolling.
-            .padding(.horizontal, 8)
-            .frame(minHeight: 28)
-            .background {
-                Capsule().fill(Desk.live.opacity(active ? 0.17 : 0)).operatorFeedback(for: active)
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(LayerSegmentStyle())
-        .disabled(!active)
-        .accessibilityIdentifier("channel-" + channel.rawValue)
-        .accessibilityLabel("Clear \(channel.title) on \(output.name)")
-        .accessibilityValue(active ? "Active" : "Inactive")
-        .help(active ? "Clear \(channel.title.lowercased()) on \(output.name)" : "No active \(channel.title.lowercased()) on \(output.name)")
-    }
-}
-
 /// A plain press for the buttons inside the live bars: the label brightens while held.
 struct LayerSegmentStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -103,22 +41,6 @@ struct ClearAllButton: View {
         .buttonStyle(LayerSegmentStyle())
         .disabled(!active)
         .fixedSize()
-    }
-}
-
-private struct ActiveLayerLight: View {
-    @Environment(\.operatorMotionEnabled) private var motionEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        if motionEnabled && scenePhase == .active {
-            Circle().fill(Desk.live)
-                .phaseAnimator([false, true]) { light, dimmed in
-                    light.opacity(dimmed ? 0.6 : 1)
-                } animation: { _ in .easeInOut(duration: 1.5) }
-        } else {
-            Circle().fill(Desk.live)
-        }
     }
 }
 

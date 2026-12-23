@@ -112,7 +112,7 @@ struct IOSWorkspaceToolbar: ViewModifier {
         .accessibilityHint(chat.toolbarHelp)
     }
 
-    /// iPhone and iPad keep a More menu, as AGENTS.md says, with the buttons a narrow window moved out of the toolbar.
+    /// iPhone and iPad keep a More menu, as AGENTS.md says, with the buttons that did not fit, moved out of the toolbar.
     private func more(_ moved: [String]) -> some View {
         Menu {
             if !moved.isEmpty {

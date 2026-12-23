@@ -143,7 +143,7 @@ struct StreamDestinationSheet: View {
         VStack(spacing: 0) {
             if let service { setUp(service) } else { choose }
         }
-        .frame(width: 560, height: 560)
+        .deskSheetSize(width: 560, height: 560)
     }
 
     private func set(_ fields: JSONRecord) { _ = try? store.perform("set_stream_destination_form", fields) }
@@ -239,7 +239,7 @@ struct StreamDestinationSheet: View {
         Section {
             let already = destinations.signedIn(way) != nil
             LabeledContent {
-                Button("Sign In…") { set(["open": false]); signIn(service.id, store: store) }.buttonStyle(.borderedProminent).disabled(already)
+                Button("Sign In…") { set(["open": false]); signIn(service.id, store: store) }.settingsMainButton().disabled(already)
             } label: {
                 Text(already ? "Already signed in" : "Sign in with your browser")
                 Text(way == .youTube ? "Screens makes each broadcast, picks the server, gets the key and shows the chat. Nothing to copy."

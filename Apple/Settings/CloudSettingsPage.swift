@@ -78,7 +78,7 @@ struct CloudSettingsPage: View {
                 } else {
                     HStack(spacing: 10) {
                         Button("Create Account") { perform("sign_in_to_cloud", ["create_account": true], failure: "Couldn't open the sign-in page") }
-                        Button("Sign In") { perform("sign_in_to_cloud", failure: "Couldn't open the sign-in page") }.buttonStyle(.borderedProminent)
+                        Button("Sign In") { perform("sign_in_to_cloud", failure: "Couldn't open the sign-in page") }.settingsMainButton()
                     }
                     .controlSize(.large)
                 }
@@ -353,7 +353,7 @@ private struct CloudPrompts: ViewModifier {
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 440, height: 240)
+        .deskSheetSize(width: 440, height: 240)
     }
 }
 

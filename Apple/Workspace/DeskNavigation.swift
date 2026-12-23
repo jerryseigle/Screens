@@ -12,24 +12,6 @@ enum OperatorClock {
     }
 }
 
-enum WorkspaceLayout: String, CaseIterable {
-    case compact, medium, wide
-
-    init(size: CGSize) {
-        if size.height <= 440 || size.width < 640 { self = .compact }
-        else if size.width < 970 { self = .medium }
-        else { self = .wide }
-    }
-}
-
-private struct WorkspaceLayoutKey: EnvironmentKey { static let defaultValue = WorkspaceLayout.wide }
-extension EnvironmentValues {
-    var deskLayout: WorkspaceLayout {
-        get { self[WorkspaceLayoutKey.self] }
-        set { self[WorkspaceLayoutKey.self] = newValue }
-    }
-}
-
 @MainActor
 final class DeskNavigation: ObservableObject {
     static let shared = DeskNavigation()
@@ -42,11 +24,9 @@ final class DeskNavigation: ObservableObject {
     @Published private(set) var liveDraft: LiveComposerDraft?
     var composer: LiveChannel? { liveDraft?.channel }
     @Published private(set) var form: DeskSheet?
-    @Published private(set) var serviceOnly = false
-    /// Whether the operator closed the service sidebar of a wide window, with View › Hide Sidebar or by
+    /// Whether the operator closed the service sidebar, with View › Hide Sidebar or by
     /// dragging it shut. Remembered between launches.
     @Published private(set) var sidebarHidden = ScreensPreferences.current.bool(forKey: "studio.workspace.sidebar_hidden")
-    @Published private(set) var page = DeskPage.slides
     @Published private(set) var library = false
     @Published private(set) var serviceForm: ServiceDeskForm?
     @Published private(set) var libraryScope = "services"
@@ -65,34 +45,17 @@ final class DeskNavigation: ObservableObject {
         [.edit, .themes].contains(destination) && form == nil && composer == nil
     }
 
-    func showsTopBar(in layout: WorkspaceLayout) -> Bool { layout != .compact || page == .slides }
-
     /// The Display panel steps aside while the operator edits slides or themes.
     var hidesDisplaysForEditing: Bool {
         !editorDisplaysVisible && [.edit, .themes].contains(destination) && form == nil && composer == nil
     }
 
-    func showsService(in layout: WorkspaceLayout) -> Bool {
-        switch layout {
-        case .wide: !sidebarHidden && (destination != .themes || form != nil)
-        case .medium: serviceOnly
-        case .compact: page == .service
-        }
-    }
+    /// The theme editor takes the service sidebar's room for its canvas.
+    var showsService: Bool { !sidebarHidden && (destination != .themes || form != nil) }
 
-    func showsDisplays(in layout: WorkspaceLayout) -> Bool {
-        switch layout {
-        case .wide: !hidesDisplaysForEditing && destination != .show
-        case .medium: !serviceOnly && !hidesDisplaysForEditing && destination != .show
-        case .compact: page == .displays
-        }
-    }
+    var showsDisplays: Bool { !hidesDisplaysForEditing && destination != .show }
 
-    /// Whether View › Show Sidebar and View › Hide Sidebar treat the service sidebar as open. A medium-width window
-    /// shows it in place of the Display panel; a wide window keeps it open unless the operator closes it.
-    func serviceSidebarOpen(in layout: WorkspaceLayout?) -> Bool {
-        layout == .medium ? serviceOnly : !sidebarHidden
-    }
+    func closeMedia() { if mediaOpen { mediaOpen = false } }
 
     private func setSidebarHidden(_ hidden: Bool) {
         guard sidebarHidden != hidden else { return }
@@ -131,13 +94,11 @@ final class DeskNavigation: ObservableObject {
         audioPickerOpen = false
         themeBrowserOpen = false
         lastAppliedTheme = nil
-        serviceOnly = false
-        page = .slides
         self.lookOutputID = lookOutputID
         self.destination = destination
     }
 
-    func register(in store: StudioStore, currentLayout: @escaping @MainActor () -> WorkspaceLayout? = { OperatorInterface.activeLayout }) {
+    func register(in store: StudioStore, hasWindow: @escaping @MainActor () -> Bool = { OperatorInterface.activeWindow != nil }) {
         registerLiveDraft(in: store)
         OperatorFormDrafts.shared.register(in: store)
         OperatorRemoval.shared.register(in: store)
@@ -149,7 +110,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("look_output_id", "string", "In the Looks workspace, show settings for this output only. Omit to show all displays.", required: false)
         ]
         let channelNames = LiveChannel.allCases.map(\.rawValue)
-        let panels = DeskPage.allCases.map(\.rawValue)
+        let panels = ["service", "slides", "displays", "media"]
         let scopes = ["services", "presentations"]
         let tabs = ["service", "library"]
         let themeScopes = ThemeApplyScope.allCases.map(\.rawValue)
@@ -157,11 +118,9 @@ final class DeskNavigation: ObservableObject {
             CommandField("clock", "string", "Operator clock in the device's local time and preferred format, including seconds."),
             CommandField("theme_chooser_output_id", "string", "Display currently browsing theme previews.", required: false),
             CommandField("expanded_look_theme_outputs", "array", "Displays with the Themes by content section expanded in Looks.", items: ["type": "string"]),
-            CommandField("panel", "string", "Page on compact devices.", choices: panels),
-            CommandField("layout", "string", "Layout currently displayed by the operator window. Omitted before the workspace appears.", required: false, choices: WorkspaceLayout.allCases.map(\.rawValue)),
-            CommandField("visible_panels", "array", "Panels actually visible at the current window size: service, slides (center workspace), displays and media. Omitted before the workspace appears.", required: false, items: ["type": "string", "enum": panels + ["media"]]),
-            CommandField("service_sidebar_visible", "boolean", "Whether the service sidebar is open. A wide window keeps it open unless the operator closes it with View › Hide Sidebar or show_service_sidebar; a medium-width window shows it in place of the Display panel."),
-            CommandField("service_sidebar_width", "number", "Width of the open service sidebar in points, in a wide Mac window. Dragging its edge or set_service_sidebar_width changes it. Omitted when no sidebar is showing.", required: false),
+            CommandField("visible_panels", "array", "Panels showing in the operator window: service, slides (center workspace), displays and media. Omitted before the workspace appears.", required: false, items: ["type": "string", "enum": panels]),
+            CommandField("service_sidebar_visible", "boolean", "Whether the service sidebar is open. It stays open unless the operator closes it with View › Hide Sidebar or show_service_sidebar."),
+            CommandField("service_sidebar_width", "number", "Width of the open service sidebar in points. Dragging its edge or set_service_sidebar_width changes it. Omitted when no sidebar is showing.", required: false),
             CommandField("sidebar_tab", "string", "Service sidebar tab.", choices: tabs),
             CommandField("library_scope", "string", "Library search scope.", choices: scopes),
             CommandField("library_query", "string", "Library search text."),
@@ -176,16 +135,16 @@ final class DeskNavigation: ObservableObject {
             CommandField("form", "string", "Active editing form.", required: false),
             CommandField("top_bar", "string", "The bar under the toolbar: live shows the display, its layers and Clear All (on Mac these sit in the toolbar itself, so the live bar is empty); editor shows the slide or theme editor's tools with a live pill and Clear All for the selected display.", choices: ["live", "editor"]),
             CommandField("top_bar_visible", "boolean", "Whether the operator can see this bar on the current page. Omitted before a window appears.", required: false),
-            CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel is visible while editing. On compact devices this reflects the current page; on larger windows it reports the saved editor preference. Check visible_panels for the current window.")
+            CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel stays beside the slide and theme editors. Check visible_panels for what shows now.")
         ])
         let state = { [self, weak store] () -> JSONRecord in
             let outputs = Set(store?.ownOutputs.map(\.id) ?? [])
             var result: JSONRecord = ["view": destination.rawValue, "media_open": mediaOpen, "clock": OperatorClock.text(at: .now),
                                       "expanded_look_theme_outputs": expandedLookThemeOutputs.intersection(outputs).sorted(),
-                                      "panel": page.rawValue, "service_sidebar_visible": serviceSidebarOpen(in: currentLayout()),
+                                      "service_sidebar_visible": !sidebarHidden,
                                       "sidebar_tab": library ? "library" : "service",
                                       "library_scope": libraryScope, "library_query": libraryQuery]
-            result["editor_display_panel_visible"] = currentLayout() == .compact ? page == .displays : editorDisplaysVisible
+            result["editor_display_panel_visible"] = editorDisplaysVisible
             result["top_bar"] = showsEditorBar ? "editor" : "live"
             if let width = ServiceSidebarWidth.current() { result["service_sidebar_width"] = width }
             result["theme_browser_open"] = themeBrowserOpen
@@ -195,16 +154,23 @@ final class DeskNavigation: ObservableObject {
                 let target = themeBrowserTarget(themeBrowserScope, in: store)
                 result["theme_browser_target_id"] = target?.fields[themeBrowserScope == .slide ? "slide_id" : "item_id"]
             }
-            if let layout = currentLayout() {
-                result["top_bar_visible"] = showsTopBar(in: layout)
+            if hasWindow() {
+                result["top_bar_visible"] = true
                 var visible: [String] = []
-                if showsService(in: layout) { visible.append("service") }
-                if layout != .compact || page == .slides {
+                if PhoneLayout.isPhone {
+                    // iPhone shows one of these at a time; get_phone_layout has its tabs and pages.
+                    switch PhoneLayout.shared.sheet {
+                    case .service: visible.append("service")
+                    case .displays: visible.append("displays")
+                    case nil: if let tab = PhoneLayout.shared.tab, [.slides, .media].contains(tab) { visible.append(tab.rawValue) }
+                    default: break
+                    }
+                } else {
+                    if showsService { visible.append("service") }
                     visible.append("slides")
                     if showsMediaInCenter { visible.append("media") }
+                    if showsDisplays { visible.append("displays") }
                 }
-                if showsDisplays(in: layout) { visible.append("displays") }
-                result["layout"] = layout.rawValue
                 result["visible_panels"] = visible
             }
             if let id = themeBrowserGalleryID, store?.presentationThemeGalleries.contains(where: { $0.id == id }) == true {
@@ -293,38 +259,21 @@ final class DeskNavigation: ObservableObject {
             open(view, lookOutputID: output)
             return state()
         }
-        store.registerNativeTool(name: "set_editor_display_panel", description: "Show or hide the Display panel while editing slides or themes. On a phone-sized window this switches between the editor and the Display page. Wider windows remember whether to keep the panel beside the editor.",
+        store.registerNativeTool(name: "set_editor_display_panel", description: "Show or hide the Display panel while editing slides or themes. The choice is remembered.",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Keep the Display panel beside the editors.")]),
                                  outputSchema: viewState) { [self] args in
             guard let visible = args["visible"] as? Bool else { throw StudioError("Choose whether the Display panel shows while editing.") }
-            if currentLayout() == .compact {
-                if showsEditorBar { page = visible ? .displays : .slides }
-            } else {
-                editorDisplaysVisible = visible
-                ScreensPreferences.current.set(visible, forKey: "studio.workspace.editor_displays_visible")
-                if currentLayout() == .medium && showsEditorBar && visible { serviceOnly = false }
-            }
+            editorDisplaysVisible = visible
+            ScreensPreferences.current.set(visible, forKey: "studio.workspace.editor_displays_visible")
             return state()
         }
-        store.registerNativeTool(name: "set_workspace_panel", description: "Choose the phone page or the service/display sidebar in a medium-width window. Wide windows show all three panels together.",
-                                 inputs: CommandField.structure([CommandField("panel", "string", "Workspace panel.", choices: panels)]), outputSchema: viewState) { [self] args in
-            guard let panel = DeskPage(rawValue: args["panel"] as? String ?? "") else { throw StudioError("Choose a panel.") }
-            page = panel
-            serviceOnly = panel == .service
-            return state()
-        }
-        store.registerNativeTool(name: "show_service_sidebar", description: "Open or close the service sidebar, as View › Show Sidebar and View › Hide Sidebar do. A wide window remembers the choice; a medium-width window shows the sidebar in place of the Display panel.",
+        store.registerNativeTool(name: "show_service_sidebar", description: "Open or close the service sidebar, as View › Show Sidebar and View › Hide Sidebar do. The choice is remembered.",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the service sidebar.")]), outputSchema: viewState) { [self] args in
             guard let visible = args["visible"] as? Bool else { throw StudioError("Choose whether the service sidebar shows.") }
-            if currentLayout() == .medium {
-                page = visible ? .service : .displays
-                serviceOnly = visible
-            } else {
-                setSidebarHidden(!visible)
-            }
+            setSidebarHidden(!visible)
             return state()
         }
-        store.registerNativeTool(name: "set_service_sidebar_width", description: "Resize the open service sidebar of a wide window, as dragging its edge does on Mac. Its starting width follows the service width appearance setting.",
+        store.registerNativeTool(name: "set_service_sidebar_width", description: "Resize the open service sidebar, as dragging its edge does on Mac. Its starting width follows the service width appearance setting.",
                                  inputs: CommandField.structure([CommandField("width", "number", "Width in points.", min: ServiceSidebarWidth.range.lowerBound, max: ServiceSidebarWidth.range.upperBound)]),
                                  outputSchema: viewState) { args in
             guard let width = (args["width"] as? NSNumber)?.doubleValue else { throw StudioError("Choose the sidebar's width in points.") }
@@ -341,8 +290,6 @@ final class DeskNavigation: ObservableObject {
             OperatorFormDrafts.shared.cancel(.sidebar)
             if let scope = args["scope"] as? String { libraryScope = scope }
             if let query = args["query"] as? String { libraryQuery = query }
-            page = .service
-            serviceOnly = true
             // Opening a tab or a form shows it, so a closed sidebar opens again.
             setSidebarHidden(false)
             return state()
@@ -363,8 +310,6 @@ final class DeskNavigation: ObservableObject {
             default: throw StudioError("Choose a service form.")
             }
             library = false
-            page = .service
-            serviceOnly = true
             setSidebarHidden(false)
             OperatorFormDrafts.shared.open(choice, store: store)
             serviceForm = choice
@@ -404,13 +349,11 @@ final class DeskNavigation: ObservableObject {
             OperatorFormDrafts.shared.open(choice, store: store)
             form = choice
             liveDraft = nil
-            page = .slides
             return state()
         }
         store.registerNativeTool(name: "show_media_browser", description: "Show or hide the media browser next to the operator's slides.",
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the media browser.")]), outputSchema: viewState) { [self] args in
             mediaOpen = args["visible"] as? Bool == true
-            page = .slides
             if mediaOpen { open(destination == .edit ? .edit : .run) }
             return state()
         }
@@ -568,9 +511,11 @@ struct DeskHeading<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
     /// In the Settings window the window's own title names the page, so the heading steps aside.
     @Environment(\.inSettingsWindow) private var inSettings
+    /// On an iPhone tab, the tab already names the page.
+    @Environment(\.hidesDeskHeading) private var hidden
 
     var body: some View {
-        if !inSettings { heading }
+        if !inSettings && !hidden { heading }
     }
 
     private var heading: some View {

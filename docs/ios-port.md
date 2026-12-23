@@ -7,6 +7,7 @@ Screens for iPhone and iPad is the full app, built from the same code as Screens
 - One target, **Screens**, with Mac, iPad and iPhone as destinations (`SDKROOT = auto`). iOS-only build settings use `[sdk=iphone*]`. The iPad and iPhone apps need iOS 17 or later.
 - The Mac code is the source. A file that needs something only one system has keeps both halves in `#if os(macOS) … #else … #endif`, Mac first. When a Mac-only block uses nothing Mac-specific, the block is removed so the iPad runs the Mac's own code.
 - The Mac app stays exactly as it is. A change made for iPad never changes what the Mac shows or does.
+- iPad has one layout, the Mac's, at every window size. iPhone has its own over the same app, in [Apple/Workspace/Phone](../Apple/Workspace/Phone/PhoneLayout.swift), chosen by the kind of device (Jerry, December 2026). The older phone and narrow-window layouts were removed. On iPad, iOS would show one column at a time where space is short, so the operator window is told it has regular width ([IOSOperatorInterface.swift](../Apple/Workspace/Inspection/IOSOperatorInterface.swift)).
 - Every command exists on both systems: 728 registrations on each, found by reading what each build registers. Where iPadOS can't do something, the command is still there and answers with a plain reason, listed below.
 - Welcome to Screens opens as a sheet over the operator's window, a card with a close button and the app showing behind it, scaled down to fit on iPhone ([WelcomeTour.swift](../Apple/Application/WelcomeTour.swift)).
 - Windows: Settings, Stream Chat, About and a display's Preview each open as an iPadOS window, as they do on Mac ([ScreensApp.swift](../Apple/Application/ScreensApp.swift), `AppWindows` in [AudienceScreens.swift](../Apple/Output/AudienceScreens.swift)). A second screen opens as an audience display through the external display scene.
@@ -18,7 +19,7 @@ These Mac files are built on AppKit, so the iPad has its own file doing the same
 | Mac | iPad | What it does |
 |---|---|---|
 | [MacWorkspaceToolbar.swift](../Apple/Workspace/MacWorkspaceToolbar.swift) | [IOSWorkspaceToolbar.swift](../Apple/Workspace/IOSWorkspaceToolbar.swift) | The toolbar: SCREENS, Run, Edit, Bible, Media, Themes, playback, layers, Live and Ask AI, with Customize Toolbar |
-| [MacOperatorInterface.swift](../Apple/Workspace/Inspection/MacOperatorInterface.swift) | [IOSOperatorInterface.swift](../Apple/Workspace/Inspection/IOSOperatorInterface.swift) | Finding the operator window, its layout and what has the keyboard |
+| [MacOperatorInterface.swift](../Apple/Workspace/Inspection/MacOperatorInterface.swift) | [IOSOperatorInterface.swift](../Apple/Workspace/Inspection/IOSOperatorInterface.swift) | Finding the operator window and what has the keyboard |
 | [AudienceWindow.swift](../Apple/Output/AudienceWindow.swift) | [AudienceScreens.swift](../Apple/Output/AudienceScreens.swift) | Audience displays on other screens, and the Preview window |
 
 ## Mac only, with the reason
@@ -50,7 +51,7 @@ These Mac files are built on AppKit, so the iPad has its own file doing the same
 ## Still to do
 
 - **NDI:** Screens on iPad looks for NDI linked into the app ([NDI.swift](../Apple/Live/NDI.swift)). The script that links the NDI library into the iPad build is still to be written, so NDI isn't available on iPad yet.
-- Try every page on an iPad and an iPhone beside the Mac and fix what differs. The iPhone layout hasn't been checked.
+- Try every page on an iPad beside the Mac and fix what differs, and try the iPhone layout on a real iPhone.
 - Scrolling the list near its edges while dragging a display in Settings › Displays works on Mac only so far.
 
 ## Every file
@@ -106,6 +107,8 @@ These Mac files are built on AppKit, so the iPad has its own file doing the same
 - **Workspace/Media**: MediaBrowser, MediaDrop
 
 **A counterpart on the other system** (6 files): the three pairs in the table above.
+
+**iPhone only** (7 files), in Workspace/Phone: PhoneLayout, PhoneWorkspace, PhoneSlides, PhoneBible, PhoneControls, PhoneControlPicker, PhoneSheets.
 
 **Mac only** (2 files): LocalAssistantSocket and AudiencePointerGuard, for the reasons above.
 - The ••• menu is the Mac's menu bar: File, Edit, View, Presentation, Displays and Help from the same views as the Mac (Apple/Application/MenuBarItems.swift), then Settings.

@@ -157,7 +157,7 @@ struct SidebarMenuButton: View {
     @ObservedObject private var keys = KeyMappings.shared
 
     var body: some View {
-        let open = navigation.serviceSidebarOpen(in: OperatorInterface.activeLayout)
+        let open = !navigation.sidebarHidden
         Button(open ? "Hide Sidebar" : "Show Sidebar") { execute("show_service_sidebar", ["visible": !open]) }
             .mappedShortcut("view.sidebar")
     }

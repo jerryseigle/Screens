@@ -207,3 +207,11 @@ What Screens takes from it: a short tour of pictures that never takes over the a
 - **Provider tests.** Direct catalog access and automatic reporting for Screens need a supported provider connection. With authorized test access, verify a search, an import, a duplicate, an expired entitlement, and a report acknowledgement. Include a church already using Planning Center for reporting. The report records differences between providers’ counting rules. [Song import verification cases](song-imports-and-reporting.md)
 - **Live production tests.** Compare operator, audience, stage and stream outputs on actual equipment. Verify loss and return of a display, audio device or network sender and test recording interruptions in rehearsal. This inspection did not establish live performance or hardware compatibility.
 - **Version boundary.** This feature inventory applies to Mac 21.4. Renewed Vision documents cloud collaboration and other changes in version 22. The inventory labels newer features separately. Windows and companion apps have their own testing needs. [Vendor release notes](https://renewedvision.com/propresenter/download)
+
+## ProPresenter Remote on iPhone
+
+Looked up on December 22, 2026, from the [App Store listing](https://apps.apple.com/us/app/propresenter-remote/id6743939528) (version 25.1) and its [help page](https://support.renewedvision.com/hc/en-us/articles/43051104879379-ProPresenter-Remote-App-Interface). The app itself was not run.
+
+- The main iPhone screenshot shows the slides in one column of large cards. Another shows two columns.
+- Its menu has Grid View and List View, Follow Presentation, and a slider for the size of the slides.
+- The small device remote uses one large card across, and two sideways or where there is room.

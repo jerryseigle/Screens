@@ -74,7 +74,6 @@ final class SlideViewSettings: ObservableObject {
     /// Whether the Timeline shows above the slides: the presentation's cues in time with the music.
     @Published private(set) var showsTimeline: Bool
     private let defaults: UserDefaults
-    var currentPhoneLayout = false
     private var availableWidth = 830.0
     private var currentScale: SlideGridScale { scale(for: availableWidth) }
 
@@ -97,10 +96,6 @@ final class SlideViewSettings: ObservableObject {
 
     var isCompact: Bool { fixedWidth.map { $0 < 165 } ?? (sliderPosition(in: currentScale) <= 0.13) }
 
-    func effectiveLayout(phoneLayout: Bool) -> SlideLayout {
-        layout == .automatic ? (phoneLayout ? .list : .grid) : layout
-    }
-
     func scale(for width: Double) -> SlideGridScale {
         SlideGridScale(available: width, minimumGutter: OperatorAppearance.shared.number(.gridGutter))
     }
@@ -113,7 +108,7 @@ final class SlideViewSettings: ObservableObject {
 
     func register(in store: StudioStore, playback settings: PlaybackButtonSettings? = nil) {
         let playback = settings ?? .shared
-        let layoutField = CommandField("layout", "string", "Grid, list, or automatic for the current device.", required: false,
+        let layoutField = CommandField("layout", "string", "Grid or list. Automatic is the grid.", required: false,
                                        choices: SlideLayout.allCases.map(\.rawValue))
         let zoomField = CommandField("zoom", "number", "Relative grid zoom from 0 to 1. Each available column count gets equal slider travel. The largest previews are two across.", required: false, min: 0, max: 1)
         let widthField = CommandField("width", "number", "Preferred thumbnail width in points for choosing the column count. Each full row fits the slide pane.", required: false, min: 105, max: 420)
@@ -125,7 +120,7 @@ final class SlideViewSettings: ObservableObject {
                                              CommandField("columns", "integer", "Number of columns at this zoom in the most recently displayed Run grid."),
                                              CommandField("tile_width", "number", "Actual fitted width of each thumbnail in points."),
                                              CommandField("column_spacing", "number", "Horizontal gap between thumbnails in this grid, in points."),
-                                             CommandField("effective_layout", "string", "Grid or list after adapting the layout preference to the most recent Run workspace.", choices: ["grid", "list"]),
+                                             CommandField("effective_layout", "string", "The layout showing: grid or list.", choices: ["grid", "list"]),
                                              CommandField("arrangements", "boolean", "Whether the arrangement bar shows above the slides."),
                                              CommandField("flow_editor", "boolean", "Whether the Flow Editor shows beside the slides."),
                                              CommandField("timeline", "boolean", "Whether the Timeline shows above the slides."),
@@ -140,7 +135,7 @@ final class SlideViewSettings: ObservableObject {
             let row = currentScale.row(at: position)
             var fields: JSONRecord = ["layout": layout.rawValue, "width": fixedWidth ?? row.tileWidth, "zoom": position,
                                       "columns": row.columns, "tile_width": row.tileWidth, "column_spacing": row.gutter,
-                                      "effective_layout": effectiveLayout(phoneLayout: currentPhoneLayout).rawValue, "arrangements": showsArrangements,
+                                      "effective_layout": (layout == .list ? SlideLayout.list : .grid).rawValue, "arrangements": showsArrangements,
                                       "flow_editor": showsFlowEditor, "timeline": showsTimeline]
             if let store {
                 let cues = CueHighlights(store: store, playback: playback)
