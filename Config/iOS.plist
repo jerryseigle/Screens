@@ -129,6 +129,16 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.churchpolished.screens.object-clip</string>
+			<key>UTTypeDescription</key>
+			<string>Screens objects</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.churchpolished.screens.presentation</string>
 			<key>UTTypeDescription</key>
 			<string>Screens presentation reference</string>

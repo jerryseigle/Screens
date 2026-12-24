@@ -324,16 +324,18 @@ final class EditorCanvasOptions: ObservableObject {
                     "angle": object.angle ?? 0, "natural_height": natural, "resize_handles": handles.map(\.rawValue), "ruler_bounds": rulerBounds]
         }
 
-        store.registerNativeTool(name: "drag_editor_object", description: "Move a slide object or theme element by dragging it. Alignment guides and the grid pull it into line as they do for the pointer, and centers stop at the canvas edges. Grouped slide objects move together. Choose exactly one slide_id or theme_id.",
+        store.registerNativeTool(name: "drag_editor_object", description: "Move a slide object or theme element by dragging it. Alignment guides and the grid pull it into line as they do for the pointer, and centers stop at the canvas edges. Grouped objects move together. Choose exactly one slide_id or theme_id.",
                                  inputs: CommandField.structure(targetFields + [
                                     CommandField("dx", "number", "Distance to drag horizontally, as a fraction of canvas width."),
                                     CommandField("dy", "number", "Distance to drag vertically, as a fraction of canvas height."),
                                     CommandField("constrain_axis", "boolean", "Keep the drag horizontal or vertical like holding Shift on Mac, using the direction with the greater distance in canvas pixels. Default false.", required: false),
                                     CommandField("object_ids", "array", "Other objects that move with it, like dragging one object of a multiple selection. object_id is the one the guides follow.", required: false, items: ["type": "string"]),
+                                    CommandField("copy", "boolean", "Leave the objects where they are and put copies where the drag ends, like holding Option while dragging. The copies are selected. Default false.", required: false),
                                     snapField, previewField
                                  ]), outputSchema: CommandField.structure([
                                     CommandField("x", "number", "Resulting horizontal center from 0 to 1."),
                                     CommandField("y", "number", "Resulting vertical center from 0 to 1."),
+                                    CommandField("copied_ids", "array", "The copies made with copy.", required: false, items: ["type": "string"]),
                                     guidesField
                                  ])) { [weak store, self] args in
             guard let store else { throw StudioError("The editor is unavailable.") }
@@ -342,14 +344,24 @@ final class EditorCanvasOptions: ObservableObject {
             let companions = args["object_ids"] as? [String] ?? []
             guard Set(companions).isSubset(of: Set(slide.objects.map(\.id))) else { throw StudioError("Choose objects on this slide or layout.") }
             let moved = [object.id] + companions.filter { $0 != object.id }
-            let members = try slide.movableIndices(moved, includeGroups: slideID != nil)
+            let members = try slide.movableIndices(moved, includeGroups: true)
             let source = LinkedTextSource.editorSource(for: slide, in: store, isTheme: themeID != nil)
             let landing = placement(in: slide, object: object, members: members, dx: dx.doubleValue, dy: dy.doubleValue,
                                     snapping: args["snap"] as? Bool ?? true, constrainAxis: args["constrain_axis"] as? Bool ?? false, source: source,
                                     placed: placedGuides(slideID: slideID, themeID: themeID, in: store))
             let x = object.x + landing.dx, y = object.y + landing.dy
-            let result: JSONRecord = ["x": x, "y": y, "guides": landing.guides.map(\.record)]
+            var result: JSONRecord = ["x": x, "y": y, "guides": landing.guides.map(\.record)]
             if args["preview_only"] as? Bool == true { return result }
+            if args["copy"] as? Bool == true {
+                var canvas: JSONRecord = [:]
+                canvas["slide_id"] = slideID
+                canvas["theme_id"] = themeID
+                let made = try store.perform("duplicate_editor_objects", canvas.merging(["object_ids": moved, "dx": landing.dx, "dy": landing.dy]) { _, new in new })
+                let ids = made["object_ids"] as? [String] ?? []
+                try EditorObjects.selectIfOpen(ids, on: canvas, in: store)
+                result["copied_ids"] = ids
+                return result
+            }
             if let slideID {
                 try store.perform("move_slide_objects", ["slide_id": slideID, "object_ids": moved, "dx": landing.dx, "dy": landing.dy])
             } else if let themeID {

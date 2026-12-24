@@ -374,6 +374,35 @@ final class StudioStore: ObservableObject {
     /// Every Undo step ever added, so a batch knows how many it added even after old steps fall off the list.
     private var checkpointsMade = 0
 
+    /// The run of small edits the newest Undo step belongs to, such as pressing an arrow key several times.
+    private var editRun: (key: String, step: Int, date: Date)?
+
+    /// Runs a small edit that joins the one before it when they come close together, so Undo takes back the whole run.
+    @discardableResult
+    func perform(_ name: String, _ args: JSONRecord, inRun key: String) throws -> JSONRecord {
+        let before = checkpointsMade
+        let joins = editRun.map { $0.key == key && $0.step == before && Date().timeIntervalSince($0.date) < 1 } == true && state.redo.isEmpty
+        let result = try perform(name, args)
+        guard checkpointsMade == before + 1 else { return result }
+        if joins, state.undo.count >= 2 {
+            // The step before it already restores everything from the start of the run.
+            state.undo.removeLast()
+            checkpointsMade -= 1
+        }
+        editRun = (key, checkpointsMade, Date())
+        return result
+    }
+
+    /// A mark to give `forgetSteps(since:)`.
+    var undoMark: Int { checkpointsMade }
+
+    /// Drops the newest Undo steps when together they changed nothing: a text box added and taken away unused.
+    func forgetSteps(since mark: Int, expecting count: Int) {
+        guard checkpointsMade - mark == count, state.undo.count >= count, state.redo.isEmpty else { return }
+        state.undo.removeLast(count)
+        checkpointsMade = mark
+    }
+
     /// Several commands as one step on the Undo list. When `atomic` is set and one fails, the edits made by the
     /// earlier ones are taken back too. Actions that leave the Mac, such as a MIDI note, cannot be recalled.
     func performBatch(_ calls: [(name: String, args: JSONRecord)], atomic: Bool) async throws -> [JSONRecord] {

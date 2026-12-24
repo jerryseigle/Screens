@@ -29,6 +29,9 @@ struct StudioArtboard: View {
     @GestureState private var pinch: CGFloat = 1
     @ObservedObject private var canvas = EditorCanvasOptions.shared
     @ObservedObject private var pen = PenTool.shared
+    @ObservedObject private var typing = CanvasTyping.shared
+    @ObservedObject private var mediaDrop = CanvasMediaDrop.shared
+    @State private var dropTargeted = false
     @Environment(\.linkedTextSource) private var textSource
 
     private struct GroupDrag {
@@ -36,6 +39,8 @@ struct StudioArtboard: View {
         let dx: Double
         let dy: Double
         let guides: [CanvasGuide]
+        /// Option is held, so the objects stay and copies move.
+        var copying = false
     }
 
     private struct ResizeDrag {
@@ -95,18 +100,36 @@ struct StudioArtboard: View {
         .onChange(of: slide.id) {
             moving = nil; resizing = nil
             if pen.active { pen.cancel() }
+            typing.stop()
+            mediaDrop.leave()
         }
-        .onChange(of: selection) { if let editing = pen.editingPathID, selection != editing { pen.editPoints(of: nil) } }
+        .onChange(of: selection) {
+            if let id = typing.objectID, selection != id { typing.stop() }
+            if let editing = pen.editingPathID, selection != editing { pen.editPoints(of: nil) }
+        }
         .onDisappear {
             if pen.active { pen.cancel() }
             pen.editPoints(of: nil)
+            typing.stop()
+            mediaDrop.leave()
         }
     }
 
     private func stageView(_ stage: CGSize) -> some View {
         ZStack {
             SlideCanvas(slide: slide, canvas: CanvasAlignment.canvas, media: media, backgroundOnly: true, showTransparency: !slide.hasAssignedMedia)
-                .onTapGesture { selection = nil; multiSelection?.wrappedValue = [] }
+                .onTapGesture { CanvasTyping.releaseKeyboard(); typing.stop(); mediaDrop.leave(); selection = nil; multiSelection?.wrappedValue = [] }
+                // Double-clicking an empty place adds a text box there, ready to type.
+                .simultaneousGesture(SpatialTapGesture(count: 2, coordinateSpace: .named("editable-slide")).onEnded { tap in
+                    guard animationPreview == nil else { return }
+                    let place: JSONRecord = ["x": min(1, max(0, tap.location.x / stage.width)), "y": min(1, max(0, tap.location.y / stage.height))]
+                    // After the second click has also been handled as a click on nothing, which ends typing.
+                    Task { run("add_canvas_text", place) }
+                })
+                .contextMenu {
+                    Button { run("paste_objects", [:]) } label: { MenuPictureLabel("Paste", systemImage: "doc.on.clipboard") }.disabled(!EditorObjects.clipboardHasObjects)
+                    Button { run("select_all_objects", [:]) } label: { MenuPictureLabel("Select all", systemImage: "checkmark.rectangle.stack") }.disabled(slide.objects.isEmpty)
+                }
                 .gesture(marqueeGesture(stage), including: multiSelection == nil ? .subviews : .all)
             if let color = slide.backgroundColor {
                 Color(slideHex: color).opacity(slide.backgroundOpacity ?? 1).allowsHitTesting(false)
@@ -116,8 +139,15 @@ struct StudioArtboard: View {
                 SlideCanvas(slide: slide, canvas: CanvasAlignment.canvas, media: media, animate: true, hideBackdrop: true)
                     .id(animationPreview).allowsHitTesting(false)
             } else {
+                if let moving, moving.copying {
+                    ForEach(slide.objects.filter { moving.members.contains($0.id) && $0.hidden != true }.sorted { $0.z < $1.z }) { original($0, stage: stage) }
+                }
                 ForEach(slide.objects.filter { $0.hidden != true }.sorted { $0.z < $1.z }) { object in
-                    editable(object, stage: stage)
+                    if typing.objectID == object.id, CanvasTyping.canType(in: object) {
+                        typingBox(object, stage: stage)
+                    } else {
+                        editable(object, stage: stage)
+                    }
                 }
             }
             PlacedGuidesLayer(guides: placedGuides, dragging: guideDrag, stage: stage, color: target["theme_id"] != nil ? Desk.themeGuide : Desk.slideGuide,
@@ -130,11 +160,19 @@ struct StudioArtboard: View {
                     .allowsHitTesting(false)
             }
             if pen.active { PenCanvasLayer(stage: stage) }
+            if dropTargeted { Rectangle().strokeBorder(Desk.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 3])).allowsHitTesting(false).accessibilityHidden(true) }
+            if let drop = mediaDrop.pending, drop.target["slide_id"] as? String == slide.id {
+                CanvasDropQuestion(count: drop.assets.count, run: run)
+                    .position(x: min(max(130, drop.x * stage.width), max(130, stage.width - 130)), y: min(max(30, drop.y * stage.height), max(30, stage.height - 30)))
+            }
         }
         .frame(width: stage.width, height: stage.height)
         .environment(\.canvasDesignSize, CanvasAlignment.canvas)
         .coordinateSpace(name: "editable-slide")
         .clipped()
+        .onDrop(of: DeskDrag.accepted.map(\.identifier), isTargeted: $dropTargeted) { providers, place in
+            mediaDrop.receive(providers, x: place.x / stage.width, y: place.y / stage.height, on: target, in: ScreensSession.store)
+        }
         .overlay { Rectangle().strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
     }
@@ -200,6 +238,28 @@ struct StudioArtboard: View {
         return vertical ? box.minY...box.maxY : box.minX...box.maxX
     }
 
+    /// The box being typed in stands upright and without handles until typing is finished.
+    private func typingBox(_ object: SlideObject, stage: CGSize) -> some View {
+        let natural = canvas.naturalHeight(of: object, in: slide.id, source: textSource).map { $0 * stage.height / CanvasAlignment.height }
+        let onSlide = target["slide_id"] != nil
+        return CanvasTypingBox(store: ScreensSession.store, object: object, stage: stage, height: natural ?? object.boxHeight * stage.height, run: run, commit: { words in
+            if onSlide { run("edit_slide_object", ["object_id": object.id, "text": words]) }
+            else { run("edit_theme_element", target.merging(["element_id": object.id, "text": words]) { _, new in new }) }
+        }, onSlide: onSlide)
+        .position(x: object.x * stage.width, y: object.y * stage.height)
+        .id(object.id + "-typing")
+    }
+
+    /// An object as it stays while Option-dragging pulls a copy off it.
+    private func original(_ object: SlideObject, stage: CGSize) -> some View {
+        SlideObjectArtwork(object: object, size: stage)
+            .opacity(object.opacity ?? 1)
+            .frame(height: canvas.naturalHeight(of: object, in: slide.id, source: textSource).map { $0 * stage.height / CanvasAlignment.height })
+            .rotationEffect(.degrees(object.angle ?? 0))
+            .position(x: object.x * stage.width, y: object.y * stage.height)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
     private func editable(_ object: SlideObject, stage: CGSize) -> some View {
         let selectedGroup = slide.objects.first { $0.id == selection }?.groupID
         let selected = selection == object.id || (selectedGroup != nil && selectedGroup == object.groupID)
@@ -210,8 +270,10 @@ struct StudioArtboard: View {
         let inspect: () -> Void = {
             if object.elementKind == .path && !object.isLocked { run("set_path_point_editing", ["object_id": object.id]) }
             else { edit() }
+            if CanvasTyping.canType(in: object) { run("start_canvas_typing", ["object_id": object.id]) }
         }
         return EditableSlideObject(object: object, preview: preview, slideID: slide.id, stage: stage, selected: selected,
+                                   turns: selection == object.id,
                                    highlighted: together && !selected,
                                    editingPoints: editingPoints,
                                    dx: movingObject ? moving?.dx ?? 0 : 0, dy: movingObject ? moving?.dy ?? 0 : 0,
@@ -220,11 +282,30 @@ struct StudioArtboard: View {
                                    cancelMove: { moving = nil },
                                    resize: { handle, delta, completed in resize(object, handle, by: delta, stage: stage, completed: completed) },
                                    cancelResize: { resizing = nil },
+                                   turn: { angle, completed in turn(object, to: angle, completed: completed) },
                                    movePoints: { change, completed in movePoints(object, change, completed: completed) })
+            .contextMenu { EditorObjectMenu(store: ScreensSession.store, object: object, target: target) }
+    }
+
+    /// Turning previews like a resize and finishes with the edit command. Shift turns in steps of 15°, and upright pulls
+    /// a little unless Command is held.
+    private func turn(_ object: SlideObject, to angle: Double, completed: Bool) {
+        let keys = CanvasDragKeys.current
+        let angle = CanvasTurn.settled(angle, steps: keys.shift, free: keys.free)
+        if completed {
+            resizing = nil
+            if target["theme_id"] != nil { run("edit_theme_element", target.merging(["element_id": object.id, "angle": angle]) { _, new in new }) }
+            else { run("edit_slide_object", ["object_id": object.id, "angle": angle]) }
+        } else {
+            var preview = object
+            preview.angle = angle
+            resizing = ResizeDrag(id: object.id, preview: preview, guides: [])
+        }
     }
 
     /// Shift-click adds an object to the selection or takes it out. A plain click on another object starts over.
     private func choose(_ object: SlideObject) {
+        if typing.objectID != object.id { typing.stop() }
         guard let multi = multiSelection else { selection = object.id; return }
         if CanvasDragKeys.current.shift {
             var chosen = multi.wrappedValue
@@ -270,15 +351,16 @@ struct StudioArtboard: View {
             if ids.count > 1 { args["object_ids"] = Array(ids.dropFirst()) }
             if keys.shift { args["constrain_axis"] = true }
             if keys.free { args["snap"] = false }
+            if keys.option { args["copy"] = true }
             run("drag_editor_object", args)
         } else {
-            guard let members = try? slide.movableIndices(ids, includeGroups: target["slide_id"] != nil) else {
+            guard let members = try? slide.movableIndices(ids, includeGroups: true) else {
                 moving = nil
                 return
             }
             let landing = canvas.placement(in: slide, object: object, members: members, dx: dx, dy: dy,
                                            snapping: !keys.free, constrainAxis: keys.shift, source: textSource, placed: placedGuides)
-            moving = GroupDrag(members: Set(members.map { slide.objects[$0].id }), dx: landing.dx, dy: landing.dy, guides: landing.guides)
+            moving = GroupDrag(members: Set(members.map { slide.objects[$0].id }), dx: landing.dx, dy: landing.dy, guides: landing.guides, copying: keys.option)
         }
     }
 
@@ -316,7 +398,7 @@ struct StudioArtboard: View {
 }
 
 /// Keys held during a canvas drag on Mac. Command places an object freely, Shift keeps a straight line or the proportions,
-/// and Option resizes from the center. Each has a matching option in the drag and resize commands.
+/// and Option resizes from the center or, when moving, leaves the original and moves a copy. Each has a matching option in the drag and resize commands.
 private struct CanvasDragKeys {
     var free = false
     var shift = false
@@ -342,6 +424,8 @@ private struct EditableSlideObject: View {
     let slideID: String
     let stage: CGSize
     let selected: Bool
+    /// The one object the turn handle is for, when a whole group is selected.
+    let turns: Bool
     /// Part of a multiple selection: outlined, without handles.
     let highlighted: Bool
     /// A path showing its points for editing instead of its resize handles.
@@ -354,6 +438,7 @@ private struct EditableSlideObject: View {
     let cancelMove: () -> Void
     let resize: (CanvasHandle, CGSize, Bool) -> Void
     let cancelResize: () -> Void
+    let turn: (Double, Bool) -> Void
     let movePoints: (PathPointEdit.Change, Bool) -> Void
     @GestureState private var dragging = false
     @GestureState private var resizingActive = false
@@ -380,6 +465,9 @@ private struct EditableSlideObject: View {
                     PathPointHandles(points: object.pathPoints ?? [], shown: shown.pathPoints ?? [], edit: movePoints)
                 } else if selected && !object.isLocked {
                     GeometryReader { box in
+                        if turns {
+                            TurnHandle(object: object, angle: shown.angle ?? 0, box: box.size, stage: stage, turning: $resizingActive, turn: turn)
+                        }
                         ForEach(CanvasHandle.handles(for: object.elementKind, width: box.size.width, height: box.size.height), id: \.self) { handle in
                             knob
                                 .frame(width: 22, height: 22).contentShape(Rectangle())
@@ -398,7 +486,7 @@ private struct EditableSlideObject: View {
                         .accessibilityHidden(true)
                 }
             }
-            .rotationEffect(.degrees(object.angle ?? 0))
+            .rotationEffect(.degrees(shown.angle ?? 0))
             .position(x: (shown.x + dx) * stage.width, y: (shown.y + dy) * stage.height)
             .onChange(of: dragging) { if !dragging { cancelMove() } }
             .onChange(of: resizingActive) { if !resizingActive { cancelResize() } }

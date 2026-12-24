@@ -7,6 +7,8 @@ struct SlideEditorWorkspace: View {
     /// The operator window shows the bar in the live strip's place and the content in the center.
     var part = EditorPart.whole
     @ObservedObject private var editor = EditorWorkspaceState.shared
+    /// The slide in the strip that has the keyboard.
+    @FocusState private var focusedCue: String?
     @State private var dropPreview = SlideDropPreview()
 
     var body: some View {
@@ -52,12 +54,14 @@ struct SlideEditorWorkspace: View {
             if let slide = store.selectedSlide {
                 let state = editor.selection(in: store)
                 let selected = slide.objects.first { $0.id == state.objectID }
-                let selection = Binding<String?>(get: { state.objectID }, set: { setEditor(["object_id": $0 ?? ""], slide: slide) })
+                let selection = Binding<String?>(get: { state.objectID }, set: {
+                    CanvasTyping.releaseKeyboard()
+                    setEditor(["object_id": $0 ?? ""], slide: slide)
+                })
                 let inspector = Binding(get: { state.page }, set: { setEditor(["inspector": $0.rawValue], slide: slide) })
                 StudioArtboard(slide: slide, media: store.media(for: slide), target: ["slide_id": slide.id], selection: selection,
                                animationPreview: state.previewID, edit: { inspector.wrappedValue = .format }, run: run,
                                multiSelection: Binding(get: { state.arrangement }, set: { setEditor(["object_ids": $0.sorted()], slide: slide) }))
-                    .deskMediaDrop(store: store, target: .background(slide.id))
                     .frame(maxHeight: .infinity)
                 filmstrip(item, slide: slide).padding(.horizontal, 12)
                 EditorInspector(store: store, item: item, slide: slide, selected: selected,
@@ -183,6 +187,7 @@ struct SlideEditorWorkspace: View {
                             }
                             .id(cue.id).buttonStyle(DeskTileButton()).deskIcon("Edit slide \(index + 1), \(cue.label)")
                             .accessibilityAddTraits(active ? .isSelected : [])
+                            .focused($focusedCue, equals: cue.id)
                             .slideCopyPaste(store: store, item: item, slide: cue, report: { editor.message = $0 })
                             .deskSlideDrag(cue.id)
                             .contextMenu { slideActions(cue, item: item, shortcuts: false) }
@@ -192,6 +197,8 @@ struct SlideEditorWorkspace: View {
                     }.padding(.horizontal, 9).padding(.vertical, 9)
                 }
                 .scrollIndicators(.hidden)
+                .onChange(of: focusedCue) { EditorKeys.shared.slideHasKeys = focusedCue != nil }
+                .onDisappear { EditorKeys.shared.slideHasKeys = false }
                 .onChange(of: slide.id, initial: true) { proxy.scrollTo(slide.id, anchor: .center) }
             }
             DeskRule(vertical: true).padding(.vertical, 12)
@@ -233,6 +240,7 @@ struct SlideEditorWorkspace: View {
     private func selectNew(_ command: String, _ fields: JSONRecord) {
         do {
             let result = try store.perform(command, fields)
+            CanvasTyping.releaseKeyboard()
             if let object = result["object_id"] as? String, let slide = store.selectedSlide {
                 setEditor(["object_id": object, "inspector": EditorInspectorPage.format.rawValue], slide: slide)
             }

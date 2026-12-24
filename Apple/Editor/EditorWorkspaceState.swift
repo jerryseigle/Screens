@@ -191,6 +191,7 @@ final class EditorWorkspaceState: ObservableObject {
     /// Flow Editor while it is open beside the slides.
     func selectedWords(in store: StudioStore) -> (object: SlideObject, start: Int, length: Int)? {
         FlowEditorState.shared.saveTyping()
+        CanvasTyping.shared.save?()
         if let flow = FlowEditorState.shared.selectedWords(in: store), let location = try? store.session.objectLocation(flow.objectID) {
             return (store.session.service.items[location.item].slides[location.slide].objects[location.object], flow.start, flow.length)
         }

@@ -294,7 +294,7 @@ struct ThemeEditorWorkspace: View {
 
     private func artboard(_ theme: PresentationTheme) -> some View {
         StudioArtboard(slide: theme.editorSlide, media: nil, target: ["theme_id": theme.id], selection: Binding(get: { store.selectedThemeElement?.id }, set: {
-            if let id = $0 { select(theme.id, element: id) }
+            if let id = $0 { select(theme.id, element: id) } else { run("select_objects", ["object_ids": [String]()]) }
         }), animationPreview: nil, edit: {}, run: run,
                        multiSelection: Binding(get: { themeSelection.elements(in: theme) }, set: {
             run("set_theme_editor_selection", ["theme_id": theme.id, "element_ids": $0.sorted()])
@@ -637,6 +637,7 @@ struct ThemeEditorWorkspace: View {
     }
 
     private func select(_ id: String, element: String? = nil) {
+        CanvasTyping.releaseKeyboard()
         var args: JSONRecord = ["theme_id": id]
         args["element_id"] = element
         run("select_presentation_theme", args)

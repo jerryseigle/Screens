@@ -181,7 +181,7 @@ extension PresentationCommands {
             state.session.selectThemeLayout(theme, element: element.id)
             return ["theme_id": theme.id, "element_id": element.id]
         },
-        CommandDefinition("move_theme_elements", "Move one or more theme objects together in one undoable edit. The group stops when a center reaches the artboard edge. To use editor snapping, call drag_editor_object.", [
+        CommandDefinition("move_theme_elements", "Move one or more theme objects, with the rest of their groups, in one undoable edit. The group stops when a center reaches the artboard edge. To use editor snapping, call drag_editor_object.", [
             presentationThemeID,
             CommandField("element_ids", "array", "Distinct objects on this layout.", items: ["type": "string"]),
             CommandField("dx", "number", "Horizontal distance as a fraction of canvas width."),
@@ -189,7 +189,7 @@ extension PresentationCommands {
         ], result: ack, draftEdit: true) { state, args in
             var theme = try state.session.presentationTheme(args.string("theme_id"))
             let slide = theme.editorSlide
-            let indices = try slide.movableIndices(args.raw["element_ids"] as? [String] ?? [], includeGroups: false)
+            let indices = try slide.movableIndices(args.raw["element_ids"] as? [String] ?? [], includeGroups: true)
             let distance = slide.constrainedMove(indices, dx: args.number("dx", default: 0), dy: args.number("dy", default: 0))
             for index in indices {
                 theme.elements[index].x += distance.x
@@ -247,6 +247,7 @@ extension PresentationCommands {
             let id = args.string("element_id")
             guard let i = theme.elements.firstIndex(where: { $0.id == id }) else { throw StudioError("Choose an object in this theme.") }
             theme.elements.remove(at: i)
+            theme.elements.releaseSingleGroups()
             theme.collectImages(from: [])
             try state.session.storePresentationTheme(theme)
             if state.session.selectedThemeID == theme.id && state.session.selectedThemeElementID == id { state.session.selectedThemeElementID = nil }

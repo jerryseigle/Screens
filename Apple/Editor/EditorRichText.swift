@@ -229,18 +229,21 @@ enum RichWords {
 #if os(macOS)
 /// The text view itself. Typing saves plain words after a short pause, as the other fields do; formatting lives
 /// in spans that follow the words, so pasting brings in words only.
-private struct RichWordsView: NSViewRepresentable {
+struct RichWordsView: NSViewRepresentable {
     let text: String
     let spans: [TextSpan]
     let selection: (start: Int, length: Int)
     let select: (Int, Int) -> Void
     let commit: (String) -> Void
     let shortcut: (String) -> Void
+    /// Set while the words are typed right on the slide: they look as they do there and take the keyboard at once.
+    var canvas: CanvasWords?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let view = WordsTextView()
+        // The older text layout reports how tall the words are, which the box on the canvas grows by.
+        let view = canvas == nil ? WordsTextView() : WordsTextView(usingTextLayoutManager: false)
         view.coordinator = context.coordinator
         view.delegate = context.coordinator
         view.isRichText = true
@@ -250,7 +253,8 @@ private struct RichWordsView: NSViewRepresentable {
         view.allowsUndo = false
         view.drawsBackground = false
         view.isAutomaticQuoteSubstitutionEnabled = false
-        view.textContainerInset = NSSize(width: 4, height: 6)
+        view.textContainerInset = canvas == nil ? NSSize(width: 4, height: 6) : .zero
+        if canvas != nil { view.textContainer?.lineFragmentPadding = 0 }
         // Selected words keep their own colors under a see-through tint, so the field matches the slide while
         // words are being formatted.
         view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.35)]
@@ -259,11 +263,13 @@ private struct RichWordsView: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         let scroll = NSScrollView()
         scroll.documentView = view
-        scroll.hasVerticalScroller = true
+        scroll.hasVerticalScroller = canvas == nil
+        if canvas != nil { scroll.verticalScrollElasticity = .none }
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         context.coordinator.view = view
+        if canvas != nil { context.coordinator.beginOnCanvas(view) }
         return scroll
     }
 
@@ -271,15 +277,19 @@ private struct RichWordsView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         guard let view = coordinator.view else { return }
-        if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans {
+        if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans || coordinator.shownCanvas != canvas {
             let keep = view.selectedRange()
             coordinator.applying = true
-            view.textStorage?.setAttributedString(RichWords.attributed(text, spans: spans))
-            view.typingAttributes = RichWords.base()
-            view.setSelectedRange(NSRange(location: min(keep.location, (text as NSString).length), length: 0))
+            view.textStorage?.setAttributedString(canvas?.attributed ?? RichWords.attributed(text, spans: spans))
+            view.typingAttributes = canvas?.base ?? RichWords.base()
+            if let canvas { view.insertionPointColor = canvas.caret }
+            view.setSelectedRange(NSRange(location: min(keep.location, (text as NSString).length),
+                                          length: canvas == nil ? 0 : min(keep.length, max(0, (text as NSString).length - keep.location))))
             coordinator.applying = false
             coordinator.shown = text
             coordinator.shownSpans = spans
+            coordinator.shownCanvas = canvas
+            coordinator.measure()
         }
         if !coordinator.dirty {
             let wanted = RichWords.utf16Range(text, start: selection.start, length: selection.length)
@@ -297,13 +307,30 @@ private struct RichWordsView: NSViewRepresentable {
         weak var view: NSTextView?
         var shown: String?
         var shownSpans: [TextSpan] = []
+        var shownCanvas: CanvasWords?
+        private(set) var typesOnCanvas = false
         var dirty = false
         var applying = false
         private var pending: Task<Void, Never>?
 
+        /// What is typed on the canvas is saved whenever typing there ends.
+        func beginOnCanvas(_ view: NSTextView) {
+            typesOnCanvas = true
+            CanvasTyping.shared.save = { [self] in saveNow() }
+        }
+
+        /// Tells the canvas how tall the words are now.
+        func measure() {
+            guard let grew = parent?.canvas?.grew, let view, let manager = view.layoutManager, let container = view.textContainer else { return }
+            manager.ensureLayout(for: container)
+            let height = ceil(max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY))
+            DispatchQueue.main.async { grew(height) }
+        }
+
         func textDidChange(_ notification: Notification) {
             guard !applying, let view else { return }
             dirty = true
+            measure()
             let words = view.string
             pending?.cancel()
             pending = Task { [weak self] in
@@ -349,20 +376,38 @@ private struct RichWordsView: NSViewRepresentable {
     }
 }
 
-private final class WordsTextView: NSTextView {
-    weak var coordinator: RichWordsView.Coordinator?
+final class WordsTextView: NSTextView {
+    fileprivate weak var coordinator: RichWordsView.Coordinator?
 
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
     override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self, formatShortcut(event) else { return super.performKeyEquivalent(with: event) }
-        return true
+        guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        if formatShortcut(event) { return true }
+        // Option and Command with an arrow move the cursor here, as in the Flow Editor, rather than the live slide.
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+        if [123, 124, 125, 126].contains(event.keyCode), !flags.isEmpty, flags.isSubset(of: [.option, .command, .shift]) {
+            super.keyDown(with: event)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     /// The same shortcuts when the key arrives here directly rather than as a menu equivalent.
     override func keyDown(with event: NSEvent) {
         if !formatShortcut(event) { super.keyDown(with: event) }
+    }
+
+    /// Typing on the canvas takes the keyboard as soon as its text view is in the window.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if coordinator?.typesOnCanvas == true { window?.makeFirstResponder(self) }
+    }
+
+    /// Escape finishes typing on the canvas and leaves the text box selected.
+    override func cancelOperation(_ sender: Any?) {
+        if coordinator?.parent?.canvas != nil { CanvasTyping.shared.stop() }
     }
 
     private func formatShortcut(_ event: NSEvent) -> Bool {
@@ -381,13 +426,15 @@ private final class WordsTextView: NSTextView {
 #else
 /// The text view itself, as on Mac: typing saves plain words after a short pause, and formatting lives in spans that
 /// follow the words, so pasting brings in words only.
-private struct RichWordsView: UIViewRepresentable {
+struct RichWordsView: UIViewRepresentable {
     let text: String
     let spans: [TextSpan]
     let selection: (start: Int, length: Int)
     let select: (Int, Int) -> Void
     let commit: (String) -> Void
     let shortcut: (String) -> Void
+    /// Set while the words are typed right on the slide: they look as they do there and take the keyboard at once.
+    var canvas: CanvasWords?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -397,24 +444,33 @@ private struct RichWordsView: UIViewRepresentable {
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.smartQuotesType = .no
-        view.textContainerInset = UIEdgeInsets(top: 6, left: 4, bottom: 6, right: 4)
-        view.typingAttributes = RichWords.base()
+        view.textContainerInset = canvas == nil ? UIEdgeInsets(top: 6, left: 4, bottom: 6, right: 4) : .zero
+        view.typingAttributes = canvas?.base ?? RichWords.base()
         context.coordinator.view = view
+        if canvas != nil {
+            view.textContainer.lineFragmentPadding = 0
+            view.isScrollEnabled = false
+            context.coordinator.beginOnCanvas(view)
+        }
         return view
     }
 
     func updateUIView(_ view: WordsTextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans {
+        if !coordinator.dirty, coordinator.shown != text || coordinator.shownSpans != spans || coordinator.shownCanvas != canvas {
             let keep = view.selectedRange
             coordinator.applying = true
-            view.textStorage.setAttributedString(RichWords.attributed(text, spans: spans))
-            view.typingAttributes = RichWords.base()
-            view.selectedRange = NSRange(location: min(keep.location, (text as NSString).length), length: 0)
+            view.textStorage.setAttributedString(canvas?.attributed ?? RichWords.attributed(text, spans: spans))
+            view.typingAttributes = canvas?.base ?? RichWords.base()
+            if let canvas { view.tintColor = canvas.caret }
+            view.selectedRange = NSRange(location: min(keep.location, (text as NSString).length),
+                                         length: canvas == nil ? 0 : min(keep.length, max(0, (text as NSString).length - keep.location)))
             coordinator.applying = false
             coordinator.shown = text
             coordinator.shownSpans = spans
+            coordinator.shownCanvas = canvas
+            coordinator.measure()
         }
         if !coordinator.dirty {
             let wanted = RichWords.utf16Range(text, start: selection.start, length: selection.length)
@@ -432,13 +488,29 @@ private struct RichWordsView: UIViewRepresentable {
         weak var view: UITextView?
         var shown: String?
         var shownSpans: [TextSpan] = []
+        var shownCanvas: CanvasWords?
+        private(set) var typesOnCanvas = false
         var dirty = false
         var applying = false
         private var pending: Task<Void, Never>?
 
+        /// What is typed on the canvas is saved whenever typing there ends.
+        func beginOnCanvas(_ view: UITextView) {
+            typesOnCanvas = true
+            CanvasTyping.shared.save = { [self] in saveNow() }
+        }
+
+        /// Tells the canvas how tall the words are now.
+        func measure() {
+            guard let canvas = parent?.canvas, let view else { return }
+            let height = ceil(view.sizeThatFits(CGSize(width: canvas.width, height: .greatestFiniteMagnitude)).height)
+            DispatchQueue.main.async { canvas.grew(height) }
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             guard !applying else { return }
             dirty = true
+            measure()
             let words = textView.text ?? ""
             pending?.cancel()
             pending = Task { [weak self] in
@@ -482,8 +554,14 @@ private struct RichWordsView: UIViewRepresentable {
     }
 }
 
-private final class WordsTextView: UITextView {
-    weak var coordinator: RichWordsView.Coordinator?
+final class WordsTextView: UITextView {
+    fileprivate weak var coordinator: RichWordsView.Coordinator?
+
+    /// Typing on the canvas takes the keyboard as soon as its text view is in the window.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, coordinator?.typesOnCanvas == true { becomeFirstResponder() }
+    }
 
     // Undo belongs to the app's history, which already covers saved words and formatting.
     override var undoManager: UndoManager? { nil }
@@ -493,12 +571,18 @@ private final class WordsTextView: UITextView {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        ["b", "i", "u"].map { key in
-            let command = UIKeyCommand(input: key, modifierFlags: .command, action: #selector(formatKey(_:)))
-            command.wantsPriorityOverSystemBehavior = true
-            return command
+        var commands = ["b", "i", "u"].map { key in
+            UIKeyCommand(input: key, modifierFlags: .command, action: #selector(formatKey(_:)))
         }
+        // Escape finishes typing on the canvas and leaves the text box selected.
+        if coordinator?.parent?.canvas != nil {
+            commands.append(UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(finishTyping)))
+        }
+        commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
+        return commands
     }
+
+    @objc private func finishTyping() { CanvasTyping.shared.stop() }
 
     @objc private func formatKey(_ command: UIKeyCommand) {
         switch command.input {

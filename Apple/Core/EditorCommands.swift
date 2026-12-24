@@ -33,7 +33,7 @@ extension PresentationCommands {
         }
 
     static let editorCommands: [CommandDefinition] = [
-        listFonts, arrangeObjects, unlockAllObjects, listShapePresets,
+        listFonts, arrangeObjects, unlockAllObjects, deleteObjects, listShapePresets,
         CommandDefinition("insert_slide_object", "Place a text box, shape, imported photo or video, live video, web page or pen-drawn path above existing objects in a slide. Choose the shape in kind. A path needs path_points. An image or video needs a media_id from list_media: a photo for image, a video for video. Optional initial styling and geometry are applied in one undo step.", [
             slideID, CommandField("kind", "string", "Element to insert.", choices: SlideElementKind.allCases.map(\.rawValue))
         ] + textFields + elementEditFields, result: objectResult, draftEdit: true) { state, args in
@@ -114,7 +114,7 @@ extension PresentationCommands {
             state.session.selectedSlideID = slide.id
             return selectedResult(state.session)
         }
-    ] + clipboardCommands + objectGroupCommands + guideCommands
+    ] + clipboardCommands + objectGroupCommands + editorObjectCommands + guideCommands
 
     /// Unlock All is one undoable edit even when the slide or layout contains many locked objects.
     private static let unlockAllObjects = CommandDefinition("unlock_all_editor_objects", "Unlock every locked object on a slide or theme layout, like Unlock All in the Edit menu’s Arrange submenu. Choose exactly one slide_id or theme_id.", [

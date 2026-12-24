@@ -160,6 +160,7 @@ struct EditorEditMenuItems: View {
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var canvas = EditorCanvasOptions.shared
     @ObservedObject private var editorSelection = EditorWorkspaceState.shared
+    @ObservedObject private var themeSelection = ThemeSelection.shared
 
     @ObservedObject private var flow = FlowEditorState.shared
     @ObservedObject private var keys = KeyMappings.shared
@@ -214,6 +215,11 @@ struct EditorEditMenuItems: View {
                 Button(CanvasMenuTitle.actualSize.rawValue) { execute("set_editor_canvas", ["zoom": 100]) }.mappedShortcut("edit.actual_size")
                 Button(CanvasMenuTitle.fitSlide.rawValue) { execute("set_editor_canvas", ["zoom_fit": true]) }.mappedShortcut("edit.fit_slide")
                 Divider()
+                let chosen = EditorObjects.selectedObjects(in: store)
+                Button("Duplicate Objects") { act("duplicate_selected_objects") }.mappedShortcut("edit.duplicate_objects").disabled(chosen.isEmpty)
+                Button("Group") { act("group_selected_objects") }.mappedShortcut("edit.group")
+                    .disabled(chosen.count < 2 || chosen[0].groupID != nil && Set(chosen.map(\.groupID)).count == 1)
+                Button("Ungroup") { act("ungroup_selected_objects") }.mappedShortcut("edit.ungroup").disabled(!chosen.contains { $0.groupID != nil })
                 arrangeMenu
             }
             if navigation.destination == .edit {
@@ -308,6 +314,9 @@ struct EditorEditMenuItems: View {
     }
 
     private var targetSlide: JSONRecord { ["slide_id": store.selectedSlide?.id ?? ""] }
+    private func act(_ name: String) {
+        do { try store.perform(name) } catch { EditorObjects.report(error) }
+    }
     private func execute(_ name: String, _ args: JSONRecord) {
         do { try store.perform(name, args) }
         catch { ServiceFiles.shared.issue = error.localizedDescription }

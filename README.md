@@ -156,6 +156,8 @@ Run the **Screens** scheme tests in Xcode on a simulator to exercise the live co
 
 After a change to the Display panel or how pictures are drawn, run `sh Scripts/check-display-clicks.sh`, which clicks the display cards while a tall picture is up.
 
+After a change to the slide or theme editor's canvas, run `sh Scripts/check-canvas-keyboard.sh`, which types, clicks, drags and presses the editor keys in each editor. Its window comes to the front for about a minute.
+
 After a change to workspaces or syncing, run `sh Scripts/check-cloud-records.sh`, `sh Scripts/check-media-arrival.sh` (previews show media as it downloads), and `sh Scripts/check-cloud-account.sh` and `sh Scripts/check-mac-to-mac.sh` (running one Mac from another) with the address of a copy of Screens Cloud running on your Mac.
 
 On Mac, run `python3 Tests/Live/verify.py` to exercise recording. With FFmpeg installed, this also streams into a local receiver and tests recovery after a forced interruption.

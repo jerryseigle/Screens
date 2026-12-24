@@ -76,7 +76,7 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 |---|---|
 | **Screens** | About, Settings… (Command-comma), Quit |
 | **File** | Open service, Export service, Import Lyrics, Open Workspace |
-| **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U) |
+| **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U). For objects in every editor: Duplicate Objects (Command-D), Group (Command-G), Ungroup (Shift-Command-G), order and Lock |
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Audience Screens (Option-Command-A), Identify Displays (Option-Command-I), the target display, preview, close outputs |
@@ -284,6 +284,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 
 ### Editing
 - Edits are draft edits: they go on the Undo list and the Changes list.
+- Double-click a text box on the canvas to type in it where it stands, looking as it will on the slide. Escape or a click elsewhere finishes.
 - One drag, or one typing burst, is one undo step. Show the change live while dragging (for example, the music volume), then save once when it ends.
 - Selections and other unsaved screen choices live in `ScreenChoices` or the editor's state, never in a view's private state when a person can change them, so a chatbot can read and change them too.
 
@@ -302,6 +303,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Every repeated live action has a shortcut, listed in the Presentation menu.
 - Shortcuts that would clash with typing use a modifier (Control plus a letter for song sections by default). The exceptions are a slide's hot key and a section set to its letter alone, plain letters as in ProPresenter, which work only in Run and never while a field being typed in has the keyboard. A slide's own letter comes before a section's.
 - Every key is listed and can be changed in Settings › Key Mappings. Menu items take their key with `mappedShortcut(id)` and a new menu command with a key is added to `KeyMappings.menuCommands`, never given a fixed `keyboardShortcut`. Macros and overlays get keys there too. Keys other than a slide's letter need Command, Control or Option, or a function key.
+- In the editors, Delete alone removes the selected objects, as in other Mac apps. It never does while a field or a text box is being typed in, and it does nothing outside the editors. The arrows, Return, Escape and Command with A, C, X and V follow the same rule. A slide in the strip under the canvas keeps Copy and Paste for itself while it has the keyboard, and Escape first releases a display covering the window. Add an editor key in `EditorKeys`, never with a listener of its own.
 - In a field where the operator types, text keys win: Shift-Return splits a slide in the Flow Editor because Command-Return is Next, and Option or Command with an arrow moves the cursor there rather than the live slide.
 - Every drag has a button or menu alternative.
 

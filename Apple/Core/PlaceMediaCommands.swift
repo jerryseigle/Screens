@@ -89,7 +89,7 @@ extension PresentationCommands {
     ]
 }
 
-private extension ServicePlan {
+extension ServicePlan {
     mutating func resolvePlacement(_ record: JSONRecord) throws -> (name: String, theme: SlideTheme?, mediaID: String?) {
         guard ["theme","media_id","data","path"].filter({ record[$0] != nil }).count == 1 else { throw StudioError("Supply a background, a library asset, a file, or the path of a video on this Mac.") }
         if let path = record["path"] as? String {

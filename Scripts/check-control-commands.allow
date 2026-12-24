@@ -12,6 +12,8 @@ control | Workspace/IOSWorkspaceToolbar.swift | chat.launchFromToolbar | Runs op
 control | Workspace/IOSWorkspaceToolbar.swift | mode.activate(run) | Runs open_workspace_view, or show_media_browser, show_theme_browser or toggle_controls_drawer.
 control | Workspace/KeyMappings.swift | store.dispatch(item.command, item.arguments) | Runs run_macro, or toggle_overlay for an overlay's key.
 control | Output/OperatorScreenCover.swift | .onTapGesture(perform: show) | Shows the round X for a moment, as moving the pointer does; the X runs close_main_display_output.
+control | Editor/EditorKeys.swift | EditorKeys.command(for: key | Runs delete_selected_objects, nudge_selected_objects, copy_selected_objects or the key's own command, as the Mac's key listener does.
+control | Editor/StudioArtboard.swift | mediaDrop.receive( | Runs place_editor_media, or asks with finish_canvas_drop on a slide.
 control | Editor/SlideEditorWorkspace.swift | TransitionEditTarget | Runs open_transition_controls.
 control | Workspace/Phone/PhoneSlides.swift | takeSlide(slide, | Runs take_service_slide, show_slide or select_slide, as the slide grid does.
 control | Workspace/SlideDesk.swift | TransitionEditTarget | Runs open_transition_controls.

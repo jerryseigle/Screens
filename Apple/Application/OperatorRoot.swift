@@ -55,6 +55,9 @@ enum ScreensSession {
         WebPages.shared.register(in: store)
         LiveInformation.register(in: store)
         PenTool.shared.register(in: store)
+        CanvasTyping.shared.register(in: store)
+        EditorKeys.shared.register(in: store)
+        CanvasMediaDrop.shared.register(in: store)
         ThemeSelection.shared.register(in: store)
         StageDesigner.register(in: store)
         ShowServices.register(in: store)
@@ -116,6 +119,7 @@ private struct OperatorScreenOverlays: View {
         ZStack {
             ShowKeyShortcuts(store: store)
             SlideHotKeyShortcuts(store: store)
+            EditorKeyShortcuts(store: store)
             if let id = screens.cover { OperatorScreenCover(store: store, outputID: id) }
             if let card = screens.identifyCard {
                 IdentifyCardView(card: card, scale: 0.8).allowsHitTesting(false).transition(.opacity)
