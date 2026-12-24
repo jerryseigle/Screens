@@ -64,6 +64,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .button:active { translate: 0 1px; }
 .button.quiet { background: var(--lavender); color: #5320e0; box-shadow: none; } .button.quiet:hover { background: #e3d9ff; }
 .lavender .button.quiet { background: #fff; }
+/* The version of Screens under the words on a download button. Scripts/release-mac.sh keeps it current. */
+.button.versioned { flex-direction: column; gap: 3px; padding-block: 11px; } .button small { font-size: 13px; font-weight: 600; opacity: 0.8; }
 .vivid .button, .night .button { background: #fff; color: var(--ink); box-shadow: 0 16px 30px -12px rgb(27 16 48 / 0.6); }
 .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
 .fine { font-size: 15px; margin-top: 14px; color: var(--soft); }

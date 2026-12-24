@@ -108,4 +108,8 @@ cd "$root"
 python3 Scripts/make-update-feed.py --notes "$version" "$notes" > "$out/notes.md"
 gh release create "v$version" "$zip" --target "$commit" --title "Screens $version for Mac" --notes-file "$out/notes.md" --latest
 say "Screens $version is out."
-echo "Change the version, size and date in Site/public/screens/index.html ($(du -m "$zip" | cut -f1) MB) and put the website online."
+# The website's download buttons and the line under them say which version they give.
+grep -rl 'Version [0-9]*\.[0-9]*\.[0-9]*' Site/public --include='*.html' | while read -r page; do
+  sed -i '' -E "s/Version [0-9]+\.[0-9]+\.[0-9]+, [0-9]+ MB/Version $version, $(du -m "$zip" | cut -f1) MB/g; s/Version [0-9]+\.[0-9]+\.[0-9]+/Version $version/g" "$page"
+done
+echo "The website's pages now say $version. Commit them, push, and put the website online."
