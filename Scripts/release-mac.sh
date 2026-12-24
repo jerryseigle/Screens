@@ -57,6 +57,7 @@ PLIST
   done
   rm -rf "$out/zip"; mkdir "$out/zip"
   ditto "$out/notarized/Screens.app" "$out/zip/ChurchPolished Screens.app"
+  [ -f "$out/zip/ChurchPolished Screens.app/Contents/Frameworks/libndi.dylib" ] || stop "The finished app has no NDI in it, so it can't go out."
   xcrun stapler validate -q "$out/zip/ChurchPolished Screens.app"
   spctl --assess --type execute "$out/zip/ChurchPolished Screens.app"
   ditto -c -k --sequesterRsrc --keepParent "$out/zip/ChurchPolished Screens.app" "$zip"
