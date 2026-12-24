@@ -93,9 +93,32 @@ Video goes straight from one Mac to the other with WebRTC, which costs nothing. 
 
 **Screens Web** is a light version of Screens in a browser, between a remote and the full app. It prepares and runs from anywhere: services, slide text, labels, stage notes, slide order, library items and screen assignments under **Prepare**, and Previous, Next, taking a slide and clearing layers under **Run**. Running works only while a Mac with **Let others run this Mac** turned on in **Settings › Remote Control** has the workspace open. A browser can't change the account, switch the Mac's library or workspace, run backups, leave Show mode or set keys ([`WorkspaceSync.remoteAllowed`](../Apple/Cloud/WorkspaceSync.swift)).
 
+## Chatbots from anywhere
+
+A person adds one address to their chatbot and signs in with their Screens account. While **Let AI run this Mac from the cloud** is on in **Settings › AI**, this computer keeps a line open to Screens Cloud. Each request comes down it word for word and [CloudAssistants.swift](../Apple/Assistant/CloudAssistants.swift) hands it to `AssistantSession`, the code that answers a chatbot on this Mac. So both have the same commands, limits, mistakes and undo, in every workspace, This Mac included, and a new command needs nothing more to work in both.
+
+- It is off until the operator turns it on, on each computer. The Display panel names the chatbot while it is running Screens, with Stop, which turns the switch off. What is live stays up.
+- An editor's chatbots run only computers that editor signed in. An owner's run any computer with the switch on.
+- With several computers on, the chatbot asks which one, and it stays on that one. It never moves to another by itself.
+- macOS permission questions still need someone at the computer. On iPad and iPhone it works while Screens is on screen.
+
+### With every computer off
+
+A chatbot can still set up a cloud workspace: services, songs, slides, Scripture, themes, Looks, displays, timers, macros, messages and the rest of the show setup. Each edit is saved like one from a computer, so it is there when Screens opens.
+
+- [CloudEngine](../CloudEngine) is this app's own command code built as WebAssembly for the service: `Apple/Core`, `Apple/Show`, `AssistantSession`, `WorkspaceRecords`, the Changes list, Scripture and songs sent as text, linked rather than copied. `CloudStudio.swift` holds one open workspace, and small stand-ins take the place of what only a computer has.
+- Nothing goes on a screen, and equipment settings that stay on each computer are refused. So are commands for a computer's own files, windows, accounts and devices, such as importing from a folder or Planning Center. Each says it needs Screens open on a computer.
+- A workspace kept only on a computer can't be reached. With several in the cloud, the chatbot asks which.
+- The last 10 edits can be taken back after the cloud has put the workspace away, until someone else edits it.
+- Pictures and short videos sent in a request go to the organization's media. Larger ones are added in Screens.
+- Bibles are the organization's own whose license covers reading in the cloud. No fonts are there, so verses are divided by measured letter widths; the check compares them with a Mac's.
+- When a computer comes on, the chatbot asks before moving to it.
+
+`sh Scripts/build-cloud-engine.sh` builds it, with the Swift 6.4.2 toolchain and its WebAssembly SDK from swift.org. A new command reaches the cloud when the service is built with it and deployed. `sh Scripts/check-cloud-engine.sh kjv.json` runs the same edits in it and in the Mac build and compares every answer and saved record.
+
 ## Commands
 
-Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, `check_cloud_account`, `sign_in_to_cloud`, `cancel_cloud_sign_in`, `sign_out_of_cloud`, `open_cloud_website`, `dismiss_cloud_problem`, `set_computer_name` and `set_remote_control` for the account; `get_running_mac`, `run_other_mac`, `set_remote_video`, `get_live_video_add_on` and `explain_live_video` for running another Mac; `list_workspaces`, `create_workspace`, `open_workspace`, `rename_workspace`, `keep_workspace_in_cloud`, `remove_workspace_copy`, `delete_workspace`, `sync_now`, `set_sync_paused` and the replaced changes' `list_`, `restore_` and `discard_` for workspaces; `list_screens`, `rename_screen`, `forget_screen`, `rename_cloud_computer`, `remove_cloud_computer` and `set_output_screen` for screens. Media has `get_cloud_media_status`, `list_cloud_media`, `sync_media_now`, `set_media_cloud_sync`, `delete_media`, `get_media_library_uses`, `list_deleted_media`, `restore_deleted_media` and `delete_media_now`. `set_cloud_page` and `finish_cloud_prompt` cover the page's tabs, list and questions.
+Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommands.swift): `get_cloud_status`, `check_cloud_account`, `sign_in_to_cloud`, `cancel_cloud_sign_in`, `sign_out_of_cloud`, `open_cloud_website`, `dismiss_cloud_problem`, `set_computer_name` and `set_remote_control` for the account; `get_running_mac`, `run_other_mac`, `set_remote_video`, `get_live_video_add_on` and `explain_live_video` for running another Mac; `list_workspaces`, `create_workspace`, `open_workspace`, `rename_workspace`, `keep_workspace_in_cloud`, `remove_workspace_copy`, `delete_workspace`, `sync_now`, `set_sync_paused` and the replaced changes' `list_`, `restore_` and `discard_` for workspaces; `list_screens`, `rename_screen`, `forget_screen`, `rename_cloud_computer`, `remove_cloud_computer` and `set_output_screen` for screens. Media has `get_cloud_media_status`, `list_cloud_media`, `sync_media_now`, `set_media_cloud_sync`, `delete_media`, `get_media_library_uses`, `list_deleted_media`, `restore_deleted_media` and `delete_media_now`. `set_cloud_page` and `finish_cloud_prompt` cover the page's tabs, list and questions. Chatbots from anywhere have `get_cloud_assistants`, `set_cloud_assistant_control` and `copy_cloud_assistant_address`.
 
 ## Code
 
@@ -105,6 +128,8 @@ Every control has a command in [CloudCommands.swift](../Apple/Cloud/CloudCommand
 | `Apple/Cloud/Workspaces.swift` | The workspaces, opening one, making, renaming and deleting them |
 | `Apple/Cloud/WorkspaceSync.swift`, `WorkspaceRecords.swift` | Sending and receiving edits, the live connection and Screens Web; splitting a library into records |
 | `Apple/Cloud/CloudMedia.swift`, `CloudMediaTransfer.swift`, `RecentlyDeleted.swift` | Media sync, uploads and downloads, deleting and restoring |
+| `Apple/Assistant/CloudAssistants.swift` | This computer's line for chatbots in the cloud, and who is running it |
+| `CloudEngine` | This app's commands built for the cloud, for setting up with no computer on |
 | `Apple/Cloud/KnownScreens.swift` | The displays on every computer |
 | `Apple/Core/ElsewhereShow.swift` | What is live on another Mac, and the commands that run it |
 | `Apple/Cloud/MacDisplays.swift` | Which displays belong to which Mac |
@@ -119,7 +144,7 @@ The address is the `SCREENS_CLOUD_ADDRESS` build setting. A Debug build uses a c
 defaults write com.churchpolished.screens screens.cloud.test_address http://localhost:8787
 ```
 
-After building the Mac app, `sh Scripts/check-cloud-records.sh` checks that records round-trip and that deleted media goes back where it was, and `sh Scripts/check-cloud-account.sh http://localhost:8787` checks signing in, workspaces, syncing, media and signing out against that copy, with its own preferences and library. `sh Scripts/check-mac-to-mac.sh http://127.0.0.1:8787` runs two copies of Screens and checks running one from the other, with live video.
+After building the Mac app, `sh Scripts/check-cloud-records.sh` checks that records round-trip and that deleted media goes back where it was, and `sh Scripts/check-cloud-account.sh http://localhost:8787` checks signing in, workspaces, syncing, media and signing out against that copy, with its own preferences and library. `sh Scripts/check-mac-to-mac.sh http://127.0.0.1:8787` runs two copies of Screens and checks running one from the other, with live video. `sh Scripts/check-cloud-assistants.sh http://127.0.0.1:8787` signs a chatbot in and compares its commands and answers with those of a chatbot on this Mac.
 
 ## Still open
 

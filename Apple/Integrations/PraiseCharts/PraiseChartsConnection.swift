@@ -89,19 +89,19 @@ final class PraiseChartsConnection: ObservableObject {
             var chords = false
             var imported: ImportedPresentation
             if song.owned, song.chartSKU != nil, let chart = try? await chordPro(song, key: args["key"] as? String) {
-                imported = SongFormats.chordPro(chart, title: song.title)
+                imported = SongTextImport.chordPro(chart, title: song.title)
                 imported.key = (args["key"] as? String) ?? song.key
                 chords = true
             } else {
                 guard !song.lyrics.isEmpty else { throw StudioError("PraiseCharts has no lyrics for \(song.title).") }
-                imported = SongFormats.chordPro(song.lyrics, title: song.title)
+                imported = SongTextImport.chordPro(song.lyrics, title: song.title)
             }
             imported.title = song.title
             imported.authors = song.artists.isEmpty ? [] : [song.artists]
             imported.copyright = song.copyright
             imported.ccli = song.ccli
             imported.source = "PraiseCharts"
-            let result = try ImportCommands.add(imported, to: args["destination"] as? String ?? "service", section: nil, store: store)
+            let result = try SongTextImport.add(imported, to: args["destination"] as? String ?? "service", section: nil, store: store)
             var record: JSONRecord = ["title": song.title, "with_chords": chords]
             record["item_id"] = result["item_id"]
             return record

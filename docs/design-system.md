@@ -374,6 +374,7 @@ Every action and every piece of state a person can change has a command, defined
 | `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
 | `Apple/Assistant` | The chatbot connection and AI features |
 | `Apple/Cloud` | Screens Cloud on the Mac: the account, workspaces, sync, media, screens and their commands. The service itself is a separate private project |
+| `CloudEngine` | Builds `Core`, `Show` and a few other files for Screens Cloud, so they never import anything only a computer has |
 | `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |
 | `Tests/…` | Checks, by area. `Tests/Manual` holds helpers for testing by hand |
 | `docs/` | Guides like this one. `docs/testing` holds test plans |

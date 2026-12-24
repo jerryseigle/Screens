@@ -194,11 +194,18 @@ extension PresentationCommands {
             guard let data = MediaAsset.decode(encoded, mime: args.string("mime_type")) else {
                 throw StudioError("Provide a valid image up to 12 MiB or movie up to 64 MiB.")
             }
-            if let existing = state.session.service.media.first(where: { $0.data == data }) {
+            let id = MediaAsset.identifier(for: data)
+            if let index = state.session.service.media.firstIndex(where: { $0.data == data || $0.id == id }) {
+                let existing = state.session.service.media[index]
                 guard existing.mimeType == args.string("mime_type") else { throw StudioError("The image file type does not match its contents.") }
+                // It came from another computer and its bytes hadn't arrived yet.
+                if existing.data.isEmpty, existing.path == nil {
+                    state.session.service.media[index].data = data
+                    state.session.service.media[index].cloudMissing = nil
+                }
                 return ["media_id": existing.id]
             }
-            let asset = MediaAsset(id: MediaAsset.identifier(for: data), name: name, mimeType: args.string("mime_type"), data: data)
+            let asset = MediaAsset(id: id, name: name, mimeType: args.string("mime_type"), data: data)
             state.session.service.media.append(asset)
             return ["media_id": asset.id]
         },

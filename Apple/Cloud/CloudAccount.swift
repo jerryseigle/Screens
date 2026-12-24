@@ -302,7 +302,7 @@ final class CloudAccount: ObservableObject {
     // MARK: The website
 
     /// The website's pages that Screens opens. Screens Web opens on the workspace open here.
-    enum Page: String, CaseIterable { case account = "workspaces", people, computers, storage, billing, web }
+    enum Page: String, CaseIterable { case account = "workspaces", people, computers, ai, storage, billing, web }
 
     @discardableResult
     func openWebsite(_ page: Page) throws -> String {

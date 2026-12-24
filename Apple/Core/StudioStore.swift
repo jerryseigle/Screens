@@ -448,6 +448,10 @@ final class StudioStore: ObservableObject {
         state = next
     }
 
+    /// Puts back the Undo list of a library that was closed, oldest first, for a workspace set up in the cloud, which is
+    /// opened again for each piece of work.
+    func restoreHistory(_ checkpoints: [DraftCheckpoint]) { state.undo = checkpoints }
+
     /// Lets automation change live state, such as a timer reaching zero, without a command call.
     func updateLive(_ change: (inout StudioSession) -> Void) {
         var next = state

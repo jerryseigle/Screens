@@ -1,28 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// A downloaded Bible's words, as Screens Cloud sends them (BibleFile in the cloud service). `chapters[c][v]` is verse
-/// v + 1 of chapter c + 1, and an empty verse is a number this edition leaves out.
-struct BibleFileContents: Decodable {
-    struct Book: Decodable { let code: String; let name: String; let chapters: [[String]] }
-    let id: String
-    let name: String
-    let abbreviation: String
-    var copyright = ""
-    let books: [Book]
-
-    enum CodingKeys: String, CodingKey { case id, name, abbreviation, copyright, books }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decode(String.self, forKey: .id)
-        name = try values.decodeIfPresent(String.self, forKey: .name) ?? id
-        abbreviation = try values.decodeIfPresent(String.self, forKey: .abbreviation) ?? id.uppercased()
-        copyright = try values.decodeIfPresent(String.self, forKey: .copyright) ?? ""
-        books = try values.decode([Book].self, forKey: .books)
-    }
-}
-
 /// Every Bible Screens shows, from Screens Cloud. The King James Version is free there; the rest come from publishers. Each is bought once by the organization (or
 /// free) and downloaded, kept in its own file encrypted with a key made for this Mac that is kept in the Keychain, and
 /// opened into memory only while it is used. Once downloaded it works without the internet.

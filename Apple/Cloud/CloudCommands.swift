@@ -49,8 +49,8 @@ enum CloudCommands {
             try await account.switchOrganization(to: args["church_id"] as? String ?? "")
             return account.statusRecord
         }
-        store.registerNativeTool(name: "open_cloud_website", description: "Open a page of the Screens Cloud website in this computer's browser: account (the workspaces, as Manage Account… opens), people, computers, bibles, storage, billing (the plans, as Get More Storage… opens), or web for Screens Web in the open workspace.",
-                                 inputs: CommandField.structure([CommandField("page", "string", "The page. Defaults to account.", required: false, choices: ["account", "people", "computers", "bibles", "storage", "billing", "web"])]),
+        store.registerNativeTool(name: "open_cloud_website", description: "Open a page of the Screens Cloud website in this computer's browser: account (the workspaces, as Manage Account… opens), people, computers, ai (the chatbots that may run Screens), bibles, storage, billing (the plans, as Get More Storage… opens), or web for Screens Web in the open workspace.",
+                                 inputs: CommandField.structure([CommandField("page", "string", "The page. Defaults to account.", required: false, choices: ["account", "people", "computers", "ai", "bibles", "storage", "billing", "web"])]),
                                  outputSchema: CommandField.structure([CommandField("address", "string", "The address opened.")])) { args in
             let name = args["page"] as? String ?? "account"
             return ["address": try account.openWebsite(CloudAccount.Page.allCases.first { $0.rawValue == name } ?? .account)]

@@ -13,6 +13,8 @@ struct AssistantSettingsView: View {
     private func finish() { if let deskClose { deskClose() } else { dismiss() } }
     @ObservedObject private var bridge = AssistantBridge.shared
     @ObservedObject private var permissions = Permissions.shared
+    @ObservedObject private var cloud = CloudAssistants.shared
+    @ObservedObject private var account = CloudAccount.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,7 +61,37 @@ struct AssistantSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .deskCard(padding: 14)
                 }
-                DeskSection(title: "Direct control") {
+                DeskSection(title: "From anywhere", detail: "Claude, ChatGPT or another chatbot runs Screens on this \(Self.computer), even from your phone.") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Let AI run this \(Self.computer) from the cloud", isOn: Binding(get: { cloud.isEnabled }, set: { run("set_cloud_assistant_control", ["enabled": $0]) }))
+                            .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .semibold))
+                            .disabled(!account.isSignedIn && !cloud.isEnabled)
+                        Text("It can do everything you can do here while Screens is open, including changing what the audience sees. Only chatbots you or an owner of \(account.isSignedIn ? account.settings.churchName : "your organization") connected can run it.")
+                            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                        if !account.isSignedIn {
+                            DeskRule()
+                            HStack {
+                                Text("Needs Screens Cloud. Sign in or make an account first.").font(Desk.font(size: 12)).foregroundStyle(Desk.secondary)
+                                Spacer()
+                                Button("Open Cloud Settings") { run("open_settings", ["page": SettingsPage.cloud.rawValue]) }.buttonStyle(DeskControl())
+                            }
+                        } else if cloud.isEnabled {
+                            DeskRule()
+                            DeskPill(text: cloudState, color: cloud.line == .ready ? Desk.next : Desk.quiet)
+                            Text("In your chatbot's settings, add a custom connector with this address, then sign in with your Screens account.")
+                                .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(CloudAssistants.address).font(Desk.font(size: 12, weight: .medium)).textSelection(.enabled)
+                            HStack(spacing: 8) {
+                                Button(cloud.addressCopied ? "Copied" : "Copy Address") { run("copy_cloud_assistant_address") }.buttonStyle(DeskControl(primary: true))
+                                Button("Manage Chatbots…") { run("open_cloud_website", ["page": "ai"]) }.buttonStyle(DeskControl())
+                                    .help("See and remove connected chatbots on the Screens Cloud website")
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .deskCard(padding: 14)
+                }
+                DeskSection(title: "On this Mac") {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle("Allow local assistant control", isOn: Binding(get: { bridge.isEnabled }, set: { run("set_local_assistant_control", ["enabled": $0]) }))
                             .toggleStyle(.switch).controlSize(.small).font(Desk.font(size: 12.5, weight: .semibold))
@@ -83,6 +115,20 @@ struct AssistantSettingsView: View {
             }
         }
         .onAppear { bridge.start(store: store) }
+    }
+
+    #if os(macOS)
+    private static let computer = "Mac"
+    #else
+    private static let computer = PhoneLayout.isPhone ? "iPhone" : "iPad"
+    #endif
+
+    private var cloudState: String {
+        switch cloud.line {
+        case .off, .signedOut: "Off"
+        case .connecting: "Connecting to Screens Cloud"
+        case .ready: cloud.assistants.isEmpty ? "Ready" : "In use by \(cloud.assistants.map(\.name).formatted(.list(type: .and)))"
+        }
     }
 
     private func run(_ name: String, _ args: JSONRecord = [:], closeOnSuccess: Bool = false) {

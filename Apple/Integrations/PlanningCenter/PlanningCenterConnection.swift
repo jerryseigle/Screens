@@ -423,7 +423,7 @@ final class PlanningCenterConnection: ObservableObject {
                     } else {
                         let chart = song.arrangement["chord_chart"] as? String ?? ""
                         let lyrics = song.arrangement["lyrics"] as? String ?? ""
-                        var imported = SongFormats.chordPro(chart.contains("[") ? chart : lyrics, title: item.title)
+                        var imported = SongTextImport.chordPro(chart.contains("[") ? chart : lyrics, title: item.title)
                         imported.key = (song.arrangement["chord_chart_key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                         if let author = song.song["author"] as? String, !author.isEmpty { imported.authors = [author] }
                         imported.copyright = song.song["copyright"] as? String

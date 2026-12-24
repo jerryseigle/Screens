@@ -132,7 +132,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .cloud: "account sign in sign out create account workspaces sync church people computers storage billing website media images videos audio"
         case .remoteControl: "screens web browser phone tablet mobile remote control run take slides step clear layers show hide display"
         case .sync: "band playback app tracks guide track singer vocal midi markers timing"
-        case .ai: "assistant chatbot claude chatgpt mcp connection image openai gemini grok meta keys graphics"
+        case .ai: "assistant chatbot claude chatgpt mcp connection cloud remote image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
         case .library: "backups restore library folder changes undo crash media check collect"
         case .ndiDiscovery: "ndi sources network groups local machine search addresses ip"

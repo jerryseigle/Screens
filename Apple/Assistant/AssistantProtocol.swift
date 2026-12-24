@@ -11,8 +11,10 @@ final class AssistantSession {
     private let serverInfo = ["name": "Screens", "version": "1.0"]
     private let instructions = "Read the current service and output IDs before editing or sending a slide live. Display commands can change a live audience screen."
 
-    init(store: StudioStore) {
+    /// `greeted` is for requests Screens Cloud passes on, which come after it has started the session itself.
+    init(store: StudioStore, greeted: Bool = false) {
         self.store = store
+        if greeted { phase = .ready }
     }
 
     /// Returns nil for a notification. Framing is provided by the transport.

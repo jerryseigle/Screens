@@ -41,6 +41,7 @@ struct MacStrips: View {
     @ObservedObject private var other = OtherMac.shared
     @ObservedObject private var visitors = MacVisitors.shared
     @ObservedObject private var known = KnownScreens.shared
+    @ObservedObject private var cloudAssistants = CloudAssistants.shared
     let run: DeskRun
 
     var body: some View {
@@ -48,10 +49,11 @@ struct MacStrips: View {
         let shown = other.mac != nil || !choices.isEmpty
         VStack(spacing: 6) {
             if !visitors.visitors.isEmpty { visitorStrip }
+            if !cloudAssistants.assistants.isEmpty { assistantStrip }
             if shown { chooser(choices) }
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, shown || !visitors.visitors.isEmpty ? 8 : 0)
+        .padding(.bottom, shown || !visitors.visitors.isEmpty || !cloudAssistants.assistants.isEmpty ? 8 : 0)
     }
 
     private func chooser(_ choices: [RunnableMac]) -> some View {
@@ -147,6 +149,30 @@ struct MacStrips: View {
         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
         .background(Desk.selected, in: Desk.controlShape)
         .accessibilityElement(children: .contain).accessibilityIdentifier("mac-visitors")
+    }
+
+    /// A chatbot running this computer from the cloud, with Stop.
+    private var assistantStrip: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "sparkles").font(Desk.font(size: 14, weight: .medium)).foregroundStyle(Desk.accent).frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(assistantTitle).font(Desk.font(size: 12, weight: .semibold)).foregroundStyle(Desk.primary).lineLimit(2)
+                Text("For " + Array(Set(cloudAssistants.assistants.map(\.person))).sorted().formatted(.list(type: .and)))
+                    .font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            Button("Stop") { run("set_cloud_assistant_control", ["enabled": false]) }
+                .buttonStyle(DeskControl())
+                .help("Stop AI running Screens here from the cloud. What is live stays up. Turn it back on in Settings › AI.")
+        }
+        .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+        .background(Desk.selected, in: Desk.controlShape)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("cloud-assistants")
+    }
+
+    private var assistantTitle: String {
+        let names = cloudAssistants.assistants.map(\.name)
+        return names.formatted(.list(type: .and)) + (names.count == 1 ? " is running Screens here" : " are running Screens here")
     }
 
     private var visitorTitle: String {

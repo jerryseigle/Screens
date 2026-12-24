@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 struct ScriptureVerse: Codable, Identifiable, Equatable {
     let reference: String
@@ -45,11 +44,33 @@ struct BibleTranslation: Hashable {
     }
 }
 
+/// A downloaded Bible's words, as Screens Cloud sends them (BibleFile in the cloud service). `chapters[c][v]` is verse
+/// v + 1 of chapter c + 1, and an empty verse is a number this edition leaves out.
+struct BibleFileContents: Decodable {
+    struct Book: Decodable { let code: String; let name: String; let chapters: [[String]] }
+    let id: String
+    let name: String
+    let abbreviation: String
+    var copyright = ""
+    let books: [Book]
+
+    enum CodingKeys: String, CodingKey { case id, name, abbreviation, copyright, books }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decodeIfPresent(String.self, forKey: .name) ?? id
+        abbreviation = try values.decodeIfPresent(String.self, forKey: .abbreviation) ?? id.uppercased()
+        copyright = try values.decodeIfPresent(String.self, forKey: .copyright) ?? ""
+        books = try values.decode([Book].self, forKey: .books)
+    }
+}
+
 /// The open Bibles. Each is opened from its encrypted file into memory when it is first used.
 @MainActor
 enum Bibles {
     private static var open: [String: ScriptureText] = [:]
-    /// Bibles the checks open from a file in our format, as a download would be, since they have no Screens Cloud.
+    /// Bibles opened from a file in our format, as a download would be.
     private(set) static var forChecks: [String: BibleTranslation] = [:]
 
     static func text(_ translation: BibleTranslation) throws -> ScriptureText {
@@ -59,7 +80,9 @@ enum Bibles {
         return text
     }
 
-    /// Opens a Bible file for the checks.
+    static func isOpen(_ id: String) -> Bool { open[id] != nil }
+
+    /// Opens a Bible file for the checks, and for Screens Cloud, which brings the words itself.
     @discardableResult
     static func openForChecks(_ file: BibleFileContents) throws -> BibleTranslation {
         let translation = BibleTranslation(id: file.id, name: file.name, abbreviation: file.abbreviation, copyright: file.copyright)
@@ -74,7 +97,6 @@ enum Bibles {
 
 /// A Bible's words, held in memory only. They are never written to disk unencrypted.
 final class ScriptureText {
-    private let db: OpaquePointer
     private(set) var books: [Book] = []
     struct Book: Identifiable, Equatable {
         let id: Int
@@ -89,77 +111,49 @@ final class ScriptureText {
         // Spaces work in place of the colon and the dash, so John 3 16 18 is John 3:16–18.
         pattern: #"^(.+?)\s*(\d{1,3})(?:(?:\s*[:.]\s*|\s+)(\d{1,3})(?:(?:\s*[-–—]\s*|\s+)(?:(\d{1,3})\s*:\s*)?(\d{1,3}))?)?$"#
     )
-    private enum Value { case text(String), integer(Int) }
+    /// The words of each book, by chapter and verse, both from 0. An empty verse is a number this edition leaves out.
+    private let words: [[[String]]]
 
     /// Holds a downloaded Bible in memory only. The words are never written to disk unencrypted.
-    convenience init(file: BibleFileContents) throws {
-        try self.init(memoryBooks: file.books.map { ($0.code, $0.name) })
-        try fill(file.books.enumerated().flatMap { index, book in
-            book.chapters.enumerated().flatMap { chapter, verses in verses.enumerated().map { (index + 1, chapter + 1, $0.offset + 1, $0.element) } }
-        })
-        try readVerseCounts()
-    }
-
-    private init(memoryBooks: [(code: String, name: String)]) throws {
-        var opened: OpaquePointer?
-        guard sqlite3_open_v2(":memory:", &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK, let opened else {
-            sqlite3_close(opened)
-            throw StudioError("There isn't enough memory to open this Bible.")
-        }
-        db = opened
-        guard sqlite3_exec(db, "CREATE TABLE book (id INTEGER PRIMARY KEY, name TEXT, code TEXT); CREATE TABLE verse (book_id INTEGER, chapter INTEGER, number INTEGER, text TEXT, PRIMARY KEY (book_id, chapter, number))", nil, nil, nil) == SQLITE_OK else {
-            throw StudioError("This Bible could not be opened.")
-        }
-        guard !memoryBooks.isEmpty else { throw StudioError("This Bible has no books.") }
-        for (index, book) in memoryBooks.enumerated() {
-            _ = try query("INSERT INTO book (id, name, code) VALUES (?, ?, ?)", [.integer(index + 1), .text(book.name), .text(book.code)]) { _ in () }
-            books.append(Book(id: index + 1, name: book.name, code: book.code))
+    init(file: BibleFileContents) throws {
+        guard !file.books.isEmpty else { throw StudioError("This Bible has no books.") }
+        words = file.books.map(\.chapters)
+        books = file.books.enumerated().map { index, book in
+            Book(id: index + 1, name: book.name, code: book.code, verseCounts: book.chapters.map(\.count))
         }
     }
-
-    private func readVerseCounts() throws {
-        let counts = try query("SELECT book_id, chapter, MAX(number) FROM verse GROUP BY book_id, chapter ORDER BY book_id, chapter", []) { row in
-            (Int(sqlite3_column_int(row, 0)), Int(sqlite3_column_int(row, 1)), Int(sqlite3_column_int(row, 2)))
-        }
-        for index in books.indices { books[index].verseCounts = [] }
-        for (book, chapter, count) in counts where books.indices.contains(book - 1) {
-            while books[book - 1].verseCounts.count < chapter - 1 { books[book - 1].verseCounts.append(0) }
-            books[book - 1].verseCounts.append(count)
-        }
-    }
-
-    /// Adds verses (book ID, chapter, verse number, words) in one transaction.
-    private func fill(_ verses: [(Int, Int, Int, String)]) throws {
-        sqlite3_exec(db, "BEGIN", nil, nil, nil)
-        defer { sqlite3_exec(db, "COMMIT", nil, nil, nil) }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO verse (book_id, chapter, number, text) VALUES (?, ?, ?, ?)", -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw StudioError("This Bible could not be opened.")
-        }
-        defer { sqlite3_finalize(statement) }
-        for (book, chapter, number, text) in verses {
-            sqlite3_bind_int(statement, 1, Int32(book)); sqlite3_bind_int(statement, 2, Int32(chapter)); sqlite3_bind_int(statement, 3, Int32(number))
-            sqlite3_bind_text(statement, 4, text, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-            guard sqlite3_step(statement) == SQLITE_DONE else { throw StudioError("This Bible could not be opened.") }
-            sqlite3_reset(statement)
-        }
-    }
-
-    deinit { sqlite3_close(db) }
 
     func search(_ words: String, limit: Int, offset: Int) throws -> (verses: [ScriptureVerse], more: Bool) {
         let phrase = words.split(whereSeparator: \.isWhitespace).joined(separator: " ").replacingOccurrences(of: "'", with: "’")
         guard !phrase.isEmpty else { throw StudioError("Enter a word or phrase to search for.") }
         guard (1...100).contains(limit), offset >= 0 else { throw StudioError("Use a page size of 1 to 100 and a nonnegative offset.") }
-        let rows = try query("""
-            SELECT b.name, v.chapter, v.number, v.text FROM verse v JOIN book b ON v.book_id = b.id
-            WHERE instr(lower(v.text), lower(?)) > 0
-            ORDER BY v.book_id, v.chapter, v.number LIMIT ? OFFSET ?
-            """, [.text(phrase), .integer(limit + 1), .integer(offset)]) { row in
-                let name = Self.string(row, 0) == "Psalms" ? "Psalm" : Self.string(row, 0)
-                return ScriptureVerse(reference: "\(name) \(sqlite3_column_int(row, 1)):\(sqlite3_column_int(row, 2))", text: Self.string(row, 3))
+        let wanted = phrase.utf8.map(Self.small)
+        var found: [ScriptureVerse] = [], skipped = 0
+        for (book, chapters) in zip(books, self.words) {
+            for (chapter, verses) in chapters.enumerated() {
+                for (number, text) in verses.enumerated() where Self.contains(text, wanted) {
+                    if skipped < offset { skipped += 1; continue }
+                    if found.count == limit { return (found, true) }
+                    found.append(ScriptureVerse(reference: "\(book.referenceName) \(chapter + 1):\(number + 1)", text: text))
+                }
             }
-        return (Array(rows.prefix(limit)), rows.count > limit)
+        }
+        return (found, false)
+    }
+
+    /// Letters A to Z match either case.
+    private static func small(_ byte: UInt8) -> UInt8 { (65...90).contains(byte) ? byte + 32 : byte }
+
+    private static func contains(_ text: String, _ wanted: [UInt8]) -> Bool {
+        var text = text
+        return text.withUTF8 { bytes in
+            guard bytes.count >= wanted.count else { return false }
+            return (0...bytes.count - wanted.count).contains { start in
+                var index = 0
+                while index < wanted.count, small(bytes[start + index]) == wanted[index] { index += 1 }
+                return index == wanted.count
+            }
+        }
     }
 
     /// Where a typed reference such as John 3:16–18 is.
@@ -215,13 +209,12 @@ final class ScriptureText {
         guard chapter > 0, (start ?? 1) > 0, (end ?? 1) > 0, (chapter, start ?? 1) <= (endChapter, end ?? Int.max) else {
             throw StudioError("The passage must begin at or before its final verse.")
         }
-        let rows = try query("""
-            SELECT chapter, number, text FROM verse
-            WHERE book_id = ? AND (chapter, number) >= (?, ?) AND (chapter, number) <= (?, ?)
-            ORDER BY chapter, number
-            """, [.integer(book.id), .integer(chapter), .integer(start ?? 1), .integer(endChapter), .integer(end ?? Int(Int32.max))]) { row in
-                (Int(sqlite3_column_int(row, 0)), Int(sqlite3_column_int(row, 1)), Self.string(row, 2))
+        var rows: [(Int, Int, String)] = []
+        for (index, verses) in words[book.id - 1].enumerated() where (chapter...endChapter).contains(index + 1) {
+            for (number, text) in verses.enumerated() where (index + 1, number + 1) >= (chapter, start ?? 1) && (index + 1, number + 1) <= (endChapter, end ?? Int.max) {
+                rows.append((index + 1, number + 1, text))
             }
+        }
         guard let first = rows.first, let last = rows.last, first.0 == chapter, last.0 == endChapter,
               start == nil || first.1 == start, end == nil || last.1 == end else {
             throw StudioError("That chapter or verse does not exist in \(book.name).")
@@ -249,35 +242,5 @@ final class ScriptureText {
 
     private func capture(_ index: Int, _ match: NSTextCheckingResult, _ text: String) -> String? {
         Range(match.range(at: index), in: text).map { String(text[$0]) }
-    }
-
-    private static func string(_ row: OpaquePointer, _ index: Int32) -> String {
-        sqlite3_column_text(row, index).map { String(cString: $0) } ?? ""
-    }
-
-    private func query<T>(_ sql: String, _ values: [Value], read: (OpaquePointer) -> T) throws -> [T] {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw StudioError("The bundled Bible index could not be read.")
-        }
-        defer { sqlite3_finalize(statement) }
-        for (position, value) in values.enumerated() {
-            let index = Int32(position + 1)
-            let result: Int32
-            switch value {
-            case .integer(let number): result = sqlite3_bind_int64(statement, index, sqlite3_int64(number))
-            case .text(let text):
-                result = sqlite3_bind_text(statement, index, text, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-            }
-            guard result == SQLITE_OK else { throw StudioError("The Bible search could not be prepared.") }
-        }
-        var rows: [T] = []
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW: rows.append(read(statement))
-            case SQLITE_DONE: return rows
-            default: throw StudioError("The Bible search could not be completed.")
-            }
-        }
     }
 }

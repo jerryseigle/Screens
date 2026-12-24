@@ -192,14 +192,7 @@ final class Workspaces: ObservableObject {
 
     /// A workspace with one blank service, and this computer's displays, Looks and themes to start from.
     static func empty(named title: String, from session: StudioSession) -> StudioSession {
-        var empty = session.persisted()
-        empty.service = ServicePlan(scheduledDate: nil, title: title, items: [])
-        empty.archivedServices = nil
-        empty.savedPresentations = nil
-        empty.showSetup.audio.tracks = []
-        empty.showSetup.musicPlaylists = []
-        empty.repairSelection()
-        return empty
+        WorkspaceRecords.empty(named: title, from: session)
     }
 
     /// Fetches all of a cloud workspace and keeps it here, ready to open.

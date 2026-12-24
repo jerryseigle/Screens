@@ -12,11 +12,7 @@ enum ImportCommands {
     static let pictureExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "tif", "tiff", "gif", "bmp", "webp"]
 
     static func register(in store: StudioStore) {
-        let destination = CommandField("destination", "string", "service adds the presentations to the open service; library saves them for reuse. Defaults to service.", required: false, choices: ["service", "library"])
-        let result = CommandField.structure([
-            CommandField("imported", "array", "Presentations made, with their IDs.", items: ["type": "object"]),
-            CommandField("skipped", "array", "Files that could not be read, and why.", items: ["type": "object"])
-        ])
+        let destination = SongTextImport.destination, result = SongTextImport.result
         store.registerNativeAsyncTool(name: "import_files", description: "Import songs and presentations from files or folders: ProPresenter 7 (.pro) and 6 (.pro6), Keynote (.key), OpenLyrics (.xml), ChordPro (.cho, .chordpro, .crd, or a .pro that is text), SongSelect and plain-text lyrics (.txt, .usr). Song sections, arrangements, notes, chords and credits come along when the file has them. A folder imports every file in it, such as a ProPresenter library.",
                                       inputs: CommandField.structure([
                                         CommandField("paths", "array", "Full paths of files or folders.", items: ["type": "string"]), destination,
@@ -33,14 +29,7 @@ enum ImportCommands {
             guard FileManager.default.fileExists(atPath: path) else { throw StudioError("No ProPresenter library was found at \(path). Give the folder's path.") }
             return try await importFiles(["paths": [path], "destination": "library"], store: store)
         }
-        store.registerNativeTool(name: "import_chordpro_text", description: "Make a song from ChordPro text: directives for the title, key and sections, and chords in brackets before the syllables they land on. Each slide keeps its chords for the stage chord chart.",
-                                 inputs: CommandField.structure([CommandField("text", "string", "ChordPro text."), CommandField("title", "string", "Title if the text has none.", required: false),
-                                                                 destination, CommandField("lines_per_slide", "integer", "Lines on each slide. Defaults to 2.", required: false, min: 1, max: 8)]),
-                                 outputSchema: result) { args in
-            let song = SongFormats.chordPro(args["text"] as? String ?? "", title: args["title"] as? String ?? "Song", linesPerSlide: (args["lines_per_slide"] as? NSNumber)?.intValue ?? 2)
-            guard !song.slides.isEmpty else { throw StudioError("The text has no lyrics.") }
-            return ["imported": [try add(song, to: args["destination"] as? String ?? "service", section: nil, store: store)], "skipped": []]
-        }
+        SongTextImport.register(in: store)
         store.registerNativeAsyncTool(name: "import_pictures_as_slides", description: "Make one presentation from pictures: picture files, a folder of them, a zip file (such as a Canva download of a multi-page design) or a PDF, one slide per picture or page in name order. Each picture fills its slide.",
                                       inputs: CommandField.structure([CommandField("paths", "array", "Full paths of pictures, folders, zip files or PDFs.", items: ["type": "string"]),
                                                                       CommandField("title", "string", "Presentation name. Defaults to the first file's name.", required: false),
@@ -76,7 +65,7 @@ enum ImportCommands {
                 if ext == "txt" || ext == "usr" {
                     let text = try String(contentsOf: file, encoding: .utf8)
                     if text.contains("{title") || text.contains("{t:") || text.range(of: #"\[[A-G][#b]?m?\d?\]"#, options: .regularExpression) != nil {
-                        imported.append(try add(SongFormats.chordPro(text, title: title, linesPerSlide: lines), to: destination, section: args["section"] as? String, store: store))
+                        imported.append(try SongTextImport.add(SongTextImport.chordPro(text, title: title, linesPerSlide: lines), to: destination, section: args["section"] as? String, store: store))
                     } else {
                         let result = try store.perform("import_lyrics_text", ["text": text])
                         if destination == "library", let id = result["item_id"] as? String { _ = try store.perform("save_library_presentation", ["item_id": id]) }
@@ -92,12 +81,12 @@ enum ImportCommands {
                 case "xml": song = try SongFormats.openLyrics(data, title: title)
                 case "pro":
                     // A .pro file is either a ProPresenter 7 presentation or a ChordPro chart saved as text.
-                    if let text = String(data: data, encoding: .utf8), text.contains("{") || text.contains("[") { song = SongFormats.chordPro(text, title: title, linesPerSlide: lines) }
+                    if let text = String(data: data, encoding: .utf8), text.contains("{") || text.contains("[") { song = SongTextImport.chordPro(text, title: title, linesPerSlide: lines) }
                     else { song = try SongFormats.proPresenter7(data, title: title) }
-                default: song = SongFormats.chordPro(String(decoding: data, as: UTF8.self), title: title, linesPerSlide: lines)
+                default: song = SongTextImport.chordPro(String(decoding: data, as: UTF8.self), title: title, linesPerSlide: lines)
                 }
                 guard !song.slides.isEmpty else { throw StudioError("No slides were found.") }
-                imported.append(try add(song, to: destination, section: args["section"] as? String, store: store))
+                imported.append(try SongTextImport.add(song, to: destination, section: args["section"] as? String, store: store))
             } catch {
                 skipped.append(["file": file.lastPathComponent, "reason": error.localizedDescription])
             }
@@ -105,17 +94,6 @@ enum ImportCommands {
         }
         ShowAutomation.shared.log("import", "Imported \(imported.count) presentations" + (skipped.isEmpty ? "." : ", skipped \(skipped.count)."), ok: skipped.isEmpty)
         return ["imported": imported, "skipped": skipped]
-    }
-
-    @discardableResult
-    static func add(_ song: ImportedPresentation, to destination: String, section: String?, store: StudioStore) throws -> JSONRecord {
-        let item = song.item(section: section ?? store.service.items.last?.section ?? (song.kind == .song ? "Worship" : "Service"))
-        if destination == "library" {
-            let result = try store.perform("add_library_presentation", ["item": item])
-            return ["title": song.title, "presentation_id": result["presentation_id"] ?? "", "slides": song.slides.count]
-        }
-        try store.perform("add_presentation", ["item": item])
-        return ["title": song.title, "item_id": item["id"] ?? "", "slides": song.slides.count]
     }
 
     // MARK: Pictures

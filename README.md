@@ -136,7 +136,9 @@ For direct control, open **Settings › AI**, enable the local connection, and c
 
 You can also ask it to operate the workspace. For example, “Open Media and search for mountains,” “Move the thumbnail slider to 65%,” or “Make the transparency squares bigger.” Open **Settings › Appearance** to change the same colors, sizing, and typeface by hand. **Panels and controls** switches between Liquid Glass and solid panels. Liquid Glass needs macOS 26 or later, and earlier systems show solid panels. The same page sets the corner radius of panels, cards and slide previews, the space around the floating panels, and the strength of the glow behind the workspace. These settings belong to the operator's device.
 
-The assistant launcher opens the chosen chat service, and the external chatbot control connection runs on the Mac.
+A chatbot can also run Screens from anywhere, even from a phone. Sign in to Screens Cloud, turn on **Let AI run this Mac from the cloud** in **Settings › AI**, and add the address shown there to Claude, ChatGPT or another chatbot as a custom connector. It does everything the local connection does while Screens is open, on a Mac, an iPad or an iPhone, and with every computer off it can still set up a cloud workspace ([Screens Cloud](docs/cloud-sync.md#chatbots-from-anywhere)).
+
+The assistant launcher opens the chosen chat service. The local control connection runs on the Mac.
 
 ## Sync with Screens Cloud
 

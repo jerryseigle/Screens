@@ -134,7 +134,7 @@ final class WorkspaceSync: ObservableObject {
     }
 
     func unsentCount(in records: WorkspaceRecords.Records) -> Int {
-        records.filter { cache.synced[$0.key] != $0.value }.count + cache.synced.keys.filter { records[$0] == nil && Self.deletable($0) }.count
+        records.filter { cache.synced[$0.key] != $0.value }.count + cache.synced.keys.filter { records[$0] == nil && WorkspaceRecords.deletable($0) }.count
     }
 
     /// Reads the records off the main thread, so a large library never holds up the service.
@@ -231,7 +231,7 @@ final class WorkspaceSync: ObservableObject {
             if text.utf16.count > Self.largestRecord { message = "\(Self.title(of: text) ?? "One item") is too large to sync. Split it into smaller presentations."; continue }
             add(key, text)
         }
-        for key in cache.synced.keys where records[key] == nil && Self.deletable(key) { add(key, nil) }
+        for key in cache.synced.keys where records[key] == nil && WorkspaceRecords.deletable(key) { add(key, nil) }
         return batches
     }
 
@@ -303,12 +303,6 @@ final class WorkspaceSync: ObservableObject {
             cache.synced[key] = record["deleted"] as? Bool == true ? nil : record["data"] as? String
         }
         return (cache.synced, cache)
-    }
-
-    /// Records that may be removed when they disappear from this computer. Show settings and lists are always
-    /// sent whole, so a newer version of Screens adding a record never has it removed by an older one.
-    private static func deletable(_ key: String) -> Bool {
-        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:", "track:"].contains { key.hasPrefix($0) }
     }
 
     private func scheduleRetry() {

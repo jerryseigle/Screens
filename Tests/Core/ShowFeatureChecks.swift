@@ -154,7 +154,7 @@ struct ShowFeatureChecks {
         try expect(Chords.nashville("Em7", key: "G") == "6m7" && Chords.nashville("D/F#", key: "G") == "5/7", "Nashville numbers follow the key.")
         try expect(Chords.chart("[G]Amazing [C]grace") == "G       C\nAmazing grace", "Charts put chords above their syllables.")
         try expect(Chords.chart("[G]Amazing [C]grace", semitones: 2, key: "A", nashvilleKey: "A") == "1       4\nAmazing grace", "Nashville numbers count from the key the band plays in.")
-        let song = SongFormats.chordPro("{title: Grace}\n{key: G}\n{c: Verse 1}\n[G]Amazing [C]grace\nHow [G]sweet the sound\n\n{soc}\n[D]Chorus line\n{eoc}", title: "Untitled")
+        let song = SongTextImport.chordPro("{title: Grace}\n{key: G}\n{c: Verse 1}\n[G]Amazing [C]grace\nHow [G]sweet the sound\n\n{soc}\n[D]Chorus line\n{eoc}", title: "Untitled")
         try expect(song.title == "Grace" && song.key == "G" && song.sections.map(\.name) == ["Verse 1", "Chorus"] && song.slides[0].text == "Amazing grace\nHow sweet the sound", "ChordPro reads titles, keys, sections and words.")
         let store = StudioStore(storageURL: nil)
         try store.perform("set_slide_chords", ["slide_id": "vision-1", "chords": "[D]Be Thou my [G]vision"])

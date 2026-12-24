@@ -12,6 +12,24 @@ enum WorkspaceRecords {
     /// Show settings that belong to one computer's equipment and folders. They never leave the computer.
     static let computerShowFields: Set<String> = ["audio", "inputs", "control", "proPresenter", "band", "backups", "library", "mediaFolders", "outputSettings"]
 
+    /// Records that may be removed when they disappear from a library. Show settings and lists are always sent whole, so a
+    /// newer version of Screens adding a record never has it removed by an older one.
+    static func deletable(_ key: String) -> Bool {
+        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:", "track:"].contains { key.hasPrefix($0) }
+    }
+
+    /// One blank service, with a library's displays, Looks and themes to start from.
+    static func empty(named title: String, from session: StudioSession) -> StudioSession {
+        var empty = session.persisted()
+        empty.service = ServicePlan(scheduledDate: nil, title: title, items: [])
+        empty.archivedServices = nil
+        empty.savedPresentations = nil
+        empty.showSetup.audio.tracks = []
+        empty.showSetup.musicPlaylists = []
+        empty.repairSelection()
+        return empty
+    }
+
     static func make(from session: StudioSession) throws -> Records {
         var library = session.persisted()
         library.presentationThemeLibrary = library.availablePresentationThemes

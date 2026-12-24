@@ -176,6 +176,26 @@ enum ActionCatalog {
         return title + ": " + words
     }
 
+    /// In the cloud, where a workspace is set up while no computer is on, some steps can be added that only run on a
+    /// computer, so it doesn't say which are available.
+    @MainActor static func register(in store: StudioStore, onComputer: Bool = true) {
+        store.registerNativeTool(name: "list_action_types", description: "List the common steps a macro, slide action, timer cue or control mapping can run, with each command's inputs. Any other command can also be a step.",
+                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("types", "array", "Step types by category.", items: ["type": "object"])]),
+                                 readOnly: true) { [weak store] _ in
+            let tools = Dictionary((store?.tools ?? []).compactMap { tool in (tool["name"] as? String).map { ($0, tool) } }, uniquingKeysWith: { a, _ in a })
+            return ["types": ActionCatalog.entries.map { entry in
+                var record: JSONRecord = ["command": entry.command, "title": entry.title, "category": entry.category, "symbol": entry.symbol]
+                if entry.command == ShowAction.wait {
+                    record["inputs"] = CommandField.structure([CommandField("seconds", "number", "Seconds to pause.", min: 0, max: 3600)])
+                } else {
+                    record["inputs"] = tools[entry.command]?["inputSchema"]
+                    if onComputer { record["available"] = tools[entry.command] != nil }
+                }
+                return record
+            }]
+        }
+    }
+
     nonisolated static func describe(_ action: ShowAction) -> String {
         if let note = action.note { return note }
         if let seconds = action.waitSeconds { return "Wait \(seconds.formatted()) s" }

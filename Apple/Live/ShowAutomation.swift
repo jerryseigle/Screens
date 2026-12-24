@@ -111,21 +111,7 @@ final class ShowAutomation: ObservableObject {
                 return record
             }]
         }
-        store.registerNativeTool(name: "list_action_types", description: "List the common steps a macro, slide action, timer cue or control mapping can run, with each command's inputs. Any other command can also be a step.",
-                                 inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("types", "array", "Step types by category.", items: ["type": "object"])]),
-                                 readOnly: true) { [weak store] _ in
-            let tools = Dictionary((store?.tools ?? []).compactMap { tool in (tool["name"] as? String).map { ($0, tool) } }, uniquingKeysWith: { a, _ in a })
-            return ["types": ActionCatalog.entries.map { entry in
-                var record: JSONRecord = ["command": entry.command, "title": entry.title, "category": entry.category, "symbol": entry.symbol]
-                if entry.command == ShowAction.wait {
-                    record["inputs"] = CommandField.structure([CommandField("seconds", "number", "Seconds to pause.", min: 0, max: 3600)])
-                } else {
-                    record["inputs"] = tools[entry.command]?["inputSchema"]
-                    record["available"] = tools[entry.command] != nil
-                }
-                return record
-            }]
-        }
+        ActionCatalog.register(in: store)
         store.registerNativeTool(name: "get_activity_log", description: "Read what automation did and when: macro steps, slide actions, timer cues and commands from MIDI, the network and other apps, newest first, with any that failed.",
                                  inputs: CommandField.structure([CommandField("limit", "integer", "How many entries. Defaults to 50.", required: false, min: 1, max: 500)]),
                                  outputSchema: CommandField.structure([CommandField("entries", "array", "Activity, newest first.", items: ["type": "object"])]), readOnly: true) { [self] args in

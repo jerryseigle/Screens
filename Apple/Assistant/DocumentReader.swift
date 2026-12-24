@@ -30,7 +30,7 @@ enum DocumentReader {
             guard !chunks.isEmpty else { throw StudioError("The document has no words to put on slides.") }
             var presentation = ImportedPresentation(title: args["title"] as? String ?? title, kind: .message, source: "Document")
             presentation.slides = chunks.map { .init(label: String($0.prefix(28)).components(separatedBy: "\n")[0], text: $0) }
-            let result = try ImportCommands.add(presentation, to: "service", section: nil, store: store)
+            let result = try SongTextImport.add(presentation, to: "service", section: nil, store: store)
             return ["item_id": result["item_id"] ?? "", "slides": chunks.count]
         }
     }

@@ -9,6 +9,7 @@ enum ScreensSession {
             AssistantBridge.shared.start(store: store)
             ShowServices.start(store)
             CloudAccount.shared.start(store: store)
+            CloudAssistants.shared.start(store: store)
             Permissions.shared.start(store)
             WelcomeTour.shared.start(store)
         }
@@ -24,6 +25,7 @@ enum ScreensSession {
         LyricImportDraft.shared.register(in: store)
         PlanningCenterConnection.shared.registerCommands(in: store)
         ChatAppSettings.shared.register(in: store)
+        CloudAssistants.shared.register(in: store)
         OperatorAppearance.shared.register(in: store)
         OperatorInterface.register(in: store)
         OperatorWindowCommands.register(in: store)
