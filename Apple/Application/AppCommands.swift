@@ -87,7 +87,7 @@ enum AppCommands {
         }
     }
 
-    private static var uploading: String? {
+    static var uploading: String? {
         guard let transfer = CloudMedia.shared.transfer, transfer.upload else { return nil }
         return transfer.name
     }
@@ -211,7 +211,7 @@ enum AppCommands {
         }
     }
 
-    private static var uploading: String? {
+    static var uploading: String? {
         guard let transfer = CloudMedia.shared.transfer, transfer.upload else { return nil }
         return transfer.name
     }

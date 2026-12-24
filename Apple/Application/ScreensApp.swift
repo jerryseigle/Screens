@@ -39,6 +39,9 @@ struct ScreensApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About \(AboutScreens.name)") { execute("show_about_window", ["visible": true]) }
+                #if os(macOS)
+                Button("Check for Updates…") { execute("check_for_updates", [:]) }
+                #endif
             }
             // View holds where the operator works, as the toolbar's modes do, then the window's panels.
             CommandGroup(before: .sidebar) { ViewMenuTopItems(store: store) }

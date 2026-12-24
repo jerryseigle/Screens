@@ -10,6 +10,6 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/screens-account-check.XXXXXX")
 # The check keeps its preferences under its own name, and they go with it.
 trap 'rm -rf "$scratch"; defaults delete ScreensCloudAccountChecks 2>/dev/null || true' EXIT
 defaults delete ScreensCloudAccountChecks 2>/dev/null || true
-xcrun swiftc -parse-as-library -I "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" \
+xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
     Tests/Cloud/CloudAccountChecks.swift "$contents/MacOS/Screens.debug.dylib" -o "$scratch/ScreensCloudAccountChecks"
 "$scratch/ScreensCloudAccountChecks" "$address"

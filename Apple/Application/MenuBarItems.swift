@@ -187,6 +187,7 @@ struct HelpMenuItems: View {
     var body: some View {
         Group {
             Button("Welcome to Screens") { execute("show_welcome", ["visible": true, "page": "welcome"]) }
+            Button("What's New in Screens") { execute("show_whats_new", ["visible": true]) }
             Divider()
         }
     }

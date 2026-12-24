@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		DD1E00000000000000000003 /* RTMPHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = DD1E00000000000000000002 /* RTMPHaishinKit */; };
+		DD1E00000000000000000006 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = DD1E00000000000000000005 /* Sparkle */; };
 		524EA5262B402674D98BC99C /* OperatorWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D81D228CDC26879043D32 /* OperatorWorkflowTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -47,6 +48,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DD1E00000000000000000003 /* RTMPHaishinKit in Frameworks */,
+				DD1E00000000000000000006 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,7 +156,7 @@
 				0C1D82C477B5942AD73780E2 /* Apple */,
 			);
 			name = Screens;
-			packageProductDependencies = (DD1E00000000000000000002 /* RTMPHaishinKit */,);
+			packageProductDependencies = (DD1E00000000000000000002 /* RTMPHaishinKit */, DD1E00000000000000000005 /* Sparkle */,);
 			productName = Screens;
 			productReference = 99340753354DDC8E253306AB /* Screens.app */;
 			productType = "com.apple.product-type.application";
@@ -179,7 +181,7 @@
 			mainGroup = 3911C9412AB506A081E2336D;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
-			packageReferences = (DD1E00000000000000000001 /* HaishinKit */,);
+			packageReferences = (DD1E00000000000000000001 /* HaishinKit */, DD1E00000000000000000004 /* Sparkle */,);
 			productRefGroup = 6EF71C5F3E207B51101612FD /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -259,6 +261,11 @@
 			repositoryURL = "https://github.com/HaishinKit/HaishinKit.swift.git";
 			requirement = {kind = exactVersion; version = 2.3.2;};
 		};
+		DD1E00000000000000000004 /* Sparkle */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {kind = exactVersion; version = 2.11.1;};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -266,6 +273,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = DD1E00000000000000000001 /* HaishinKit */;
 			productName = RTMPHaishinKit;
+		};
+		DD1E00000000000000000005 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DD1E00000000000000000004 /* Sparkle */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 

@@ -19,7 +19,7 @@ cat > "$bundle/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 xcrun swiftc -parse-as-library -D SCREENS_COVERAGE_CHECK \
-    -I "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" \
+    -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
     Tests/PlanningCenter/PlanningCenterChecks.swift Tests/MCP/OperatorCoverageChecks.swift \
     "$contents/MacOS/Screens.debug.dylib" -o "$bundle/MacOS/CatalogAudit"
 "$bundle/MacOS/CatalogAudit" --screens-ui-test

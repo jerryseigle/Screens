@@ -11,6 +11,6 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/screens-assistant-check.XXXXXX")
 # The check keeps its preferences under its own name, and they go with it.
 trap 'rm -rf "$scratch"; defaults delete ScreensCloudAssistantChecks 2>/dev/null || true' EXIT
 defaults delete ScreensCloudAssistantChecks 2>/dev/null || true
-xcrun swiftc -parse-as-library -I "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" \
+xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
     Tests/Cloud/CloudAssistantChecks.swift "$contents/MacOS/Screens.debug.dylib" -o "$scratch/ScreensCloudAssistantChecks"
 "$scratch/ScreensCloudAssistantChecks" "$address"

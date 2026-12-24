@@ -12,6 +12,7 @@ enum ScreensSession {
             CloudAssistants.shared.start(store: store)
             Permissions.shared.start(store)
             WelcomeTour.shared.start(store)
+            AppUpdates.shared.start(store)
         }
         return store
     }()
@@ -31,6 +32,7 @@ enum ScreensSession {
         OperatorWindowCommands.register(in: store)
         AboutWindow.shared.register(in: store)
         WelcomeTour.shared.register(in: store)
+        AppUpdates.shared.register(in: store)
         Permissions.shared.register(in: store)
         FileChooser.shared.register(in: store)
         AppCommands.register(in: store)
@@ -82,6 +84,7 @@ struct OperatorRoot: View {
             .modifier(AudienceWindowOpener())
             .overlay { OperatorScreenOverlays(store: store) }
             .modifier(WelcomeSheet())
+            .modifier(WhatsNewSheet())
             // The time, date and battery stay off while Screens fills an iPad's screen; iPadOS shows them in a window.
             // An iPhone keeps them, since the top corners hold nothing else.
             .statusBarHidden(!PhoneLayout.isPhone)

@@ -1,0 +1,11 @@
+## 1.1.0
+- Screens checks for new versions, shows you what's new and updates itself when you say so. It never interrupts a service.
+- Double-click any text box to type right on the slide, or double-click an empty place to add a new one.
+- Press Delete to remove whatever is selected, in every editor.
+- Copy, cut, paste, duplicate, group and nudge objects from the keyboard.
+- Turn objects with a round handle, and hold Option while dragging to make a copy.
+- Drop images and videos straight onto a slide.
+
+## 1.0.0
+- The first full version of ChurchPolished Screens.
+- Chatbots can run Screens from anywhere through Screens Cloud, when you turn it on.

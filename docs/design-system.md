@@ -74,18 +74,18 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 
 | Menu | Holds |
 |---|---|
-| **Screens** | About, Settings… (Command-comma), Quit |
+| **Screens** | About, Check for Updates…, Settings… (Command-comma), Quit |
 | **File** | Open service, Export service, Import Lyrics, Open Workspace |
 | **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U). For objects in every editor: Duplicate Objects (Command-D), Group (Command-G), Ungroup (Shift-Command-G), order and Lock |
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Audience Screens (Option-Command-A), Identify Displays (Option-Command-I), the target display, preview, close outputs |
 | **Window** | Standard |
-| **Help** | Welcome to Screens, then the standard items |
+| **Help** | Welcome to Screens, What's New in Screens, then the standard items |
 
 ### 2.4 Separate windows, sheets and popovers
 
-- **Windows:** the operator window, Settings, About, Welcome to Screens, audience outputs. Add a window only for something that is used beside the main window for a long time.
+- **Windows:** the operator window, Settings, About, Welcome to Screens, updates and What's New, audience outputs. Add a window only for something that is used beside the main window for a long time.
 - **Sheets:** a short task that must finish or be cancelled, such as editing service times.
 - **Popovers:** a small choice tied to the control that opened it, such as choosing a starting design for a new overlay.
 - **Full editors** (the slide editor and the theme editor) take over the slide workspace and replace the action bar with the editor bar.
@@ -298,6 +298,9 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - A question or a problem shows in the window it came from. Anything asked from the Settings window is never shown behind it: give `request_operator_removal` its place, and run commands through the page's `run`.
 - macOS closes an alert before it runs the button that was pressed. Every button in an alert, Cancel included, answers it with a command, and the alert's binding does nothing when it closes. Otherwise the answer is forgotten before it is read.
 - An error says what happened and how to fix it, in a plain sentence. When an action someone started fails (signing in, setting up, syncing), show it in a native alert titled with what failed, such as "Couldn't sign in", and give the alert's OK a command. A problem with what was typed into a field shows next to that field (Jerry, December 2026).
+
+### Windows that open by themselves
+- Only Welcome to Screens and a new version do. An update waits until nothing is live, streaming or recording and Show mode is off, and never takes the keyboard, so a key meant for the slides can't answer it.
 
 ### Keyboard
 - Every repeated live action has a shortcut, listed in the Presentation menu.

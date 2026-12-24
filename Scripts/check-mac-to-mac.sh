@@ -12,7 +12,7 @@ building=
 forget() { for name in ScreensBuildingMac ScreensHomeMac; do defaults delete "$name" 2>/dev/null || true; done; }
 trap 'if [ -n "$building" ]; then kill "$building" 2>/dev/null || true; wait "$building" 2>/dev/null || true; fi; rm -rf "$scratch"; forget' EXIT
 forget
-xcrun swiftc -parse-as-library -I "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" \
+xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
     Tests/Cloud/MacToMacChecks.swift "$contents/MacOS/Screens.debug.dylib" -o "$scratch/ScreensBuildingMac"
 cp "$scratch/ScreensBuildingMac" "$scratch/ScreensHomeMac"
 shared=$(mktemp -d "$scratch/run.XXXXXX")

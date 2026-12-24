@@ -1,0 +1,106 @@
+#!/bin/bash
+# Puts out a new version of Screens for Mac. Two steps, so nothing reaches anyone until it has been tried:
+#
+#   Scripts/release-mac.sh build 1.1.0      raises the version, builds it, has Apple notarize it and signs the update
+#   Scripts/release-mac.sh publish 1.1.0    puts it where copies of Screens, the website and GitHub find it
+#
+# Write what's new in Apple/Resources/WhatsNew.txt before building. Commit and push between the two steps, because
+# GitHub's release points at that commit. The key that signs updates is in this Mac's Keychain under the account
+# churchpolished-screens, and must never be in a file here. Without it, no copy of Screens accepts an update.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+step=${1:-} version=${2:-}
+[[ $step =~ ^(build|publish)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,10p' "$0"; exit 64; }
+
+project=Screens.xcodeproj/project.pbxproj
+notes=Apple/Resources/WhatsNew.txt
+out=$root/build/release-$version
+zip=$out/ChurchPolished-Screens-macOS.zip
+feed=$out/mac.xml
+team=AUHDQD4C7U
+key_account=churchpolished-screens
+site=https://app.churchpolished.com
+bucket=screens-churchpolished-downloads
+service=${SCREENS_CLOUD_SERVICE:-$root/../Screens-cloud-service}
+profile=${SCREENS_CLOUDFLARE_PROFILE:-churchsimply}
+
+say() { printf '\n%s\n' "$*"; }
+stop() { echo "$*" >&2; exit 1; }
+setting() { sed -n "s/.*$1 = \(.*\);/\1/p" "$project" | sort -u; }
+
+python3 Scripts/make-update-feed.py --notes "$version" "$notes" > /dev/null
+
+if [ "$step" = build ]; then
+  [ -f Vendor/NDI/libndi.dylib ] || stop "NDI's library is missing from Vendor/NDI, so this copy would have no NDI."
+  [ ! -e "$out/mac.xml" ] || stop "$version was already built in $out. Move that folder away to build it again."
+  mkdir -p "$out"
+  if [ "$(setting MARKETING_VERSION)" != "$version" ]; then
+    build=$(( $(setting CURRENT_PROJECT_VERSION) + 1 ))
+    sed -i '' "s/MARKETING_VERSION = .*;/MARKETING_VERSION = $version;/; s/CURRENT_PROJECT_VERSION = .*;/CURRENT_PROJECT_VERSION = $build;/" "$project"
+  fi
+  say "Building Screens $version ($(setting CURRENT_PROJECT_VERSION))"
+  xcodebuild archive -project Screens.xcodeproj -scheme Screens -configuration Release -destination 'generic/platform=macOS' \
+    -archivePath "$out/Screens-mac.xcarchive" DEVELOPMENT_TEAM=$team CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates > "$out/mac-archive.log" 2>&1 \
+    || { grep -E 'error:' "$out/mac-archive.log" | sort -u; stop "The build failed. See $out/mac-archive.log"; }
+  cat > "$out/mac.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>method</key><string>developer-id</string><key>destination</key><string>upload</string><key>signingStyle</key><string>automatic</string><key>teamID</key><string>$team</string></dict></plist>
+PLIST
+  say "Sending it to Apple to be notarized"
+  xcodebuild -exportArchive -archivePath "$out/Screens-mac.xcarchive" -exportOptionsPlist "$out/mac.plist" -allowProvisioningUpdates > "$out/mac-export.log" 2>&1 \
+    || { tail -20 "$out/mac-export.log"; stop "Apple didn't take the upload. See $out/mac-export.log"; }
+  tries=0
+  until xcodebuild -exportNotarizedApp -archivePath "$out/Screens-mac.xcarchive" -exportPath "$out/notarized" > "$out/notary.log" 2>&1; do
+    tries=$((tries + 1))
+    [ $tries -lt 60 ] || { tail -20 "$out/notary.log"; stop "Apple hasn't finished after 30 minutes. See $out/notary.log"; }
+    sleep 30
+  done
+  rm -rf "$out/zip"; mkdir "$out/zip"
+  ditto "$out/notarized/Screens.app" "$out/zip/ChurchPolished Screens.app"
+  xcrun stapler validate -q "$out/zip/ChurchPolished Screens.app"
+  spctl --assess --type execute "$out/zip/ChurchPolished Screens.app"
+  ditto -c -k --sequesterRsrc --keepParent "$out/zip/ChurchPolished Screens.app" "$zip"
+
+  say "Signing the update. If macOS asks to use the key, choose Always Allow."
+  tools=$(find build ~/Library/Developer/Xcode/DerivedData -path '*artifacts/sparkle/Sparkle/bin' -maxdepth 7 2>/dev/null | head -1)
+  [ -x "$tools/sign_update" ] || stop "Sparkle's tools aren't here. Build Screens in Xcode once first."
+  app="$out/zip/ChurchPolished Screens.app/Contents"
+  [ "$("$tools/generate_keys" --account $key_account -p)" = "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$app/Info.plist")" ] \
+    || stop "The key in this Mac's Keychain isn't the one Screens trusts, so no copy would accept this update."
+  python3 Scripts/make-update-feed.py "$version" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" "$site/updates/mac/$version.zip" \
+    "$(stat -f %z "$zip")" "$("$tools/sign_update" --account $key_account -p "$zip")" "$notes" "$feed.unsigned"
+  "$tools/sign_update" --account $key_account "$feed.unsigned"
+  mv "$feed.unsigned" "$feed"
+  say "Screens $version is ready in $out. Nobody has it yet."
+  echo "Try it, commit and push, then run: Scripts/release-mac.sh publish $version"
+  exit 0
+fi
+
+# Publishing: everything is checked first, and the record that points people at it goes last.
+[ -f "$feed" ] && [ -f "$zip" ] || stop "Build $version first."
+[ "$(setting MARKETING_VERSION)" = "$version" ] || stop "The project is at $(setting MARKETING_VERSION), not $version."
+[ -z "$(git status --porcelain)" ] || stop "Commit everything first, so GitHub's release is the code people get."
+commit=$(git rev-parse HEAD)
+[ -n "$(git branch -r --contains "$commit")" ] || stop "Push this commit first."
+cd "$service"
+wrangler() { npx wrangler "$@" --profile "$profile"; }
+if curl -sf -o /dev/null -I "$site/updates/mac/$version.zip"; then
+  [ "$(curl -s "$site/updates/mac/$version.zip" | shasum -a 256)" = "$(shasum -a 256 < "$zip")" ] || stop "A different $version is already out. Raise the version."
+fi
+say "This gives Screens $version to everyone: installed copies, the website's button and GitHub."
+python3 "$root/Scripts/make-update-feed.py" --notes "$version" "$root/$notes"
+if [ "${3:-}" != --yes ]; then
+  read -r -p "Put it out? Type the version to confirm: " answer
+  [ "$answer" = "$version" ] || stop "Nothing was put out."
+fi
+wrangler r2 object put "$bucket/releases/$version.zip" --remote --content-type application/zip --file "$zip"
+[ "$(curl -sf "$site/updates/mac/$version.zip" | shasum -a 256)" = "$(shasum -a 256 < "$zip")" ] || stop "The file at $site/updates/mac/$version.zip isn't the one that was built, so nobody was told about it."
+wrangler r2 object put "$bucket/updates/mac.xml" --remote --content-type application/rss+xml --file "$feed"
+printf '{"version":"%s","file":"releases/%s.zip"}' "$version" "$version" > "$out/mac.json"
+wrangler r2 object put "$bucket/updates/mac.json" --remote --content-type application/json --file "$out/mac.json"
+curl -sf "$site/updates/mac" | cmp - "$feed" || stop "The list of versions online isn't the one that was signed."
+cd "$root"
+python3 Scripts/make-update-feed.py --notes "$version" "$notes" > "$out/notes.md"
+gh release create "v$version" "$zip" --target "$commit" --title "Screens $version for Mac" --notes-file "$out/notes.md" --latest
+say "Screens $version is out."
+echo "Change the version, size and date in Site/public/screens/index.html ($(du -m "$zip" | cut -f1) MB) and put the website online."

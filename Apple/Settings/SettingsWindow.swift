@@ -116,7 +116,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .about: "version license acknowledgments churchpolished"
-        case .general: "service times crash protection guardian logo permissions privacy allow"
+        case .general: "service times crash protection guardian logo permissions privacy allow update updates version new"
         case .appearance: "glass solid colors corners spacing glow typeface theme operator"
         case .sectionsLabels: "groups slide labels song parts verse chorus bridge tag point colors hot keys shortcuts go to section instrumental spoken word blank repeat"
         case .keyMappings: "keyboard shortcuts hot keys hotkeys keys key equivalents menu commands macros overlays props clear function keys f1 export import reset conflicts customized"
@@ -661,6 +661,9 @@ private struct GeneralSettingsPage: View {
     @ObservedObject var store: StudioStore
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var choices = ScreenChoices.shared
+    #if os(macOS)
+    @ObservedObject private var updates = AppUpdates.shared
+    #endif
 
     var body: some View {
         Form {
@@ -670,6 +673,21 @@ private struct GeneralSettingsPage: View {
                     Text("If Screens quits unexpectedly, the displays keep their picture and Screens reopens where it was.")
                 }
             } header: { Text("Reliability") }
+            #if os(macOS)
+            Section {
+                Toggle(isOn: Binding(get: { updates.checksAutomatically }, set: { run("set_update_checks", ["enabled": $0]) })) {
+                    Text("Check for updates")
+                    Text("Look for a new version when Screens opens and once a day. Screens always asks before installing, and never during a service.")
+                }
+                LabeledContent {
+                    Button("Check Now") { run("check_for_updates", [:]) }
+                } label: {
+                    Text("Version \(AboutScreens.version)")
+                    if updates.waiting, let version = updates.newVersion { Text("Screens \(version) is out. You'll be asked about it when nothing is live.") }
+                    else if let checked = updates.lastChecked { Text("Last checked \(checked.formatted(date: .abbreviated, time: .shortened))") }
+                }
+            } header: { Text("Updates") }
+            #endif
             Section {
                 LabeledContent {
                     Button("Edit…") { run("show_service_times", ["visible": true, "place": "settings"]) }
