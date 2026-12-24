@@ -5,8 +5,8 @@
 #   Scripts/release-mac.sh publish 1.1.0    puts it where copies of Screens, the website and GitHub find it
 #
 # Write what's new in Apple/Resources/WhatsNew.txt before building. Commit and push between the two steps, because
-# GitHub's release points at that commit. The key that signs updates is in this Mac's Keychain under the account
-# churchpolished-screens, and must never be in a file here. Without it, no copy of Screens accepts an update.
+# GitHub's release points at that commit. The key that signs updates is in this Mac's data protection
+# keychain, used only through Scripts/update-signer.sh, and must never be in a file here. Without it, no copy of Screens accepts an update.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -61,16 +61,20 @@ PLIST
   spctl --assess --type execute "$out/zip/ChurchPolished Screens.app"
   ditto -c -k --sequesterRsrc --keepParent "$out/zip/ChurchPolished Screens.app" "$zip"
 
-  say "Signing the update. If macOS asks to use the key, choose Always Allow."
-  tools=$(find build ~/Library/Developer/Xcode/DerivedData -path '*artifacts/sparkle/Sparkle/bin' -maxdepth 7 2>/dev/null | head -1)
-  [ -x "$tools/sign_update" ] || stop "Sparkle's tools aren't here. Build Screens in Xcode once first."
+  say "Signing the update"
+  tools=$(find build -path '*artifacts/sparkle/Sparkle/bin' -maxdepth 7 2>/dev/null | head -1)
+  [ -x "$tools/sign_update" ] || stop "Sparkle's tools aren't here. Build Screens into build/check once first."
+  tools=$root/$tools
   app="$out/zip/ChurchPolished Screens.app/Contents"
-  [ "$("$tools/generate_keys" --account $key_account -p)" = "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$app/Info.plist")" ] \
+  signer() { Scripts/update-signer.sh "${app%/Contents}" $key_account "$@"; }
+  [ "$(signer public)" = "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$app/Info.plist")" ] \
     || stop "The key in this Mac's Keychain isn't the one Screens trusts, so no copy would accept this update."
   python3 Scripts/make-update-feed.py "$version" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" "$site/updates/mac/$version.zip" \
-    "$(stat -f %z "$zip")" "$("$tools/sign_update" --account $key_account -p "$zip")" "$notes" "$feed.unsigned"
-  "$tools/sign_update" --account $key_account "$feed.unsigned"
-  mv "$feed.unsigned" "$feed"
+    "$(stat -f %z "$zip")" "$(signer sign "$tools/sign_update" -p "$zip")" "$notes" "$out/unsigned.xml"
+  # Sparkle signs a list inside the file, and only when its name ends in .xml.
+  signer sign "$tools/sign_update" "$out/unsigned.xml"
+  grep -q '^edSignature: ' "$out/unsigned.xml" || stop "The list of versions isn't signed, so no copy would accept it."
+  mv "$out/unsigned.xml" "$feed"
   say "Screens $version is ready in $out. Nobody has it yet."
   echo "Try it, commit and push, then run: Scripts/release-mac.sh publish $version"
   exit 0
