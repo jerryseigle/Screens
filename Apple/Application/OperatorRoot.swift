@@ -43,6 +43,7 @@ enum ScreensSession {
         EditorCanvasOptions.shared.register(in: store)
         MediaBrowserState.shared.register(in: store)
         DeskNavigation.shared.register(in: store)
+        DisplayPanelWindow.shared.register(in: store)
         PhoneLayout.shared.register(in: store)
         SlideViewSettings.shared.register(in: store)
         FlowEditorState.shared.register(in: store)
@@ -92,6 +93,9 @@ struct OperatorRoot: View {
             .environment(\.accessibilityEnabled, true)
             .onAppear {
                 if let recovery = store.recoveryMessage { files.issue = recovery }
+                #if os(macOS)
+                if !ProcessInfo.processInfo.arguments.contains("--screens-ui-test") { DisplayPanelWindow.shared.restore() }
+                #endif
             }
             .alert("Open service?", isPresented: Binding(get: { files.pending != nil }, set: { _ in }), presenting: files.pending) { service in
                 Button("Cancel", role: .cancel) { files.finishReview(accept: false, store: store) }

@@ -5,7 +5,7 @@ import AppKit
 import Compression
 #endif
 
-/// Readers for the file formats churches bring songs and slides in: raw protobuf (ProPresenter 7), Snappy and
+/// Readers for the file formats churches bring songs and slides in: raw protobuf, Snappy and
 /// iWork archives (Keynote and Pages), zip files and RTF. Only files the church owns are read, and only to import them.
 enum FileFormats {
     // MARK: Zip
@@ -51,66 +51,7 @@ enum FileFormats {
             case bytes(Data, Message?)
         }
         var fields: [(number: Int, value: Value)] = []
-
-        func children(_ number: Int? = nil) -> [Message] {
-            fields.compactMap { field in
-                guard number == nil || field.number == number, case .bytes(_, let message?) = field.value else { return nil }
-                return message
-            }
-        }
-
-        var strings: [String] {
-            fields.compactMap { field in
-                guard case .bytes(let data, _) = field.value, let text = String(data: data, encoding: .utf8), !text.isEmpty,
-                      text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t" }) else { return nil }
-                return text
-            }
-        }
-
-        /// Every RTF blob in this message and the messages inside it, in file order.
-        var rtf: [Data] {
-            fields.flatMap { field -> [Data] in
-                guard case .bytes(let data, let message) = field.value else { return [] }
-                if data.starts(with: Data("{\\rtf".utf8)) { return [data] }
-                return message?.rtf ?? []
-            }
-        }
-
-        /// UUID strings stored the usual way, as a message holding one string, anywhere inside.
-        var uuids: [String] {
-            fields.flatMap { field -> [String] in
-                guard case .bytes(let data, let message) = field.value else { return [] }
-                if let message, message.fields.count == 1, let text = message.strings.first, FileFormats.isUUID(text) { return [text] }
-                if let text = String(data: data, encoding: .utf8), FileFormats.isUUID(text) { return [text] }
-                return message?.uuids ?? []
-            }
-        }
-
-        /// This message's own UUID: a direct child holding one UUID string.
-        var ownUUID: String? {
-            for field in fields {
-                guard case .bytes(_, let message?) = field.value, message.fields.count == 1, let text = message.strings.first, FileFormats.isUUID(text) else { continue }
-                return text
-            }
-            return nil
-        }
-
-        /// Readable names in this message and below, skipping UUIDs and RTF.
-        var names: [String] {
-            fields.flatMap { field -> [String] in
-                guard case .bytes(let data, let message) = field.value else { return [] }
-                if data.starts(with: Data("{\\rtf".utf8)) { return [] }
-                if let text = String(data: data, encoding: .utf8), !FileFormats.isUUID(text), (1...60).contains(text.count),
-                   text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }), text.contains(where: \.isLetter),
-                   !text.hasPrefix("http"), !text.contains("/") {
-                    return [text]
-                }
-                return message?.names ?? []
-            }
-        }
     }
-
-    static func isUUID(_ text: String) -> Bool { text.count == 36 && UUID(uuidString: text) != nil }
 
     /// Reads a message, nesting into any field that itself reads cleanly as a message.
     static func message(_ data: Data, depth: Int = 0) -> Message? {

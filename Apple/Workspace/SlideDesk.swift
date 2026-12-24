@@ -6,6 +6,8 @@ struct SlideDesk: View {
     @ObservedObject private var layout = SlideViewSettings.shared
     @ObservedObject private var playback = PlaybackButtonSettings.shared
     @State private var dropPreview = SlideDropPreview()
+    /// How tall the slides' scrolling area is, so a drop below the last slide still lands on it.
+    @State private var slideAreaHeight: CGFloat = 0
     let run: DeskRun
     let show: ShowDeskSheet
 
@@ -21,51 +23,61 @@ struct SlideDesk: View {
                 if let item = store.selectedItem {
                     let entries = item.arrangedSlides
                     let marks = SlideMarks(entries: entries, cues: cues, selectedSlideID: store.selectedSlide?.id)
-                    itemHeading(item, tight: tight)
-                    if layout.showsArrangements { ArrangementBar(store: store, item: item, cues: cues, run: run) }
-                    if showsTimeline { TimelineBar(store: store, item: item, run: run) }
-                    gridHeading(item, entries: entries)
-                    HStack(alignment: .top, spacing: 0) {
-                        if flowWidth > 0 {
-                            FlowEditorColumn(store: store, item: item, run: run, show: show, enterCustomTiming: enterCustomTiming)
-                                .frame(width: flowWidth - margin)
-                                .padding(.leading, margin).padding(.bottom, 8)
-                        }
-                        Group {
-                            if item.slides.isEmpty {
-                                DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
-                                          action: "Add slide", tapped: { show(.addSlide(item)) })
-                                    .deskMediaDrop(store: store, target: .append(item.id))
-                            } else if useList {
-                                slideList(item, entries: entries, marks: marks)
-                            } else {
-                                ScrollView {
-                                    let row = scale.row(at: layout.sliderPosition(in: scale))
-                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
-                                              alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
-                                        ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
-                                            reorderable(tile(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged)
-                                                .padding(.horizontal, row.gutter / 2),
-                                                        item: item, entry: entry, axis: .horizontal, columns: row.columns, arranged: entries.isArranged)
-                                        }
-                                        let leftOut = entries.filter(\.leftOut)
-                                        if !leftOut.isEmpty {
-                                            Section {
-                                                ForEach(leftOut) { entry in
-                                                    tile(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true)
-                                                        .padding(.horizontal, row.gutter / 2)
-                                                }
-                                            } header: { leftOutHeader(item).padding(.horizontal, row.gutter / 2) }
-                                        }
-                                    }.padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
-                                    dropLane(item).padding(.horizontal, margin + row.inset)
-                                }
-                                .accessibilityIdentifier("run-slide-grid")
+                    VStack(alignment: .leading, spacing: 0) {
+                        itemHeading(item, tight: tight)
+                        if layout.showsArrangements { ArrangementBar(store: store, item: item, cues: cues, run: run) }
+                        if showsTimeline { TimelineBar(store: store, item: item, run: run) }
+                        gridHeading(item, entries: entries)
+                        HStack(alignment: .top, spacing: 0) {
+                            if flowWidth > 0 {
+                                FlowEditorColumn(store: store, item: item, run: run, show: show, enterCustomTiming: enterCustomTiming)
+                                    .frame(width: flowWidth - margin)
+                                    .padding(.leading, margin).padding(.bottom, 8)
                             }
+                            Group {
+                                if item.slides.isEmpty {
+                                    DeskEmpty(icon: "rectangle.on.rectangle", title: "No slides yet",
+                                              action: "Add slide", tapped: { show(.addSlide(item)) })
+                                } else if useList {
+                                    slideList(item, entries: entries, marks: marks)
+                                } else {
+                                    ScrollView {
+                                        VStack(spacing: 0) {
+                                            let row = scale.row(at: layout.sliderPosition(in: scale))
+                                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 0), count: row.columns),
+                                                      alignment: .leading, spacing: OperatorAppearance.shared.number(.rowSpacing)) {
+                                                ForEach(Array(entries.filter { !$0.leftOut }.enumerated()), id: \.element.id) { position, entry in
+                                                    reorderable(tile(item: item, entry: entry, number: position + 1, marks: marks, arranged: entries.isArranged)
+                                                        .padding(.horizontal, row.gutter / 2),
+                                                                item: item, entry: entry, axis: .horizontal, columns: row.columns, arranged: entries.isArranged)
+                                                }
+                                                let leftOut = entries.filter(\.leftOut)
+                                                if !leftOut.isEmpty {
+                                                    Section {
+                                                        ForEach(leftOut) { entry in
+                                                            tile(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true)
+                                                                .padding(.horizontal, row.gutter / 2)
+                                                        }
+                                                    } header: { leftOutHeader(item).padding(.horizontal, row.gutter / 2) }
+                                                }
+                                            }
+                                            .deskSlideSettle(item: item, preview: dropPreview)
+                                            .padding(.horizontal, margin + row.inset - row.gutter / 2).padding(.top, 4)
+                                            endOfSlides.padding(.horizontal, margin + row.inset)
+                                        }
+                                        .frame(minHeight: slideAreaHeight, alignment: .top)
+                                        .deskSlidePageDrop(store: store, item: item, axis: .horizontal, arranged: entries.isArranged, preview: dropPreview)
+                                    }
+                                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { slideAreaHeight = $0 }
+                                    .accessibilityIdentifier("run-slide-grid")
+                                }
+                            }
+                            // Slides scroll beneath the floating transition and zoom controls.
+                            .safeAreaInset(edge: .bottom, spacing: 0) { footer(scale: scale) }
                         }
-                        // Slides scroll beneath the floating transition and zoom controls.
-                        .safeAreaInset(edge: .bottom, spacing: 0) { footer(scale: scale) }
-                    }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .deskSlidePageDrop(store: store, item: item, axis: useList ? .vertical : .horizontal, arranged: entries.isArranged,
+                                       onPage: true, preview: dropPreview)
                 } else {
                     DeskEmpty(icon: "rectangle.stack", title: "Select a service item",
                               action: "Add service item", tapped: { show(.addItem) })
@@ -73,7 +85,6 @@ struct SlideDesk: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .onChange(of: scale.available, initial: true) { _, width in layout.setAvailableWidth(width) }
         }
-        .onChange(of: store.selectedItem?.slides.map(\.id)) { _, _ in dropPreview.clear() }
         .onChange(of: useList) { _, _ in dropPreview.clear() }
         .onDisappear { dropPreview.clear() }
         .modifier(WorkspacePromptAlert(run: run))
@@ -224,9 +235,14 @@ struct SlideDesk: View {
                     leftOutHeader(item)
                     ForEach(leftOut) { entry in listRow(item: item, entry: entry, number: entry.slideIndex + 1, marks: marks, arranged: true) }
                 }
-                dropLane(item)
-            }.padding(.horizontal, 14).padding(.bottom, 6)
+                endOfSlides
+            }
+                .deskSlideSettle(item: item, preview: dropPreview)
+                .padding(.horizontal, 14).padding(.bottom, 6)
+                .frame(minHeight: slideAreaHeight, alignment: .top)
+                .deskSlidePageDrop(store: store, item: item, axis: .vertical, arranged: entries.isArranged, preview: dropPreview)
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { slideAreaHeight = $0 }
     }
 
     private func listRow(item: ServiceItem, entry: ArrangedSlide, number: Int, marks: SlideMarks, arranged: Bool) -> some View {
@@ -392,12 +408,12 @@ struct SlideDesk: View {
             .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private func dropLane(_ item: ServiceItem) -> some View {
+    /// Room after the last slide. The page around it takes the drops.
+    private var endOfSlides: some View {
         Color.clear
             .frame(maxWidth: .infinity, minHeight: 26).contentShape(Rectangle())
             .accessibilityLabel("End of presentation")
             .accessibilityIdentifier("media-add-slides")
-            .deskMediaDrop(store: store, target: .append(item.id))
     }
 
     private func footer(scale: SlideGridScale) -> some View {

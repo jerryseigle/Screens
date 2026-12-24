@@ -5,6 +5,7 @@ struct DisplayPanel: View {
     @ObservedObject private var router = OutputRouter.shared
     @ObservedObject private var broadcast = BroadcastCoordinator.shared
     @ObservedObject private var other = OtherMac.shared
+    @ObservedObject private var panel = DisplayPanelWindow.shared
     let run: DeskRun
     let show: ShowDeskSheet
     let prepare: (StudioOutput, LiveChannel) -> Void
@@ -12,11 +13,23 @@ struct DisplayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                Text("Display").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
-                Text("\(store.outputs.count)")
-                    .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
-                Spacer()
+                HStack(spacing: 7) {
+                    Text("Display").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
+                    // The attach button takes the count's room in a window of its own.
+                    if !panel.detached {
+                        Text("\(store.outputs.count)")
+                            .font(Desk.font(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(Desk.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 26)
+                .overlay { DisplayPanelHandle() }
+                .help(panel.detached ? "Drag this window back to the right side of the main window to attach it." : "Drag to put the Display panel in its own window.")
+                if panel.detached {
+                    Button { run("attach_display_panel", [:]) } label: { Image(systemName: "sidebar.trailing") }
+                        .buttonStyle(DeskIconButton(size: 26)).deskIcon("Attach to the main window").accessibilityIdentifier("attach-display-panel")
+                }
                 Button { run("open_workspace_view", ["view": "looks"]) } label: {
                     Label("Looks", systemImage: "rectangle.3.group")
                         .font(Desk.font(size: 11.5, weight: .semibold)).foregroundStyle(Desk.accent)

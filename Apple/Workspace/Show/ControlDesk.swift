@@ -148,7 +148,7 @@ struct ControlDesk: View {
             }
             }
             if parts.contains(.propresenter) {
-                DeskSection(title: "ProPresenter", detail: "Follow its live slide for a stream or stage display, or bring a church over from it") {
+                DeskSection(title: "ProPresenter", detail: "Follow its live slide for a stream or stage display") {
                 VStack(alignment: .leading, spacing: 4) {
                     let link = store.showSetup.proPresenter
                     SettingRow(title: "Address and port", detail: "Turn on Network in ProPresenter's settings to see its port.") {
@@ -169,10 +169,6 @@ struct ControlDesk: View {
                                 }
                             }
                         }.macMenuStyle().fixedSize()
-                    }
-                    SettingRow(title: "Bring a church over", detail: "Playlists become services with their songs and groups; timers and messages are recreated. ProPresenter is only read.") {
-                        Button("Import from ProPresenter") { Task { do { let r = try await store.performAsync("import_from_propresenter"); report("Brought over \(r["services"] ?? 0) services and \(r["presentations"] ?? 0) presentations.") } catch { report(error.localizedDescription) } } }
-                            .buttonStyle(DeskControl())
                     }
                 }.deskCard()
             }

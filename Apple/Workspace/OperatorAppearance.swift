@@ -111,7 +111,7 @@ final class OperatorAppearance {
             case .serviceWidth, .outputWidth: "Scale this panel's standard width when sidebars are visible. 1 is standard."
             case .gridMargin, .rowSpacing: "Spacing in layout points."
             case .gridGutter: "Spacing in layout points between columns at the largest tile size in each zoom band."
-            case .insertionSpacing: "Extra gap in points shown between slides while hovering at an insertion point. Use 0 for the insertion line alone."
+            case .insertionSpacing: "How far apart slides are pushed, in points, where a dragged slide or file will land. The slides past them move less. Use 0 for the insertion line alone."
             case .checkerColumns: "Target number of squares across a transparent slide preview. Smaller numbers make larger squares."
             case .panelRadius: "Corner radius in points of the Service, Display and Media panels."
             case .cardRadius: "Corner radius in points of grouped settings and display cards."
@@ -128,7 +128,7 @@ final class OperatorAppearance {
             case .gridMargin: 12
             case .gridGutter: 10
             case .rowSpacing: 14
-            case .insertionSpacing: 12
+            case .insertionSpacing: 28
             case .checkerColumns: 48
             case .panelRadius: 16
             case .cardRadius: 12
@@ -146,7 +146,7 @@ final class OperatorAppearance {
             case .gridMargin: 0...32
             case .gridGutter: 0...16
             case .rowSpacing: 0...36
-            case .insertionSpacing: 0...24
+            case .insertionSpacing: 0...48
             case .checkerColumns: 12...100
             case .panelRadius: 0...28
             case .cardRadius: 0...24

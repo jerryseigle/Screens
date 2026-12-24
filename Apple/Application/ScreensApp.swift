@@ -61,6 +61,7 @@ struct ScreensApp: App {
             // the tools that act on the presentation itself.
             CommandMenu("Presentation") { PresentationMenuItems(store: store) }
             CommandMenu("Displays") { DisplaysMenuItems(store: store) }
+            CommandGroup(after: .windowArrangement) { WindowMenuItems(store: store) }
             CommandGroup(before: .help) { HelpMenuItems(store: store) }
             CommandGroup(replacing: .undoRedo) { UndoRedoMenuItems(store: store) }
         }
@@ -98,6 +99,12 @@ struct ScreensApp: App {
             AboutWindowScene().statusBarHidden()
         }
         .defaultSize(width: AboutWindow.width, height: 640)
+
+        // The Display panel, detached from the operator's window.
+        WindowGroup("Display", id: DisplayPanelWindow.windowID) {
+            DisplayPanelWindowView(store: store)
+        }
+        .defaultSize(width: 300, height: 720)
 
         // A display's Preview window, as the Mac's Preview window.
         WindowGroup("Preview", id: AudienceScreens.previewWindowID, for: String.self) { $outputID in

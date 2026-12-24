@@ -1,3 +1,9 @@
+## 1.2.0
+- Moving from ProPresenter takes one button. Your presentations, playlists, media, themes and more come over together, from Settings › Import.
+- Drag the Display panel out into its own window, so it can sit on another monitor. Drag it back to attach it.
+- Drop images and videos anywhere on the slides page. They land in the nearest place.
+- Slides push apart to make room as you drag, then settle into place.
+
 ## 1.1.0
 - Screens checks for new versions, shows you what's new and updates itself when you say so. It never interrupts a service.
 - Double-click any text box to type right on the slide, or double-click an empty place to add a new one.

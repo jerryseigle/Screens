@@ -53,7 +53,8 @@ final class DeskNavigation: ObservableObject {
     /// The theme editor takes the service sidebar's room for its canvas.
     var showsService: Bool { !sidebarHidden && (destination != .themes || form != nil) }
 
-    var showsDisplays: Bool { !hidesDisplaysForEditing && destination != .show }
+    /// Whether the Display panel is in the operator window. Detached, it is in a window of its own instead.
+    var showsDisplays: Bool { !DisplayPanelWindow.shared.detached && !hidesDisplaysForEditing && destination != .show }
 
     func closeMedia() { if mediaOpen { mediaOpen = false } }
 
@@ -135,7 +136,7 @@ final class DeskNavigation: ObservableObject {
             CommandField("form", "string", "Active editing form.", required: false),
             CommandField("top_bar", "string", "The bar under the toolbar: live shows the display, its layers and Clear All (on Mac these sit in the toolbar itself, so the live bar is empty); editor shows the slide or theme editor's tools with a live pill and Clear All for the selected display.", choices: ["live", "editor"]),
             CommandField("top_bar_visible", "boolean", "Whether the operator can see this bar on the current page. Omitted before a window appears.", required: false),
-            CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel stays beside the slide and theme editors. Check visible_panels for what shows now.")
+            CommandField("editor_display_panel_visible", "boolean", "Whether the Display panel stays beside the slide and theme editors. Check visible_panels for what shows now, and get_display_panel for a panel detached into its own window.")
         ])
         let state = { [self, weak store] () -> JSONRecord in
             let outputs = Set(store?.ownOutputs.map(\.id) ?? [])

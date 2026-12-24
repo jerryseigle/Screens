@@ -26,6 +26,7 @@ enum ShowServices {
         SDIOutputs.shared.register(in: store)
         BandFollowing.shared.register(in: store)
         ImportCommands.register(in: store)
+        ProPresenterMove.shared.register(in: store)
         PraiseChartsConnection.shared.register(in: store)
         DocumentReader.register(in: store)
         MediaFolders.register(in: store)

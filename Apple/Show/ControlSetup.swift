@@ -209,7 +209,7 @@ struct ControlMapping: Identifiable, Codable, Equatable {
     var record: JSONRecord { ["id": id, "name": name, "trigger": trigger.record, "actions": actions.map(\.record), "enabled": enabled] }
 }
 
-/// Following ProPresenter, and its address for importing.
+/// Following ProPresenter's live slide, and its address.
 struct ProPresenterLink: Codable, Equatable {
     var followEnabled = false
     var host = "127.0.0.1"

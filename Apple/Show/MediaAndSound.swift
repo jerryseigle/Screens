@@ -407,6 +407,8 @@ enum LibraryPaths {
     static var music: URL { root.appendingPathComponent("Music") }
     /// Linked videos collected into the library, and large videos dragged in from other apps.
     static var videos: URL { root.appendingPathComponent("Videos") }
+    /// Images and videos moved here from another app, in folders the Media bin shows.
+    static var media: URL { root.appendingPathComponent("Media") }
     static var backups: URL { root.appendingPathComponent("Backups") }
     static var graphics: URL { root.appendingPathComponent("Graphics") }
     static var cache: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Screens") }

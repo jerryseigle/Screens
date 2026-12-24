@@ -133,6 +133,7 @@ struct IOSWorkspaceToolbar: ViewModifier {
             }
             Menu("Presentation") { PresentationMenuItems(store: store) }
             Menu("Displays") { DisplaysMenuItems(store: store) }
+            Menu("Window") { WindowMenuItems(store: store) }
             Menu("Help") { HelpMenuItems(store: store) }
             Divider()
             Button("Settings…") { run("open_settings", [:]) }

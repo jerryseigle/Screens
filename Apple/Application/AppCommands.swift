@@ -5,7 +5,7 @@ import AppKit
 /// beside the main one. The main window has set_operator_window.
 @MainActor
 enum AppCommands {
-    private static let windowIDs = ["settings", "stream_chat", "about"]
+    private static let windowIDs = ["settings", "stream_chat", "about", "display_panel"]
     /// The question on screen before quitting in the middle of an upload.
     private static var quitPrompt: NSAlert?
     private static var quitting = false
@@ -57,11 +57,11 @@ enum AppCommands {
             CommandField("minimized", "boolean", "It is in the Dock."), CommandField("in_front", "boolean", "It takes the keyboard."),
             number("x", "Left edge in macOS desktop points."), number("y", "Bottom edge."), number("width", "Width."), number("height", "Height.")
         ])
-        store.registerNativeTool(name: "list_app_windows", description: "Read the windows beside the main one, Settings, Stream Chat and About: which are open and where they are.",
+        store.registerNativeTool(name: "list_app_windows", description: "Read the windows beside the main one, Settings, Stream Chat, About and the detached Display panel: which are open and where they are.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("windows", "array", "Each window.", items: window)]), readOnly: true) { _ in
             ["windows": windowIDs.map(record)]
         }
-        store.registerNativeTool(name: "set_app_window", description: "Move, resize, minimize or bring forward the open Settings, Stream Chat or About window, as dragging it does. open_settings, set_stream_chat_window and show_about_window open and close them.",
+        store.registerNativeTool(name: "set_app_window", description: "Move, resize, minimize or bring forward the open Settings, Stream Chat, About or detached Display panel window, as dragging it does. open_settings, set_stream_chat_window, show_about_window, and detach_display_panel with attach_display_panel, open and close them.",
                                  inputs: CommandField.structure([CommandField("window", "string", "The window.", choices: windowIDs),
                                                                  CommandField("minimized", "boolean", "Put it in the Dock, or bring it back.", required: false),
                                                                  CommandField("bring_forward", "boolean", "Put it in front.", required: false),
@@ -130,7 +130,7 @@ enum AppCommands {
 
     private static func find(_ id: String) -> NSWindow? {
         if id == "about" { return AboutWindow.shared.visibleWindow }
-        let name = id == "stream_chat" ? "stream-chat" : id
+        let name = id.replacingOccurrences(of: "_", with: "-")
         return NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(name) == true && ($0.isVisible || $0.isMiniaturized) }
     }
 
@@ -148,7 +148,7 @@ import UIKit
 /// and say so, and the rest work as on the Mac.
 @MainActor
 enum AppCommands {
-    private static let windowIDs = ["settings", "stream_chat", "about"]
+    private static let windowIDs = ["settings", "stream_chat", "about", "display_panel"]
     /// The Settings and Stream Chat windows as they open, for the window commands. About keeps its own.
     static var hosts: [String: UIWindow] = [:]
 
@@ -189,11 +189,11 @@ enum AppCommands {
             CommandField("minimized", "boolean", "It is in the Dock."), CommandField("in_front", "boolean", "It takes the keyboard."),
             number("x", "Left edge in points on this screen."), number("y", "Top edge."), number("width", "Width."), number("height", "Height.")
         ])
-        store.registerNativeTool(name: "list_app_windows", description: "Read the windows beside the main one, Settings, Stream Chat and About: which are open and where they are.",
+        store.registerNativeTool(name: "list_app_windows", description: "Read the windows beside the main one, Settings, Stream Chat, About and the detached Display panel: which are open and where they are.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("windows", "array", "Each window.", items: window)]), readOnly: true) { _ in
             ["windows": windowIDs.map(record)]
         }
-        store.registerNativeTool(name: "set_app_window", description: "Bring the open Settings, Stream Chat or About window forward, as tapping it does. iPadOS lets the person move, size and minimize windows, so on iPad those inputs say so. open_settings, set_stream_chat_window and show_about_window open and close them.",
+        store.registerNativeTool(name: "set_app_window", description: "Bring the open Settings, Stream Chat, About or detached Display panel window forward, as tapping it does. iPadOS lets the person move, size and minimize windows, so on iPad those inputs say so. open_settings, set_stream_chat_window, show_about_window, and detach_display_panel with attach_display_panel, open and close them.",
                                  inputs: CommandField.structure([CommandField("window", "string", "The window.", choices: windowIDs),
                                                                  CommandField("minimized", "boolean", "Put it in the Dock, or bring it back.", required: false),
                                                                  CommandField("bring_forward", "boolean", "Put it in front.", required: false),

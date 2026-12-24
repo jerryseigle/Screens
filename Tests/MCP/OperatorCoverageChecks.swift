@@ -68,7 +68,10 @@ struct OperatorCoverageChecks {
         let folder = try await call("add_media_folder", ["path": FileManager.default.temporaryDirectory.path, "name": "Audit folder"])
         let notes = FileManager.default.temporaryDirectory.appendingPathComponent("screens-audit-notes.txt")
         try "Audit sermon notes.\n\nSecond point.".write(to: notes, atomically: true, encoding: .utf8)
-        let values: JSONRecord = ["item_id": item.id, "slide_id": slide.id, "object_id": object.id, "object_ids": [object.id],
+        // A ProPresenter presentation with one empty slide.
+        let presentation = FileManager.default.temporaryDirectory.appendingPathComponent("screens-audit.pro")
+        try Data([0x6A, 0x14, 0x0A, 0x03, 0x0A, 0x01, 0x41, 0x52, 0x0B, 0x30, 0x01, 0x48, 0x0B, 0xBA, 0x01, 0x04, 0x12, 0x02, 0x0A, 0x00, 0x60, 0x01]).write(to: presentation)
+        let values: JSONRecord = ["path": presentation.path, "item_id": item.id, "slide_id": slide.id, "object_id": object.id, "object_ids": [object.id],
                                   "timer_id": timer["timer_id"]!, "folder_id": folder["folder_id"]!, "chords": "[G]Amazing [C]grace", "from_key": "G", "to_key": "A", "source": notes.path,
                                   "theme_id": store.presentationThemes[0].id, "media_id": image["media_id"]!,
                                   "output_id": store.outputs[0].id, "target_id": slide.id, "scope": "slide", "channel": "slide",

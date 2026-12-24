@@ -28,7 +28,10 @@ struct LibraryDesk: View {
     var body: some View {
         ShowPage(title: "Library", symbol: "books.vertical", detail: message.isEmpty ? "Changes, backups, imports, graphics and sound" : message, done: done) {
             if parts.contains(.changes) { changes }
-            if parts.contains(.imports) { imports }
+            if parts.contains(.imports) {
+                ProPresenterMoveSection(run: run)
+                imports
+            }
             if parts.contains(.graphics) { graphics }
             if parts.contains(.mediaFolders) { MediaFoldersSection(store: store, run: run) }
             if parts.contains(.sound) { sound }
@@ -65,7 +68,6 @@ struct LibraryDesk: View {
     @ViewBuilder private var importFiles: some View {
         Button("Import files…") { run("open_file_chooser", ["purpose": "import_files"]) }.buttonStyle(DeskControl(primary: true))
         Button("Import to library…") { run("open_file_chooser", ["purpose": "import_to_library"]) }.buttonStyle(DeskControl())
-        Button("ProPresenter library") { Task { await perform("import_propresenter_library", [:]) } }.buttonStyle(DeskControl())
     }
 
     @ViewBuilder private var importOthers: some View {
@@ -77,7 +79,7 @@ struct LibraryDesk: View {
     }
 
     private var imports: some View {
-        DeskSection(title: "Bring songs and slides in", detail: "ProPresenter, Keynote, OpenLyrics, ChordPro, SongSelect, pictures, PDFs and sermon notes") {
+        DeskSection(title: "Bring songs and slides in", detail: "ProPresenter files, Keynote, OpenLyrics, ChordPro, SongSelect, pictures, PDFs and sermon notes") {
             VStack(alignment: .leading, spacing: 8) {
                 if PhoneLayout.isPhone {
                     // Two rows of these are wider than an iPhone, so each has its own line.

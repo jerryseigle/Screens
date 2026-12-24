@@ -280,7 +280,8 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "displays.identify", menu: "Displays", title: "Identify Displays", defaultKey: key("I", "⌥⌘")),
         MenuCommand(id: "displays.audience", menu: "Displays", title: "Audience Screens", defaultKey: key("A", "⌥⌘"), show: true),
         MenuCommand(id: "displays.preview_selected", menu: "Displays", title: "Preview selected display", defaultKey: nil),
-        MenuCommand(id: "displays.close_outputs", menu: "Displays", title: "Close Physical Outputs", defaultKey: key("D", "⌃⇧⌘"))
+        MenuCommand(id: "displays.close_outputs", menu: "Displays", title: "Close Physical Outputs", defaultKey: key("D", "⌃⇧⌘")),
+        MenuCommand(id: "window.display_panel", menu: "Window", title: "Detach or Attach Display Panel", defaultKey: nil)
     ]
 
     /// Keys macOS keeps for itself: quitting, closing, hiding, minimizing, copy and paste, switching apps and

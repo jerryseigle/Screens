@@ -201,6 +201,21 @@ Inspected in the installed Mac 21.4 app, December 2026, from Window › Welcome 
 
 What Screens takes from it: a short tour of pictures that never takes over the app, a skip button on every page, then a few setup steps with a progress bar, a back button, and the place each setting lives afterward. Screens' own steps differ (Jerry, December 2026): sign in to Screens Cloud (optional), then setting up screens, Looks and permissions. A new library already starts with a sample service, so there is no sample-or-blank step.
 
+## File format
+
+Read from a church's own files made by ProPresenter 21.4 (December 2026). Renewed Vision doesn't publish it, so the numbers below come only from comparing files with what ProPresenter shows. Every file is protobuf, with IDs kept as a message whose field 1 is text, and colors as red, green, blue and alpha from 0 to 1. The folder is ProPresenter in Documents unless changed in its settings.
+
+| File | What it holds |
+| --- | --- |
+| `Libraries/<name>/*.pro` | A presentation: 3 name, 10 chosen arrangement, 11 arrangements, 12 groups (name, color and the cues in them, which set the slide order), 13 cues, 14 CCLI credits, 15 Bible reference |
+| `Playlists/Library`, `Media`, `Audio` | A tree of folders (12) and playlists (13) of headers (3), presentations (4, with the arrangement chosen) and media cues (5) |
+| `Themes/<name>/Theme` | Layouts: a slide and its name |
+| `Configuration/Timers`, `Messages`, `Props`, `Stage`, `Groups`, `Labels` | Show setup |
+
+A cue holds actions: type 11 is a slide, 2 media, 3 a timer and 15 a prop. A slide lists its objects from front to back, each with its bounds, outline, fill, stroke, shadow and rich text. Shapes are points as fractions of the box.
+
+Not confirmed, because no file here uses them: auto-advance times, slide notes, and timer or clock tokens in messages. They are read where they are expected and otherwise left out. Macros, Looks, MIDI and screen setup aren't read.
+
 ## Decisions and verification still open
 
 - **Scope for Screens.** The workflows in the inventory are the capability baseline. The coverage table records which a team can use today and where implementation or a real-world test remains. Jerry’s direct display controls and optional AI commands are part of the Screens design. [Feature comparison](propresenter-capabilities.md) · [Project instructions](../AGENTS.md)

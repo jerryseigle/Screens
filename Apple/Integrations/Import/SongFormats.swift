@@ -1,57 +1,6 @@
 import Foundation
 
 enum SongFormats {
-    // MARK: ProPresenter 7
-
-    /// A ProPresenter 7 presentation, read from its protobuf structure without a schema: slides are the cues
-    /// that carry words, groups are the messages that name cues, and arrangements are those that name groups.
-    static func proPresenter7(_ data: Data, title: String) throws -> ImportedPresentation {
-        guard let root = FileFormats.message(data) else { throw StudioError("\(title) is not a ProPresenter 7 presentation.") }
-        var result = ImportedPresentation(title: title, source: "ProPresenter 7")
-        // Cues: direct children with their own UUID and words.
-        var cues: [(uuid: String, text: String, notes: String?)] = []
-        for child in root.children() {
-            guard let uuid = child.ownUUID else { continue }
-            let texts = child.rtf.map(FileFormats.plainText(fromRTF:)).filter { !$0.isEmpty }
-            guard !texts.isEmpty else { continue }
-            var unique: [String] = []
-            for text in texts where !unique.contains(text) { unique.append(text) }
-            cues.append((uuid, unique[0], unique.count > 1 ? unique.dropFirst().joined(separator: "\n") : nil))
-        }
-        guard !cues.isEmpty else { throw StudioError("\(title) has no slides with words.") }
-        let cueIndex = Dictionary(cues.enumerated().map { ($1.uuid, $0) }, uniquingKeysWith: { a, _ in a })
-        // Groups: children that name cues, in their order.
-        var groups: [(uuid: String?, name: String, cues: [Int])] = []
-        for child in root.children() where child.ownUUID.map({ cueIndex[$0] == nil }) ?? true {
-            let referenced = child.uuids.compactMap { cueIndex[$0] }
-            guard !referenced.isEmpty, referenced.count < cues.count + 1, let name = child.names.first(where: { $0.count <= 40 }) else { continue }
-            let own = child.uuids.first { cueIndex[$0] == nil }
-            groups.append((own, name, referenced))
-        }
-        var used = Set<Int>()
-        if groups.isEmpty {
-            for (number, cue) in cues.enumerated() { result.slides.append(.init(label: "Slide \(number + 1)", text: cue.text, notes: cue.notes)) }
-        } else {
-            for group in groups {
-                let section = result.section(group.name)
-                for (number, index) in group.cues.enumerated() where !used.contains(index) {
-                    used.insert(index)
-                    result.slides.append(.init(label: number == 0 ? group.name : "\(group.name) (\(number + 1))", text: cues[index].text, section: section, notes: cues[index].notes))
-                }
-            }
-            for (index, cue) in cues.enumerated() where !used.contains(index) { result.slides.append(.init(label: "Slide", text: cue.text, notes: cue.notes)) }
-            // Arrangements: children that name groups, repeats allowed.
-            let groupIndex = Dictionary(groups.enumerated().compactMap { offset, group in group.uuid.map { ($0, result.section(group.name)) } }, uniquingKeysWith: { a, _ in a })
-            for child in root.children() {
-                let order = child.uuids.compactMap { groupIndex[$0] }
-                guard order.count >= 2, let name = child.names.first(where: { $0.count <= 40 && !groups.map(\.name).contains($0) }) else { continue }
-                result.arrangements.append((name, order))
-            }
-        }
-        result.kind = result.sections.contains { SongSection.looksLikeSection($0.name) } ? .song : .message
-        return result
-    }
-
     // MARK: ProPresenter 6
 
     /// A ProPresenter 6 presentation: XML with groups, slides, their text (RTF or plain, base64) and arrangements.

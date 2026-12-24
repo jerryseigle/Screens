@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Bringing songs and slides over from other apps: ProPresenter 7 and 6 presentations and libraries, Keynote,
+/// Bringing songs and slides over from other apps: ProPresenter 7 and 6 presentations, Keynote,
 /// OpenLyrics, ChordPro, plain text and SongSelect lyrics, and pictures, PDFs and zip files (a Canva download)
 /// as slides. Imports go into the open service or straight into the library.
 @MainActor
@@ -13,21 +13,13 @@ enum ImportCommands {
 
     static func register(in store: StudioStore) {
         let destination = SongTextImport.destination, result = SongTextImport.result
-        store.registerNativeAsyncTool(name: "import_files", description: "Import songs and presentations from files or folders: ProPresenter 7 (.pro) and 6 (.pro6), Keynote (.key), OpenLyrics (.xml), ChordPro (.cho, .chordpro, .crd, or a .pro that is text), SongSelect and plain-text lyrics (.txt, .usr). Song sections, arrangements, notes, chords and credits come along when the file has them. A folder imports every file in it, such as a ProPresenter library.",
+        store.registerNativeAsyncTool(name: "import_files", description: "Import songs and presentations from files or folders: ProPresenter 7 (.pro) and 6 (.pro6), Keynote (.key), OpenLyrics (.xml), ChordPro (.cho, .chordpro, .crd, or a .pro that is text), SongSelect and plain-text lyrics (.txt, .usr). Song sections, arrangements, notes, chords and credits come along when the file has them, and ProPresenter 7 slides keep their look and media. move_from_propresenter brings a whole ProPresenter library over. A folder imports every file in it, such as a ProPresenter library.",
                                       inputs: CommandField.structure([
                                         CommandField("paths", "array", "Full paths of files or folders.", items: ["type": "string"]), destination,
                                         CommandField("section", "string", "Service section for presentations added to the service. Defaults to the last section.", required: false),
                                         CommandField("lines_per_slide", "integer", "Lines on each slide for ChordPro and plain lyrics. Defaults to 2.", required: false, min: 1, max: 8)
                                       ]), outputSchema: result) { args in
             try await importFiles(args, store: store)
-        }
-        store.registerNativeAsyncTool(name: "import_propresenter_library", description: "Import every presentation in a ProPresenter library folder into the Screens library. Without a path, looks in Documents › ProPresenter › Libraries.",
-                                      inputs: CommandField.structure([CommandField("path", "string", "Library folder. Omit for ProPresenter's usual place.", required: false)]),
-                                      outputSchema: result) { args in
-            let path = (args["path"] as? String).map { ($0 as NSString).expandingTildeInPath }
-                ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("ProPresenter/Libraries").path
-            guard FileManager.default.fileExists(atPath: path) else { throw StudioError("No ProPresenter library was found at \(path). Give the folder's path.") }
-            return try await importFiles(["paths": [path], "destination": "library"], store: store)
         }
         SongTextImport.register(in: store)
         store.registerNativeAsyncTool(name: "import_pictures_as_slides", description: "Make one presentation from pictures: picture files, a folder of them, a zip file (such as a Canva download of a multi-page design) or a PDF, one slide per picture or page in name order. Each picture fills its slide.",
@@ -82,7 +74,10 @@ enum ImportCommands {
                 case "pro":
                     // A .pro file is either a ProPresenter 7 presentation or a ChordPro chart saved as text.
                     if let text = String(data: data, encoding: .utf8), text.contains("{") || text.contains("[") { song = SongTextImport.chordPro(text, title: title, linesPerSlide: lines) }
-                    else { song = try SongFormats.proPresenter7(data, title: title) }
+                    else {
+                        imported.append(try await ProPresenterMove.importFile(file, to: destination, section: args["section"] as? String, store: store))
+                        continue
+                    }
                 default: song = SongTextImport.chordPro(String(decoding: data, as: UTF8.self), title: title, linesPerSlide: lines)
                 }
                 guard !song.slides.isEmpty else { throw StudioError("No slides were found.") }
@@ -166,7 +161,7 @@ enum ImportCommands {
         return [(name, data, alpha ? "image/png" : "image/jpeg")]
     }
 
-    static func encode(_ image: CGImage, png: Bool) -> Data? {
+    nonisolated static func encode(_ image: CGImage, png: Bool) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, (png ? UTType.png : UTType.jpeg).identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, png ? nil : [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)

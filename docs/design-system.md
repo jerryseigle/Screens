@@ -42,7 +42,7 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once there is a workspace besides This Mac), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Timeline (cues in time with the music, with its own play and record controls, shown with the Timeline button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
-| **Display panel** (right) | Which Mac is being run, once another one can be, and who is running this one, with Stop. Then one preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot with the Audience button, which turns the audience screens on and off, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. | Display setup, which is in Settings. |
+| **Display panel** (right) | Which Mac is being run, once another one can be, and who is running this one, with Stop. Then one preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, and its display settings. Send to (all following displays or only one) pinned at its foot with the Audience button, which turns the audience screens on and off, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. Dragging the panel out by its heading puts it in a window of its own, and dragging that window back over its place attaches it. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
@@ -64,6 +64,7 @@ Rules:
 - Lay a page out by what the operator does first. When one page holds two jobs, split it with native tabs at the top (Settings › Cloud has Account and Workspaces) rather than adding sections below. Put a follow-on step right after the step it depends on, never at the bottom of the page. What a person does rarely and away from the service, such as adding people to the account, belongs on the Screens Cloud website.
 - Control from another Mac, a browser or a phone goes on the Remote Control page, not with Cloud setup. **Screens Web** is the full app in a browser, never a remote; "remote" means running another computer from this one.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
+- Moving everything from another app is one button at the top of Settings › Import (Move from ProPresenter), with its progress, Cancel, result and what couldn't be moved in the same card. Importing single files is the section under it.
 - A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs and Permissions opens from General. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
@@ -80,12 +81,12 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
 | **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Audience Screens (Option-Command-A), Identify Displays (Option-Command-I), the target display, preview, close outputs |
-| **Window** | Standard |
+| **Window** | Standard, with Detach or Attach Display Panel |
 | **Help** | Welcome to Screens, What's New in Screens, then the standard items |
 
 ### 2.4 Separate windows, sheets and popovers
 
-- **Windows:** the operator window, Settings, About, Welcome to Screens, updates and What's New, audience outputs. Add a window only for something that is used beside the main window for a long time.
+- **Windows:** the operator window, the Display panel when it is detached, Settings, About, Welcome to Screens, updates and What's New, audience outputs. Add a window only for something that is used beside the main window for a long time.
 - **Sheets:** a short task that must finish or be cancelled, such as editing service times.
 - **Popovers:** a small choice tied to the control that opened it, such as choosing a starting design for a new overlay.
 - **Full editors** (the slide editor and the theme editor) take over the slide workspace and replace the action bar with the editor bar.
@@ -188,6 +189,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 
 - Respect Reduce Motion and the operator's motion setting (`operatorMotionEnabled`).
 - Short and quiet: 0.15 to 0.45 seconds, ease in and out.
+- Slides being dragged among push apart, glide to their new places and settle with a small spring (`SlideMotion`, Jerry, December 2026). Nothing moves or is marked while a slide is over its own place, where dropping it would change nothing. Use it wherever slides are reordered; Slide insertion spacing in Settings › Appearance sets how far they push.
 - Animate to show that something is happening, such as Fade out flashing until the music is silent. Do not animate for decoration.
 - Never animate anything on an audience display that the operator did not ask for.
 
@@ -309,6 +311,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - In the editors, Delete alone removes the selected objects, as in other Mac apps. It never does while a field or a text box is being typed in, and it does nothing outside the editors. The arrows, Return, Escape and Command with A, C, X and V follow the same rule. A slide in the strip under the canvas keeps Copy and Paste for itself while it has the keyboard, and Escape first releases a display covering the window. Add an editor key in `EditorKeys`, never with a listener of its own.
 - In a field where the operator types, text keys win: Shift-Return splits a slide in the Flow Editor because Command-Return is Next, and Option or Command with an arrow moves the cursor there rather than the live slide.
 - Every drag has a button or menu alternative.
+- A file, media or slide can be dropped anywhere on the slides page, not only on a slide or a marked strip (Jerry, December 2026). It goes to the nearest place, and the slides move apart to show where. With an arrangement chosen, a dropped file goes to the end and the page is outlined.
 
 ### Permissions and accounts
 - Camera, microphone, screen recording and speech permissions stay the operator's decision. Explain why before asking.

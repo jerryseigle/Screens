@@ -182,6 +182,7 @@ extension OperatorInterface {
         for item in NSApp.mainMenu?.items ?? [] {
             guard let menu = item.submenu else { continue }
             if ["Presentation", "Displays"].contains(item.title) { appendMenu(menu, path: item.title) }
+            else if item.title == "Window" { appendMenu(menu, path: item.title, allowed: ["Detach Display Panel", "Attach Display Panel"]) }
             else if item.title == "Edit" { appendMenu(menu, path: item.title, allowed: editTitles) }
             else if item.title == "View" { appendMenu(menu, path: item.title, allowed: viewTitles) }
         }

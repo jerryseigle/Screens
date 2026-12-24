@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkspaceView: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var displayPanel = DisplayPanelWindow.shared
     @ObservedObject private var showWorkspace = ShowWorkspace.shared
     @AppStorage(WorkspacePreference.transparency.key, store: ScreensPreferences.current) private var transparency = WorkspacePreference.transparency.initial
 
@@ -102,10 +103,18 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 topBar
                 HStack(spacing: 0) {
-                    center.padding(.trailing, showsDisplays ? 0 : inset)
+                    center.padding(.trailing, showsDisplays || displayPanel.overPlace ? 0 : inset)
                     if showsDisplays {
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
-                            .deskPanel().padding([.trailing, .bottom], inset)
+                            .deskPanel()
+                            #if os(macOS)
+                            // Its size in the window's own points, whatever the interface scale, for the detached window.
+                            .onGeometryChange(for: CGSize.self) { $0.frame(in: .global).size } action: { displayPanel.placeSize = $0 }
+                            #endif
+                            .padding([.trailing, .bottom], inset)
+                    } else if displayPanel.overPlace {
+                        DisplayPanelPlace().frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
+                            .padding([.trailing, .bottom], inset)
                     }
                 }
             }

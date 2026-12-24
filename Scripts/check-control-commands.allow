@@ -23,6 +23,7 @@ control | Workspace/Media/MediaBrowser.swift | place(entry, at: | Runs place_med
 control | Workspace/Media/MediaBrowser.swift | placeFile(file, at: | Runs place_media, as use_folder_media does for a file in a folder.
 control | Workspace/Media/MediaDrop.swift | DeskMediaFiles.receive | Runs place_media.
 control | Workspace/Media/MediaDrop.swift | SlideDropDelegate | Runs place_media, or relocate_slide for a slide.
+control | Workspace/Media/MediaDrop.swift | delegate: delegate | Runs place_media, or relocate_slide for a slide, from anywhere on the slides page.
 control | Workspace/ArrangementBar.swift | Delegate(chip: self) | Runs save_arrangement or move_section.
 control | ServiceLibrary/SidebarFileDrop.swift | SidebarFiles | Runs place_media, review_service_document or move_presentation, by what was dropped.
 control | Workspace/SlideTimingMenu.swift | target.set(seconds: | Runs set_slide_auto_advance or set_presentation_auto_advance.

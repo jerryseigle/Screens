@@ -562,6 +562,23 @@ final class StudioStore: ObservableObject {
         let rehearsed = rehearsing ? next.session.elsewhereShow(advances: [], withMedia: true) : nil
         if rehearsing { next.session.takeLive(from: state.session) }
         defer { if let rehearsed, elsewhere != nil { showElsewhere(rehearsed, preparing: true) } }
+        try save(next, asEdit: command.draftEdit ? ChangeSummary.describe(name, args) : nil)
+        return result
+    }
+
+    /// Makes one edit out of work prepared elsewhere, such as everything brought over from another app: one step on the
+    /// Undo and Changes lists, checked and saved as a command's edit is.
+    func edit(_ summary: String, _ change: (inout StudioSession) throws -> Void) throws {
+        var next = state
+        try change(&next.session)
+        try next.session.validatePresentationThemes()
+        next.session.repairSelection()
+        try save(next, asEdit: summary)
+    }
+
+    /// Checks and saves a changed session. An edit, described by its summary, also goes on the Undo and Changes lists.
+    private func save(_ changed: CommandState, asEdit summary: String?) throws {
+        var next = changed
         let serviceChanged = next.session.service != state.session.service
         let themesChanged = next.session.presentationThemeLibrary != state.session.presentationThemeLibrary
             || next.session.themeGalleryLibrary != state.session.themeGalleryLibrary
@@ -569,10 +586,10 @@ final class StudioStore: ObservableObject {
             || next.session.savedPresentations != state.session.savedPresentations
         let showChanged = next.session.show != state.session.show
         if showChanged { try next.session.showSetup.validate() }
-        if command.draftEdit, serviceChanged || libraryChanged || themesChanged || showChanged {
+        if let summary, serviceChanged || libraryChanged || themesChanged || showChanged {
             if serviceChanged { try next.session.service.validate(previousMedia: state.session.service.media) }
             var checkpoint = DraftCheckpoint(state.session, serviceChanged: serviceChanged || libraryChanged, themesChanged: themesChanged, showChanged: showChanged)
-            checkpoint.summary = ChangeSummary.describe(name, args)
+            checkpoint.summary = summary
             checkpoint.source = commandSource
             checkpoint.date = Date()
             next.undo.append(checkpoint)
@@ -580,7 +597,7 @@ final class StudioStore: ObservableObject {
             next.redo.removeAll()
             checkpointsMade += 1
         }
-        guard next.session != state.session || next.undo != state.undo || next.redo != state.redo else { return result }
+        guard next.session != state.session || next.undo != state.undo || next.redo != state.redo else { return }
         let outputSetupChanged = next.session.savedLooks != state.session.savedLooks
             || next.session.activeLookPresetID != state.session.activeLookPresetID
             || !next.session.outputs.elementsEqual(state.session.outputs) {
@@ -598,6 +615,5 @@ final class StudioStore: ObservableObject {
             }
         }
         state = next
-        return result
     }
 }

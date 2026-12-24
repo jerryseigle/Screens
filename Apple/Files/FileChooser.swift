@@ -20,6 +20,7 @@ final class FileChooser: ObservableObject {
         case music
         case importFiles = "import_files"
         case importToLibrary = "import_to_library"
+        case proPresenterFolder = "propresenter_folder"
         case picturesAsSlides = "pictures_as_slides"
         case sermonNotes = "sermon_notes"
         case timeSong = "time_song_from_recording"
@@ -41,6 +42,7 @@ final class FileChooser: ObservableObject {
             case .music: "songs for the playlist playlist_id, or the one shown (add_music_files)"
             case .importFiles: "songs and slides for this service (import_files)"
             case .importToLibrary: "songs and slides for the library (import_files with destination library)"
+            case .proPresenterFolder: "ProPresenter's folder, to move everything in it (move_from_propresenter)"
             case .picturesAsSlides: "pictures or PDFs to make slides of (import_pictures_as_slides)"
             case .sermonNotes: "sermon notes to make slides of (import_document_as_slides)"
             case .timeSong: "a recording that times the selected song's slides (time_song_from_audio)"
@@ -188,7 +190,7 @@ final class FileChooser: ObservableObject {
     /// stay open to Screens while it runs; a file is copied in for Screens to read.
     private func present(_ purpose: Purpose, _ args: JSONRecord, in store: StudioStore, use: @escaping ([String]) async throws -> Void) throws {
         guard let host = OperatorInterface.activeWindow?.rootViewController.map(Self.topmost) else { throw StudioError("Open the Screens window first.") }
-        let folders: [Purpose] = [.mediaFolder, .moveLibrary, .exportKeyMappings]
+        let folders: [Purpose] = [.mediaFolder, .proPresenterFolder, .moveLibrary, .exportKeyMappings]
         let types = folders.contains(purpose) ? [UTType.folder] : Self.types(for: purpose)
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: !folders.contains(purpose))
         picker.allowsMultipleSelection = [.music, .importFiles, .importToLibrary, .picturesAsSlides].contains(purpose)
@@ -225,7 +227,7 @@ final class FileChooser: ObservableObject {
         case .importKeyMappings: [.json]
         case .streamPicture, .usualStreamPicture: [.image]
         case .importFiles, .importToLibrary, .picturesAsSlides, .sermonNotes, .openLibrary: [.item, .folder]
-        case .mediaFolder, .moveLibrary, .exportKeyMappings: [.folder]
+        case .mediaFolder, .proPresenterFolder, .moveLibrary, .exportKeyMappings: [.folder]
         }
     }
     #endif
@@ -247,6 +249,11 @@ final class FileChooser: ObservableObject {
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.prompt = "Show in Media bin"
+        case .proPresenterFolder:
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.prompt = "Move"
+            panel.message = "Choose ProPresenter's folder, usually ProPresenter in Documents"
         case .movedVideo:
             panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie]
             let name = store.service.media.first { $0.id == args["media_id"] as? String }?.name ?? "the video"
@@ -315,6 +322,7 @@ final class FileChooser: ObservableObject {
             return { paths in _ = try await store.performAsync("add_music_files", ["paths": paths, "playlist_id": id]) }
         case .importFiles: return library("import_files") { ["paths": $0] }
         case .importToLibrary: return library("import_files") { ["paths": $0, "destination": "library"] }
+        case .proPresenterFolder: return one("move_from_propresenter", "path")
         case .picturesAsSlides: return library("import_pictures_as_slides") { ["paths": $0] }
         case .sermonNotes: return library("import_document_as_slides") { ["source": $0[0]] }
         case .timeSong:

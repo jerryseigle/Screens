@@ -194,7 +194,9 @@ struct SlideEditorWorkspace: View {
                             .padding(.horizontal, 5)
                             .deskSlideDrop(store: store, item: item, index: index, axis: .horizontal, preview: dropPreview)
                         }
-                    }.padding(.horizontal, 9).padding(.vertical, 9)
+                    }
+                    .deskSlideSettle(item: item, preview: dropPreview)
+                    .padding(.horizontal, 9).padding(.vertical, 9)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: focusedCue) { EditorKeys.shared.slideHasKeys = focusedCue != nil }
@@ -262,8 +264,14 @@ struct SlideEditorWorkspace: View {
 struct EditorDisplaysToggle: View {
     let run: DeskRun
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var panel = DisplayPanelWindow.shared
 
     var body: some View {
+        // A detached panel stays in its own window while editing, so there is nothing to bring back.
+        if !panel.detached { toggle }
+    }
+
+    @ViewBuilder private var toggle: some View {
         let visible = navigation.showsDisplays
         Button { run("set_editor_display_panel", ["visible": !visible]) } label: { Image(systemName: "sidebar.trailing") }
             .buttonStyle(DeskIconButton(size: 30, active: visible))

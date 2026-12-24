@@ -129,7 +129,7 @@ extension ShowCommands {
             if state.session.selectedItemID == item.id { state.session.selectedSlideID = item.slides.first?.id }
             return ["item_id": item.id]
         },
-        CommandDefinition("add_library_presentation", "Save a prepared presentation straight into the library for reuse, without adding it to a service, as importing a ProPresenter library does.",
+        CommandDefinition("add_library_presentation", "Save a prepared presentation straight into the library for reuse, without adding it to a service, as importing files to the library does.",
                           [CommandField("item", schema: PresentationCommands.itemSchema)],
                           result: CommandField.structure([CommandField("presentation_id", "string", "Library presentation.")]), draftEdit: true) { state, args in
             let item = try StudioJSON.decode(ServiceItem.self, from: args.raw["item"] ?? [:])

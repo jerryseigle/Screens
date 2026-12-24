@@ -127,7 +127,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .network: "tcp udp osc http rosstalk ports remote companion stream deck propresenter api follow propresenter"
         case .devices: "midi controller note map mappings learn lightkey lighting"
         case .media: "folders media bin pictures videos"
-        case .imports: "propresenter keynote openlyrics chordpro songselect pdf pictures sermon notes praisecharts"
+        case .imports: "move from propresenter library playlists media switch keynote openlyrics chordpro songselect pdf pictures sermon notes praisecharts"
         case .integrations: "planning center connections accounts"
         case .cloud: "account sign in sign out create account workspaces sync church people computers storage billing website media images videos audio"
         case .remoteControl: "screens web browser phone tablet mobile remote control run take slides step clear layers show hide display"

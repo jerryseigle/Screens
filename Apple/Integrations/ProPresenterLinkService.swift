@@ -1,7 +1,7 @@
 import Foundation
 
 /// Works beside ProPresenter through its published network API, read only: follows the slide it has live,
-/// so a stream or stage output can run from Screens, and brings its playlists, songs, timers and messages over.
+/// so a stream or stage output can run from Screens. ProPresenterMove brings a church's library over.
 /// Endpoints are the ones ProPresenter documents at openapi.propresenter.com.
 @MainActor
 final class ProPresenterLinkService: ObservableObject {
@@ -31,17 +31,6 @@ final class ProPresenterLinkService: ObservableObject {
             let version = try await get("version")
             return ["ok": true, "version": ((version as? JSONRecord)?["host_description"] as? String) ?? "ProPresenter"]
         }
-        store.registerNativeAsyncTool(name: "import_from_propresenter", description: "Bring a church over from ProPresenter in one step, with ProPresenter open and Network on: its playlists become services, each presentation's words become slides with their groups, and its timers and messages are recreated. ProPresenter is only read, never changed.",
-                                      inputs: CommandField.structure([
-                                        CommandField("playlists", "boolean", "Bring playlists over as services. Defaults to true.", required: false),
-                                        CommandField("timers", "boolean", "Bring timers over. Defaults to true.", required: false),
-                                        CommandField("messages", "boolean", "Bring messages over. Defaults to true.", required: false),
-                                        CommandField("playlist_names", "array", "Only these playlists. Omit for all.", required: false, items: ["type": "string"])
-                                      ]), outputSchema: CommandField.structure([
-                                        CommandField("services", "integer", "Services made."), CommandField("presentations", "integer", "Presentations brought over."),
-                                        CommandField("timers", "integer", "Timers made."), CommandField("messages", "integer", "Messages made."),
-                                        CommandField("skipped", "array", "Items that could not be read.", items: ["type": "string"])
-                                      ])) { [self] args in try await importAll(args) }
     }
 
     func status() -> JSONRecord {
@@ -127,102 +116,5 @@ final class ProPresenterLinkService: ObservableObject {
         }
         guard link.showUnmatchedText else { return }
         try store.perform("show_text_slide", ["text": text, "output_ids": outputs, "title": name ?? "ProPresenter"])
-    }
-
-    // MARK: Bringing a church over
-
-    private func importAll(_ args: JSONRecord) async throws -> JSONRecord {
-        guard let store else { throw StudioError("Open Screens first.") }
-        var made = (services: 0, presentations: 0, timers: 0, messages: 0)
-        var skipped: [String] = []
-        if args["timers"] as? Bool ?? true, let timers = try? await get("v1/timers") as? [JSONRecord] {
-            for timer in timers {
-                let name = ((timer["id"] as? JSONRecord)?["name"] as? String) ?? "Timer"
-                guard !store.showSetup.timers.contains(where: { $0.name == name }) else { continue }
-                var call: JSONRecord = ["name": name, "overrun": timer["allows_overrun"] as? Bool ?? false]
-                if let countdown = timer["countdown"] as? JSONRecord, let duration = (countdown["duration"] as? NSNumber)?.doubleValue {
-                    call["kind"] = "countdown"; call["duration_seconds"] = duration
-                } else if let time = timer["count_down_to_time"] as? JSONRecord, let seconds = (time["time_of_day"] as? NSNumber)?.intValue {
-                    call["kind"] = "countdown_to_time"; call["target_time"] = String(format: "%02d:%02d", seconds / 3600 % 24, seconds / 60 % 60)
-                } else if timer["elapsed"] != nil {
-                    call["kind"] = "elapsed"
-                }
-                if (try? store.perform("create_timer", call)) != nil { made.timers += 1 }
-            }
-        }
-        if args["messages"] as? Bool ?? true, let messages = try? await get("v1/messages") as? [JSONRecord] {
-            for message in messages {
-                let name = ((message["id"] as? JSONRecord)?["name"] as? String) ?? "Message"
-                guard let template = message["message"] as? String, !template.isEmpty, !store.showSetup.messages.contains(where: { $0.name == name }) else { continue }
-                if (try? store.perform("create_message", ["name": name, "template": template])) != nil { made.messages += 1 }
-            }
-        }
-        if args["playlists"] as? Bool ?? true, let playlists = try? await get("v1/playlists") as? [JSONRecord] {
-            let wanted = args["playlist_names"] as? [String]
-            for playlist in Self.flatten(playlists) {
-                let id = playlist["id"] as? JSONRecord
-                let name = id?["name"] as? String ?? "Playlist"
-                guard wanted.map({ $0.contains(name) }) ?? true, let uuid = id?["uuid"] as? String,
-                      let contents = try? await get("v1/playlist/\(uuid)") as? JSONRecord,
-                      let entries = contents["items"] as? [JSONRecord] else { continue }
-                var items: [JSONRecord] = []
-                var section = "Service"
-                for entry in entries {
-                    let entryID = entry["id"] as? JSONRecord
-                    let title = entryID?["name"] as? String ?? "Item"
-                    switch entry["type"] as? String {
-                    case "header": section = title
-                    case "presentation":
-                        guard let uuid = (entry["presentation_info"] as? JSONRecord)?["presentation_uuid"] as? String ?? entryID?["uuid"] as? String,
-                              let presentation = try? await get("v1/presentation/\(uuid)") as? JSONRecord,
-                              let item = Self.item(from: presentation, title: title, section: section) else { skipped.append(title); continue }
-                        items.append(item)
-                        made.presentations += 1
-                    default: skipped.append(title)
-                    }
-                }
-                guard !items.isEmpty else { continue }
-                let document: JSONRecord = ["version": 1, "title": name, "items": items]
-                if (try? store.perform("import_service", ["document": document])) != nil { made.services += 1 } else { skipped.append(name) }
-            }
-        }
-        ShowAutomation.shared.log("ProPresenter", "Brought over \(made.services) services, \(made.presentations) presentations, \(made.timers) timers and \(made.messages) messages.", ok: true)
-        return ["services": made.services, "presentations": made.presentations, "timers": made.timers, "messages": made.messages, "skipped": skipped]
-    }
-
-    private static func flatten(_ playlists: [JSONRecord]) -> [JSONRecord] {
-        playlists.flatMap { playlist -> [JSONRecord] in
-            if playlist["field_type"] as? String == "group" || playlist["children"] != nil { return flatten(playlist["children"] as? [JSONRecord] ?? []) }
-            return [playlist]
-        }
-    }
-
-    /// A presentation from ProPresenter's API as a Screens presentation document, with its groups as sections.
-    static func item(from record: JSONRecord, title: String, section: String) -> JSONRecord? {
-        let presentation = record["presentation"] as? JSONRecord ?? record
-        let groups = presentation["groups"] as? [JSONRecord] ?? []
-        var slides: [JSONRecord] = []
-        var sections: [JSONRecord] = []
-        for group in groups {
-            let name = group["name"] as? String ?? "Slides"
-            let sectionID = UUID().uuidString
-            var color = SongSection.color(for: name)
-            if let rgb = group["color"] as? JSONRecord, let r = (rgb["red"] as? NSNumber)?.doubleValue, let g = (rgb["green"] as? NSNumber)?.doubleValue, let b = (rgb["blue"] as? NSNumber)?.doubleValue {
-                color = String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
-            }
-            sections.append(["id": sectionID, "name": name, "color": color])
-            for (number, slide) in (group["slides"] as? [JSONRecord] ?? []).enumerated() {
-                let text = slide["text"] as? String ?? ""
-                var record: JSONRecord = ["id": UUID().uuidString, "label": number == 0 ? name : (slide["label"] as? String ?? name), "theme": "ink",
-                                          "objects": text.isEmpty ? [] : [["id": UUID().uuidString, "text": text, "x": 0.5, "y": 0.5, "z": 0, "color": "#FFFFFF",
-                                                                           "font_size": 72, "typeface": "sans", "animation": "none", "duration": 0.5]],
-                                          "triggersTheme": false, "groupID": sectionID]
-                if let notes = slide["notes"] as? String, !notes.isEmpty { record["stageNotes"] = notes }
-                slides.append(record)
-            }
-        }
-        guard !slides.isEmpty else { return nil }
-        let isSong = sections.contains { SongSection.looksLikeSection($0["name"] as? String ?? "") }
-        return ["id": UUID().uuidString, "title": title, "section": section, "kind": isSong ? "song" : "message", "slides": slides, "sections": sections]
     }
 }
