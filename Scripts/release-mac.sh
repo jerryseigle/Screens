@@ -23,6 +23,7 @@ key_account=churchpolished-screens
 site=https://app.churchpolished.com
 bucket=screens-churchpolished-downloads
 service=${SCREENS_CLOUD_SERVICE:-$root/../Screens-cloud-service}
+website=${CHURCHPOLISHED_WEBSITE:-$root/../churchpolished-company/website/public}
 profile=${SCREENS_CLOUDFLARE_PROFILE:-churchsimply}
 
 say() { printf '\n%s\n' "$*"; }
@@ -108,8 +109,12 @@ cd "$root"
 python3 Scripts/make-update-feed.py --notes "$version" "$notes" > "$out/notes.md"
 gh release create "v$version" "$zip" --target "$commit" --title "Screens $version for Mac" --notes-file "$out/notes.md" --latest
 say "Screens $version is out."
-# The small text under the website's download buttons says which version they give.
-grep -rl 'Version [0-9]*\.[0-9]*\.[0-9]*' Site/public --include='*.html' | while read -r page; do
-  sed -i '' -E "s/Version [0-9]+\.[0-9]+\.[0-9]+, [0-9]+ MB/Version $version, $(du -m "$zip" | cut -f1) MB/g; s/Version [0-9]+\.[0-9]+\.[0-9]+/Version $version/g" "$page"
-done
-echo "The website's pages now say $version. Commit them, push, and put the website online."
+# The small text under the website's download buttons says which version they give. The website is in a private project.
+if [ -d "$website" ]; then
+  grep -rlE 'Version [0-9]+\.[0-9]+\.[0-9]+' "$website" --include='*.html' | while read -r page; do
+    sed -i '' -E "s/Version [0-9]+\.[0-9]+\.[0-9]+, [0-9]+ MB/Version $version, $(( ($(stat -f %z "$zip") + 500000) / 1000000 )) MB/g; s/Version [0-9]+\.[0-9]+\.[0-9]+/Version $version/g" "$page"
+  done
+  echo "The website's pages now say $version. Commit them in that project, push, and put the website online."
+else
+  echo "The website isn't at $website, so change its version there by hand."
+fi
