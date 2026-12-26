@@ -115,10 +115,12 @@ struct DisplayMeterOverlay: View {
                 HStack(spacing: many ? 1 : 2) {
                     ForEach(1...max(1, sound.channelCount), id: \.self) { channel in
                         SoundMeter(read: { DisplayMeters.shared.reading(channel) }, vertical: true, thickness: width, smooth: true)
+                            // The picture behind shows through, so it is clear the meters only sit over it.
+                            .opacity(0.65)
                             .overlay(alignment: .bottom) {
                                 if !many {
-                                    Text("\(channel)").font(Desk.font(size: 7, weight: .medium)).foregroundStyle(Desk.primary)
-                                        .shadow(color: .black, radius: 1).fixedSize().offset(y: 10)
+                                    Text("\(channel)").font(Desk.font(size: 7, weight: .medium)).foregroundStyle(Desk.secondary.opacity(0.7))
+                                        .shadow(color: .black.opacity(0.4), radius: 1).fixedSize().offset(y: 10)
                                 }
                             }
                             .accessibilityElement(children: .combine).accessibilityLabel("Sound level, channel \(channel)")

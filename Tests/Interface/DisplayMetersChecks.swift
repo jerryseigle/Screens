@@ -69,6 +69,15 @@ struct DisplayMetersChecks {
             _ = try store.perform("show_slide", ["slide_id": slide.id, "output_id": id])
             try await wait(1.5)
             picture(window, "bright")
+            // BACKDROP names a picture to see the meters over, since they let some of it through.
+            if let file = ProcessInfo.processInfo.environment["BACKDROP"], let data = FileManager.default.contents(atPath: file) {
+                let media = try store.perform("import_media", ["name": "Backdrop", "mime_type": "image/png", "data": data.base64EncodedString()])
+                _ = try store.perform("edit_slide", ["slide_id": slide.id, "background_color": ""])
+                _ = try store.perform("show_slide", ["slide_id": slide.id, "output_id": id])
+                _ = try store.perform("show_media", ["media_id": media["media_id"] ?? "", "output_id": id])
+                try await wait(2.5)
+                picture(window, "backdrop")
+            }
         }
         check(top(try read(["source": "room"]), "levels") < -100, "Room only leaves out the stream's sound")
         check(top(try read(["source": "stream"]), "levels") > -10, "Stream only shows it")

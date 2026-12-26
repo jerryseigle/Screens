@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks the sound meters in the Display panel, without any sound being heard, against the macOS Debug build. PICTURES=folder saves a picture.
+# Checks the sound meters in the Display panel, without any sound being heard, against the macOS Debug build. PICTURES=folder saves pictures, and BACKDROP=picture.png puts a picture behind them.
 # Usage: sh Scripts/check-display-meters.sh [folder of built products]
 set -eu
 cd "$(dirname "$0")/.."
