@@ -43,6 +43,7 @@ struct DisplayMetersChecks {
             check(try read()["output_id"] as? String == other.id && meters().count == count, "they follow the selected display")
         }
 
+        picture(window, "silent")
         let sound = ScreensAudio.shared
         try sound.start()
         var phase = 0.0
@@ -58,10 +59,17 @@ struct DisplayMetersChecks {
         sound.engine.connect(tone, to: sound.streamMix, format: sound.format)
         try await wait(1)
         state = try read()
-        check(abs(top(state, "levels") + 6) < 1 && state["audible"] as? Bool == true, "a tone at -6 dBFS reads \(top(state, "levels"))")
+        // The level falls a little between buffers, so the held peak is the exact one.
+        check(abs(top(state, "held_peaks") + 6) < 0.3 && abs(top(state, "levels") + 6) < 4 && state["audible"] as? Bool == true, "a tone at -6 dBFS peaks at \(top(state, "held_peaks"))")
         check(top(state, "room_levels") < -100, "it stays out of the room")
         check((meters().first?.accessibilityValue() as? String)?.contains("dB") == true, "the meters on screen show it")
-        picture(window)
+        picture(window, "playing")
+        if let slide = store.selectedSlide, let id = store.selectedOutput?.id {
+            _ = try? store.perform("edit_slide", ["slide_id": slide.id, "background_color": "#F4F1E8"])
+            _ = try store.perform("show_slide", ["slide_id": slide.id, "output_id": id])
+            try await wait(1.5)
+            picture(window, "bright")
+        }
         check(top(try read(["source": "room"]), "levels") < -100, "Room only leaves out the stream's sound")
         check(top(try read(["source": "stream"]), "levels") > -10, "Stream only shows it")
 
@@ -80,10 +88,10 @@ struct DisplayMetersChecks {
         exit(0)
     }
 
-    static func picture(_ window: NSWindow) {
+    static func picture(_ window: NSWindow, _ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["PICTURES"], let view = window.contentView,
               let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: image)
-        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("meters.png"))
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("meters-\(name).png"))
     }
 }

@@ -12,6 +12,8 @@ struct SoundMeter: View {
     let read: () -> MeterReading
     var vertical = false
     var thickness: CGFloat = 4
+    /// One solid upright bar fading from green to red, for the meters over a display's picture.
+    var smooth = false
 
     /// Where a level sits on the meter, from 0 to 1, on the standard meter scale (IEC 60268-18): -20 dB at the middle,
     /// -12 dB at 70 percent, -3 dB at 92.5 percent, 0 dB at the end, and silence below -70 dB.
@@ -37,7 +39,7 @@ struct SoundMeter: View {
     }
 
     var body: some View {
-        SoundMeterLayer(read: read, vertical: vertical)
+        SoundMeterLayer(read: read, vertical: vertical, smooth: smooth)
             .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
     }
 }

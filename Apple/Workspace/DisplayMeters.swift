@@ -109,25 +109,23 @@ struct DisplayMeterOverlay: View {
     var body: some View {
         if meters.shown, other.mac == nil {
             GeometryReader { area in
-                let width: CGFloat = sound.channelCount > 8 ? 3 : 5
-                HStack(spacing: sound.channelCount > 8 ? 2 : 3) {
+                let many = sound.channelCount > 8
+                // Slim at every size: a little wider over a large picture, such as an iPhone's.
+                let width = many ? 2.5 : min(6, max(3.5, area.size.width * 0.014))
+                HStack(spacing: many ? 1 : 2) {
                     ForEach(1...max(1, sound.channelCount), id: \.self) { channel in
-                        VStack(spacing: 2) {
-                            SoundMeter(read: { DisplayMeters.shared.reading(channel) }, vertical: true, thickness: width)
-                            if sound.channelCount <= 8 {
-                                Text("\(channel)").font(Desk.font(size: 9, weight: .medium)).foregroundStyle(Desk.primary)
-                                    .fixedSize().frame(width: width)
+                        SoundMeter(read: { DisplayMeters.shared.reading(channel) }, vertical: true, thickness: width, smooth: true)
+                            .overlay(alignment: .bottom) {
+                                if !many {
+                                    Text("\(channel)").font(Desk.font(size: 7, weight: .medium)).foregroundStyle(Desk.primary)
+                                        .shadow(color: .black, radius: 1).fixedSize().offset(y: 10)
+                                }
                             }
-                        }
-                        .accessibilityElement(children: .combine).accessibilityLabel("Sound level, channel \(channel)")
+                            .accessibilityElement(children: .combine).accessibilityLabel("Sound level, channel \(channel)")
                     }
                 }
-                .padding(.horizontal, 5).padding(.vertical, 5)
-                // Dark enough behind them to read over a bright slide.
-                .background(.black.opacity(0.45), in: Desk.rounded(5))
-                .frame(height: area.size.height * 0.72)
-                .frame(maxHeight: .infinity)
-                .padding(.leading, 6)
+                .frame(height: area.size.height * 0.65)
+                .padding(.leading, max(5, area.size.width * 0.014)).padding(.top, area.size.height * 0.17)
             }
             .allowsHitTesting(false)
             .accessibilityIdentifier("display-meters")

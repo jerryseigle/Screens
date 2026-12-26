@@ -17,12 +17,13 @@ typealias MeterRepresentable = UIViewRepresentable
 struct SoundMeterLayer: MeterRepresentable {
     let read: () -> MeterReading
     let vertical: Bool
+    var smooth = false
 
     #if os(macOS)
-    func makeNSView(context: Context) -> SoundMeterView { SoundMeterView(read: read, vertical: vertical) }
+    func makeNSView(context: Context) -> SoundMeterView { SoundMeterView(read: read, vertical: vertical, smooth: smooth) }
     func updateNSView(_ view: SoundMeterView, context: Context) { view.read = read }
     #else
-    func makeUIView(context: Context) -> SoundMeterView { SoundMeterView(read: read, vertical: vertical) }
+    func makeUIView(context: Context) -> SoundMeterView { SoundMeterView(read: read, vertical: vertical, smooth: smooth) }
     func updateUIView(_ view: SoundMeterView, context: Context) { view.read = read }
     #endif
 }
@@ -39,15 +40,20 @@ final class SoundMeterView: MeterPlatformView {
 
     var read: () -> MeterReading
     private let vertical: Bool
+    /// One solid bar that fades from green through yellow to red, for a meter over a picture, instead of segments.
+    private let smooth: Bool
+    private let track = CAGradientLayer(), bar = CAGradientLayer(), barMask = CAShapeLayer()
+    private var shownBar: [CGFloat]?
     private let unlit = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
     private let lit = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
     private var segments: [CGPath] = []
     private var shown: Lit?
     private var link: CADisplayLink?
 
-    init(read: @escaping () -> MeterReading, vertical: Bool) {
+    init(read: @escaping () -> MeterReading, vertical: Bool, smooth: Bool = false) {
         self.read = read
         self.vertical = vertical
+        self.smooth = smooth
         super.init(frame: .zero)
         #if os(macOS)
         wantsLayer = true
@@ -57,7 +63,13 @@ final class SoundMeterView: MeterPlatformView {
         accessibilityLabel = "Level"
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SoundMeterView, _) in view.color() }
         #endif
-        for shape in unlit + lit { hostLayer?.addSublayer(shape) }
+        if smooth {
+            bar.mask = barMask
+            hostLayer?.addSublayer(track)
+            hostLayer?.addSublayer(bar)
+        } else {
+            for shape in unlit + lit { hostLayer?.addSublayer(shape) }
+        }
         color()
     }
 
@@ -77,6 +89,7 @@ final class SoundMeterView: MeterPlatformView {
     }
 
     private func color() {
+        guard !smooth else { return colorBar() }
         let colors: [MeterColor] = [.systemGreen, .systemYellow, .systemRed]
         withoutAnimation {
             for (index, color) in colors.enumerated() {
@@ -88,6 +101,7 @@ final class SoundMeterView: MeterPlatformView {
     }
 
     private func arrange() {
+        guard !smooth else { return arrangeBar() }
         let size = bounds.size
         let length = vertical ? size.height : size.width
         guard length > 0, size.width > 0, size.height > 0 else { return }
@@ -118,6 +132,7 @@ final class SoundMeterView: MeterPlatformView {
     }
 
     private func refresh() {
+        guard !smooth else { return refreshBar() }
         guard !segments.isEmpty else { return }
         let reading = read()
         let position = SoundMeter.position(reading.level) * Double(scale)
@@ -142,6 +157,59 @@ final class SoundMeterView: MeterPlatformView {
         CATransaction.setDisableActions(true)
         change()
         CATransaction.commit()
+    }
+
+    // MARK: The smooth bar
+
+    /// Upright, from the bottom: deep green, green, yellow near the top and red at full scale. The track is the same
+    /// colors nearly black, and solid, so the meter reads over a bright slide without a box behind it.
+    private func colorBar() {
+        let stops: [(place: Double, color: (CGFloat, CGFloat, CGFloat))] = [
+            (0, (0.10, 0.62, 0.16)), (0.5, (0.24, 0.80, 0.20)), (0.74, (0.93, 0.83, 0.13)), (0.88, (0.96, 0.62, 0.10)), (0.96, (0.93, 0.14, 0.10)), (1, (0.93, 0.14, 0.10))
+        ]
+        func colors(_ strength: CGFloat) -> [CGColor] {
+            stops.map { CGColor(srgbRed: $0.color.0 * strength, green: $0.color.1 * strength, blue: $0.color.2 * strength, alpha: 1) }
+        }
+        withoutAnimation {
+            track.colors = colors(0.2)
+            bar.colors = colors(1)
+            for layer in [track, bar] {
+                layer.locations = stops.map { NSNumber(value: $0.place) }
+                #if os(macOS)
+                (layer.startPoint, layer.endPoint) = (CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1))
+                #else
+                (layer.startPoint, layer.endPoint) = (CGPoint(x: 0.5, y: 1), CGPoint(x: 0.5, y: 0))
+                #endif
+            }
+        }
+    }
+
+    private func arrangeBar() {
+        withoutAnimation { for layer in [track, bar, barMask] { layer.frame = bounds } }
+        shownBar = nil
+        refreshBar()
+    }
+
+    /// Lights the bar up to the level, with a thin line at the loudest recent peak and one along the bottom.
+    private func refreshBar() {
+        let size = bounds.size
+        guard size.height > 0, size.width > 0 else { return }
+        let reading = read(), line = 1 / pixels
+        func place(_ level: Float) -> CGFloat { (SoundMeter.position(level) * size.height * pixels).rounded() / pixels }
+        let next = [max(line, place(reading.level)), min(size.height - 2 * line, place(reading.hold))]
+        guard next != shownBar else { return }
+        shownBar = next
+        let path = CGMutablePath()
+        func add(_ from: CGFloat, _ height: CGFloat) {
+            #if os(macOS)
+            path.addRect(CGRect(x: 0, y: from, width: size.width, height: height))
+            #else
+            path.addRect(CGRect(x: 0, y: size.height - from - height, width: size.width, height: height))
+            #endif
+        }
+        add(0, next[0])
+        if next[1] > next[0] { add(next[1], 2 * line) }
+        withoutAnimation { barMask.path = path }
     }
 
     // MARK: Reading while on screen

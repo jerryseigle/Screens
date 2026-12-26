@@ -61,7 +61,7 @@ On November 28, a read-only check of the installed 21.4 build’s English interf
 
 ProPresenter 21.4 has an **Audience** button in its toolbar that shows or hides the audience screens, and an **Enable Audience** menu item, apart from Stage. Jerry described, on December 13, 2026, how it works on a Mac with one screen: turning Audience on fills that screen, moving the mouse shows an X on a white circle that returns to the operator's window, and Escape does the same. Screens has one Audience button at the foot of the Display panel that works this way and leaves stage screens alone.
 
-On December 25, 2026, Jerry supplied a screenshot of the preview in ProPresenter's operator window. Two sound meters, numbered 1 and 2, stand up the left side of the picture, dim while nothing plays, green at the bottom through yellow to red at the top. Screens has one for each of its channels in the same place, with its own meter drawing and scale.
+On December 25, 2026, Jerry supplied a screenshot of the preview in ProPresenter's operator window. Two sound meters, numbered 1 and 2, stand up the left side of the picture, dim while nothing plays, green at the bottom through yellow to red at the top. Screens has one for each of its channels in the same place, as slim solid bars that fade the same way.
 
 ## Themes and per-display Looks
 
