@@ -1,3 +1,6 @@
+## 1.3.0
+- Sound meters on the Display panel's picture show what is playing: music, videos and inputs. Your audience never sees them. Hide them, or choose which sound they show, from the display's menu.
+
 ## 1.2.0
 - Moving from ProPresenter takes one button. Your presentations, playlists, media, themes and more come over together, from Settings › Import.
 - Drag the Display panel out into its own window, so it can sit on another monitor. Drag it back to attach it.

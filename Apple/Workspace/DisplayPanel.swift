@@ -114,6 +114,8 @@ struct DisplayPanel: View {
         Button { run("open_workspace_view", ["view": "displays"]) } label: {
             MenuPictureLabel("Display settings…", systemImage: "gearshape")
         }
+        // While another Mac is run its sound isn't here to show.
+        if other.mac == nil { DisplayMetersMenu(run: run) }
         Divider()
         Button("Rename display…") { run("open_workspace_form", ["form": "rename_output", "output_id": output.id]) }
         Button("Remove display", role: .destructive) { run("request_operator_removal", ["kind": "display", "target_id": output.id]) }
@@ -158,6 +160,8 @@ struct DisplayPanel: View {
                             }.foregroundStyle(Desk.quiet.opacity(0.7))
                         }
                     }
+                    // The sound is the same for every display, so only the selected one has the meters.
+                    .overlay { if isSelected { DisplayMeterOverlay() } }
             }
             .accessibilityLabel(output.hasContent ? output.contentSummary : "Output clear")
             .deskPreviewFrame(ring: onAir ? Desk.live : nil, emphasized: onAir)

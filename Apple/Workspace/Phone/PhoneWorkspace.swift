@@ -177,6 +177,7 @@ private struct PhoneMonitor: View {
                     Image(systemName: "display").font(Desk.font(size: 30, weight: .light)).foregroundStyle(Desk.quiet.opacity(0.7))
                 }
             }
+            .overlay { DisplayMeterOverlay() }
             .clipped()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(output?.name ?? "No display"): \(output?.contentSummary ?? "")").accessibilityIdentifier("phone-live-view")
@@ -194,6 +195,7 @@ private struct PhoneMonitor: View {
                     }
                 }
                 Button { run("show_phone_sheet", ["sheet": "displays"]) } label: { Label("All displays and Send to…", systemImage: "rectangle.on.rectangle") }
+                if other.mac == nil { DisplayMetersMenu(run: run) }
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "display").foregroundStyle(Desk.secondary)

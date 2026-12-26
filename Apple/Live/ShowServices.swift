@@ -14,6 +14,7 @@ enum ShowServices {
         ScreensAudio.shared.register(in: store)
         InputAudio.shared.register(in: store)
         MusicPlayer.shared.register(in: store)
+        DisplayMeters.shared.register(in: store)
         TimelinePlayer.shared.register(in: store)
         TimecodeInput.shared.register(in: store)
         Outbound.register(in: store)
