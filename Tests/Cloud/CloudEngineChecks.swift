@@ -14,6 +14,7 @@ struct CloudEngineChecks {
         ScriptureLibrary.registerCommands(in: store)
         SongTextImport.register(in: store)
         ActionCatalog.register(in: store)
+        ComputerSetups.known = [.init(id: "HOME", name: "Home Mac"), .init(id: "CHURCH", name: "Church Mac")]
         try Bibles.openForChecks(StudioJSON.decode(BibleFileContents.self, from: JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))))
         let assistant = AssistantSession(store: store, greeted: true)
         while let line = readLine() {

@@ -9,13 +9,20 @@ enum WorkspaceRecords {
     /// Record names mapped to their JSON text, with keys sorted so the same content always reads the same.
     typealias Records = [String: String]
 
-    /// Show settings that belong to one computer's equipment and folders. They never leave the computer.
-    static let computerShowFields: Set<String> = ["audio", "inputs", "control", "proPresenter", "band", "backups", "library", "mediaFolders", "outputSettings", "director"]
+    /// Show settings that belong to one computer. Its folders never leave it. The rest go in records of that computer's own,
+    /// so it can be set up from anywhere and no other computer ever takes them as its own.
+    static let computerShowFields = Set(ComputerSetups.fields + ["library", "mediaFolders", "computers"])
+
+    /// A record of one computer's own settings: show:computer/<computer ID>/<field>. The name starts as other show settings
+    /// do because versions of Screens from before these leave show settings they don't know alone.
+    private static let computerPrefix = "show:computer/"
+    private static func computerKey(_ id: String, _ field: String) -> String { "\(computerPrefix)\(id)/\(field)" }
+    static func belongs(_ key: String, to computer: String?) -> Bool { computer.map { key.hasPrefix(computerKey($0, "")) } ?? false }
 
     /// Records that may be removed when they disappear from a library. Show settings and lists are always sent whole, so a
     /// newer version of Screens adding a record never has it removed by an older one.
     static func deletable(_ key: String) -> Bool {
-        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:", "track:"].contains { key.hasPrefix($0) }
+        ["service:", "presentation:", "theme:", "gallery:", "look:", "output:", "track:", computerPrefix].contains { key.hasPrefix($0) }
     }
 
     /// One blank service, with a library's displays, Looks and themes to start from.
@@ -26,6 +33,7 @@ enum WorkspaceRecords {
         empty.savedPresentations = nil
         empty.showSetup.audio.tracks = []
         empty.showSetup.musicPlaylists = []
+        empty.showSetup.computers = [:]
         empty.repairSelection()
         return empty
     }
@@ -65,6 +73,16 @@ enum WorkspaceRecords {
         try add("order:track", library.showSetup.audio.tracks.map(\.id))
         for (field, value) in root["show"] as? JSONRecord ?? [:] where !computerShowFields.contains(field) {
             try add("show:\(field)", value)
+        }
+        let others = (root["show"] as? JSONRecord)?["computers"] as? [String: JSONRecord] ?? [:]
+        for (id, setup) in others where id != ComputerSetups.thisComputer {
+            for (field, value) in setup { try add(computerKey(id, field), value) }
+        }
+        if let id = ComputerSetups.thisComputer {
+            for (field, value) in try ComputerSetups.own(of: library.showSetup) { try add(computerKey(id, field), value) }
+            try add(computerKey(id, ComputerSetups.devices), ComputerSetups.devicesHere)
+            // What waited for this computer is done as it arrives.
+            try add(computerKey(id, ComputerSetups.waiting), [Any]())
         }
         return records
     }
@@ -137,8 +155,20 @@ enum WorkspaceRecords {
         if !showKeys.isEmpty {
             let localShow = local["show"] as? JSONRecord
             var show = try localShow ?? object(session.showSetup)
-            for key in showKeys { show[String(key.dropFirst(5))] = try value(key) }
+            var others: [String: JSONRecord] = [:], waiting: [JSONRecord] = []
+            for key in showKeys {
+                guard key.hasPrefix(computerPrefix) else { show[String(key.dropFirst(5))] = try value(key); continue }
+                let parts = key.dropFirst(computerPrefix.count).split(separator: "/", maxSplits: 1).map(String.init)
+                guard parts.count == 2, let entry = try value(key) else { continue }
+                if parts[0] != ComputerSetups.thisComputer { others[parts[0], default: [:]][parts[1]] = entry }
+                else if parts[1] == ComputerSetups.waiting { waiting = entry as? [JSONRecord] ?? [] }
+                else if ComputerSetups.fields.contains(parts[1]) { show[parts[1]] = entry }
+            }
+            show["computers"] = others
             next.show = try decode(ShowSetup.self, show)
+            // This computer's sound settings come without the music, which has records of its own.
+            next.showSetup.audio.tracks = session.showSetup.audio.tracks
+            ComputerSetups.runWaiting(waiting, in: &next)
         }
         // A workspace from before music synced has no order of tracks, and leaves the library here as it is.
         if records["order:track"] != nil {

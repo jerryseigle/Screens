@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import Speech
 
@@ -70,7 +71,26 @@ final class SpeechEngines: ObservableObject {
     private weak var store: StudioStore?
     private var language: String { store?.showSetup.band.language ?? "en-US" }
 
-    private init() { choice = SpeechEngineKind(rawValue: ScreensPreferences.current.string(forKey: key) ?? "") ?? .automatic }
+    private var settings: AnyCancellable?
+
+    private init() { choice = Self.choice(DirectorSetup(), key) }
+
+    /// What Director's settings say, or what this computer kept before they synced. An engine this computer is too old for
+    /// gives way to the best one it has.
+    private static func choice(_ setup: DirectorSetup, _ key: String) -> SpeechEngineKind {
+        let kind = SpeechEngineKind(rawValue: setup.soundEngine ?? ScreensPreferences.current.string(forKey: key) ?? "") ?? .automatic
+        return kind.isBuiltIn ? kind : .automatic
+    }
+
+    /// Keeps to the settings, whoever changed them and wherever they were.
+    private func follow(_ store: StudioStore) {
+        settings = store.sessionChanges.map(\.showSetup.director).removeDuplicates().sink { [weak self] setup in
+            guard let self, Self.choice(setup, self.key) != self.choice else { return }
+            self.choice = Self.choice(setup, self.key)
+            self.problem = nil
+            Task { await self.refresh(); Director.shared.listenAgain() }
+        }
+    }
 
     /// The engine that listens now: the one chosen, or the best one ready.
     var inUse: SpeechEngineKind {
@@ -85,6 +105,7 @@ final class SpeechEngines: ObservableObject {
 
     func register(in store: StudioStore) {
         self.store = store
+        follow(store)
         let kinds = SpeechEngineKind.allCases.map(\.rawValue)
         let state = CommandField.structure([
             CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: kinds),
@@ -94,14 +115,11 @@ final class SpeechEngines: ObservableObject {
         ])
         store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. All of them run on this computer and send no sound anywhere.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
-        store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. Each computer keeps its own choice.",
+        store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
                                       inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: kinds)]), outputSchema: state) { [self] args in
             guard let kind = SpeechEngineKind(rawValue: args["engine"] as? String ?? ""), kind.isBuiltIn else { throw StudioError("That engine needs a newer version of \(SystemWords.system).") }
-            choice = kind
-            ScreensPreferences.current.set(kind.rawValue, forKey: key)
-            problem = nil
+            try self.store?.perform("set_director", ["sound_engine": kind.rawValue])
             await refresh()
-            Director.shared.listenAgain()
             return record
         }
         store.registerNativeAsyncTool(name: "install_sound_engine", description: "Ask \(SystemWords.system) to download the language files an Apple engine needs, as Install does on Settings › Director › Sound Engine. They come from Apple and are kept by \(SystemWords.system).",

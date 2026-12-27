@@ -139,6 +139,39 @@ struct CloudAccountChecks {
         check(media.isStored(pictureID) && account.usedBytes > 0, "its media is in the cloud")
         print("Signed in and moved a workspace to the cloud with \(syncing) media files.")
 
+        // This computer's own settings are in the cloud. Someone sets it up while it is in another workspace, and it has
+        // that when it comes back, with nothing of theirs overwritten by what it had.
+        func ownRecord(_ field: String) async throws -> JSONRecord? {
+            let answer = try await web("GET", "w/\(cloud)/changes?since=0") as! JSONRecord
+            return (answer["records"] as! [JSONRecord]).first { $0["key"] as! String == "show:computer/\(computer)/\(field)" }
+        }
+        func push(_ field: String, _ value: Any) async throws {
+            let revision = try await ownRecord(field)?["rev"] ?? 0
+            try await web("POST", "w/\(cloud)/push", ["changes": [["key": "show:computer/\(computer)/\(field)", "base_rev": revision, "edited_at": Date().timeIntervalSince1970 * 1000,
+                                                                 "data": String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)] as JSONRecord]])
+        }
+        try await wait("its own settings") { try await ownRecord("director") != nil && sync.pendingCount == 0 && sync.state == .upToDate }
+        check(!store.showSetup.director.enabled, "Director starts off")
+        try await workspaces.open(Workspace.thisMacID)
+        try await push("waiting", [["command": "set_director", "arguments": ["enabled": true, "wait_seconds": 11]], ["command": "set_band_sync", "arguments": ["vocal_channels": [4, 5]]]])
+        try await workspaces.open(cloud)
+        try await wait("what was set up for it") { store.showSetup.director.enabled && store.showSetup.director.waitSeconds == 11 && store.showSetup.band.followedChannels == [4, 5] }
+        try await wait("saying it is done") {
+            let left = try await ownRecord("waiting")?["data"] as? String, done = try await ownRecord("director")?["data"] as? String
+            return left == "[]" && done?.contains("11") == true && sync.pendingCount == 0
+        }
+        // And while it is open.
+        var director = try JSONSerialization.jsonObject(with: Data((try await ownRecord("director")!["data"] as! String).utf8)) as! JSONRecord
+        director["waitSeconds"] = 7
+        try await push("director", director)
+        try await wait("a change while it is open") { store.showSetup.director.waitSeconds == 7 }
+        try store.perform("set_director", ["enabled": false])
+        try await wait("a change made here") { (try await ownRecord("director")?["data"] as? String)?.contains("\"enabled\":false") == true && sync.pendingCount == 0 }
+        let settled = try await ownRecord("director")!["rev"] as! NSNumber
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        check(try await ownRecord("director")!["rev"] as! NSNumber == settled, "it settles")
+        print("Set up from elsewhere while it was away, and while it was open.")
+
         // Edits go both ways.
         let open = store.service.id
         try store.perform("rename_service", ["title": "Edited on the Mac"])

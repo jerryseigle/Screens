@@ -125,6 +125,8 @@ final class CloudAccount: ObservableObject {
     func dismissProblem() { problem = nil }
 
     func start(store: StudioStore) {
+        ComputerSetups.thisComputer = settings.computerID
+        WorkspaceSync.shared.noteDevices()
         Workspaces.shared.start(store: store)
         WorkspaceSync.shared.start(store: store)
         KnownScreens.shared.start(store: store)

@@ -38,13 +38,15 @@ struct ShowSetup: Codable, Equatable {
     var streamSetups: [StreamSetup] = []
     var bible = BibleSetup()
     var director = DirectorSetup()
+    /// The other computers' own settings, by computer ID, so they can be set up from here. See ComputerSetups.
+    var computers: [String: ComputerSetups.Setup] = [:]
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
         case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
-        case serviceFolders, library, stage, sectionsAndLabels, streamSetups, bible, director
+        case serviceFolders, library, stage, sectionsAndLabels, streamSetups, bible, director, computers
     }
 
     /// A value a newer or older copy of Screens wrote that this one cannot read falls back to its default
@@ -80,6 +82,7 @@ struct ShowSetup: Codable, Equatable {
         streamSetups = read(.streamSetups, [])
         bible = read(.bible, BibleSetup())
         director = read(.director, DirectorSetup())
+        computers = read(.computers, [:])
         // Voice Follow was a switch of its own before the Director button covered it.
         if !values.contains(.director) { director.enabled = band.vocalEnabled }
     }
@@ -224,7 +227,7 @@ enum ShowCommands {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
-            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands + bibleCommands + directorCommands
+            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands + bibleCommands + directorCommands + computerSetupCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

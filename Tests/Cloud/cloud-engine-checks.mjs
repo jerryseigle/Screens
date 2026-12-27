@@ -50,6 +50,7 @@ function plain(value, seen) {
 const content = (said) => said.result.structuredContent ?? said.result.content;
 const start = await askMac("records");
 const { send, memory } = await engine();
+send({ do: "computers", computers: [{ id: "HOME", name: "Home Mac" }, { id: "CHURCH", name: "Church Mac" }] });
 send({ do: "open", name: "Main", records: start });
 send({ do: "bible", file: JSON.parse(readFileSync(biblePath)) });
 const kept = new Map(Object.entries(start));
@@ -137,6 +138,17 @@ await both("list_outputs");
 await both("save_look_preset", () => ({ name: "Sunday" }));
 await both("run_commands", () => ({ commands: [{ command: "create_timer", arguments: { name: "Sermon" } }, { command: "create_saved_label", arguments: { name: "Read together" } }] }));
 await both("run_commands", () => ({ commands: [{ command: "create_timer", arguments: { name: "Gone" } }, { command: "delete_timer", arguments: { timer_id: "none" } }] }), { fails: true });
+await both("set_up_computer", () => ({ computer_id: "CHURCH", command: "set_director", arguments: { enabled: true, follows: "service" } }));
+await both("set_up_computer", () => ({ computer_id: "CHURCH", command: "create_timer", arguments: { name: "No" } }), { fails: true });
+await both("get_computer_setups", () => ({ computer_id: "CHURCH" }));
+assert.equal(last.cloud.computers[0].director.enabled, true, "Director is on for the church.");
+await both("take_back_change", () => ({ change_id: "1" }), { fails: "either" });
+await both("redo", () => ({}), { fails: "either" });
+{
+  // By itself it would have to guess whose, so it says how.
+  const said = JSON.parse(send({ do: "ask", request: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "set_director", arguments: { enabled: true } } }), room: 1e9 }).answer);
+  assert(said.result.isError && /set_up_computer.*Church Mac \(CHURCH\)/.test(said.result.content[0].text), JSON.stringify(said));
+}
 await sameRecords("the show");
 await both("undo"); await both("undo"); await both("redo");
 await both("take_back_change", () => ({ change_id: "3" }));

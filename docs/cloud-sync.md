@@ -38,9 +38,11 @@ The open workspace is the library file itself. Each of the others is kept whole 
 
 | Synced in a workspace | Kept on each computer |
 |---|---|
-| Services and their order, saved presentations, themes and galleries, Looks, output assignments, show setup (timers, macros, messages, overlays, the logo, canvases, songs), the music library and its playlists, and all their media | Audio settings, inputs, MIDI and network control, ProPresenter and band following, backups, the library's location, Mac media folders, output settings, keys, appearance |
+| Services and their order, saved presentations, themes and galleries, Looks, output assignments, show setup (timers, macros, messages, overlays, the logo, canvases, songs), the music library and its playlists, and all their media | The library's location, Mac media folders, keys, passwords and AI sign-ins, macOS permissions, the switches that let others or AI run it, appearance |
 
 - Each workspace is split into small records (`service:`, `presentation:`, `theme:`, `gallery:`, `look:`, `output:`, `track:`, `show:<field>`), built in [WorkspaceRecords.swift](../Apple/Cloud/WorkspaceRecords.swift).
+- **Each computer's own settings** sync too, in records only that computer uses: `show:computer/<computer ID>/<field>` for audio, inputs, MIDI and network control, ProPresenter and band following, Director, backups and output settings, with `devices`, its sound devices and cameras ([ComputerSetups.swift](../Apple/Show/ComputerSetups.swift)). So the church's Mac can be set up from home, on or off, and nobody else's settings change. `get_computer_setups` reads them, `set_up_computer` runs a settings command for one computer, and Settings › Director has a Computer menu. A computer that hasn't opened the workspace in this version yet has `waiting` instead, a list of commands it runs itself when it does. A computer reads what was set up for it before it sends its own. Versions before 1.4.1 leave these records alone.
+- The Bible the workspace uses downloads by itself on a signed-in computer, unless it isn't bought or was removed there.
 - The service numbers every change. A computer that was offline catches up from the last number it saw and sends only what changed on it. When two people change the same record, the later edit wins and the other is kept under **Replaced changes** on the website, where it can be brought back.
 - Edits that arrive from elsewhere reach the audience at the next cue. The Display panel marks a live slide that changed with an **Updated** pill.
 - **Pause** stops syncing on this computer. Edits wait here until **Resume**.
@@ -107,7 +109,7 @@ A person adds one address to their chatbot and signs in with their Screens accou
 A chatbot can still set up a cloud workspace: services, songs, slides, Scripture, themes, Looks, displays, timers, macros, messages and the rest of the show setup. Each edit is saved like one from a computer, so it is there when Screens opens.
 
 - [CloudEngine](../CloudEngine) is this app's own command code built as WebAssembly for the service: `Apple/Core`, `Apple/Show`, `AssistantSession`, `WorkspaceRecords`, the Changes list, Scripture and songs sent as text, linked rather than copied. `CloudStudio.swift` holds one open workspace, and small stand-ins take the place of what only a computer has.
-- Nothing goes on a screen, and equipment settings that stay on each computer are refused. So are commands for a computer's own files, windows, accounts and devices, such as importing from a folder or Planning Center. Each says it needs Screens open on a computer.
+- Nothing goes on a screen. Equipment settings are changed for one computer with `set_up_computer`; asked for without saying whose, they are refused with the list of computers. Also refused are commands for a computer's own files, windows, accounts and devices, such as importing from a folder or Planning Center. Each says it needs Screens open on a computer.
 - A workspace kept only on a computer can't be reached. With several in the cloud, the chatbot asks which.
 - The last 10 edits can be taken back after the cloud has put the workspace away, until someone else edits it.
 - Pictures and short videos sent in a request go to the organization's media. Larger ones are added in Screens.

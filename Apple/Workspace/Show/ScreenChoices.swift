@@ -190,6 +190,7 @@ final class ScreenChoices: ObservableObject {
                      "quick_position": "Where the quick message will sit: bottom, top, center or banner."],
         "broadcast": ["setup_name": "Name for the stream setup Save makes in the New broadcast sheet (save_stream_setup).",
                       "chat_message": "Words typed under the stream's chat (send_stream_chat_message sends them)."],
+        "director": ["computer": "Whose settings Settings › Director shows: a computer_id from get_computer_setups, or empty for this computer."],
         "stage": ["message_text": "Words typed into the Stage tab's stage message box (show_stage_message shows them).",
                   "flash": "on or off: whether Show makes the stage message flash."]
     ]
@@ -720,6 +721,7 @@ final class ScreenChoices: ObservableObject {
                 guard known[name] != nil else { throw StudioError("\(page) has no field called \(name). It has " + known.keys.sorted().joined(separator: ", ") + ".") }
                 guard let text = value as? String else { throw StudioError("Give \(name) as words.") }
                 if page == "messages", name == "quick_position", MessageTemplate.Position(rawValue: text) == nil { throw StudioError("Choose a position: bottom, top, center or banner.") }
+                if page == "director", name == "computer", !text.isEmpty, !ComputerSetups.known.contains(where: { $0.id == text }) { throw StudioError("Choose a computer from get_computer_setups.") }
                 if page == "stage", name == "flash", !["on", "off"].contains(text) { throw StudioError("Give flash as on or off.") }
                 if page == "library", name == "palette", GraphicDesign.Palette(rawValue: text) == nil { throw StudioError("Choose a palette: " + GraphicDesign.Palette.allCases.map(\.rawValue).joined(separator: ", ") + ".") }
                 fields[page, default: [:]][name] = text

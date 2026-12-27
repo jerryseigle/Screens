@@ -1,17 +1,5 @@
+import Combine
 import Foundation
-
-/// How Director decides, in everything it hears: with the built-in rules, or with an AI and none of the rules.
-enum DirectorThinking: String, CaseIterable {
-    case superFast = "super_fast", autonomous
-
-    var title: String { self == .superFast ? "Super Fast" : "Autonomous" }
-    var detail: String {
-        switch self {
-        case .superFast: "Works with built-in rules. It acts at once, but it only understands common ways of saying things, so it may miss some."
-        case .autonomous: "AI decides everything. It follows songs and readings by thinking ahead to the words that come next, understands what people mean however they say it, and takes back a wrong guess."
-        }
-    }
-}
 
 /// The part of Director that understands talk. It gives an AI the words just heard with where the service is, and gets
 /// back one thing to do. Only words are sent, never sound. During a song or a reading it is asked as the words arrive.
@@ -46,9 +34,27 @@ final class DirectorMind: ObservableObject {
     /// After a failure it waits before trying again, so a lost connection isn't asked about every few seconds.
     private var quietUntil = Date.distantPast
 
+    private var settings: AnyCancellable?
+
     private init() {
-        thinking = DirectorThinking(rawValue: preferences.string(forKey: "screens.director.thinking") ?? "") ?? .autonomous
-        chosen = preferences.string(forKey: "screens.director.ai").flatMap(AskAIService.init(rawValue:))
+        (thinking, chosen) = Self.choices(DirectorSetup(), preferences)
+    }
+
+    /// What Director's settings say, or what this computer kept before they synced.
+    private static func choices(_ setup: DirectorSetup, _ preferences: UserDefaults) -> (DirectorThinking, AskAIService?) {
+        (setup.thinking ?? DirectorThinking(rawValue: preferences.string(forKey: "screens.director.thinking") ?? "") ?? .autonomous,
+         AskAIService(rawValue: setup.ai ?? preferences.string(forKey: "screens.director.ai") ?? ""))
+    }
+
+    /// Keeps to the settings, whoever changed them and wherever they were.
+    private func follow(_ store: StudioStore) {
+        settings = store.sessionChanges.map(\.showSetup.director).removeDuplicates().sink { [weak self] setup in
+            guard let self else { return }
+            let next = Self.choices(setup, self.preferences)
+            guard next != (self.thinking, self.chosen) else { return }
+            (self.thinking, self.chosen) = next
+            self.reset()
+        }
     }
 
     /// The AI that answers now, or nil when there is none, or with Super Fast.
@@ -69,6 +75,7 @@ final class DirectorMind: ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        follow(store)
         let state = CommandField.structure([
             CommandField("thinking", "string", "How Director understands talk.", choices: DirectorThinking.allCases.map(\.rawValue)),
             CommandField("service", "string", "Director's own choice of AI, or automatic for this computer's own AI, and the one Ask AI uses where there is none."),
@@ -78,13 +85,15 @@ final class DirectorMind: ObservableObject {
         ])
         store.registerNativeTool(name: "get_director_ai", description: "Read how Director understands what people say: by built-in rules or by AI alone, which AI, and how fast it answers.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
-        store.registerNativeTool(name: "set_director_ai", description: "Choose how Director understands what people say, as Settings › Director › AI Engine does. super_fast uses built-in rules only. autonomous has an AI decide everything from the words that were heard, never the sound: it follows songs and readings ahead of the voice and none of the rules act, so with no AI ready Director holds what is up. The AI uses the sign-in and keys already saved for Ask AI. Each computer keeps its own choice.",
+        store.registerNativeTool(name: "set_director_ai", description: "Choose how Director understands what people say, as Settings › Director › AI Engine does. super_fast uses built-in rules only. autonomous has an AI decide everything from the words that were heard, never the sound: it follows songs and readings ahead of the voice and none of the rules act, so with no AI ready Director holds what is up. The AI uses the sign-in and keys already saved for Ask AI. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
                                  inputs: CommandField.structure([
                                     CommandField("thinking", "string", "How it understands.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
                                     CommandField("service", "string", "The AI. automatic uses this computer's own AI (Apple Intelligence), and the one Ask AI uses where there is none.", required: false, choices: AskAIService.allCases.map(\.rawValue) + ["automatic"])
-                                 ]), outputSchema: state) { [self] args in
-            if let next = (args["thinking"] as? String).flatMap(DirectorThinking.init(rawValue:)) { thinking = next; preferences.set(next.rawValue, forKey: "screens.director.thinking") }
-            if let next = args["service"] as? String { chosen = AskAIService(rawValue: next); preferences.set(chosen?.rawValue, forKey: "screens.director.ai") }
+                                 ]), outputSchema: state) { [self, weak store] args in
+            var changes: JSONRecord = [:]
+            changes["thinking"] = args["thinking"]
+            changes["ai"] = args["service"]
+            if !changes.isEmpty { try store?.perform("set_director", changes) }
             reset()
             return record
         }

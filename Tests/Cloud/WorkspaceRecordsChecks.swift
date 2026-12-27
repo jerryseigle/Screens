@@ -35,6 +35,7 @@ struct WorkspaceRecordsChecks {
 
         try checkDeleting(session)
         try checkMusicAndLogo(session)
+        try checkComputers(session)
 
         if CommandLine.arguments.count > 1 {
             let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
@@ -46,7 +47,78 @@ struct WorkspaceRecordsChecks {
             do { _ = try WorkspaceRecords.apply(live, to: session); print("The workspace's \(live.count) records apply.") }
             catch { print("The workspace's records do not apply: \(error)"); exit(1) }
         }
-        print("Verified cloud workspace records: round trip, media bytes left out and restored, edits from elsewhere, media from another computer, music and the logo, and deleting and restoring media everywhere.")
+        print("Verified cloud workspace records: round trip, media bytes left out and restored, edits from elsewhere, media from another computer, music and the logo, setting up each computer from anywhere, and deleting and restoring media everywhere.")
+    }
+
+    /// Runs a command on a library, as the app and Screens Cloud do.
+    private static func run(_ name: String, _ args: JSONRecord, in session: inout StudioSession) throws -> JSONRecord {
+        let command = PresentationCommands.named[name]!
+        var state = CommandState(session: session)
+        let result = try command.handle(&state, command.validate(args))
+        try state.session.showSetup.validate()
+        session = state.session
+        return result
+    }
+
+    /// The church's Mac is set up from home and from the cloud, before and after it first opens the workspace, and no
+    /// computer ever takes another's settings as its own.
+    @MainActor private static func checkComputers(_ sample: StudioSession) throws {
+        defer { ComputerSetups.thisComputer = nil; ComputerSetups.known = [] }
+        ComputerSetups.known = [.init(id: "HOME", name: "Home Mac"), .init(id: "CHURCH", name: "Church Mac")]
+        let mixer: JSONRecord = ["uid": "mixer", "name": "Mixer", "input_channels": 32, "output_channels": 0]
+        func on<T>(_ computer: String?, _ body: () throws -> T) rethrows -> T { ComputerSetups.thisComputer = computer; return try body() }
+
+        // At home, before the church's Mac has this version. Home keeps its own.
+        var home = sample
+        try on("HOME") {
+            _ = try run("set_band_sync", ["vocal_channels": [2]], in: &home)
+            for (command, args) in [("set_director", ["enabled": true, "wait_seconds": 9, "thinking": "autonomous", "sound_engine": "classic"] as JSONRecord), ("set_band_sync", ["vocal_channels": [5, 6]])] {
+                let said = try run("set_up_computer", ["computer_id": "CHURCH", "command": command, "arguments": args], in: &home)
+                precondition(said["applied"] as? Bool == false, "It waits for that computer.")
+            }
+            precondition(!home.showSetup.director.enabled && home.showSetup.band.followedChannels == [2], "Home's own settings stay.")
+            let listed = try run("get_computer_setups", ["computer_id": "CHURCH"], in: &home)["computers"] as! [JSONRecord]
+            precondition((listed[0]["director"] as! JSONRecord)["enabled"] as? Bool == true, "What waits is shown.")
+            for (command, args) in [("create_timer", ["name": "No"] as JSONRecord), ("set_up_computer", [:]), ("set_director", ["wait_seconds": 900])] {
+                precondition((try? run("set_up_computer", ["computer_id": "CHURCH", "command": command, "arguments": args], in: &home)) == nil, "\(command) is refused.")
+            }
+            ComputerSetups.travels = false
+            precondition((try? run("set_up_computer", ["computer_id": "CHURCH", "command": "set_director"], in: &home)) == nil, "Not from a workspace that never leaves.")
+            ComputerSetups.travels = true
+            precondition((try? run("set_up_computer", ["computer_id": "NOBODY", "command": "set_director"], in: &home)) == nil, "Only a computer that exists.")
+        }
+        let sent = try on("HOME") { try WorkspaceRecords.make(from: home) }
+
+        // The church's Mac opens the workspace and does it, keeping the rest of what it had.
+        var church = sample
+        church.showSetup.audio.musicLevel = 0.4
+        ComputerSetups.devicesHere = ["audio": [mixer], "cameras": [JSONRecord]()]
+        try on("CHURCH") {
+            church = try WorkspaceRecords.apply(sent, to: church)
+            precondition(church.showSetup.director.enabled && church.showSetup.director.waitSeconds == 9 && church.showSetup.director.soundEngine == "classic", "Director is on at church.")
+            precondition(church.showSetup.band.followedChannels == [5, 6] && church.showSetup.audio.musicLevel == 0.4, "With its microphones, and its own sound.")
+        }
+        let back = try on("CHURCH") { try WorkspaceRecords.make(from: church) }
+        precondition(back["show:computer/CHURCH/waiting"] == "[]", "Nothing waits any more.")
+        precondition(back.keys.contains("show:computer/HOME/director"), "Home's settings pass through.")
+
+        // The cloud, with every computer off, now chooses the microphone by name and changes the settings themselves.
+        var cloud = try on(nil) { try WorkspaceRecords.apply(back, to: sample) }
+        try on(nil) {
+            let listed = try run("get_computer_setups", ["computer_id": "CHURCH"], in: &cloud)["computers"] as! [JSONRecord]
+            precondition((listed[0]["audio_devices"] as! [JSONRecord])[0]["name"] as? String == "Mixer", "Its microphones are listed.")
+            let said = try run("set_up_computer", ["computer_id": "CHURCH", "command": "set_band_sync", "arguments": ["vocal_device_uid": "mixer", "vocal_channels": [3]]], in: &cloud)
+            precondition(said["applied"] as? Bool == true, "It is changed at once.")
+        }
+        let last = try on(nil) { try WorkspaceRecords.make(from: cloud) }
+        try on("CHURCH") {
+            church = try WorkspaceRecords.apply(last, to: church)
+            precondition(church.showSetup.band.vocalDeviceUID == "mixer" && church.showSetup.band.followedChannels == [3] && church.showSetup.director.enabled, "And reaches the church.")
+        }
+        try on("HOME") {
+            home = try WorkspaceRecords.apply(last, to: home)
+            precondition(!home.showSetup.director.enabled && home.showSetup.band.followedChannels == [2] && home.showSetup.band.vocalDeviceUID.isEmpty, "Home is as it was.")
+        }
     }
 
     /// The music library travels with its playlists, each computer keeps its own place for a file, and the logo's and

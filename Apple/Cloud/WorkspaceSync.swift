@@ -22,6 +22,9 @@ final class WorkspaceSync: ObservableObject {
         var synced: [String: String] = [:]
         /// When each unsent edit was first made, in milliseconds. The later of two competing edits wins.
         var editedAt: [String: Double] = [:]
+        /// It has read what others set up for each computer. Nil in a copy from before those synced, or just downloaded, and
+        /// then everything is read once more.
+        var readsComputers: Bool?
     }
 
     @Published private(set) var state: State = .off
@@ -39,6 +42,9 @@ final class WorkspaceSync: ObservableObject {
     private var socket: URLSessionWebSocketTask?
     private var running: Task<Void, Never>?
     private var runAgain = false
+    /// This computer's own settings go out only after what others set up for it has arrived, so work done for it while it was
+    /// off always wins over what it had.
+    private var ownSetupArrived = false
     private var retry: Task<Void, Never>?
     private var lastLive = ""
     /// The edits this computer had made when it last sent everything.
@@ -66,6 +72,8 @@ final class WorkspaceSync: ObservableObject {
     /// Starts keeping a workspace up to date. One kept only on this computer has nothing to sync.
     func open(_ workspace: Workspace) {
         close()
+        ownSetupArrived = false
+        ComputerSetups.travels = workspace.isCloud
         guard workspace.isCloud else { return }
         workspaceID = workspace.id
         cache = (try? JSONDecoder().decode(Cache.self, from: Data(contentsOf: Workspaces.file(workspace.id, "sync")))) ?? Cache()
@@ -104,6 +112,15 @@ final class WorkspaceSync: ObservableObject {
     }
 
     // MARK: Sending and receiving
+
+    /// The sound devices and cameras this computer has now, so its microphones can be chosen from anywhere. macOS makes
+    /// devices of its own that come and go, and they are left out.
+    func noteDevices() {
+        ComputerSetups.devicesHere = [
+            "audio": AudioDevices.all().filter { !$0.id.hasPrefix("CADefaultDeviceAggregate") }.sorted { $0.id < $1.id }.map(\.record),
+            "cameras": VideoInputs.shared.devices.sorted { $0.id < $1.id }.map { ["source_id": $0.id, "name": $0.name] as JSONRecord }
+        ]
+    }
 
     func requestSync() {
         guard syncs else { return }
@@ -148,6 +165,7 @@ final class WorkspaceSync: ObservableObject {
         // After each wait, the workspace may have been closed or another opened.
         func stillOpen() throws { if workspaceID != id { throw CancellationError() } }
         if state != .upToDate { state = .syncing }
+        noteDevices()
         let edits = store.editsMade
         do {
             // Media deleted elsewhere leaves this library before its edits go out, so a computer that was off never sends
@@ -161,7 +179,7 @@ final class WorkspaceSync: ObservableObject {
                 try stillOpen()
                 take(result, sent: before)
             }
-            let (incoming, seq) = try await changes(in: id, since: cache.seq)
+            let (incoming, seq) = try await changes(in: id, since: cache.readsComputers == true ? cache.seq : 0)
             try stillOpen()
             var fresh: [String: String?] = [:]
             for record in incoming {
@@ -171,7 +189,12 @@ final class WorkspaceSync: ObservableObject {
                 if cache.synced[key] != text { fresh[key] = text }
             }
             cache.seq = seq
+            cache.readsComputers = true
             if !fresh.isEmpty { try take(fresh, since: before, into: store) }
+            if !ownSetupArrived {
+                ownSetupArrived = true
+                runAgain = true
+            }
             try save(cache, for: id)
             let after = try await records()
             try stillOpen()
@@ -227,6 +250,7 @@ final class WorkspaceSync: ObservableObject {
             size += length
         }
         for (key, text) in records where cache.synced[key] != text {
+            if !ownSetupArrived, WorkspaceRecords.belongs(key, to: ComputerSetups.thisComputer) { continue }
             // One oversized item never holds up the rest.
             if text.utf16.count > Self.largestRecord { message = "\(Self.title(of: text) ?? "One item") is too large to sync. Split it into smaller presentations."; continue }
             add(key, text)
@@ -271,7 +295,8 @@ final class WorkspaceSync: ObservableObject {
         do {
             try store.applyExternalChange { $0 = try WorkspaceRecords.apply(wanted, to: $0) }
             let after = try WorkspaceRecords.make(from: store.session)
-            for key in fresh.keys { cache.synced[key] = after[key] }
+            // What this computer made of its own settings goes back, so everyone sees what was waiting is done.
+            for (key, text) in fresh { cache.synced[key] = WorkspaceRecords.belongs(key, to: ComputerSetups.thisComputer) ? text : after[key] }
         } catch {
             // This computer keeps its version, which goes out next and settles the difference.
             message = "A change from another computer could not be used here: \(error.localizedDescription)"
@@ -300,6 +325,8 @@ final class WorkspaceSync: ObservableObject {
         for record in records {
             guard let key = record["key"] as? String else { continue }
             cache.revs[key] = (record["rev"] as? NSNumber)?.intValue ?? 0
+            // Left for the first sync, which gives this computer what was set up for it.
+            if WorkspaceRecords.belongs(key, to: ComputerSetups.thisComputer) { continue }
             cache.synced[key] = record["deleted"] as? Bool == true ? nil : record["data"] as? String
         }
         return (cache.synced, cache)

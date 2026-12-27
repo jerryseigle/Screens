@@ -70,7 +70,7 @@ final class CloudStudio {
     func answer(_ request: String, room: Int) throws -> JSONRecord {
         let name = ((try? JSONSerialization.jsonObject(with: Data(request.utf8)) as? JSONRecord)?["params"] as? JSONRecord)?["name"] as? String ?? ""
         guard store.hasCommand(name) else { return ["unknown": true] }
-        let before = store.session, undoSteps = store.changeHistory.count, newestStep = store.changeHistory.first
+        let before = store.session, history = store.changeHistory, undone = store.undoneChanges, undoSteps = store.changeHistory.count, newestStep = store.changeHistory.first
         var answer = try now { [assistant] in await assistant.response(to: Data(request.utf8)) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
         let after = store.session
         guard after != before else { return ["answer": answer] }
@@ -82,7 +82,8 @@ final class CloudStudio {
                 throw NoScreens.problem
             }
             if try Self.computerOnly(after) != Self.computerOnly(before) {
-                throw StudioError("That setting belongs to one computer's own equipment, so it can only be changed in Screens there.")
+                throw StudioError("That belongs to one computer's own equipment. Set it for that computer with set_up_computer, giving the computer_id, this command and its arguments. "
+                                  + (ComputerSetups.known.isEmpty ? "No computer has signed in to this organization yet." : "The computers are " + ComputerSetups.known.map { "\($0.name) (\($0.id))" }.joined(separator: ", ") + "."))
             }
             // Files go to storage, and the library here keeps only what it knows about them.
             if request.contains("\"data\"") { media = try takeMedia(room: room) }
@@ -100,6 +101,8 @@ final class CloudStudio {
             return result
         } catch {
             store.updateLive { $0 = before }
+            // What was refused never happened, so it is no step to undo.
+            store.restoreHistory(history.reversed(), undone: undone.reversed())
             answer = try Self.refusal(of: request, error.localizedDescription)
             return ["answer": answer]
         }
@@ -172,11 +175,11 @@ final class CloudStudio {
         return show
     }
 
-    /// The settings a workspace doesn't carry. Its music is among them, and does go with it.
+    /// The settings each computer has of its own, which set_up_computer changes by computer. Its music is among them, and does go with it.
     private static func computerOnly(_ session: StudioSession) throws -> String {
         var show = session.showSetup
         show.audio.tracks = []
-        return try WorkspaceRecords.canonical(WorkspaceRecords.object(show).filter { WorkspaceRecords.computerShowFields.contains($0.key) })
+        return try WorkspaceRecords.canonical(WorkspaceRecords.object(show).filter { WorkspaceRecords.computerShowFields.contains($0.key) && $0.key != "computers" })
     }
 
     private static func refusal(of request: String, _ words: String) throws -> String {

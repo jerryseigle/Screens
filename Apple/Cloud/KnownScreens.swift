@@ -37,7 +37,9 @@ final class KnownScreens: ObservableObject {
     static let shared = KnownScreens()
     private static let cacheKey = "screens.cloud.computers"
 
-    @Published private(set) var computers: [KnownComputer] = []
+    @Published private(set) var computers: [KnownComputer] = [] {
+        didSet { ComputerSetups.known = computers.map { .init(id: $0.id, name: $0.name) } }
+    }
     private weak var store: StudioStore?
     private var assignments: AnyCancellable?
     private var placed: [String: String] = [:]
@@ -45,6 +47,7 @@ final class KnownScreens: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.cacheKey), let saved = try? JSONDecoder().decode([KnownComputer].self, from: data) {
             computers = saved
+            ComputerSetups.known = saved.map { .init(id: $0.id, name: $0.name) }
         }
     }
 

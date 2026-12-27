@@ -11,6 +11,7 @@ struct DirectorDesk: View {
     @ObservedObject private var engines = SpeechEngines.shared
     @ObservedObject private var meters = DirectorInput.shared
     @ObservedObject private var permissions = Permissions.shared
+    @ObservedObject private var choices = ScreenChoices.shared
     let run: DeskRun
     let done: () -> Void
 
@@ -22,10 +23,15 @@ struct DirectorDesk: View {
 
     var body: some View {
         ShowPage(title: "Director", symbol: "waveform.and.mic", detail: "Listens to the service and runs the slides", done: done) {
-            directing
-            voiceFollow
-            handSigns
-            SettingsLinkRow(page: .playbackTiming, run: run).deskCard()
+            DirectorComputerPicker(run: run)
+            if let other = DirectorComputerPicker.chosen {
+                OtherComputerDirector(store: store, computer: other, run: run)
+            } else {
+                directing
+                voiceFollow
+                handSigns
+                SettingsLinkRow(page: .playbackTiming, run: run).deskCard()
+            }
         }
     }
 

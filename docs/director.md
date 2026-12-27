@@ -211,3 +211,7 @@ It is ready when it meets the speed targets on Jerry's Mac, follows a full worsh
 4. The name Director, which should be checked before release.
 5. Gestures from a real camera at a real distance.
 6. Hearing: add Whisper to the Sound Engine page, and compare other methods, including ChatGPT's (see [Listener](#listener)).
+
+## Setting it up from somewhere else
+
+Director's settings, with its AI Engine, Sound Engine and microphones, belong to one computer and sync with the workspace, so the church's Mac can be set up from home or by a chatbot while it is off. The Computer menu at the top of Settings › Director chooses whose are shown (`set_page_fields` director computer), and `set_up_computer` runs `set_director` and `set_band_sync` for it. Its microphones are listed once it has opened the workspace in 1.4.1 or later; until then its default input and channel numbers can be set. AI keys, sign-ins and macOS permissions are only given on that computer.

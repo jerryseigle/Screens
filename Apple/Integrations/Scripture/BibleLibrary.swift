@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 
@@ -109,6 +110,24 @@ final class BibleLibrary: ObservableObject {
         for entry in list where downloaded[entry.id].map({ $0.version < entry.version }) == true && entry.owned {
             try? await download(entry.id)
         }
+        await downloadChosen()
+    }
+
+    private weak var store: StudioStore?
+    private var choosing: AnyCancellable?
+    private static let removedKey = "screens.bibles.removed"
+    /// Bibles someone took off this computer, which never come back by themselves.
+    private var removedHere: [String] {
+        get { ScreensPreferences.current.stringArray(forKey: Self.removedKey) ?? [] }
+        set { ScreensPreferences.current.set(newValue, forKey: Self.removedKey) }
+    }
+
+    /// Brings the Bible the workspace uses to this computer by itself, so one set up from somewhere else is ready here. It
+    /// never buys one.
+    private func downloadChosen() async {
+        guard let id = store?.showSetup.bible.translation, !isDownloaded(id), !removedHere.contains(id),
+              let entry = entries.first(where: { $0.id == id }), entry.owned || entry.price == 0 else { return }
+        do { try await download(id) } catch { problem = error.localizedDescription }
     }
 
     /// Refreshes the list without stopping anything, for opening the Bible page.
@@ -149,6 +168,7 @@ final class BibleLibrary: ObservableObject {
         try JSONEncoder().encode(entry).write(to: folder.appendingPathComponent("\(id).json"), options: .atomic)
         Keychain.set(keyAccount(id), key.base64EncodedString())
         stored[id] = entry
+        removedHere.removeAll { $0 == id }
         Bibles.close(id)
         if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].owned = true; entries[index].onThisComputer = true }
     }
@@ -159,6 +179,7 @@ final class BibleLibrary: ObservableObject {
         guard downloaded[id] != nil else { throw StudioError("That Bible isn't on this Mac.") }
         _ = try await CloudAccount.shared.call("DELETE", "bibles/\(id)/computers/\(CloudAccount.shared.settings.computerID)")
         drop(id)
+        removedHere.append(id)
         if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].onThisComputer = false }
         // Bible slides move to another Bible on this Mac, if there is one.
         if store.showSetup.bible.translation == id, let other = usable.first { try store.perform("set_bible_setup", ["translation": other.id]) }
@@ -236,6 +257,11 @@ final class BibleLibrary: ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        self.store = store
+        // When Screens opens, and whenever the workspace starts using another Bible.
+        choosing = store.sessionChanges.map(\.showSetup.bible.translation).removeDuplicates().debounce(for: .seconds(2), scheduler: RunLoop.main).sink { [weak self] id in
+            if self?.isDownloaded(id) == false { self?.refreshQuietly() }
+        }
         let id = CommandField("bible_id", "string", "A Bible's ID, from get_bibles.")
         let list = CommandField.structure([
             CommandField("bibles", "array", "Bibles from Screens Cloud, with id, name, price in cents and price_text, how many computers a purchase covers, owned, downloaded and downloading.", items: ["type": "object"]),

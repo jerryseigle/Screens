@@ -46,6 +46,8 @@ private func handle(_ message: JSONRecord) throws -> JSONRecord {
                              copyright: bible["copyright"] as? String ?? "")
         }
         return ["needed": try opened().bibles(for: message["request"] as? String ?? "")]
+    case "computers":
+        ComputerSetups.known = (message["computers"] as? [JSONRecord] ?? []).map { .init(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "") }
     case "bible":
         try Bibles.openForChecks(StudioJSON.decode(BibleFileContents.self, from: message["file"] ?? [:]))
     case "ask":

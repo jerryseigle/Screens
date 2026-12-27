@@ -61,7 +61,7 @@ extension ShowCommands {
                           result: CommandField.structure([CommandField("band", "object", "Band following settings.")]), readOnly: true) { state, _ in
             ["band": state.session.showSetup.band.record]
         },
-        CommandDefinition("set_band_sync", "Change the Director settings: how slides keep in step with the music. Each way listens on this Mac only.",
+        CommandDefinition("set_band_sync", "Change the Director settings: how slides keep in step with the music. Each computer has its own; set_up_computer runs this for another computer, on or off.",
                           [CommandField("playback_enabled", "boolean", "Listen for a playback app's song, playhead and sections.", required: false),
                            CommandField("playback_port", "integer", "Port for playback apps.", required: false, min: 1024, max: 65535),
                            CommandField("follow_timing", "boolean", "Move slides along a timed song as the playhead moves.", required: false),
