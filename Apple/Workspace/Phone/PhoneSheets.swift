@@ -13,6 +13,7 @@ struct PhoneSheet: View {
             switch sheet {
             case .settings: SettingsWindowView(store: store).presentationDragIndicator(.hidden)
             case .streamChat: StreamChatWindow(store: store).presentationDragIndicator(.visible)
+            case .askAI: AskAIPanel(store: store, run: run).padding(.top, 8).background { DeskBackdrop().ignoresSafeArea() }.presentationDragIndicator(.visible)
             case .about: AboutWindowScene().presentationDragIndicator(.visible)
             case .service: page("Service") { PhoneServicePage(store: store, run: run) }
             // Clearing is a small pop-up over the Clear button, which PhoneWorkspace draws.

@@ -69,6 +69,7 @@ struct PhoneControlPicker: View {
             let inputs = other.inputs(in: store)
             return !inputs.videoInputs.isEmpty || !inputs.audioInputs.isEmpty
         case .looks: return !store.lookPresets.isEmpty
+        case .director: return store.showSetup.director.enabled
         }
     }
 
@@ -82,6 +83,7 @@ struct PhoneControlPicker: View {
         case .music: other.music.playing
         case .video: (other.report?.inputsShowing ?? inputAudio.showing).values.contains { !$0.isEmpty }
         case .looks: false
+        case .director: store.showSetup.director.enabled
         }
     }
 }

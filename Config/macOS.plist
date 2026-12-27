@@ -34,7 +34,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Play sound from your mixer, audio interface or capture card through Screens, include it when recording or streaming a service, and listen to the guide track or vocal when slides follow the band.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Hear section calls on the guide track, follow the singer, and time songs from their recordings. Recognition runs on this device.</string>
+	<string>Hear section calls on the guide track, move slides along with a voice, and time songs from their recordings. Recognition runs on this device.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

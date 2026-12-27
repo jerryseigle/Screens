@@ -26,6 +26,7 @@ enum ShowServices {
         NDIOutputs.shared.register(in: store)
         SDIOutputs.shared.register(in: store)
         BandFollowing.shared.register(in: store)
+        Director.shared.register(in: store)
         ImportCommands.register(in: store)
         ProPresenterMove.shared.register(in: store)
         PraiseChartsConnection.shared.register(in: store)
@@ -54,6 +55,7 @@ enum ShowServices {
             }
         ]
         InputAudio.shared.start(store)
+        Director.shared.start(store)
         LibraryManager.shared.start()
     }
 }

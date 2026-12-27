@@ -106,6 +106,12 @@ struct ScreensApp: App {
         }
         .defaultSize(width: 300, height: 720)
 
+        // Ask AI, detached from the operator's window.
+        WindowGroup("Ask AI", id: AskAIPlace.windowID) {
+            AskAIWindowView(store: store)
+        }
+        .defaultSize(width: 340, height: 720)
+
         // A display's Preview window, as the Mac's Preview window.
         WindowGroup("Preview", id: AudienceScreens.previewWindowID, for: String.self) { $outputID in
             AudiencePreviewWindow(store: store, outputID: outputID)

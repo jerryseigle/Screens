@@ -13,7 +13,7 @@ struct SlideDesk: View {
 
     var body: some View {
         GeometryReader { geo in
-            let tight = geo.size.width < 500
+            let tight = geo.size.width < 720
             let margin = OperatorAppearance.shared.number(.gridMargin)
             // The Flow Editor takes a column on the left, and the slides fit the room that is left.
             let flowWidth: CGFloat = showsFlowEditor && store.selectedItem != nil ? min(400, max(260, geo.size.width * 0.38)) : 0

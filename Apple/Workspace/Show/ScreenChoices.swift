@@ -284,7 +284,7 @@ final class ScreenChoices: ObservableObject {
             CommandField("new_playlist", "object", "The New playlist form in the Music tab: open, name, shuffle, loop and crossfade."),
             CommandField("service_times_open", "boolean", "The service times editor is open."),
             CommandField("service_times_place", "string", "Where it is open: timers (the Timers tab) or settings (Settings › General).", required: false, choices: ["timers", "settings"]),
-            CommandField("ai_tab", "string", "The tab Settings › AI shows.", choices: ["assistant", "pictures"]),
+            CommandField("ai_tab", "string", "The tab Settings › AI shows.", choices: ["assistant", "mcp", "pictures"]),
             CommandField("canvas_display_ids", "array", "Displays chosen, left to right, for a new canvas.", items: ["type": "string"]),
             CommandField("exit_code_prompt_open", "boolean", "Show mode is asking for its exit code."),
             CommandField("learning_mapping", "string", "The mapping waiting for a controller button: a mapping ID, or new.", required: false),
@@ -693,8 +693,8 @@ final class ScreenChoices: ObservableObject {
             serviceTimesPlace = place
             return snapshot()
         }
-        store.registerNativeTool(name: "set_ai_page", description: "Choose the tab Settings › AI shows: assistant (the chat app and direct control) or pictures (image generation).",
-                                 inputs: CommandField.structure([CommandField("tab", "string", "The tab.", choices: ["assistant", "pictures"])]), outputSchema: state) { [self] args in
+        store.registerNativeTool(name: "set_ai_page", description: "Choose the tab Settings › AI shows: assistant (Ask AI and the chat app), mcp (chatbots that run Screens, from anywhere or on this Mac) or pictures (image generation).",
+                                 inputs: CommandField.structure([CommandField("tab", "string", "The tab.", choices: ["assistant", "mcp", "pictures"])]), outputSchema: state) { [self] args in
             aiTab = args["tab"] as? String ?? aiTab
             return snapshot()
         }

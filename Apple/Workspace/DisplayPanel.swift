@@ -52,6 +52,8 @@ struct DisplayPanel: View {
             // Where slide clicks and the transport send, pinned under the display cards as the Service panel
             // pins Add service item.
             DeskRule().padding(.horizontal, 12)
+            // The microphones are at the Mac they are connected to.
+            if other.mac == nil { DirectorStrip(store: store, run: run); DeskRule().padding(.horizontal, 12) }
             foot
         }
 

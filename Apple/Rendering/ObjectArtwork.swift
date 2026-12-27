@@ -70,7 +70,7 @@ extension LinkedText {
         case .arrangementName: "Arrangement"
         case .currentServiceSection: "Worship"
         case .nextServiceSection: "Next: Word"
-        case .syncSong: "Sync song"
+        case .syncSong: "Director song"
         case .syncPlayhead: "1:23"
         case .syncSectionCall: "Chorus"
         case .recordingTime: "REC 0:42:10"

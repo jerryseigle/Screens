@@ -273,6 +273,9 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "presentation.clear_messages", menu: "Presentation", title: "Clear Messages", defaultKey: key("F5"), show: true),
         MenuCommand(id: "presentation.clear_to_logo", menu: "Presentation", title: "Clear to Logo", defaultKey: key("F6"), show: true),
         MenuCommand(id: "presentation.clear_selected_display", menu: "Presentation", title: "Clear Selected Display", defaultKey: nil, show: true),
+        MenuCommand(id: "presentation.director", menu: "Presentation", title: "Director", defaultKey: nil, show: true),
+        MenuCommand(id: "presentation.hold_director", menu: "Presentation", title: "Hold Director", defaultKey: nil, show: true),
+        MenuCommand(id: "presentation.find_scripture", menu: "Presentation", title: "Find Scripture", defaultKey: key("F", "⌥⌘"), show: true),
         MenuCommand(id: "presentation.transitions", menu: "Presentation", title: "Transitions…", defaultKey: nil),
         MenuCommand(id: "presentation.song_tools", menu: "Presentation", title: "Song and Slide Tools…", defaultKey: key("T", "⇧⌘")),
         MenuCommand(id: "displays.edit_looks", menu: "Displays", title: "Edit Looks…", defaultKey: nil),
@@ -281,7 +284,8 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "displays.audience", menu: "Displays", title: "Audience Screens", defaultKey: key("A", "⌥⌘"), show: true),
         MenuCommand(id: "displays.preview_selected", menu: "Displays", title: "Preview selected display", defaultKey: nil),
         MenuCommand(id: "displays.close_outputs", menu: "Displays", title: "Close Physical Outputs", defaultKey: key("D", "⌃⇧⌘")),
-        MenuCommand(id: "window.display_panel", menu: "Window", title: "Detach or Attach Display Panel", defaultKey: nil)
+        MenuCommand(id: "window.display_panel", menu: "Window", title: "Detach or Attach Display Panel", defaultKey: nil),
+        MenuCommand(id: "window.ask_ai", menu: "Window", title: "Detach or Attach Ask AI", defaultKey: nil)
     ]
 
     /// Keys macOS keeps for itself: quitting, closing, hiding, minimizing, copy and paste, switching apps and

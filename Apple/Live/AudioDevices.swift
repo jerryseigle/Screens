@@ -50,9 +50,19 @@ enum AudioDevices {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return "" }
         return string(device, kAudioDevicePropertyDeviceUID) ?? ""
     }
+
+    /// The input the Mac listens to unless an app chooses another.
+    static func defaultInputUID() -> String {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device: AudioDeviceID = 0
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return "" }
+        return string(device, kAudioDevicePropertyDeviceUID) ?? ""
+    }
     #else
     /// Where sound plays now on iPad.
     static func defaultOutputUID() -> String { AVAudioSession.sharedInstance().currentRoute.outputs.first?.uid ?? "" }
+    static func defaultInputUID() -> String { AVAudioSession.sharedInstance().currentRoute.inputs.first?.uid ?? AVAudioSession.sharedInstance().availableInputs?.first?.uid ?? "" }
 
     /// Whether an input is the device's own microphone.
     static func isBuiltIn(_ uid: String) -> Bool {

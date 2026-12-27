@@ -124,6 +124,11 @@ struct PresentationMenuItems: View {
                 if let output = store.selectedOutput { execute("clear_output", ["output_id": output.id]) }
             }.mappedShortcut("presentation.clear_selected_display").disabled(store.selectedOutput?.hasContent != true)
             Divider()
+            Toggle("Director", isOn: Binding(get: { store.showSetup.director.enabled }, set: { execute("set_director", ["enabled": $0]) })).mappedShortcut("presentation.director")
+            Toggle("Hold Director", isOn: Binding(get: { Director.shared.holding }, set: { execute("hold_director", ["on": $0]) })).mappedShortcut("presentation.hold_director")
+                .disabled(!store.showSetup.director.enabled)
+            Button("Find Scripture") { execute("find_scripture", [:]) }.mappedShortcut("presentation.find_scripture")
+            Divider()
             Button("Transitions…") { openView("transitions") }.mappedShortcut("presentation.transitions")
             Button("Song and Slide Tools…") { openView("song") }.mappedShortcut("presentation.song_tools")
         }

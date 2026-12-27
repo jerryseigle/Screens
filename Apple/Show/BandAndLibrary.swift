@@ -1,6 +1,6 @@
 import Foundation
 
-/// How Sync keeps slides in step: a playback app's song and playhead, MIDI section markers, the spoken guide
+/// How Director keeps slides in step: a playback app's song and playhead, MIDI section markers, the spoken guide
 /// track, or the singer's voice. All of it listens on this Mac only, and nothing is sent anywhere.
 struct BandSyncSetup: Codable, Equatable {
     /// Playback apps send song, playhead and section messages to this port. Screens also advertises it with Bonjour.
@@ -19,6 +19,10 @@ struct BandSyncSetup: Codable, Equatable {
     var vocalEnabled = false
     var vocalDeviceUID = ""
     var vocalChannel = 1
+    /// Every channel of the device Director follows, such as the lead vocal's and the preacher's. Nil is the one channel
+    /// chosen before there could be several.
+    var vocalChannels: [Int]?
+    var followedChannels: [Int] { vocalChannels ?? [vocalChannel] }
     /// Put the next slide up when the singer reaches this many words from the end of the current one.
     var vocalLeadWords = 2
     /// The guide or vocal recognizer's language.
@@ -34,7 +38,7 @@ struct BandSyncSetup: Codable, Equatable {
         ["playback": ["enabled": playbackEnabled, "port": playbackPort, "follow_timing": followTiming],
          "midi_sections": ["enabled": midiSectionsEnabled, "channel": midiSectionsChannel, "map": midiSections],
          "guide": ["enabled": guideEnabled, "device_uid": guideDeviceUID, "channel": guideChannel],
-         "vocal": ["enabled": vocalEnabled, "device_uid": vocalDeviceUID, "channel": vocalChannel, "lead_words": vocalLeadWords],
+         "vocal": ["enabled": vocalEnabled, "device_uid": vocalDeviceUID, "channel": vocalChannel, "channels": followedChannels, "lead_words": vocalLeadWords],
          "language": language]
     }
 }
@@ -53,11 +57,11 @@ struct LibrarySettings: Codable, Equatable {
 
 extension ShowCommands {
     static let bandSettingsCommands: [CommandDefinition] = [
-        CommandDefinition("get_band_sync", "Read the Sync settings: how slides keep in step with a playback app, MIDI section markers, the guide track and the singer's voice.", [],
+        CommandDefinition("get_band_sync", "Read the Director settings: how slides keep in step with a playback app, MIDI section markers, the guide track and the singer's voice.", [],
                           result: CommandField.structure([CommandField("band", "object", "Band following settings.")]), readOnly: true) { state, _ in
             ["band": state.session.showSetup.band.record]
         },
-        CommandDefinition("set_band_sync", "Change the Sync settings: how slides keep in step with the music. Each way listens on this Mac only.",
+        CommandDefinition("set_band_sync", "Change the Director settings: how slides keep in step with the music. Each way listens on this Mac only.",
                           [CommandField("playback_enabled", "boolean", "Listen for a playback app's song, playhead and sections.", required: false),
                            CommandField("playback_port", "integer", "Port for playback apps.", required: false, min: 1024, max: 65535),
                            CommandField("follow_timing", "boolean", "Move slides along a timed song as the playhead moves.", required: false),
@@ -66,9 +70,10 @@ extension ShowCommands {
                            CommandField("guide_enabled", "boolean", "Listen to the guide track's spoken calls, such as \"Chorus\".", required: false),
                            CommandField("guide_device_uid", "string", "Audio input from list_audio_devices the guide track comes in on.", required: false),
                            CommandField("guide_channel", "integer", "Input channel of the guide track.", required: false, min: 1, max: 64),
-                           CommandField("vocal_enabled", "boolean", "Follow the singer's voice and move slides as the words are sung.", required: false),
-                           CommandField("vocal_device_uid", "string", "Audio input with the isolated vocal.", required: false),
-                           CommandField("vocal_channel", "integer", "Input channel of the vocal.", required: false, min: 1, max: 64),
+                           CommandField("vocal_enabled", "boolean", "Turn on Director, which follows whoever sings or speaks. The same switch as set_director enabled.", required: false),
+                           CommandField("vocal_device_uid", "string", "Audio input Director hears, from list_audio_devices. Empty uses the default input.", required: false),
+                           CommandField("vocal_channel", "integer", "Follow only this input channel. vocal_channels follows several.", required: false, min: 1, max: 64),
+                           CommandField("vocal_channels", "array", "Every input channel Director follows, such as the lead vocal's and the preacher's microphones, up to 8. list_audio_devices says how many the input has.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
                            CommandField("vocal_lead_words", "integer", "Put the next slide up this many words before the end of the current one.", required: false, min: 1, max: 6),
                            CommandField("language", "string", "Recognizer language, such as en-US or es-ES.", required: false)],
                           result: CommandField.structure([CommandField("band", "object", "Band following settings.")]), draftEdit: true) { state, args in
@@ -81,9 +86,22 @@ extension ShowCommands {
             if let v = args.optionalFlag("guide_enabled") { band.guideEnabled = v }
             if let v = args.optionalString("guide_device_uid") { band.guideDeviceUID = v }
             if let v = args.optionalNumber("guide_channel") { band.guideChannel = Int(v) }
-            if let v = args.optionalFlag("vocal_enabled") { band.vocalEnabled = v }
-            if let v = args.optionalString("vocal_device_uid") { band.vocalDeviceUID = v }
-            if let v = args.optionalNumber("vocal_channel") { band.vocalChannel = Int(v) }
+            if let v = args.optionalFlag("vocal_enabled") { band.vocalEnabled = v; state.session.showSetup.director.enabled = v }
+            if let v = args.optionalString("vocal_device_uid"), v != band.vocalDeviceUID {
+                band.vocalDeviceUID = v
+                // Another device's channels are other microphones.
+                band.vocalChannel = 1
+                band.vocalChannels = nil
+            }
+            if let v = args.optionalNumber("vocal_channel") { band.vocalChannel = Int(v); band.vocalChannels = nil }
+            if let list = args.raw["vocal_channels"] as? [Any] {
+                let channels = Set(list.compactMap { ($0 as? NSNumber)?.intValue }).sorted()
+                guard channels.count == Set(list.compactMap { $0 as? NSNumber }).count, channels.allSatisfy({ (1...128).contains($0) }) else { throw StudioError("Use channel numbers from 1.") }
+                // Each one is listened to by itself, which takes work, so a whole mixer isn't.
+                guard channels.count <= 8 else { throw StudioError("Choose up to 8 channels.") }
+                band.vocalChannels = channels
+                if let first = channels.first { band.vocalChannel = first }
+            }
             if let v = args.optionalNumber("vocal_lead_words") { band.vocalLeadWords = Int(v) }
             if let v = args.optionalString("language") { band.language = v }
             state.session.showSetup.band = band

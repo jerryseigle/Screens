@@ -18,6 +18,7 @@ struct PhoneBible: View {
             VStack(spacing: 10) {
                 search
                 choices
+                FindScriptureResult { run($0, $1) }
                 if translation != nil, let problem = browser.issue ?? library.problem {
                     Text(problem).font(Desk.font(size: 13)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -73,6 +74,7 @@ struct PhoneBible: View {
             choice(translation?.abbreviation ?? "Get a Bible", symbol: "book.closed", help: "Bible") { run("show_bible_choices", ["visible": true]) }
             choice(browser.state.reference ?? "Books", symbol: "list.bullet", help: "Passage") { run("set_bible_book_picker", ["visible": true]) }
                 .disabled(translation == nil)
+            FindScriptureButton(icon: true) { run($0, $1) }
             Spacer(minLength: 0)
             Button { run("add_previewed_scripture") } label: { Label("Add", systemImage: "plus").frame(minHeight: 30) }
                 .buttonStyle(DeskControl()).disabled(!browser.state.canAdd).accessibilityLabel("Add to service")

@@ -42,9 +42,10 @@ Before adding anything, decide which of these homes it belongs to. If an action 
 | **Action bar** (under the toolbar) | Two matching glass bars, each only as wide as its controls: playback (Prev, the first slide of the previous service item; Next; Fwd, the first slide of the next service item), then the target display, Clear All and its layer buttons (Slide, Media, Video, Overlays, Messages, Announcements, Audio). The Controls button. The stage message is not a layer, so it has no button here. | Anything that is not used while running a service. |
 | **Service panel** (left) | The workspace switcher (once there is a workspace besides This Mac), the service order, the library and service browsing. | Settings. |
 | **Slide workspace** (center) | Slides of the selected presentation, the arrangement bar (the song's sections and the arrangement that plays, shown with the Arrangements button), the Timeline (cues in time with the music, with its own play and record controls, shown with the Timeline button), the Flow Editor column on the left (every slide's words, shown with the Flow Editor button), the slide-size slider, transitions for the selection. | Panels of settings. |
-| **Display panel** (right) | Which Mac is being run, once another one can be, and who is running this one, with Stop. Then one preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, its display settings and Sound meters. The selected display's preview has the sound meters up its left side, which audience screens never show. Send to (all following displays or only one) pinned at its foot with the Audience button, which turns the audience screens on and off, with Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. Dragging the panel out by its heading puts it in a window of its own, and dragging that window back over its place attaches it. | Display setup, which is in Settings. |
+| **Display panel** (right) | Which Mac is being run, once another one can be, and who is running this one, with Stop. Then one preview card per display, its Look, and sending content to it. A card's menu (or right-click) opens its Look, or a stage screen's layout, its display settings and Sound meters. The selected display's preview has the sound meters up its left side, which audience screens never show. Send to (all following displays or only one) pinned at its foot with the Audience button, which turns the audience screens on and off, Director's strip above it while Director is on, with what it heard and Hold, and Ask AI beside it when an operator has taken Ask AI out of the toolbar. Command-dragging it onto the toolbar, or its Move to toolbar item, puts it back. Dragging the panel out by its heading puts it in a window of its own, and dragging that window back over its place attaches it. | Display setup, which is in Settings. |
 | **Media bin** (on demand) | Service media and Mac folders to play or place. | Media settings. |
 | **Controls drawer** (bottom, on demand) | Running show items: macros, timers, messages, the Stage tab (the stage message with Show, Hide, Flash and quick phrases, and each stage screen's layout), overlays, music, and the Video tab's cameras and audio inputs (Live Preview off by default). Quick creation: quick message, New macro, New overlay, New playlist. | Deep setup such as service times or Show mode rules. |
+| **Ask AI panel** (left or right of the Display panel and as tall, on demand) | The conversation, what it did, Allow or Don't allow for serious commands, talking and Stop. Dragging its heading swaps it with the Display panel or puts it in a window of its own, and its ••• menu does the same. | Choosing the AI, which is in Settings › AI. |
 | **Editor bar** (replaces the action bar while editing) | The live pill, the tools of the editor that is open, Undo, Redo, the panel button and Done. | Live controls other than the live pill. |
 
 ### 2.2 The Settings window (Mac)
@@ -56,7 +57,7 @@ Opened from the app menu › Settings… (Command-comma). It looks like macOS Sy
 | (top) | The Screens row, which opens About |
 | 1 | General, Appearance, Sections & Labels, Key Mappings |
 | 2 | Displays, Inputs, Audio, Streaming, Network, Devices |
-| 3 | Media, Import, Integrations, Cloud, Remote Control, Sync |
+| 3 | Media, Import, Integrations, Cloud, Remote Control, Director |
 | 4 | AI, Show Mode, Library & Backups |
 
 Rules:
@@ -65,7 +66,7 @@ Rules:
 - Control from another Mac, a browser or a phone goes on the Remote Control page, not with Cloud setup. **Screens Web** is the full app in a browser, never a remote; "remote" means running another computer from this one.
 - A page that manages a list of things (Settings › Inputs) shows the list in a well with Add and Remove under it, and the chosen item's settings below, each row a name on the left and its control on the right.
 - Moving everything from another app is one button at the top of Settings › Import (Move from ProPresenter), with its progress, Cancel, result and what couldn't be moved in the same card. Importing single files is the section under it.
-- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs and Permissions opens from General. A subpage has a `parent` so its page stays highlighted in the sidebar.
+- A few settings that belong to a page but are rarely touched go on a subpage, opened from a row with an icon tile and a chevron (`SettingsLinkRow`), with Back to return, as NDI Input Discovery and Timecode open from Settings › Inputs, AI Engine, Sound Engine and Playback Apps & Timing from Director and Permissions opens from General. A subpage has a `parent` so its page stays highlighted in the sidebar.
 - Add a new page only when an existing page cannot hold the setting. Give it a symbol, a tile color, search keywords and a place in `SettingsPage.groups`.
 - The main window may show a small "Set up…" link that opens the right Settings page. It never repeats the setting itself.
 
@@ -79,14 +80,14 @@ The menu bar holds actions with keyboard shortcuts, and opens windows. It never 
 | **File** | Open service, Export service, Import Lyrics, Open Workspace |
 | **Edit** | Undo, Redo, copy and paste of slides and styles. After a divider, text styles for words selected in the slide editor (Command-B, I, U). For objects in every editor: Duplicate Objects (Command-D), Group (Command-G), Ungroup (Shift-Command-G), order and Lock |
 | **View** | Where you work: Run, Edit, Bible, Media Browser, Themes. Then the sidebar, Arrangements (Shift-Command-A), Timeline (Option-Command-T) and Flow Editor (Shift-Command-F), Show Mode, Customize Toolbar… and full screen |
-| **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Then Transitions and Song and Slide Tools |
+| **Presentation** | Shortcuts used during a service: next and previous slide or item, go to a song section, clear layers (F1 to F6), clear to logo, clear the selected display. Director, Hold Director and Find Scripture (Option-Command-F). Then Transitions and Song and Slide Tools |
 | **Displays** | Edit Looks…, Stage Layouts… (the stage designer), Audience Screens (Option-Command-A), Identify Displays (Option-Command-I), the target display, preview, close outputs |
-| **Window** | Standard, with Detach or Attach Display Panel |
+| **Window** | Standard, with Detach or Attach Display Panel, and the same for Ask AI while it is open |
 | **Help** | Welcome to Screens, What's New in Screens, then the standard items |
 
 ### 2.4 Separate windows, sheets and popovers
 
-- **Windows:** the operator window, the Display panel when it is detached, Settings, About, Welcome to Screens, updates and What's New, audience outputs. Add a window only for something that is used beside the main window for a long time.
+- **Windows:** the operator window, the Display panel and Ask AI when they are detached, Settings, About, Welcome to Screens, updates and What's New, audience outputs. Add a window only for something that is used beside the main window for a long time.
 - **Sheets:** a short task that must finish or be cancelled, such as editing service times.
 - **Popovers:** a small choice tied to the control that opened it, such as choosing a starting design for a new overlay.
 - **Full editors** (the slide editor and the theme editor) take over the slide workspace and replace the action bar with the editor bar.
@@ -182,7 +183,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `eraser` clearing layers on iPhone, `sparkles` AI, `keyboard` key mappings.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `eraser` clearing layers on iPhone, `sparkles` AI, `waveform.and.mic` Director, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -251,6 +252,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 | `FormTextField`, `StepperField` | A Settings row's text, or a number with its unit and arrows, saving on Return or leaving. In `SettingsControls.swift`. |
 | `StreamServiceTile`, `StreamDestinationRow` | A streaming service's tile, and a destination with its state, switch and any key it needs. In `StreamDestinationViews.swift`. |
 | `StreamDetailFields` | What viewers see about a stream, the same in Settings and in the New broadcast sheet. |
+| `SavedKeyControl` | An API key: a field until one is saved, then dots with Update…. Use it for every key, and never show the key. In `AskAIPanel.swift`. |
 | `SettingsLinkRow` | A row with an icon tile and a chevron that opens a Settings subpage. |
 | `DeskTab` with `.deskTabTrack()` | Switching between a few views in one place, such as the drawer tabs and the tabs at the top of a Settings page (Settings › Cloud). The chosen tab is a gray capsule on a gray track, never the accent color; inside the Settings window it takes system colors and a larger size. |
 | `Toggle` | On and off. Inside `SettingRow`, toggles show as switches. |
@@ -279,6 +281,9 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Music is one sound for the room. It sits on the Audio layer of the displays following the service, and clearing Audio on any of them stops it.
 - Streaming is set up in Settings › Streaming and run from the Live page, which shows the picture, the stream's left and right meters, each destination with its switch and state, YouTube, what is coming up there and the chat. Destinations are added once from a sheet of service tiles. Start stream opens a sheet filled in with the usual details, or starts at once when nothing needs asking; changes there are for that stream only. Ending on YouTube and deleting a scheduled broadcast ask first, because they can't be undone. The chat can sit in its own window beside the slides.
 - Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. A new one starts on Auto Off, which fades it out while a video with sound plays. Cameras are on the Video layer, under Media.
+
+- Director's suggestion is one card over the slides at a time, with its countdown, Show now and Not this time. Nothing about Director or Ask AI ever appears on an audience or stage screen, a stream or a recording.
+- On the Bible page, Bible, Book, Options and Find Scripture sit together. The first three open pop-ups of one style.
 
 ### Creating things
 - A **New** button or a dashed placeholder tile sits at the end of a list or grid. A new item opens its editor right away, named uniquely ("New message 2"), never a fixed sample name.
@@ -329,7 +334,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - **Capitalization:** sentence case in the workspace and Settings ("New overlay"). Title case in the Mac menu bar ("Import Lyrics…"), as macOS does.
 - **Help under a setting:** one sentence saying what it does or why, such as "Lower the music while a video speaks."
 - **Errors:** say what to do: "Enter the exit code to leave Show mode."
-- **Names on screen** match names in commands and code where possible: Sync, Show mode, Clear to Logo.
+- **Names on screen** match names in commands and code where possible: Director, Show mode, Clear to Logo.
 - Never mention another company's product as the source of an idea.
 
 ---
@@ -377,10 +382,10 @@ Every action and every piece of state a person can change has a command, defined
 | `Apple/Workspace` | The main window: toolbar, panels, pages, shared styles. `Workspace/Show` holds the Controls drawer and show pages; `Workspace/Media` the Media bin |
 | `Apple/Settings` | The Settings window and its own pages |
 | `Apple/Control` | Control from and to other equipment: MIDI, network, OSC, HTTP |
-| `Apple/Band` | Sync: following the music |
+| `Apple/Director` | Director while it runs: listening, following, Find Scripture, hand signs and the playback app. Its rules are in `Apple/Show/Director` |
 | `Apple/Broadcast` | Recording and streaming |
 | `Apple/Integrations` | Imports and outside services: Planning Center, PraiseCharts, lyrics, Scripture, other presentation apps |
-| `Apple/Assistant` | The chatbot connection and AI features |
+| `Apple/Assistant` | The chatbot connection and AI features. `Assistant/AskAI` is the Ask AI panel and the AIs that can answer it |
 | `Apple/Cloud` | Screens Cloud on the Mac: the account, workspaces, sync, media, screens and their commands. The service itself is a separate private project |
 | `CloudEngine` | Builds `Core`, `Show` and a few other files for Screens Cloud, so they never import anything only a computer has |
 | `Apple/Files`, `Apple/ServiceLibrary` | Service files and the service library |

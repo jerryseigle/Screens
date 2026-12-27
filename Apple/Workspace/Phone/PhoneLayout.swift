@@ -40,7 +40,7 @@ final class PhoneLayout: ObservableObject {
 
     /// iPhone has one window, so what opens as a window on Mac and iPad opens as a page here.
     enum Sheet: String, CaseIterable, Identifiable {
-        case service, displays, clear, controlsOrder = "controls_order", settings, streamChat = "stream_chat", about
+        case service, displays, clear, controlsOrder = "controls_order", settings, streamChat = "stream_chat", askAI = "ask_ai", about
         var id: Self { self }
 
         #if os(iOS)
@@ -60,12 +60,12 @@ final class PhoneLayout: ObservableObject {
 
     /// The kinds of control in the Controls tab: everything the Controls drawer runs, and Looks.
     enum ControlSection: String, CaseIterable, Identifiable {
-        case macros, timers, messages, stage, overlays, music, video, looks
+        case macros, timers, messages, stage, overlays, music, video, looks, director
         var id: Self { self }
-        /// Its tab in the Controls drawer, or nil for Looks.
+        /// Its tab in the Controls drawer, or nil for Looks and Director.
         var tab: ShowWorkspace.Tab? { ShowWorkspace.Tab(rawValue: rawValue) }
         var title: String { rawValue.capitalized }
-        var symbol: String { tab?.symbol ?? "rectangle.3.group" }
+        var symbol: String { tab?.symbol ?? (self == .looks ? "rectangle.3.group" : "waveform.and.mic") }
 
         /// The names given, in order, then any left out in their usual order, so none is ever lost.
         static func ordered(_ names: [String]) -> [ControlSection] {
@@ -79,15 +79,15 @@ final class PhoneLayout: ObservableObject {
     @Published private(set) var controlsOrder = ControlSection.ordered(ScreensPreferences.current.stringArray(forKey: orderKey) ?? [])
     private static let orderKey = "studio.phone.controls-order"
 
-    /// Looks is chosen in Controls. It isn't one of the Controls drawer's tabs, which hold every other choice.
-    @Published private(set) var showsLooks = false
+    /// Looks or Director is chosen in Controls. They aren't among the Controls drawer's tabs, which hold every other choice.
+    @Published private(set) var beyondTabs: ControlSection?
 
     /// The kind of control showing in the Controls tab, which stays where the operator left it.
-    var control: ControlSection { showsLooks ? .looks : ControlSection(rawValue: ShowWorkspace.shared.tab.rawValue) ?? .macros }
+    var control: ControlSection { beyondTabs ?? ControlSection(rawValue: ShowWorkspace.shared.tab.rawValue) ?? .macros }
 
     /// Something opened one kind of control in the Controls drawer, such as a command.
     func showControl() {
-        showsLooks = false
+        beyondTabs = nil
         DeskNavigation.shared.closeMedia()
     }
 
@@ -107,7 +107,13 @@ final class PhoneLayout: ObservableObject {
         }
     }
 
-    func show(_ next: Sheet?) { if sheet != next { sheet = next } }
+    func show(_ next: Sheet?) {
+        guard sheet != next else { return }
+        let last = sheet
+        sheet = next
+        // However its page closes, Ask AI stops listening.
+        if last == .askAI { AskAI.shared.closed() }
+    }
     func close(_ old: Sheet) { if sheet == old { sheet = nil } }
 
     func register(in store: StudioStore) {
@@ -140,9 +146,9 @@ final class PhoneLayout: ObservableObject {
             try store.perform("open_workspace_view", ["view": view.rawValue])
             if view == .run {
                 try store.perform("show_media_browser", ["visible": tab == .media])
-                let looks = self.showsLooks
+                let beyond = self.beyondTabs
                 if tab != .media { try store.perform("show_controls_drawer", ["visible": tab == .controls]) }
-                self.showsLooks = looks
+                self.beyondTabs = beyond
             }
             return snapshot()
         }
@@ -160,7 +166,7 @@ final class PhoneLayout: ObservableObject {
             guard let store, let kind = ControlSection(rawValue: args["control"] as? String ?? "") else { throw StudioError("Choose a kind of control.") }
             try store.perform("open_phone_tab", ["tab": Tab.controls.rawValue])
             if let tab = kind.tab { try store.perform("show_controls_drawer", ["visible": true, "tab": tab.rawValue]) }
-            self.showsLooks = kind == .looks
+            self.beyondTabs = [.looks, .director].contains(kind) ? kind : nil
             return snapshot()
         }
         store.registerNativeTool(name: "set_phone_controls_order", description: "Choose the order of the icons in the Controls tab of the iPhone layout, as dragging them under Order does. Those left out follow in their usual order, so an empty list goes back to the usual order.",
@@ -171,7 +177,7 @@ final class PhoneLayout: ObservableObject {
             ScreensPreferences.current.set(controlsOrder.map(\.rawValue), forKey: Self.orderKey)
             return snapshot()
         }
-        store.registerNativeTool(name: "show_phone_sheet", description: "Open a page over the iPhone layout, or close it with none: service (the service order and the other services), displays (every display, Send to and the computer being run), clear (the pop-up that clears the selected display's layers), controls_order (where the icons of the Controls tab are dragged into order), settings, stream_chat or about. On Mac and iPad these are panels and windows with commands of their own.",
+        store.registerNativeTool(name: "show_phone_sheet", description: "Open a page over the iPhone layout, or close it with none: service (the service order and the other services), displays (every display, Send to and the computer being run), clear (the pop-up that clears the selected display's layers), controls_order (where the icons of the Controls tab are dragged into order), settings, stream_chat, ask_ai or about. On Mac and iPad these are panels and windows with commands of their own.",
                                  inputs: CommandField.structure([CommandField("sheet", "string", "Page to open, or none.", choices: ["none"] + sheets)]), outputSchema: state) { [self, weak store] args in
             guard Self.isPhone else { throw StudioError("Only iPhone has these pages.") }
             let next = Sheet(rawValue: args["sheet"] as? String ?? "")

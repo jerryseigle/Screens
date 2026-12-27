@@ -13,7 +13,7 @@ enum StageDesigner {
         }
         let state = CommandField.structure([CommandField("open", "boolean", "The stage designer is open."),
                                             CommandField("layout_id", "string", "The stage layout selected in it.", required: false)])
-        store.registerNativeTool(name: "open_stage_designer", description: "Open the stage designer, where stage layouts are made and edited: every object of the theme editor plus a Stage menu of live information such as the current and next slide, song sections, notes, clocks, timers, Sync, recording time and tickers. Choose a layout with layout_id. Stage screens show the layouts (set_output_stage_layout).",
+        store.registerNativeTool(name: "open_stage_designer", description: "Open the stage designer, where stage layouts are made and edited: every object of the theme editor plus a Stage menu of live information such as the current and next slide, song sections, notes, clocks, timers, Director, recording time and tickers. Choose a layout with layout_id. Stage screens show the layouts (set_output_stage_layout).",
                                  inputs: CommandField.structure([CommandField("layout_id", "string", "Stage layout from list_stage_layouts to select.", required: false)]),
                                  outputSchema: state) { [weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }

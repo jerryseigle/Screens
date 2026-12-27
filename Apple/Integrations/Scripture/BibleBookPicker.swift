@@ -39,7 +39,7 @@ extension ScriptureBrowser {
                                     CommandField("whole_chapter", "boolean", "Preview the whole chosen chapter.", required: false)]),
                                  outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("The Bible workspace has closed.") }
-            if args["visible"] as? Bool == true { biblesOpen = false }
+            if args["visible"] as? Bool == true { biblesOpen = false; options = nil }
             return try pickBook(args, in: store)?.record ?? ["visible": false]
         }
         registerBiblePicker(in: store)
@@ -51,7 +51,7 @@ extension ScriptureBrowser {
                                  inputs: CommandField.structure([CommandField("visible", "boolean", "Open the pop-up.")]),
                                  outputSchema: CommandField.structure([CommandField("visible", "boolean", "The pop-up is open.")])) { [self] args in
             biblesOpen = args["visible"] as? Bool ?? true
-            if biblesOpen { picker = nil }
+            if biblesOpen { picker = nil; options = nil }
             return ["visible": biblesOpen]
         }
     }

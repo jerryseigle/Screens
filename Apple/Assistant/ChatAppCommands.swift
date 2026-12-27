@@ -12,6 +12,8 @@ final class ChatAppSettings: ObservableObject {
     static let shared = ChatAppSettings(defaults: ScreensPreferences.current)
     private let defaults: UserDefaults
     @Published private(set) var app: String
+    /// The Ask AI button opens the chat app rather than the panel inside Screens.
+    @Published private(set) var opensChatApp: Bool
     #if os(macOS)
     @Published private(set) var arrange: Bool
     var name: String { app.isEmpty ? "" : URL(fileURLWithPath: app).deletingPathExtension().lastPathComponent }
@@ -21,6 +23,7 @@ final class ChatAppSettings: ObservableObject {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        opensChatApp = defaults.string(forKey: "screens.askAIOpens") == "chat_app"
         #if os(macOS)
         app = defaults.string(forKey: "screens.assistantBundlePath") ?? ""
         arrange = defaults.object(forKey: "screens.arrangeAssistant") as? Bool ?? true
@@ -31,12 +34,13 @@ final class ChatAppSettings: ObservableObject {
 
     func register(in store: StudioStore) {
         let noInputs = CommandField.structure([])
+        let opens = CommandField("ask_ai_opens", "string", "What the Ask AI button opens: the panel inside Screens, or the chosen chat app.", required: false, choices: ["panel", "chat_app"])
         let name = CommandField("name", "string", "Chosen chat app, or empty until one is selected.")
         #if os(macOS)
         let bundleID = CommandField("bundle_id", "string", "Bundle identifier of the installed chat app.", required: false)
         let appPath = CommandField("app_path", "string", "Absolute path to an installed Mac application. Identifies the exact copy if several have the same bundle ID.", required: false)
         let arrangement = CommandField("arrange", "boolean", "Place the operator and chat windows side by side when macOS permits it.")
-        let result = CommandField.structure([name, bundleID, appPath, arrangement,
+        let result = CommandField.structure([name, bundleID, appPath, arrangement, opens,
                                              CommandField("local_control", "boolean", "Whether the operator enabled local assistant access.")])
         store.registerNativeTool(name: "list_chat_apps", description: "Find installed Mac applications that Ask AI can launch. Searches the Applications folders and includes the current choice. For an app elsewhere, pass its absolute app_path to set_chat_app.",
                                  inputs: CommandField.structure([CommandField("query", "string", "Optional part of the app name or bundle ID.", required: false)]),
@@ -45,9 +49,10 @@ final class ChatAppSettings: ObservableObject {
                                  readOnly: true) { [self] args in
             ["apps": installedApps(matching: args["query"] as? String ?? "")]
         }
-        store.registerNativeTool(name: "set_chat_app", description: "Choose the app launched by Ask AI using either its bundle identifier or its exact app_path, or change how the chosen app opens. list_chat_apps returns choices.",
-                                 inputs: CommandField.structure([bundleID, appPath, CommandField("arrange", schema: arrangement.schema, required: false)]),
+        store.registerNativeTool(name: "set_chat_app", description: "Choose the app launched by Ask AI using either its bundle identifier or its exact app_path, change how the chosen app opens, or choose what the Ask AI button opens. list_chat_apps returns choices.",
+                                 inputs: CommandField.structure([bundleID, appPath, opens, CommandField("arrange", schema: arrangement.schema, required: false)]),
                                  outputSchema: result) { [self] args in
+            if let next = args["ask_ai_opens"] as? String { opensChatApp = next == "chat_app"; defaults.set(next, forKey: "screens.askAIOpens") }
             if let path = args["app_path"] as? String {
                 guard args["bundle_id"] == nil, path.hasPrefix("/") else { throw StudioError("Supply either an absolute app_path or a bundle_id.") }
                 try choose(URL(fileURLWithPath: path, isDirectory: true))
@@ -88,7 +93,7 @@ final class ChatAppSettings: ObservableObject {
         }
         #else
         let bundleID = CommandField("bundle_id", "string", "Which chat app, from list_chat_apps.", required: false)
-        let result = CommandField.structure([name, bundleID,
+        let result = CommandField.structure([name, bundleID, opens,
                                              CommandField("local_control", "boolean", "Whether the operator enabled local assistant access.")])
         store.registerNativeTool(name: "list_chat_apps", description: "List the chat apps Ask AI can open on this iPad or iPhone. Each opens in its own app when it is installed, or in the browser when it is not.",
                                  inputs: CommandField.structure([CommandField("query", "string", "Optional part of the app name.", required: false)]),
@@ -99,8 +104,9 @@ final class ChatAppSettings: ObservableObject {
             return ["apps": Self.chatApps.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
                 .map { ["name": $0.name, "bundle_id": $0.id] as JSONRecord }]
         }
-        store.registerNativeTool(name: "set_chat_app", description: "Choose the chat app Ask AI opens, by its bundle_id from list_chat_apps.",
-                                 inputs: CommandField.structure([bundleID]), outputSchema: result) { [self] args in
+        store.registerNativeTool(name: "set_chat_app", description: "Choose the chat app, by its bundle_id from list_chat_apps, and whether the Ask AI button opens it or the panel inside Screens.",
+                                 inputs: CommandField.structure([bundleID, opens]), outputSchema: result) { [self] args in
+            if let next = args["ask_ai_opens"] as? String { opensChatApp = next == "chat_app"; defaults.set(next, forKey: "screens.askAIOpens") }
             if let id = args["bundle_id"] as? String {
                 guard Self.chatApps.contains(where: { $0.id == id }) else { throw StudioError("Choose a chat app from list_chat_apps.") }
                 app = id
@@ -145,7 +151,7 @@ final class ChatAppSettings: ObservableObject {
             if let problem = bridge.problem { throw StudioError(problem) }
             return ["enabled": bridge.isEnabled]
         }
-        store.registerNativeTool(name: "get_chat_app", description: "Read which chat app the Ask AI button opens on this device.",
+        store.registerNativeTool(name: "get_chat_app", description: "Read the chosen chat app, and whether the Ask AI button opens it or the panel inside Screens.",
                                  inputs: noInputs, outputSchema: result, readOnly: true) { [self] _ in state() }
         store.registerNativeAsyncTool(name: "open_chat_app", description: "Open the operator’s chosen chat app using the device launcher.",
                                       inputs: noInputs, outputSchema: PresentationCommands.ack) { [self] _ in
@@ -168,14 +174,14 @@ final class ChatAppSettings: ObservableObject {
 
     private func state() -> JSONRecord {
         #if os(macOS)
-        var result: JSONRecord = ["name": name, "arrange": arrange, "local_control": AssistantBridge.shared.isEnabled]
+        var result: JSONRecord = ["name": name, "ask_ai_opens": opensChatApp ? "chat_app" : "panel", "arrange": arrange, "local_control": AssistantBridge.shared.isEnabled]
         if !app.isEmpty {
             result["app_path"] = app
             result["bundle_id"] = Bundle(url: URL(fileURLWithPath: app))?.bundleIdentifier
         }
         return result
         #else
-        var result: JSONRecord = ["name": name, "local_control": false]
+        var result: JSONRecord = ["name": name, "ask_ai_opens": opensChatApp ? "chat_app" : "panel", "local_control": false]
         if !app.isEmpty { result["bundle_id"] = app }
         return result
         #endif

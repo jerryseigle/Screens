@@ -78,6 +78,8 @@ struct StepperField: View {
 /// A row that opens another Settings page, with its icon tile and a chevron, as System Settings shows one.
 struct SettingsLinkRow: View {
     let page: SettingsPage
+    /// What is chosen there now, for a page that holds one main choice.
+    var value: String? = nil
     let run: (String, JSONRecord) -> Void
 
     var body: some View {
@@ -89,6 +91,7 @@ struct SettingsLinkRow: View {
                     .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text(page.title)
                 Spacer()
+                if let value { Text(value).foregroundStyle(.secondary).lineLimit(1) }
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())

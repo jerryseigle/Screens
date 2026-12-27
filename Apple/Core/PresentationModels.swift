@@ -180,7 +180,7 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     /// The key the chords are written in, and the key the band plays.
     var chartKey: String?
     var playingKey: String?
-    /// When each slide comes in the song's recording, for Sync.
+    /// When each slide comes in the song's recording, for Director.
     var timing: SongTiming?
     /// A place kept in the service order for something to fill later.
     var placeholder: Bool?

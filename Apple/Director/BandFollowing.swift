@@ -3,11 +3,11 @@ import Foundation
 import Network
 import Speech
 
-/// Sync: slides that keep in step with the music without anyone pressing Next:
+/// Director: slides that keep in step with the music without anyone pressing Next:
 /// - a playback app sends its song, playhead and sections (the Screens Sync messages below);
 /// - MIDI section markers from MultiTracks Playback, Prime or Ableton (handled in MIDIControl);
 /// - the guide track's spoken calls ("Chorus, two, three, four"), heard with on-device speech recognition;
-/// - the singer's voice, so the next slide is up as the last words of this one are sung.
+/// The singer's and speaker's voices are heard by Director.swift.
 /// Nothing leaves the Mac.
 ///
 /// Screens Sync: newline-delimited JSON over TCP on the playback port (advertised as _screens-sync._tcp):
@@ -28,10 +28,8 @@ final class BandFollowing: ObservableObject {
     private var playheadAt = Date()
     private weak var store: StudioStore?
     private var guide: SpeechListener?
-    private var vocal: SpeechListener?
-    private var vocalPosition = 0
-    private var vocalLocked = false
-    private var vocalSlideID: String?
+    private var guideHandled = 0
+    private var guideWait: Task<Void, Never>?
 
     static func upcomingEvents() -> [ShowAutomation.Upcoming] { shared.upcoming() }
 
@@ -106,7 +104,10 @@ final class BandFollowing: ObservableObject {
     }
 
     func statusRecord() -> JSONRecord {
-        var result: JSONRecord = ["playing": playing, "listening": listening, "heard": Array(heard.suffix(20))]
+        var listening = listening
+        listening["vocal"] = Director.shared.listening.sorted { $0.key < $1.key }.first?.value ?? "Off"
+        let heard = heard.isEmpty ? Director.shared.heard.split(separator: " ").map(String.init) : Array(heard.suffix(20))
+        var result: JSONRecord = ["playing": playing, "listening": listening, "heard": heard]
         result["song"] = song
         result["playhead"] = currentPlayhead
         result["last_call"] = lastCall
@@ -122,31 +123,23 @@ final class BandFollowing: ObservableObject {
     /// Starts listening again after the operator allows the microphone or speech recognition.
     func listenAgain(_ band: BandSyncSetup) {
         guide?.stop(); guide = nil
-        vocal?.stop(); vocal = nil
         apply(band)
     }
 
-    /// Starts and stops the guide and vocal listeners to match the settings.
+    /// Starts and stops the guide listener to match the settings. Director opens the singer's and speaker's microphones.
     func apply(_ band: BandSyncSetup) {
         let guideKey = band.guideEnabled ? "\(band.guideDeviceUID)#\(band.guideChannel)#\(band.language)" : nil
         if guideKey != guide?.key {
             guide?.stop()
-            guide = guideKey.map { SpeechListener(key: $0, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] words in self?.heardGuide(words) } }
+            guide = guideKey.map { SpeechListener(key: $0, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] in self?.heardGuide($0) } }
+            guideHandled = 0
             if guide == nil { listening["guide"] = "Off" }
             guide?.start { [weak self] in self?.listening["guide"] = $0 }
-        }
-        let vocalKey = band.vocalEnabled ? "\(band.vocalDeviceUID)#\(band.vocalChannel)#\(band.language)" : nil
-        if vocalKey != vocal?.key {
-            vocal?.stop()
-            vocal = vocalKey.map { SpeechListener(key: $0, deviceUID: band.vocalDeviceUID, channel: band.vocalChannel, language: band.language, hints: []) { [weak self] words in self?.heardVocal(words) } }
-            if vocal == nil { listening["vocal"] = "Off" }
-            vocal?.start { [weak self] in self?.listening["vocal"] = $0 }
         }
         listening["playback"] = band.playbackEnabled ? "Waiting on port \(band.playbackPort)" : "Off"
         listening["midi_sections"] = band.midiSectionsEnabled ? "Channel \(band.midiSectionsChannel)" : "Off"
     }
 
-    /// Records the time of each slide taken while a song is being timed.
     // MARK: Section calls
 
     static let sectionWords = ["Intro", "Verse", "Verse one", "Verse two", "Verse three", "Verse four", "Pre-chorus", "Chorus", "Bridge", "Tag", "Vamp",
@@ -167,41 +160,27 @@ final class BandFollowing: ObservableObject {
         }
     }
 
-    private func heardGuide(_ words: [String]) {
-        heard = Array((heard + words).suffix(40))
-        let spoken = words.joined(separator: " ").lowercased()
-        let numbers = ["one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "1": "1", "2": "2", "3": "3", "4": "4"]
-        for base in ["pre-chorus", "pre chorus", "chorus", "verse", "bridge", "tag", "vamp", "instrumental", "interlude", "outro", "ending", "intro", "turnaround", "breakdown", "refrain"] {
-            guard let range = spoken.range(of: base, options: .backwards) else { continue }
-            var name = base == "pre chorus" ? "Pre-Chorus" : base.capitalized
-            let after = spoken[range.upperBound...].split(separator: " ").first.map(String.init)
-            if let after, let number = numbers[after], ["verse", "chorus", "bridge"].contains(base) { name += " " + number }
-            if lastCall?.hasPrefix(name + " (guide") == true { return }
-            sectionCall(name, source: "guide")
-            return
+    /// The guide track's words. A section is called once, as soon as its number would have been said.
+    private func heardGuide(_ new: SpeechHeard) {
+        heard = Array(new.tail.suffix(40))
+        if new.count < guideHandled { guideHandled = 0 }
+        let first = new.count - new.tail.count, words = new.tail
+        let numbers = ["one": "1", "two": "2", "to": "2", "too": "2", "three": "3", "four": "4", "five": "5", "1": "1", "2": "2", "3": "3", "4": "4", "5": "5"]
+        let names = ["prechorus": "Pre-Chorus", "chorus": "Chorus", "verse": "Verse", "bridge": "Bridge", "tag": "Tag", "vamp": "Vamp", "instrumental": "Instrumental", "interlude": "Interlude",
+                     "outro": "Outro", "ending": "Ending", "intro": "Intro", "turnaround": "Turnaround", "breakdown": "Breakdown", "refrain": "Refrain"]
+        guideWait?.cancel()
+        guard let index = words.indices.last(where: { names[words[$0]] != nil }), first + index >= guideHandled, var name = names[words[index]] else { return }
+        if name == "Chorus", index > 0, words[index - 1] == "pre" { name = "Pre-Chorus" }
+        let numbered = ["Verse", "Chorus", "Bridge"].contains(name)
+        if numbered, index + 1 < words.count, let number = numbers[words[index + 1]] { name += " " + number }
+        let call = { [weak self] in
+            self?.guideHandled = first + index + 1
+            self?.sectionCall(name, source: "guide")
         }
-    }
-
-    // MARK: Following the singer
-
-    private func heardVocal(_ words: [String]) {
-        guard let store, let position = store.session.currentServicePlaybackSlideID,
-              let slide = store.service.items.flatMap(\.slides).first(where: { $0.id == position }) else { return }
-        heard = Array((heard + words).suffix(40))
-        if vocalSlideID != slide.id { vocalSlideID = slide.id; vocalPosition = 0; vocalLocked = false }
-        let target = Self.normalized(slide.text)
-        guard !target.isEmpty else { return }
-        for word in words.map(Self.normalized).flatMap({ $0 }) {
-            // Look a few words ahead for the heard word, so a missed word does not lose the place.
-            if let match = target[vocalPosition..<min(target.count, vocalPosition + 4)].firstIndex(of: word) {
-                vocalPosition = match + 1
-                if vocalPosition >= min(3, target.count) { vocalLocked = true }
-            }
-        }
-        let lead = store.showSetup.band.vocalLeadWords
-        if vocalLocked, vocalPosition >= target.count - lead {
-            vocalSlideID = nil
-            Task { _ = try? await ThisMac.$only.withValue(true) { try await store.performAsync("step_service_playback", ["action": "next_slide"], source: "vocal") } }
+        guard numbered, index + 1 == words.count else { return call() }
+        guideWait = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { call() }
         }
     }
 
@@ -275,100 +254,6 @@ final class BandFollowing: ObservableObject {
     }
 }
 
-/// Continuous on-device speech recognition on one channel of an audio input.
-@MainActor
-final class SpeechListener {
-    let key: String
-    private let engine = AVAudioEngine()
-    private let recognizer: SFSpeechRecognizer?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    private var restart: Timer?
-    private var spoken = 0
-    private let hints: [String]
-    private let heard: ([String]) -> Void
-    private let deviceUID: String
-    private let channel: Int
-    private var stopped = false
-
-    init(key: String, deviceUID: String, channel: Int, language: String, hints: [String], heard: @escaping ([String]) -> Void) {
-        self.key = key
-        self.hints = hints
-        self.heard = heard
-        self.deviceUID = deviceUID
-        self.channel = channel
-        recognizer = SFSpeechRecognizer(locale: Locale(identifier: language))
-    }
-
-    /// Asks for the microphone and speech recognition if the operator hasn't been asked, then listens. `report` says
-    /// what it is doing, or which permission is missing.
-    func start(_ report: @escaping (String) -> Void) {
-        report("Waiting for permission")
-        Task { @MainActor [weak self] in
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .audio) }
-            if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-                _ = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
-            }
-            guard let self, !self.stopped else { return }
-            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return report("Not allowed to hear sound inputs. Allow Screens in Settings › General › Permissions.") }
-            guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return report("Not allowed to use speech recognition. Allow Screens in Settings › General › Permissions.") }
-            report(self.listen() ? "Listening" : "The sound input could not be opened.")
-        }
-    }
-
-    private func listen() -> Bool {
-        #if os(macOS)
-        if !deviceUID.isEmpty, var device = AudioDevices.deviceID(for: deviceUID), let unit = engine.inputNode.audioUnit {
-            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size))
-        }
-        #endif
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        let pick = max(0, min(Int(format.channelCount) - 1, channel - 1))
-        guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1), format.channelCount > 0 else { return false }
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
-            guard let samples = buffer.floatChannelData, let copy = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
-            copy.frameLength = buffer.frameLength
-            copy.floatChannelData![0].update(from: samples[pick], count: Int(buffer.frameLength))
-            Task { @MainActor in self?.request?.append(copy) }
-        }
-        do { try engine.start() } catch { input.removeTap(onBus: 0); return false }
-        begin()
-        // Recognition tasks end after about a minute, so a fresh one starts every 50 seconds.
-        restart = Timer.scheduledTimer(withTimeInterval: 50, repeats: true) { [weak self] _ in Task { @MainActor in self?.begin() } }
-        return true
-    }
-
-    private func begin() {
-        task?.finish()
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = recognizer?.supportsOnDeviceRecognition ?? false
-        request.contextualStrings = hints
-        self.request = request
-        spoken = 0
-        task = recognizer?.recognitionTask(with: request) { [weak self] result, _ in
-            guard let result else { return }
-            let words = result.bestTranscription.segments.map(\.substring)
-            Task { @MainActor in
-                guard let self, words.count > self.spoken else { return }
-                let fresh = Array(words[self.spoken...])
-                self.spoken = words.count
-                self.heard(fresh)
-            }
-        }
-    }
-
-    func stop() {
-        stopped = true
-        restart?.invalidate()
-        task?.cancel()
-        guard engine.isRunning else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-    }
-}
-
 /// Words heard in a recording, with their times, for timing songs and making slides from audio.
 enum Transcriber {
     struct Word { let text: String; let start: Double; let end: Double }
@@ -378,9 +263,9 @@ enum Transcriber {
         guard FileManager.default.fileExists(atPath: url.path) else { throw StudioError("That recording is not on this Mac.") }
         let status = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
         guard status == .authorized else { throw StudioError("Allow speech recognition for Screens in Settings › General › Permissions.") }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable else { throw StudioError("Speech recognition is not available for \(language).") }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.supportsOnDeviceRecognition else { throw StudioError("This \(SystemWords.device) can't recognize \(language) by itself, and Screens never sends sound anywhere.") }
         let request = SFSpeechURLRecognitionRequest(url: url)
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
         request.contextualStrings = Array(hints.flatMap { $0.components(separatedBy: .newlines) }.prefix(100))
         return try await withCheckedThrowingContinuation { continuation in

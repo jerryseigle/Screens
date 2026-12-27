@@ -365,6 +365,8 @@ struct DeskTab: View {
     let title: String
     var symbol: String?
     let active: Bool
+    /// Where room is short a tab can show only its symbol, with its name when pointed at.
+    var showsTitle = true
     var identifier: String?
     let action: () -> Void
     @Environment(\.inSettingsWindow) private var inSettings
@@ -397,7 +399,7 @@ struct DeskTab: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).font(Desk.font(size: 11, weight: .medium)) }
-                Text(title).lineLimit(1)
+                if showsTitle || symbol == nil { Text(title).lineLimit(1) }
             }
             .font(Desk.font(size: 12, weight: active ? .semibold : .medium))
             .foregroundStyle(active ? Desk.primary : Desk.secondary)
@@ -410,6 +412,8 @@ struct DeskTab: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .help(showsTitle ? "" : title)
+        .accessibilityLabel(title)
         .accessibilityIdentifier(identifier ?? title)
         .accessibilityAddTraits(active ? .isSelected : [])
     }

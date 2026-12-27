@@ -291,7 +291,7 @@ final class FileChooser: ObservableObject {
             { try await LibraryDesk.work(name, fields($0), in: store) }
         }
         func band(_ name: String, _ fields: @escaping ([String]) -> JSONRecord) -> ([String]) async throws -> Void {
-            { try await BandDesk.work(name, fields($0), in: store) }
+            { try await DirectorDesk.work(name, fields($0), in: store) }
         }
         switch purpose {
         case .logo:

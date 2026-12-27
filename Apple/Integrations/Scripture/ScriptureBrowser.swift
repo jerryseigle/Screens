@@ -41,6 +41,8 @@ final class ScriptureBrowser: ObservableObject {
     @Published var picker: BookPicker?
     /// The pop-up the Bible button opens, listing every Bible to choose, download or buy.
     @Published var biblesOpen = false
+    /// The pop-up the Options button opens, while it is open.
+    @Published var options: BibleOptionsPage?
     /// Counts the passages chosen by name, so the page brings them into view. A clicked slide is in view already.
     @Published private(set) var jumps = 0
     typealias Chapter = (slides: [StudioSlide], chosen: Range<Int>)
@@ -112,6 +114,7 @@ final class ScriptureBrowser: ObservableObject {
             return try report { try update(args, in: store) }
         }
         registerBookPicker(in: store)
+        registerBibleOptions(in: store)
         store.registerNativeTool(name: "add_previewed_scripture", description: "Add the Bible passage currently previewed by the operator to its chosen service section and return to Run. Live outputs continue playing.",
                                  inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { [self, weak store] _ in
             try report {

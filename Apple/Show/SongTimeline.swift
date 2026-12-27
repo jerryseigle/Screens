@@ -1,7 +1,7 @@
 import Foundation
 
 /// A presentation's timeline: cues that play in time with the music, as the Timeline above the slides shows them.
-/// The Slides track is when each slide comes, which Sync also follows from a playback app's playhead. The Media track
+/// The Slides track is when each slide comes, which Director also takes from a playback app's playhead. The Media track
 /// plays a photo or video from the service, the Audio track is one recording from the music library that plays from
 /// the start, and the Actions track runs a step such as a Look, a timer or a macro. Playing it is TimelinePlayer's job.
 struct SongTiming: Codable, Equatable {
@@ -302,7 +302,7 @@ extension ShowCommands {
                 return ["ok": true]
             }
         },
-        CommandDefinition("set_timeline_slide_cues", "Replace the whole Slides track of a presentation's timeline at once: when each slide goes live, in seconds from the start. Recording with set_timeline_recording and time_song_from_audio write it this way; add_timeline_cue, update_timeline_cue and remove_timeline_cues change one cue. Sync follows these times from a playback app's playhead. The Media, Audio and Actions tracks stay as they are, and an empty list clears the Slides track.",
+        CommandDefinition("set_timeline_slide_cues", "Replace the whole Slides track of a presentation's timeline at once: when each slide goes live, in seconds from the start. Recording with set_timeline_recording and time_song_from_audio write it this way; add_timeline_cue, update_timeline_cue and remove_timeline_cues change one cue. Director uses these times from a playback app's playhead. The Media, Audio and Actions tracks stay as they are, and an empty list clears the Slides track.",
                           [timelineItem,
                            CommandField("cues", "array", "Every slide cue.", items: CommandField.structure([
                             CommandField("cue_id", "string", "Keeps a cue's ID from get_timeline. Omit for a new cue.", required: false),

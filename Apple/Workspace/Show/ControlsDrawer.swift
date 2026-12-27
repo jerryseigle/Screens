@@ -13,13 +13,11 @@ struct ControlsDrawer: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                HStack(spacing: 2) {
-                    ForEach(ShowWorkspace.Tab.allCases) { tab in
-                        DeskTab(title: tab.title, symbol: tab.symbol, active: workspace.tab == tab, identifier: "controls-tab-" + tab.rawValue) {
-                            run("show_controls_drawer", ["visible": true, "tab": tab.rawValue])
-                        }
-                    }
-                }.deskTabTrack()
+                // Where the names don't all fit, only the open tab keeps its name.
+                ViewThatFits(in: .horizontal) {
+                    tabs(named: true).fixedSize()
+                    tabs(named: false)
+                }
                 Spacer(minLength: 4)
                 if workspace.editor != nil {
                     Button("Done editing") { run("close_show_editor", [:]) }.buttonStyle(DeskControl())
@@ -41,6 +39,18 @@ struct ControlsDrawer: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+}
+
+extension ControlsDrawer {
+    private func tabs(named: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(ShowWorkspace.Tab.allCases) { tab in
+                DeskTab(title: tab.title, symbol: tab.symbol, active: workspace.tab == tab, showsTitle: named || workspace.tab == tab, identifier: "controls-tab-" + tab.rawValue) {
+                    run("show_controls_drawer", ["visible": true, "tab": tab.rawValue])
+                }
+            }
+        }.deskTabTrack()
     }
 }
 
@@ -372,7 +382,7 @@ struct MessagesTab: View {
             // Two ways to put words on the screen: a quick message with the standard look and nothing to set up,
             // and saved messages with blanks and a look of their own.
             HStack(alignment: .top, spacing: 0) {
-                QuickMessagePanel(store: store, run: run).frame(minWidth: 300, idealWidth: 380, maxWidth: 440)
+                QuickMessagePanel(store: store, run: run).frame(minWidth: 260, idealWidth: 380, maxWidth: 440)
                 DeskRule(vertical: true)
                 SavedMessagesPanel(store: store, run: run)
             }
@@ -401,25 +411,10 @@ private struct QuickMessagePanel: View {
                 if showing { DeskPill(text: "Showing", color: Desk.live) }
                 Spacer()
             }
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 7) {
-                    TextEditor(text: Binding(get: { text }, set: { type(["quick_text": $0]) }))
-                        .font(Desk.font(size: 13)).scrollContentBackground(.hidden)
-                        .padding(6).frame(minHeight: 54, maxHeight: 78)
-                        .background(.white.opacity(0.06), in: Desk.rounded(9))
-                        .overlay { Desk.rounded(9).strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
-                        .overlay(alignment: .topLeading) {
-                            if text.isEmpty {
-                                Text("Type a message, such as \u{201C}The 9:00 parking lot is full\u{201D}").font(Desk.font(size: 13)).foregroundStyle(Desk.quiet)
-                                    .padding(.horizontal, 11).padding(.vertical, 12).allowsHitTesting(false)
-                            }
-                        }
-                        .accessibilityLabel("Quick message")
-                    Picker("Position", selection: Binding(get: { position.rawValue }, set: { type(["quick_position": $0]) })) {
-                        ForEach(MessageTemplate.Position.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
-                    }.pickerStyle(.segmented).labelsHidden()
-                }
-                preview
+            // Where there isn't room for both, the picture gives its place to the words.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 10) { words.frame(minWidth: 230, idealWidth: 230); preview }
+                words
             }
             HStack(spacing: 6) {
                 Button("Show") { run("show_quick_message", ["text": text, "position": position.rawValue]) }
@@ -432,13 +427,38 @@ private struct QuickMessagePanel: View {
                 Button("Hide") { run("hide_message", [:]) }.buttonStyle(DeskControl()).disabled(!store.outputs.contains { $0.channels?.message != nil })
                 Spacer()
                 if editable(store) {
-                    Button { save() } label: { Label("Save as message", systemImage: "square.and.arrow.down") }
+                    Button { save() } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Save as message", systemImage: "square.and.arrow.down").fixedSize()
+                            Image(systemName: "square.and.arrow.down").accessibilityLabel("Save as message")
+                        }
+                    }
                         .buttonStyle(.plain).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).disabled(!ready)
                         .help("Keep these words as a saved message, to show again or give blanks")
                 }
             }
         }
         .padding(12)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            TextEditor(text: Binding(get: { text }, set: { type(["quick_text": $0]) }))
+                .font(Desk.font(size: 13)).scrollContentBackground(.hidden)
+                .padding(6).frame(minHeight: 54, maxHeight: 78)
+                .background(.white.opacity(0.06), in: Desk.rounded(9))
+                .overlay { Desk.rounded(9).strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("Type a message, such as \u{201C}The 9:00 parking lot is full\u{201D}").font(Desk.font(size: 13)).foregroundStyle(Desk.quiet)
+                            .padding(.horizontal, 11).padding(.vertical, 12).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Quick message")
+            Picker("Position", selection: Binding(get: { position.rawValue }, set: { type(["quick_position": $0]) })) {
+                ForEach(MessageTemplate.Position.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+            }.pickerStyle(.segmented).labelsHidden()
+        }
     }
 
     /// Where the message will sit on the screen, in the standard look.
@@ -482,7 +502,7 @@ private struct SavedMessagesPanel: View {
             header
             if let message = selected {
                 HStack(alignment: .top, spacing: 12) {
-                    list.frame(width: 200)
+                    list.frame(minWidth: 110, idealWidth: 200, maxWidth: 200)
                     DeskRule(vertical: true)
                     detail(message)
                 }

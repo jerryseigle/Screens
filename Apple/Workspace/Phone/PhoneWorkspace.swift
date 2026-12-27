@@ -66,6 +66,7 @@ struct PhoneWorkspace<Page: View>: View {
                     case .live: BroadcastDesk(store: store).environment(\.hidesDeskHeading, true)
                     }
                 }
+                .overlay(alignment: .bottom) { if choice == tab { DirectorCardView(run: run).padding(.bottom, 64) } }
                 // Sideways, a page starts at the very top of the screen. The slides' headings reach the edge on purpose.
                 .safeAreaPadding(.top, beside && choice != .slides ? 10 : 0)
                 .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
@@ -127,6 +128,9 @@ private struct PhoneHeader: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Audience screens").accessibilityValue(on ? "On" : "Off").accessibilityIdentifier("audience-screens")
             }
+            Button { run("show_ask_ai", ["visible": true]) } label: { PhoneRoundIcon(symbol: "sparkles") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ask AI").accessibilityIdentifier("phone-ask-ai")
             Button { run("open_settings", [:]) } label: { PhoneRoundIcon(symbol: "gearshape.fill") }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings").accessibilityIdentifier("phone-settings")

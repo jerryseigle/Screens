@@ -30,7 +30,10 @@ enum Graphics {
         var keyName: String { "image-key-" + rawValue }
         var modelKey: String { "studio.graphics.model." + rawValue }
         var model: String { UserDefaults.standard.string(forKey: modelKey).flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel }
-        var hasKey: Bool { Keychain.has(keyName) }
+        /// A key typed here is used only for pictures. Without one, the key saved for Ask AI is used.
+        var hasOwnKey: Bool { Keychain.has(keyName) }
+        var key: String? { hasOwnKey ? Keychain.get(keyName) : AskAIService(rawValue: rawValue)?.key }
+        var hasKey: Bool { key != nil }
         var signUp: String {
             switch self {
             case .openai: "platform.openai.com"
@@ -51,15 +54,15 @@ enum Graphics {
             CommandField("slide_id", "string", "Slide for use_as background.", required: false),
             CommandField("item_id", "string", "Presentation for use_as new_slide.", required: false)
         ]
-        store.registerNativeTool(name: "list_image_providers", description: "List the image services Screens can make pictures with, whether each has the church's key saved, and the model each uses. The on-Mac designer needs no key.",
+        store.registerNativeTool(name: "list_image_providers", description: "List the image services Screens can make pictures with, whether each has a key, whether that key was typed for pictures (own_key) or is the one saved for Ask AI, and the model each uses. The on-Mac designer needs no key.",
                                  inputs: CommandField.structure([]), outputSchema: CommandField.structure([CommandField("providers", "array", "Services.", items: ["type": "object"]),
                                                                                                          CommandField("default_provider", "string", "Used when none is named.", required: false)]),
                                  readOnly: true) { _ in
-            var result: JSONRecord = ["providers": Provider.allCases.map { ["id": $0.rawValue, "name": $0.title, "has_key": $0.hasKey, "model": $0.model, "get_a_key_at": $0.signUp] }]
+            var result: JSONRecord = ["providers": Provider.allCases.map { ["id": $0.rawValue, "name": $0.title, "has_key": $0.hasKey, "own_key": $0.hasOwnKey, "model": $0.model, "get_a_key_at": $0.signUp] }]
             result["default_provider"] = defaultProvider?.rawValue
             return result
         }
-        store.registerNativeTool(name: "set_image_provider", description: "Save the church's key for an image service in the keychain, choose its model, or make it the default. An empty key removes it.",
+        store.registerNativeTool(name: "set_image_provider", description: "Save a key for an image service in the keychain, choose its model, or make it the default. The key is used only for pictures. Without one, or after an empty key removes it, pictures use the key saved for Ask AI (set_ai_key).",
                                  inputs: CommandField.structure([CommandField("provider", "string", "Service.", choices: Provider.allCases.map(\.rawValue)),
                                                                  CommandField("key", "string", "API key, or empty to remove it.", required: false),
                                                                  CommandField("model", "string", "Model name. Empty uses the standard one.", required: false),
@@ -148,7 +151,7 @@ enum Graphics {
 
     /// Asks the service for one wide picture and returns its bytes.
     static func generate(_ prompt: String, provider: Provider) async throws -> Data {
-        guard let key = Keychain.get(provider.keyName) else { throw StudioError("Save a key for \(provider.title) first.") }
+        guard let key = provider.key else { throw StudioError("Save a key for \(provider.title) first.") }
         let wide = prompt + ". Wide 16:9 composition for a church presentation screen, no text unless asked."
         var request: URLRequest
         switch provider {

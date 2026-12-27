@@ -1,0 +1,208 @@
+import Foundation
+
+/// Something Director can do. None of these clears everything, ends a stream, deletes or changes settings.
+enum DirectorAction: Equatable {
+    /// A slide of the presentation that is up, or of the reading on the Bible page.
+    case slide(id: String, occurrence: Int, name: String)
+    case nextSlide, previousSlide, undo
+    case section(String)
+    case passage(SpokenReference)
+    /// The Bible page at a book, when only the book was named. It changes no display.
+    case openBible(book: String)
+    case item(id: String, title: String)
+    /// The first slide of the section that is up.
+    case sectionStart
+
+    var title: String {
+        switch self {
+        case .slide(_, _, let name): name
+        case .nextSlide: "Next slide"
+        case .previousSlide: "Previous slide"
+        case .undo: "Go back"
+        case .section(let name): name
+        case .passage(let reference): reference.text
+        case .item(_, let title): title
+        case .openBible(let book): "Bible: " + book
+        case .sectionStart: "Back to the start of this section"
+        }
+    }
+
+    /// The same thing said twice, so it is done once.
+    var key: String {
+        switch self {
+        case .slide(let id, let occurrence, _): "slide \(id)#\(occurrence)"
+        case .passage(let reference): "passage " + reference.text
+        case .item(let id, _): "item " + id
+        case .section(let name): "section " + name.lowercased()
+        default: title
+        }
+    }
+}
+
+/// What Director knows about the service while it listens.
+struct DirectorSituation {
+    enum Live { case nothing, song, reading, sermon, other }
+    struct Item: Equatable { let id: String; let title: String; let kind: ItemKind }
+
+    var live = Live.nothing
+    var scope = DirectorScope.item
+    var waitSeconds = 6.0
+    var books: [SpokenReference.Book] = []
+    /// The passage on the Bible page: its book, chapter and the verses that are up.
+    var open: (book: SpokenReference.Book, chapter: Int, verse: Int, last: Int)?
+    /// Chapters already in the service or named on a slide, as "GEN 1".
+    var prepared: Set<String> = []
+    var items: [Item] = []
+    var currentItemID: String?
+    /// The section names of the song that is up.
+    var sections: [String] = []
+
+    var nextItem: Item? {
+        guard let index = items.firstIndex(where: { $0.id == currentItemID }), items.indices.contains(index + 1) else { return currentItemID == nil ? items.first : nil }
+        return items[index + 1]
+    }
+}
+
+/// Decides whether words are an instruction or only talk. Plain rules, run at once on the computer.
+enum DirectorJudge {
+    struct Verdict: Equatable {
+        /// From 0, only talk, to 1, plainly asked for.
+        var score: Double
+        var reasons: [String] = []
+        var isClear: Bool { score >= 0.7 }
+        var isMaybe: Bool { score >= 0.3 && !isClear }
+    }
+
+    private static func phrases(_ list: [String]) -> [[String]] { list.map { $0.split(separator: " ").map(String.init) } }
+    private static let asks = phrases([
+        "turn with me", "turn to", "turn in", "turn your", "open your bible", "open your bibles", "open to", "go to", "go with me", "go over to", "our scripture", "our text", "our reading",
+        "scripture reading", "scripture lesson", "scripture comes from", "reading comes from", "reading from", "reading is", "read from", "text is", "text comes from", "passage is", "lets read", "let us read", "read with me",
+        "lets look at", "let us look at", "look with me", "look at", "lets go", "found in", "stand for the reading", "join me in", "if you have your bible", "if you have your bibles", "lets turn", "flip over to",
+        "put up", "pull up", "show", "bring up", "tonights scripture", "todays scripture", "this mornings scripture"
+    ])
+    private static let asksAfter = phrases(["lets read", "let us read", "and it says", "it says", "it reads", "and it reads", "the bible says", "read with me", "reads like this", "says this", "when you have it say amen", "say amen", "if you are there", "and i am reading"])
+    private static let mentions = phrases([
+        "reminds me of", "remind you of", "just like", "like when", "like in", "like the", "you know in", "remember when", "remember in", "remember the", "story of", "talks about", "talked about", "back in", "think about", "thinking about",
+        "last week", "as it was in", "kind of like", "wrote in", "when i was reading", "i was reading", "we read", "went through", "all the way from", "from genesis to", "similar to", "compare", "reference to", "days of"
+    ])
+
+    private static func count(_ list: [[String]], in words: ArraySlice<String>) -> Int {
+        let words = Array(words)
+        return list.filter { phrase in words.count >= phrase.count && (0...words.count - phrase.count).contains { Array(words[$0..<$0 + phrase.count]) == phrase } }.count
+    }
+
+    /// Weighs a reference by how it was said, where the service is and what was prepared. `isRead` is true once the
+    /// speaker has started to read the passage itself.
+    static func weigh(_ reference: SpokenReference, in words: [String], _ situation: DirectorSituation, isRead: Bool = false) -> Verdict {
+        var verdict = Verdict(score: reference.verse == nil ? 0.28 : 0.4)
+        func add(_ value: Double, _ reason: String) { verdict.score += value; verdict.reasons.append(reason) }
+        let before = words[max(0, reference.words.lowerBound - 9)..<reference.words.lowerBound]
+        let after = words[reference.words.upperBound..<min(words.count, reference.words.upperBound + 12)]
+        let asked = count(asks, in: before) > 0, followed = count(asksAfter, in: after) > 0, mentioned = count(mentions, in: before) > 0
+        if asked { add(0.4, "asked for") }
+        if followed { add(0.35, "about to be read") }
+        if mentioned { add(asked ? -0.3 : -0.4, "only mentioned") }
+        if situation.prepared.contains("\(reference.book.code) \(reference.chapter)") { add(0.25, "in this service") }
+        if situation.nextItem?.kind == .scripture, situation.live != .song { add(0.2, "Scripture is next") }
+        switch situation.live {
+        case .song: add(-0.3, "during a song")
+        case .reading: add(0.15, "during Scripture")
+        case .sermon: add(-0.05, "during the sermon")
+        case .nothing, .other: break
+        }
+        if isRead { add(0.5, "being read") }
+        // The speaker has moved on.
+        if !isRead, !followed, words.count - reference.words.upperBound > 22 { add(-0.25, "the talk moved on") }
+        verdict.score = min(1, max(0, verdict.score))
+        return verdict
+    }
+
+    // MARK: Spoken directions
+
+    struct Heard: Equatable { let action: DirectorAction; let score: Double; let end: Int; let why: String }
+
+    /// A direction in the last words heard: a slide, a section, a verse of the open passage, an item or a point.
+    static func direction(in words: [String], _ situation: DirectorSituation) -> Heard? {
+        let said = words
+        func last(_ phrase: String) -> Int? {
+            let phrase = phrase.split(separator: " ").map(String.init)
+            guard said.count >= phrase.count else { return nil }
+            return (0...said.count - phrase.count).reversed().first { Array(said[$0..<$0 + phrase.count]) == phrase }.map { $0 + phrase.count }
+        }
+        for phrase in ["undo that", "take that back"] { if let end = last(phrase) { return Heard(action: .undo, score: 0.8, end: end, why: "asked to undo") } }
+        for phrase in ["next slide please", "next slide", "go to the next slide"] { if let end = last(phrase) { return Heard(action: .nextSlide, score: 0.85, end: end, why: "asked for the next slide") } }
+        for phrase in ["previous slide", "go back a slide", "last slide please", "back one slide"] { if let end = last(phrase) { return Heard(action: .previousSlide, score: 0.85, end: end, why: "asked for the slide before") } }
+        if let open = situation.open, situation.live == .reading {
+            for phrase in ["the next verse says", "next verse", "the following verse"] {
+                if let end = last(phrase), open.book.verses.indices.contains(open.chapter - 1), open.last < open.book.verses[open.chapter - 1] {
+                    let next = SpokenReference(book: open.book, chapter: open.chapter, verse: open.last + 1, words: 0..<end)
+                    return Heard(action: .passage(next), score: 0.9, end: end, why: "asked for the next verse")
+                }
+            }
+            if let reference = SpokenReference.within(said, book: open.book, chapter: open.chapter) {
+                return Heard(action: .passage(reference), score: 0.85, end: reference.words.upperBound, why: "named a verse of the open passage")
+            }
+        }
+        if situation.live == .song, let section = section(in: said, situation.sections) { return section }
+        return item(in: said, situation)
+    }
+
+    private static let counts = ["one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "first": "1", "second": "2", "third": "3"]
+
+    /// The part of a song named outright, such as "verse one" for Verse 1. The longest name wins.
+    static func part(namedIn said: [String], of parts: [String]) -> String? {
+        let said = said.map { counts[$0] ?? $0 }
+        return parts.sorted { $0.count > $1.count }.first { name in
+            let wanted = HeardWords.split(name).map { counts[$0] ?? $0 }
+            return !wanted.isEmpty && said.count >= wanted.count && (0...said.count - wanted.count).contains { Array(said[$0..<$0 + wanted.count]) == wanted }
+        }
+    }
+
+    private static func section(in said: [String], _ sections: [String]) -> Heard? {
+        let leads = [["back", "to"], ["go", "to"], ["going", "to"], ["take", "it", "to"], ["to", "the", "top", "of"], ["sing", "the"], ["sing", "that"], ["one", "more", "time"], ["lets", "sing"], ["do", "the"], ["take", "us", "to"], ["straight", "to"]]
+        for name in sections.sorted(by: { $0.count > $1.count }) {
+            let wanted = HeardWords.split(name).map { counts[$0] ?? $0 }
+            guard !wanted.isEmpty, said.count >= wanted.count else { continue }
+            for start in (0...said.count - wanted.count).reversed() where said[start..<start + wanted.count].map({ counts[$0] ?? $0 }) == wanted {
+                let before = Array(said[max(0, start - 5)..<start]), after = Array(said[(start + wanted.count)...].prefix(3))
+                let led = leads.contains { lead in before.count >= lead.count && (0...before.count - lead.count).contains { Array(before[$0..<$0 + lead.count]) == lead } }
+                let again = after == ["one", "more", "time"] || after.first == "again"
+                if led || again { return Heard(action: .section(name), score: 0.8, end: start + wanted.count + (again ? (after.first == "again" ? 1 : 3) : 0), why: "asked for this section") }
+            }
+        }
+        return nil
+    }
+
+    private static let goes = phrases([
+        "about to have", "going to have", "go to", "going to", "move to", "moving to", "move into", "time for", "ready for", "get ready for", "now for", "next is", "next up", "lets have", "let us have", "lets do", "lets sing", "let us sing",
+        "going to sing", "lets go into", "prepare for", "at this time", "come for", "begin with", "start with", "on to"
+    ])
+
+    private static func item(in said: [String], _ situation: DirectorSituation) -> Heard? {
+        var best: Heard?
+        for item in situation.items where item.id != situation.currentItemID {
+            let title = HeardWords.normalized(item.title).filter { $0 != "the" && $0 != "a" }
+            let telling = title.filter { !HeardWords.common.contains($0) }
+            guard !telling.isEmpty, title.count <= 8, title.joined().count >= 4, said.count >= title.count else { continue }
+            for start in (0...said.count - title.count).reversed() {
+                guard zip(said[start...], title).allSatisfy({ HeardWords.likeness($0, $1) >= 0.78 }) else { continue }
+                let led = count(goes, in: said[max(0, start - 7)..<start]) > 0
+                let isNext = situation.nextItem?.id == item.id
+                guard led || (isNext && title.count >= 2) else { break }
+                let score = (led ? 0.6 : 0.3) + (isNext ? 0.2 : 0) - (count(mentions, in: said[max(0, start - 7)..<start]) > 0 ? 0.4 : 0)
+                if score > best?.score ?? 0 { best = Heard(action: .item(id: item.id, title: item.title), score: score, end: start + title.count, why: led ? "said to go there" : "named the next item") }
+                break
+            }
+        }
+        return best
+    }
+
+    /// "Number two", "my second point" or "point three", counting from 1.
+    static func point(in said: [String]) -> (number: Int, end: Int)? {
+        for index in said.indices.reversed() {
+            if ["number", "point"].contains(said[index]), let (value, after) = SpokenReference.number(said, index + 1), value <= 20 { return (value, after) }
+            if said.indices.contains(index + 1), said[index + 1] == "point", let value = ["first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7][said[index]] { return (value, index + 2) }
+        }
+        return nil
+    }
+}

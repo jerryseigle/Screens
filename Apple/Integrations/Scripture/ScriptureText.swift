@@ -114,6 +114,9 @@ final class ScriptureText {
     /// The words of each book, by chapter and verse, both from 0. An empty verse is a number this edition leaves out.
     private let words: [[[String]]]
 
+    /// Every verse by book and chapter, for finding a verse from its words. Kept in memory only.
+    var searchable: [(code: String, chapters: [[String]])] { zip(books, words).map { ($0.code, $1) } }
+
     /// Holds a downloaded Bible in memory only. The words are never written to disk unencrypted.
     init(file: BibleFileContents) throws {
         guard !file.books.isEmpty else { throw StudioError("This Bible has no books.") }

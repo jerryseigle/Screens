@@ -534,7 +534,7 @@ Needs ProPresenter running with Network turned on. Mark BLOCKED with "needs Jerr
 
 Expected: the listener receives a packet containing `/screens/test`. You can test `send_udp` the same way.
 
-### T-50 Sync (following the music)
+### T-50 Director (following the music)
 
 Run `get_band_sync` and `get_band_status`. The guide track, the singer and MIDI markers need audio and MIDI gear: mark BLOCKED with "needs band audio/MIDI".
 
@@ -738,7 +738,7 @@ Tester: fill in this table. Change only the Result, Notes and Screenshot columns
 | T-47 | ProPresenter-compatible API | PASS | Version and current/next-slide endpoints returned JSON in 0.003 s and 0.004 s. Screens responded to the command to turn the listener off. | Not requested |
 | T-48 | Following ProPresenter | BLOCKED | Needs Jerry to run ProPresenter with Network turned on. | Not requested |
 | T-49 | Commands to other equipment | PASS | The loopback listener received `/screens/test` in the OSC packet and `Screens T-49` in a separate UDP packet. Closed the listener. | Not requested |
-| T-50 | Sync | BLOCKED | Read band settings and status. Following a guide track, singer or MIDI markers needs band audio/MIDI. | Not requested |
+| T-50 | Director | BLOCKED | Read band settings and status. Following a guide track, singer or MIDI markers needs band audio/MIDI. | Not requested |
 | T-51 | Song timing | PASS | Round 2 (Claude): run as written, the recorder started with the song's first slide; an empty stop explains why. | No capture attempted |
 | T-52 | Imports | PASS | Test song had Verse 1 with G and C chords. The Word document produced three matching text slides and Sunrise produced one image slide. Removed all three presentations. | Not requested |
 | T-53 | PraiseCharts | BLOCKED | Needs Jerry and PraiseCharts developer access. | Not requested |

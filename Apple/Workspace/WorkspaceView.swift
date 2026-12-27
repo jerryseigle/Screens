@@ -5,6 +5,8 @@ struct WorkspaceView: View {
     @ObservedObject private var navigation = DeskNavigation.shared
     @ObservedObject private var displayPanel = DisplayPanelWindow.shared
     @ObservedObject private var showWorkspace = ShowWorkspace.shared
+    @ObservedObject private var askAI = AskAI.shared
+    @ObservedObject private var askPlace = AskAIPlace.shared
     @AppStorage(WorkspacePreference.transparency.key, store: ScreensPreferences.current) private var transparency = WorkspacePreference.transparency.initial
 
     var body: some View {
@@ -103,7 +105,10 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 topBar
                 HStack(spacing: 0) {
-                    center.padding(.trailing, showsDisplays || displayPanel.overPlace ? 0 : inset)
+                    let asks = askAI.visible && !askPlace.detached
+                    let asksLeft = asks && askPlace.side == .left || askPlace.over == .left, asksRight = asks && askPlace.side == .right || askPlace.over == .right
+                    center.padding(.trailing, showsDisplays || displayPanel.overPlace || asksLeft || asksRight ? 0 : inset)
+                    if asksLeft { askPanel(asks, width: size.width, inset: inset) }
                     if showsDisplays {
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
                             .deskPanel()
@@ -116,6 +121,7 @@ struct WorkspaceView: View {
                         DisplayPanelPlace().frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
                             .padding([.trailing, .bottom], inset)
                     }
+                    if asksRight { askPanel(asks, width: size.width, inset: inset) }
                 }
             }
             .background { DeskBackdrop().ignoresSafeArea() }
@@ -125,6 +131,21 @@ struct WorkspaceView: View {
             #endif
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    /// Ask AI, as tall as the Display panel and on the side of it the operator chose, or its place while its window is
+    /// dragged over it.
+    private func askPanel(_ open: Bool, width: CGFloat, inset: CGFloat) -> some View {
+        Group {
+            if open {
+                AskAIPanel(store: store, run: run).deskPanel()
+                    #if os(macOS)
+                    .onGeometryChange(for: CGSize.self) { $0.frame(in: .global).size } action: { askPlace.placeSize = $0 }
+                    #endif
+            } else { DisplayPanelPlace() }
+        }
+        .frame(width: min(320, max(230, width * 0.21)))
+        .padding([.trailing, .bottom], inset)
     }
 
     private var service: some View {
@@ -148,6 +169,7 @@ struct WorkspaceView: View {
                 HStack(spacing: 0) {
                     pageContent
                         .frame(maxWidth: .infinity,maxHeight: .infinity)
+                        .overlay(alignment: .bottom) { DirectorCardView(run: run) }
                     if side {
                         MediaBrowser(store: store, horizontal: false, close: toggleMedia)
                             .frame(width: min(224, area.size.width * 0.28))
@@ -159,7 +181,10 @@ struct WorkspaceView: View {
                         .deskPanel().padding([.horizontal, .bottom], inset)
                 }
                 if showWorkspace.drawerOpen, [.run, .show].contains(navigation.destination), navigation.form == nil, navigation.composer == nil {
-                    ControlsDrawer(store: store, run: run).frame(height: min(320, max(200, area.size.height * 0.36)))
+                    // Exactly as wide as its place, so nothing inside it can push it under the panel beside it.
+                    ControlsDrawer(store: store, run: run)
+                        .frame(width: max(0, area.size.width - inset * 2), height: min(320, max(200, area.size.height * 0.36)))
+                        .clipped()
                         .deskPanel().padding([.horizontal, .bottom], inset)
                 }
             }
@@ -191,7 +216,7 @@ struct WorkspaceView: View {
             case .themes: ThemeEditorWorkspace(store: store, done: { open(.run) }, part: .content)
             case .show: ShowModeDesk(store: store, run: run, show: show)
             case .control: ControlDesk(store: store, run: run, done: { open(.run) })
-            case .band: BandDesk(store: store, run: run, done: { open(.run) })
+            case .band: DirectorDesk(store: store, run: run, done: { open(.run) })
             case .library: LibraryDesk(store: store, run: run, done: { open(.run) })
             case .song: SongDesk(store: store, run: run, done: { open(.run) })
             }

@@ -32,6 +32,7 @@ struct PhoneControls: View {
         case .music: PhoneMusic(store: store, run: run)
         case .video: VideoTab(store: store, run: run).padding(.horizontal, 4)
         case .looks: PhoneLooks(store: store, run: run)
+        case .director: PhoneColumn { DirectorStrip(store: store, run: run).modifier(PhoneOnCard(on: false)) }
         }
     }
 }

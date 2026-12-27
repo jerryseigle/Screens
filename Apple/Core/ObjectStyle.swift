@@ -162,9 +162,9 @@ enum LinkedText: String, CaseIterable {
         case .slideCount: "Slide count"
         case .slidesRemaining: "Slides left"
         case .slideAdvance: "Next slide in"
-        case .syncSong: "Sync song"
-        case .syncPlayhead: "Sync playback position"
-        case .syncSectionCall: "Sync section call"
+        case .syncSong: "Director song"
+        case .syncPlayhead: "Director playback position"
+        case .syncSectionCall: "Director section call"
         case .recordingTime: "Recording time"
         case .streamTime: "Stream time"
         case .timecode: "Timecode"
@@ -185,7 +185,7 @@ enum LinkedText: String, CaseIterable {
         ("Service", "list.bullet.rectangle", [.currentItem, .nextItem, .currentServiceSection, .nextServiceSection, .serviceTitle]),
         ("Clocks and timers", "clock", [.time, .timeSeconds, .time24, .timer, .timecode, .date]),
         ("Video and music", "play.rectangle", [.videoCountdown, .videoElapsed, .musicTrack, .musicRemaining]),
-        ("Sync", "metronome", [.syncSong, .syncPlayhead, .syncSectionCall]),
+        ("Director", "metronome", [.syncSong, .syncPlayhead, .syncSectionCall]),
         ("Recording and streaming", "record.circle", [.recordingTime, .streamTime]),
         ("Feeds", "dot.radiowaves.left.and.right", [.ticker, .planningCenterItem, .planningCenterItemTime])
     ]
@@ -334,7 +334,7 @@ enum ObjectStyleOptions {
         StyleOption(name: "scroll_direction", kind: .choice(choices(TextScrollDirection.self)), section: .text, summary: "Scroll the text continuously across its box, like a ticker.", defaultValue: .text("none")),
         StyleOption(name: "scroll_speed", kind: .number(5...2000, whole: false), section: .text, summary: "Scrolling speed in pixels per second. Defaults to 120.", defaultValue: .number(120)),
         StyleOption(name: "linked_text", kind: .choice(choices(LinkedText.self)), section: .text,
-                    summary: "Show live information instead of the typed words: the time, date or timecode, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, labels and stage notes, the words of the current or next slide's object named in linked_element_name, the presentation notes, the slide number, count, slides left and time to the next timed slide, the current and next song section, the section's place in the arrangement and the arrangement's name, the song's key, the current and next presentation and service section, the stage message, the time left in the playing video or music, Sync's song, playback position and last section call, the recording and stream time, a ticker (set ticker_source) and Planning Center Live's current item and its time.", defaultValue: .text("none")),
+                    summary: "Show live information instead of the typed words: the time, date or timecode, the slide label, the presentation or service title, the song's credits, a timer (set linked_timer_id), or for stage layouts the current and next slide's words, labels and stage notes, the words of the current or next slide's object named in linked_element_name, the presentation notes, the slide number, count, slides left and time to the next timed slide, the current and next song section, the section's place in the arrangement and the arrangement's name, the song's key, the current and next presentation and service section, the stage message, the time left in the playing video or music, Director's song, playback position and last section call, the recording and stream time, a ticker (set ticker_source) and Planning Center Live's current item and its time.", defaultValue: .text("none")),
         StyleOption(name: "linked_timer_id", kind: .text(maxLength: 200), section: .text,
                     summary: "Timer from list_timers that the text shows when linked_text is timer."),
         StyleOption(name: "linked_element_name", kind: .text(maxLength: 80), section: .text,

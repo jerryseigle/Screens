@@ -68,14 +68,14 @@ Branch: `additional-features`. This list tracks the features added on this branc
 | 33 | Follow ProPresenter | ✅ | Reads ProPresenter's live slide and shows it on chosen displays. Needs ProPresenter's network port to try. |
 | 34 | Commands to other equipment, including Lightkey | ✅ | TCP, UDP, OSC, HTTP, RossTalk and Lightkey cues as commands and steps. |
 
-## Sync (following the music)
+## Director (following the music)
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
 | 35 | Slides that follow a playback app | ✅ | Screens Sync messages for song, playhead, sections and commands, advertised with Bonjour. |
 | 36 | MIDI section markers and MIDI clock | ✅ | Section map and MIDI clock tempo. |
 | 37 | Listening to the guide track | ✅ | On-device speech on a chosen input channel. Needs a guide track to try. |
-| 38 | Following the singer | ✅ | Follows the vocal and moves early by a chosen number of words. Needs a vocal mic to try. |
+| 38 | Voice Follow | ✅ | Follows the vocal and moves early by a chosen number of words. Needs a vocal mic to try. |
 | 39 | Song timing and slides from audio | ✅ | Record timing, nudge, time from a recording and make slides from audio. |
 
 ## Importing
@@ -125,7 +125,7 @@ Branch: `additional-features`. This list tracks the features added on this branc
 
 - Every feature except the web remote is built, for the Mac. iPhone and iPad compile but were not worked on.
 - Automated checks: the six existing core checks, the show feature checks, the workspace and editor interaction checks and the command coverage audit all pass. Screens now has 529 commands; all 300 earlier commands are still there.
-- Most features are reached from the Controls button in the live bar, the More menu (Show mode, Song and slide tools, Control and MIDI, Sync, Library), Display setup and Display looks.
+- Most features are reached from the Controls button in the live bar, the More menu (Show mode, Song and slide tools, Control and MIDI, Director, Library), Display setup and Display looks.
 - Choices on the show pages that are not saved (the song tools' slide and Nashville preview, a step being built, the selected message, the service times editor, displays chosen for a canvas, words typed into a page before its button, and each page's last result) live in ScreenChoices, each with a command; get_screen_choices reads them all. Only secrets typed on screen, the Show mode exit code and a stream key, stay off the command layer; the commands that use them take them directly.
 - **Videos of any size.** A video too large to keep inside the service (over 64 MB), and every video from a media folder, stays where it is on the Mac and plays from there. The Media bin marks these videos with a link symbol, and a red warning when the file has moved; right-click it and choose Find Moved Video. check_media reports a moved video, and relink_media points Screens at its new place. collect_media copies linked videos into the library's Videos folder (Library page › Copy linked videos). An exported service file carries linked videos up to 64 MB; longer ones stay on this Mac and the export says which.
 - Nothing is left from the list except the web remote, which is on hold. What remains untried needs equipment or accounts, as listed above.

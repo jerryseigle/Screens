@@ -13,7 +13,7 @@ struct StageTab: View {
             StagePhrasesEditor(store: store, run: run)
         } else {
             HStack(alignment: .top, spacing: 0) {
-                StageMessagePanel(store: store, run: run).frame(minWidth: 320, idealWidth: 440, maxWidth: 520)
+                StageMessagePanel(store: store, run: run).frame(minWidth: 260, idealWidth: 440, maxWidth: 520)
                 DeskRule(vertical: true)
                 StageScreensPanel(store: store, run: run)
             }
@@ -200,7 +200,7 @@ private struct StageScreensPanel: View {
                 .overlay { OutputSurface(output: output) }
                 .clipped()
                 .deskPreviewFrame(radius: min(Desk.slideRadius, 6))
-                .frame(width: 148)
+                .frame(minWidth: 90, idealWidth: 148, maxWidth: 148)
                 .accessibilityLabel(output.name + " shows " + (current?.name ?? "a stage layout"))
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

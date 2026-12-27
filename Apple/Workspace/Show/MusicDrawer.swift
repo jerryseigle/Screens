@@ -22,7 +22,7 @@ struct MusicTab: View {
         VStack(spacing: 8) {
             MusicPlayerBar(store: store, shown: shown, run: run)
             HStack(alignment: .top, spacing: 0) {
-                PlaylistSidebar(store: store, shownID: shown?.id, run: run).frame(width: 190)
+                PlaylistSidebar(store: store, shownID: shown?.id, run: run).frame(minWidth: 130, idealWidth: 190, maxWidth: 190)
                 DeskRule(vertical: true)
                 if let shown {
                     PlaylistTracks(store: store, playlist: shown, run: run)
@@ -67,9 +67,9 @@ private struct MusicPlayerBar: View {
                 }
                 timeline
             }
-            .frame(minWidth: 200, maxWidth: .infinity)
+            .frame(minWidth: 130, maxWidth: .infinity)
             volumeControl
-            Button("Fade out") { run("fade_out_music", ["seconds": 4]) }
+            Button { run("fade_out_music", ["seconds": 4]) } label: { Text("Fade out").lineLimit(1).fixedSize() }
                 .buttonStyle(DeskControl(primary: music.fadingOut)).disabled(!music.playing || music.fadingOut)
                 .help(music.fadingOut ? "Fading out…" : "Fade the music out over 4 seconds")
                 // Flashes while the music fades, until it is silent.
@@ -273,31 +273,45 @@ private struct PlaylistTracks: View {
         .padding(.leading, 12)
     }
 
+    /// One row, or the playing options under the name where there isn't room for both.
     private var header: some View {
-        HStack(spacing: 12) {
-            if renaming {
-                CommitField(prompt: "Playlist name", value: playlist.name, width: 180) { update(["name": $0]) }
-            } else {
-                Text(playlist.name).font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { name; Spacer(minLength: 8); options.fixedSize(); buttons }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) { name; Spacer(minLength: 8); buttons }
+                options
             }
-            Text(summary).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).lineLimit(1)
-            Spacer(minLength: 8)
-            Group {
-                Toggle("Shuffle", isOn: Binding(get: { playlist.shuffle }, set: { update(["shuffle": $0]) }))
-                Toggle("Loop", isOn: Binding(get: { playlist.loop }, set: { update(["loop": $0]) }))
-                Toggle("Crossfade", isOn: Binding(get: { playlist.crossfade > 0 }, set: { update(["crossfade": $0 ? 4 : 0]) }))
-                if playlist.crossfade > 0 {
-                    Stepper("\(Int(playlist.crossfade)) s", value: Binding(get: { playlist.crossfade }, set: { update(["crossfade": $0]) }), in: 1...20)
-                        .monospacedDigit().accessibilityLabel("Crossfade seconds")
-                }
-            }
-            // How a playlist plays is a running choice, like its volume and Fade out, so Show mode leaves it open.
-            .toggleStyle(.switch).controlSize(.mini).font(Desk.font(size: 11.5))
-            if editable(store) {
-                Button { addFiles() } label: { Image(systemName: "plus") }.buttonStyle(DeskIconButton(size: 26)).deskIcon("Add songs from this Mac")
-            }
-            menu
         }
+    }
+
+    @ViewBuilder private var name: some View {
+        if renaming {
+            CommitField(prompt: "Playlist name", value: playlist.name, width: 180) { update(["name": $0]) }
+        } else {
+            Text(playlist.name).font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
+        }
+        Text(summary).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).lineLimit(1)
+    }
+
+    private var options: some View {
+        HStack(spacing: 12) {
+            Toggle("Shuffle", isOn: Binding(get: { playlist.shuffle }, set: { update(["shuffle": $0]) }))
+            Toggle("Loop", isOn: Binding(get: { playlist.loop }, set: { update(["loop": $0]) }))
+            Toggle("Crossfade", isOn: Binding(get: { playlist.crossfade > 0 }, set: { update(["crossfade": $0 ? 4 : 0]) }))
+            if playlist.crossfade > 0 {
+                Stepper("\(Int(playlist.crossfade)) s", value: Binding(get: { playlist.crossfade }, set: { update(["crossfade": $0]) }), in: 1...20)
+                    .monospacedDigit().accessibilityLabel("Crossfade seconds")
+            }
+        }
+        // How a playlist plays is a running choice, like its volume and Fade out, so Show mode leaves it open.
+        .toggleStyle(.switch).controlSize(.mini).font(Desk.font(size: 11.5)).lineLimit(1)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if editable(store) {
+            Button { addFiles() } label: { Image(systemName: "plus") }.buttonStyle(DeskIconButton(size: 26)).deskIcon("Add songs from this Mac")
+        }
+        menu
     }
 
     private var summary: String {

@@ -4,7 +4,7 @@ import GameController
 #endif
 
 /// The Bible page: choose a passage with the menus or by typing it, and its whole chapter fills the page as slides. Click
-/// one to show it. The bar above chooses the template and which of its text boxes take the verse and the reference.
+/// one to show it. Options holds the theme and how verses are put on slides.
 struct ScriptureLibraryView: View {
     @ObservedObject var store: StudioStore
     @Environment(\.dismiss) private var dismiss
@@ -22,11 +22,11 @@ struct ScriptureLibraryView: View {
         VStack(spacing: 0) {
             DeskHeading(title: "Bible", symbol: "book", detail: translation?.name ?? "Download a Bible from the Bible menu", done: finish)
             passageBar
-            templateBar
             if let problem = browser.issue ?? library.problem {
                 Text(problem).font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.bottom, 8)
             }
+            FindScriptureResult(run: { run($0, $1) }).padding(.horizontal, 20)
             DeskRule().padding(.horizontal, 20)
             if browser.state.showsMatches { found } else { chapterGrid }
         }
@@ -96,10 +96,20 @@ struct ScriptureLibraryView: View {
             .background(.white.opacity(0.07), in: Capsule())
             .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
             Button("Search") { search() }.buttonStyle(DeskControl(primary: true)).disabled(!state.canSearch)
+            optionsButton
+            FindScriptureButton(run: { run($0, $1) })
         }
-        .padding(.horizontal, 20).padding(.bottom, 8)
+        .padding(.horizontal, 20).padding(.bottom, 10)
     }
 
+    /// The Options button, whose pop-up looks like the Bibles pop-up.
+    private var optionsButton: some View {
+        pill("Options", help: "Theme, reference and how verses are divided", disabled: false) { run("show_bible_options", ["visible": browser.options == nil]) }
+            .popover(isPresented: Binding(get: { browser.options != nil }, set: { if !$0, browser.options != nil { run("show_bible_options", ["visible": false]) } }),
+                     arrowEdge: .bottom) {
+                BibleOptionsPicker(store: store).preferredColorScheme(.dark)
+            }
+    }
 
     /// Runs a command that waits, such as a download, showing what went wrong on the page.
     private func runAsync(_ name: String, _ fields: JSONRecord = [:]) {
@@ -141,69 +151,6 @@ struct ScriptureLibraryView: View {
             .background(.white.opacity(0.07), in: Capsule())
             .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }
             .help(help).accessibilityLabel(help + ": " + title)
-    }
-
-    // MARK: The template
-
-    private var templateBar: some View {
-        let template = store.session.bibleTemplate, boxes = BibleSetup.boxes(in: template)
-        let verse = setup.verseBox(in: template), place = setup.referenceBox(in: template)
-        let sample = browser.slides(in: store).first
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                caption("Template")
-                menu(template.name, help: "Template") {
-                    Toggle("Screens' design", isOn: Binding(get: { setup.themeID == nil }, set: { _ in run("set_bible_setup", ["theme_id": ""]) }))
-                    Divider()
-                    ThemeGalleryMenus(store: store) { theme in
-                        Button { run("set_bible_setup", ["theme_id": theme.id]) } label: {
-                            Label { Text(theme.name) } icon: {
-                                if let picture = ThemeMenuArtwork.picture(of: theme, on: sample, in: store) { picture } else { Image(systemName: "rectangle.dashed") }
-                            }.labelStyle(.titleAndIcon)
-                        }
-                    }
-                    Divider()
-                    Menu("New template") {
-                        ForEach(BibleTemplates.designs, id: \.self) { design in
-                            Button(BibleTemplates.title(design)) { run("create_bible_template", ["design": design]); run("open_workspace_view", ["view": "themes"]) }
-                        }
-                    }
-                    Button("Edit template…") {
-                        guard let id = setup.themeID else { return }
-                        run("open_workspace_view", ["view": "themes"])
-                        run("select_presentation_theme", ["theme_id": id])
-                    }.disabled(setup.themeID == nil)
-                }
-                caption("Verse")
-                menu(boxes.first { $0.id == verse }?.name ?? "No text box", help: "The text box the verse goes in") {
-                    ForEach(boxes, id: \.id) { box in
-                        Toggle(box.name, isOn: Binding(get: { box.id == verse }, set: { _ in run("set_bible_setup", ["verse_box": box.id]) }))
-                    }
-                }
-                caption("Reference")
-                menu(place == BibleSetup.withVerse ? "With verse" : boxes.first { $0.id == place }?.name ?? "With verse", help: "The text box the reference goes in") {
-                    Toggle("With verse", isOn: Binding(get: { place == BibleSetup.withVerse }, set: { _ in run("set_bible_setup", ["reference_box": BibleSetup.withVerse]) }))
-                    Divider()
-                    ForEach(boxes.filter { $0.id != verse }, id: \.id) { box in
-                        Toggle(box.name, isOn: Binding(get: { box.id == place }, set: { _ in run("set_bible_setup", ["reference_box": box.id]) }))
-                    }
-                }
-                menu(setup.reference.title, help: "What the reference names and where it shows") {
-                    ForEach(BibleSetup.ReferenceStyle.allCases, id: \.self) { style in
-                        Toggle(style.title, isOn: Binding(get: { setup.reference == style }, set: { _ in run("set_bible_setup", ["reference": style.rawValue]) }))
-                    }
-                }
-                menu("Options", help: "How verses are divided into slides") {
-                    Toggle("New slide for each verse", isOn: Binding(get: { setup.breaksOnVerse }, set: { run("set_bible_setup", ["break_on_verse": $0]) }))
-                    Toggle("Show verse numbers", isOn: Binding(get: { setup.showsVerseNumbers }, set: { run("set_bible_setup", ["verse_numbers": $0]) }))
-                    Toggle("Show translation", isOn: Binding(get: { setup.showsTranslation }, set: { run("set_bible_setup", ["show_translation": $0]) }))
-                }
-            }.padding(.horizontal, 20)
-        }.padding(.bottom, 10)
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).fixedSize()
     }
 
     // MARK: Words found

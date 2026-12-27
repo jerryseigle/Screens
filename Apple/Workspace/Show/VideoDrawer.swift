@@ -220,7 +220,7 @@ private struct AudioInputStrip: View {
                 Text(input.name).font(Desk.font(size: 12.5, weight: .semibold)).foregroundStyle(Desk.primary).lineLimit(1)
                 Text(reason ?? input.mode.title).font(Desk.font(size: 10.5)).foregroundStyle(Desk.secondary).lineLimit(1)
             }
-            .frame(minWidth: 120, maxWidth: 220, alignment: .leading)
+            .frame(minWidth: 70, maxWidth: 220, alignment: .leading)
             Spacer(minLength: 8)
             HStack(spacing: 0) {
                 ForEach(AudioInput.Mode.allCases, id: \.self) { mode in

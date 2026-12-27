@@ -11,9 +11,11 @@ enum ThemeApplyScope: String, CaseIterable {
 struct ThemeLayoutArtwork: View {
     let store: StudioStore
     let theme: PresentationTheme
+    /// The slide it is drawn on. The selected slide unless another is given.
+    var sample: StudioSlide?
 
     var body: some View {
-        let sample = store.selectedSlide
+        let sample = sample ?? store.selectedSlide
         Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
                 // A stage layout of another shape is drawn at its own size and fits inside the tile.
@@ -27,16 +29,26 @@ struct ThemeLayoutArtwork: View {
 }
 
 /// The pop-up beside Run, Edit, Bible and Media. It lists the galleries, then the layouts of the one opened.
-/// Choosing a layout formats the selected slide or presentation. The pencil opens the theme editor.
+/// Choosing a layout formats the selected slide or presentation. The pencil opens the theme editor. Options on the Bible
+/// page shows the same panel, where a layout is chosen for Bible slides and nothing else changes.
 struct ThemeBrowser: View {
     @ObservedObject var store: StudioStore
+    enum Purpose { case slides, bible }
+    var purpose = Purpose.slides
     @ObservedObject private var navigation = DeskNavigation.shared
+    @ObservedObject private var bible = ScriptureBrowser.shared
 
     static let size = CGSize(width: 468, height: 560)
 
     private var gallery: PresentationThemeGallery? {
-        store.presentationThemeGalleries.first { $0.id == navigation.themeBrowserGalleryID }
+        let id = purpose == .bible ? bible.options?.galleryID : navigation.themeBrowserGalleryID
+        return store.presentationThemeGalleries.first { $0.id == id }
     }
+
+    /// The slide each layout is drawn on: a verse, when it is for the Bible.
+    private var sample: StudioSlide? { purpose == .bible ? bible.slides(in: store).first : nil }
+    private func canApply(_ scope: ThemeApplyScope) -> Bool { purpose == .bible || navigation.themeBrowserTarget(scope, in: store) != nil }
+    private func isChosen(_ theme: PresentationTheme) -> Bool { purpose == .bible && store.showSetup.bible.themeID == theme.id }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,7 +71,7 @@ struct ThemeBrowser: View {
 
     private var header: some View {
         ZStack {
-            Text(gallery?.name ?? "Themes").font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
+            Text(gallery?.name ?? (purpose == .bible ? "Bible Theme" : "Themes")).font(Desk.font(size: 14, weight: .semibold)).lineLimit(1)
                 .padding(.horizontal, 76)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 2) {
@@ -72,6 +84,20 @@ struct ThemeBrowser: View {
                     Button { edit(gallery) } label: { Image(systemName: "pencil") }
                         .buttonStyle(DeskIconButton(size: 30, tint: Desk.primary)).deskIcon("Edit " + gallery.name)
                         .accessibilityIdentifier("theme-browser-edit")
+                } else if purpose == .bible {
+                    Button { run("show_bible_options", ["visible": true, "page": "options"]) } label: { Image(systemName: "chevron.backward") }
+                        .buttonStyle(DeskIconButton(size: 30, tint: Desk.primary)).deskIcon("Options")
+                    Spacer()
+                    Menu {
+                        ForEach(BibleTemplates.designs, id: \.self) { design in
+                            Button("New " + BibleTemplates.title(design)) {
+                                run("create_bible_template", ["design": design])
+                                run("show_bible_options", ["visible": false])
+                                run("open_workspace_view", ["view": "themes"])
+                            }
+                        }
+                    } label: { Image(systemName: "plus").frame(width: 30, height: 30).contentShape(Rectangle()) }
+                        .macMenuStyle().menuIndicator(.hidden).fixedSize().tint(Desk.primary).deskIcon("New Bible theme")
                 } else {
                     mediaActionsToggle
                     Spacer()
@@ -126,9 +152,21 @@ struct ThemeBrowser: View {
 
     private var galleries: some View {
         VStack(alignment: .leading, spacing: 0) {
-            recents
+            if purpose == .bible { screensDesign } else { recents }
             galleryGrid
         }
+    }
+
+    /// The design Bible slides use until another is chosen.
+    private var screensDesign: some View {
+        let on = store.showSetup.bible.themeID == nil
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+            Button { run("set_bible_setup", ["theme_id": ""]); run("show_bible_options", ["visible": true, "page": "options"]) } label: {
+                tile(name: "Screens' design", detail: nil, on: on) { ThemeLayoutArtwork(store: store, theme: BibleTemplates.theme("full_screen"), sample: sample) }
+            }
+            .buttonStyle(DeskTileButton()).accessibilityAddTraits(on ? .isSelected : [])
+        }
+        .padding(.bottom, 14)
     }
 
     private var galleryGrid: some View {
@@ -137,7 +175,7 @@ struct ThemeBrowser: View {
                 let layouts = store.presentationThemes(in: gallery.id)
                 Button { show(gallery.id) } label: {
                     tile(name: gallery.name, detail: layouts.count == 1 ? "1 layout" : "\(layouts.count) layouts") {
-                        if let cover = layouts.first { ThemeLayoutArtwork(store: store, theme: cover) }
+                        if let cover = layouts.first { ThemeLayoutArtwork(store: store, theme: cover, sample: sample) }
                         else {
                             Color.black.aspectRatio(16.0 / 9, contentMode: .fit)
                                 .overlay { Image(systemName: "square.stack.3d.up").font(.title3).foregroundStyle(Desk.quiet) }
@@ -173,15 +211,18 @@ struct ThemeBrowser: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                 ForEach(layouts) { theme in
                     Button { apply(theme) } label: {
-                        tile(name: theme.name, detail: nil) { ThemeLayoutArtwork(store: store, theme: theme) }
+                        tile(name: theme.name, detail: nil, on: isChosen(theme)) { ThemeLayoutArtwork(store: store, theme: theme, sample: sample) }
                     }
                     .buttonStyle(DeskTileButton())
-                    .disabled(navigation.themeBrowserTarget(navigation.themeBrowserScope, in: store) == nil)
+                    .disabled(!canApply(navigation.themeBrowserScope))
+                    .accessibilityAddTraits(isChosen(theme) ? .isSelected : [])
                     .accessibilityLabel(theme.name)
                     .accessibilityIdentifier("theme-browser-layout-" + theme.id)
                     .contextMenu {
+                        if purpose == .bible { Button("Use for Bible Slides") { apply(theme) } } else {
                         Button("Apply to This Slide") { apply(theme, to: .slide) }.disabled(navigation.themeBrowserTarget(.slide, in: store) == nil)
                         Button("Apply to All Slides") { apply(theme, to: .presentation) }.disabled(navigation.themeBrowserTarget(.presentation, in: store) == nil)
+                        }
                         Divider()
                         Button("Edit Layout…") { edit(gallery, layout: theme) }
                         Button("Duplicate") {
@@ -200,9 +241,9 @@ struct ThemeBrowser: View {
         }
     }
 
-    private func tile<Artwork: View>(name: String, detail: String?, @ViewBuilder artwork: () -> Artwork) -> some View {
+    private func tile<Artwork: View>(name: String, detail: String?, on: Bool = false, @ViewBuilder artwork: () -> Artwork) -> some View {
         VStack(spacing: 6) {
-            artwork().deskPreviewFrame(radius: min(Desk.slideRadius, 7))
+            artwork().deskPreviewFrame(ring: on ? Desk.accent : nil, emphasized: on, radius: min(Desk.slideRadius, 7))
             VStack(spacing: 1) {
                 Text(name).font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.primary)
                     .lineLimit(2).multilineTextAlignment(.center)
@@ -213,7 +254,13 @@ struct ThemeBrowser: View {
         .contentShape(Rectangle())
     }
 
-    private var footer: some View {
+    @ViewBuilder private var footer: some View {
+        if purpose == .bible {
+            Text("Chosen here, a theme is for Bible slides only.").font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).frame(height: 46)
+        } else { applyFooter }
+    }
+
+    private var applyFooter: some View {
         HStack(spacing: 10) {
             Text("Apply to").font(Desk.font(size: 11.5, weight: .medium)).foregroundStyle(Desk.secondary)
             HStack(spacing: 2) {
@@ -256,19 +303,26 @@ struct ThemeBrowser: View {
     }
 
     private func apply(_ theme: PresentationTheme, to scope: ThemeApplyScope? = nil) {
+        if purpose == .bible {
+            run("set_bible_setup", ["theme_id": theme.id])
+            run("show_bible_options", ["visible": true, "page": "options"])
+            return
+        }
         var fields: JSONRecord = ["theme_id": theme.id]
         fields["scope"] = scope?.rawValue
         run("apply_theme_browser_layout", fields)
     }
 
     private func show(_ galleryID: String) {
-        run("show_theme_browser", ["visible": true, "gallery_id": galleryID])
+        if purpose == .bible { run("show_bible_options", ["visible": true, "page": "themes", "gallery_id": galleryID]) }
+        else { run("show_theme_browser", ["visible": true, "gallery_id": galleryID]) }
     }
 
     private func edit(_ gallery: PresentationThemeGallery, layout: PresentationTheme? = nil) {
         do {
             try store.perform("open_theme_gallery", ["gallery_id": gallery.id])
             if let layout { try store.perform("select_presentation_theme", ["theme_id": layout.id]) }
+            bible.options = nil
             try store.perform("open_workspace_view", ["view": "themes"])
         } catch { ServiceFiles.shared.issue = error.localizedDescription }
     }
@@ -276,6 +330,7 @@ struct ThemeBrowser: View {
     private func newGallery() {
         do {
             try store.perform("create_theme_gallery", ["name": store.unusedThemeGalleryName("New gallery")])
+            bible.options = nil
             try store.perform("open_workspace_view", ["view": "themes"])
         } catch { ServiceFiles.shared.issue = error.localizedDescription }
     }
@@ -285,6 +340,7 @@ struct ThemeBrowser: View {
         fields["source_slide_id"] = slide?.id
         do {
             try store.perform("create_presentation_theme", fields)
+            bible.options = nil
             try store.perform("open_workspace_view", ["view": "themes"])
         } catch { ServiceFiles.shared.issue = error.localizedDescription }
     }

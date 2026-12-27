@@ -365,10 +365,12 @@ struct DisplayPanelPlace: View {
     }
 }
 
-/// Window › Detach Display Panel, or Attach Display Panel while it is in its own window.
+/// Window › Detach or Attach Display Panel, and the same for Ask AI while it is open.
 struct WindowMenuItems: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var panel = DisplayPanelWindow.shared
+    @ObservedObject private var ask = AskAIPlace.shared
+    @ObservedObject private var ai = AskAI.shared
     @ObservedObject private var keys = KeyMappings.shared
 
     var body: some View {
@@ -377,5 +379,11 @@ struct WindowMenuItems: View {
             catch { ServiceFiles.shared.issue = error.localizedDescription }
         }
         .mappedShortcut("window.display_panel")
+        Button(ask.isAttached ? "Detach Ask AI" : "Attach Ask AI") {
+            do { try store.perform("set_ask_ai_place", ["place": ask.isAttached ? "window" : ask.side.rawValue]) }
+            catch { ServiceFiles.shared.issue = error.localizedDescription }
+        }
+        .disabled(!ai.visible)
+        .mappedShortcut("window.ask_ai")
     }
 }

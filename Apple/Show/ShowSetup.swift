@@ -37,13 +37,14 @@ struct ShowSetup: Codable, Equatable {
     var sectionsAndLabels = SectionsAndLabels()
     var streamSetups: [StreamSetup] = []
     var bible = BibleSetup()
+    var director = DirectorSetup()
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case timers, serviceTimes, serviceGraceMinutes, macros, macroGroups, messages, overlays, overlayGroups, logo, showMode
         case outputSettings, canvases, mediaFolders, mediaGroups, musicPlaylists, audio, inputs, control, proPresenter, band, backups
-        case serviceFolders, library, stage, sectionsAndLabels, streamSetups, bible
+        case serviceFolders, library, stage, sectionsAndLabels, streamSetups, bible, director
     }
 
     /// A value a newer or older copy of Screens wrote that this one cannot read falls back to its default
@@ -78,6 +79,9 @@ struct ShowSetup: Codable, Equatable {
         sectionsAndLabels = read(.sectionsAndLabels, SectionsAndLabels())
         streamSetups = read(.streamSetups, [])
         bible = read(.bible, BibleSetup())
+        director = read(.director, DirectorSetup())
+        // Voice Follow was a switch of its own before the Director button covered it.
+        if !values.contains(.director) { director.enabled = band.vocalEnabled }
     }
 
     func validate() throws {
@@ -220,7 +224,7 @@ enum ShowCommands {
         timerCommands + macroCommands + messageCommands + overlayCommands + logoCommands + showModeCommands
             + outputSettingsCommands + canvasCommands + stageCommands + lowerThirdCommands + songCommands + musicCommands + mediaLibraryCommands
             + controlSettingsCommands + bandSettingsCommands + backupSettingsCommands + serviceFolderCommands + inputCommands + audioOutputCommands
-            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands + bibleCommands
+            + sectionsAndLabelsCommands + flowCommands + timelineCommands + timecodeCommands + streamSetupCommands + bibleCommands + directorCommands
     }
 
     /// Reads a list of ShowAction records from a command argument.

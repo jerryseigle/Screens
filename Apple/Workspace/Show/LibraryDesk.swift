@@ -136,8 +136,8 @@ struct LibraryDesk: View {
                 }
                 DeskRule()
                 ForEach(Graphics.Provider.allCases, id: \.self) { provider in
-                    SettingRow(title: provider.title, detail: provider.hasKey ? "Key saved · " + provider.model : "Get a key at " + provider.signUp) {
-                        SecureCommitField(prompt: provider.hasKey ? "Replace key" : "Paste API key") { run("set_image_provider", ["provider": provider.rawValue, "key": $0]) }
+                    SettingRow(title: provider.title, detail: provider.hasOwnKey ? "This key is used only for pictures. Remove it to use the one saved for Ask AI." : provider.hasKey ? "Uses the key saved for Ask AI." : "Get a key at " + provider.signUp) {
+                        SavedKeyControl(saved: provider.hasKey, removable: provider.hasOwnKey) { run("set_image_provider", ["provider": provider.rawValue, "key": $0]) }
                     }
                 }
                 HStack {
@@ -263,17 +263,5 @@ struct LibraryDesk: View {
             choices.report("library", error.localizedDescription)
             throw error
         }
-    }
-}
-
-/// A key entry that never shows the key, saving when the operator presses Return.
-struct SecureCommitField: View {
-    let prompt: String
-    let commit: (String) -> Void
-    @State private var text = ""
-
-    var body: some View {
-        SecureField(prompt, text: $text).textFieldStyle(.plain).font(Desk.font(size: 12)).deskField().frame(width: 220)
-            .onSubmit { if !text.isEmpty { commit(text); text = "" } }
     }
 }

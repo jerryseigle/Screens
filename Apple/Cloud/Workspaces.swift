@@ -169,6 +169,7 @@ final class Workspaces: ObservableObject {
         show.control = here.control
         show.proPresenter = here.proPresenter
         show.band = here.band
+        show.director = here.director
         show.backups = here.backups
         show.library = here.library
         show.mediaFolders = here.mediaFolders

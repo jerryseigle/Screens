@@ -56,7 +56,6 @@ state | Workspace/Show/ShowParts.swift | $text | Words being typed. Leaving the 
 # Secrets stay off the command layer until the command that uses them (AGENTS.md).
 state | Settings/SettingsWindow.swift | $code | The exit code goes straight to set_show_mode.
 state | Workspace/Show/ShowModeDesk.swift | $code | The exit code goes straight to set_show_mode.
-state | Workspace/Show/LibraryDesk.swift | $text | An account key goes straight to set_image_provider.
 state | ServiceLibrary/ServiceConnectionsView.swift | $applicationID | Half of a personal token, used by connect_planning_personal_token.
 state | ServiceLibrary/ServiceConnectionsView.swift | $secret | Half of a personal token, used by connect_planning_personal_token.
 
@@ -83,3 +82,5 @@ control | Workspace/DisplaySetupDesk.swift | DisplayNameField.save(output, run: 
 control | Settings/SettingsControls.swift | .onEnded { focused = true } | Only gives the list the keyboard so the Delete key reaches it; Delete runs the same remove as the Remove button, whose command each list names.
 control | Workspace/IOSWorkspaceToolbar.swift | send(#selector(UIResponderStandardEditActions | Cut, Copy, Paste, Delete and Select All are the system's own text editing on whatever has the keyboard, as in every Mac Edit menu.
 state | Workspace/CloudControls.swift | hovering | A tooltip shown only while the pointer is over the signed-out icon; get_cloud_status reports whether the icon shows, and the note says the same thing.
+state | Assistant/AskAI/AskAIPanel.swift | text: $key | An AI service's key is a secret and stays in the field until it is saved with set_ai_key or set_image_provider.
+control | Assistant/AskAI/AskAIPanel.swift | updating = | Shows or puts away the empty field for a new key, which is a secret. set_ai_key and set_image_provider save one.

@@ -2,7 +2,7 @@ import SwiftUI
 
 enum DeskDestination: String, CaseIterable {
     case run, edit, bible, transitions, connections, broadcast, displays, looks, themes, lyrics, assistant, appearance
-    /// Show mode, the controls for MIDI and the network, Sync, the library, and a song's tools.
+    /// Show mode, the controls for MIDI and the network, Director, the library, and a song's tools.
     case show, control, band, library, song
 }
 
@@ -107,7 +107,7 @@ final class DeskNavigation: ObservableObject {
         displayThemeChooser.register(in: store, navigation: self)
         let places = DeskDestination.allCases.map(\.rawValue)
         let fields = [
-            CommandField("view", "string", "Operator workspace. band opens the Sync page (slides that keep in step with the music).", choices: places),
+            CommandField("view", "string", "Operator workspace. band opens the Director page (slides that keep in step with the music).", choices: places),
             CommandField("look_output_id", "string", "In the Looks workspace, show settings for this output only. Omit to show all displays.", required: false)
         ]
         let channelNames = LiveChannel.allCases.map(\.rawValue)
