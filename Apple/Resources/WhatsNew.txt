@@ -1,3 +1,9 @@
+## 1.4.0
+- Director listens to your service and moves the slides for you. It follows songs, Scripture and sermon points, and you can take over at any time. It's off until you turn it on in Settings › Director.
+- Ask AI is now a panel inside Screens. Type or say what you need, such as a new slide or a Bible passage, and it does it.
+- Missed the verse? Press the microphone on the Bible page. Screens listens, finds the passage and gets it ready for you to show.
+- The Bible page is simpler. The theme, reference and verse choices are together in Options, and you can sign in to get your Bibles right from the Bibles list.
+
 ## 1.3.2
 - The sound meters on the Display panel are softer, so you can see the picture behind them.
 

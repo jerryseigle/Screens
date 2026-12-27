@@ -183,7 +183,7 @@ Always use the shapes Desk provides. They follow the operator's settings.
 ### 3.6 Icons
 
 - SF Symbols only, at the size of the text beside them.
-- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `eraser` clearing layers on iPhone, `sparkles` AI, `waveform.and.mic` Director, `keyboard` key mappings.
+- One meaning per symbol across the app. For example, `bolt` is a macro, `timer` a timer, `text.bubble` a message, `square.2.layers.3d` an overlay, `music.note` music, `video` the Video layer and video inputs, `slider.vertical.3` an audio input, `rectangle.3.group` sections, `tag` a slide label, `text.justify.left` the Flow Editor, `timeline.selection` the Timeline, `clock.arrow.2.circlepath` timecode, `cloud` a workspace in the cloud and on this computer, `icloud.and.arrow.down` one that downloads when opened, `eye.slash` a disabled slide, `person.wave.2` the stage (a stage-only slide, the Stage tab), `gearshape` settings, `hand.raised` permissions, `power` the Audience button, `eraser` clearing layers on iPhone, `sparkles` AI, `waveform.and.mic` Director, `mic` Find Scripture on the Bible page, `keyboard` key mappings.
 - Menus show pictures of their choices: use `MenuPictureLabel` and the helpers in `Apple/Editor/MenuPictures.swift`. Show a current choice with a toggle, not a checkmark icon.
 
 ### 3.7 Motion
@@ -283,6 +283,7 @@ At most one primary button per group. Destructive icon buttons are tinted `Desk.
 - Audio inputs (mixers, interfaces) are on no layer. Their mode turns them on and off, so Clear All never cuts a mixer feed. A new one starts on Auto Off, which fades it out while a video with sound plays. Cameras are on the Video layer, under Media.
 
 - Director's suggestion is one card over the slides at a time, with its countdown, Show now and Not this time. Nothing about Director or Ask AI ever appears on an audience or stage screen, a stream or a recording.
+- While signed out of Screens Cloud, the Bible pop-up shows one Sign In button in place of its list (Jerry, December 2026).
 - On the Bible page, Bible, Book, Options and Find Scripture sit together. The first three open pop-ups of one style.
 
 ### Creating things

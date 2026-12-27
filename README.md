@@ -21,6 +21,8 @@ Screens keeps sign-ins and keys in the Mac's data protection keychain, which nee
 DEVELOPMENT_TEAM=YOURTEAMID CODE_SIGN_ENTITLEMENTS=Config/macOS.entitlements -allowProvisioningUpdates
 ```
 
+`TEAM=YOURTEAMID Scripts/build-mac.sh` does this and checks the result. Use it on a Mac that also has Screens installed: a copy signed without it can't read the saved sign-in and signs that Mac out of Screens Cloud, which takes its Bibles away.
+
 ## Run a service
 
 Open **Service** to work through the current order. The arrows next to the service date move between plans. Use the plus at the top of the sidebar to schedule a service and **Add service item** to add a song or presentation to it. **Library** holds saved presentations and services. You can drag a presentation into the service and reorder its items.

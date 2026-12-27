@@ -74,7 +74,7 @@ struct PhoneBible: View {
             choice(translation?.abbreviation ?? "Get a Bible", symbol: "book.closed", help: "Bible") { run("show_bible_choices", ["visible": true]) }
             choice(browser.state.reference ?? "Books", symbol: "list.bullet", help: "Passage") { run("set_bible_book_picker", ["visible": true]) }
                 .disabled(translation == nil)
-            FindScriptureButton(icon: true) { run($0, $1) }
+            FindScriptureButton { run($0, $1) }
             Spacer(minLength: 0)
             Button { run("add_previewed_scripture") } label: { Label("Add", systemImage: "plus").frame(minHeight: 30) }
                 .buttonStyle(DeskControl()).disabled(!browser.state.canAdd).accessibilityLabel("Add to service")

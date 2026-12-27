@@ -91,7 +91,6 @@ struct DirectorCardView: View {
 /// Listens for the passage being said or read and opens it. A click listens until it has an answer; holding it down
 /// listens until it is let go.
 struct FindScriptureButton: View {
-    var icon = false
     let run: DeskRun
     @ObservedObject private var director = Director.shared
     @State private var pressed: Date?
@@ -99,12 +98,10 @@ struct FindScriptureButton: View {
     private var listening: Bool { director.finding?.listens == true }
 
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: listening ? "waveform" : "text.magnifyingglass").font(Desk.font(size: 12, weight: .semibold))
-                .symbolEffect(.variableColor.iterative, isActive: listening)
-            if !icon { Text(listening ? "Listening…" : "Find Scripture").font(Desk.font(size: 12.5, weight: .medium)).lineLimit(1) }
-        }
-        .foregroundStyle(listening ? Desk.onAccent : Desk.accent)
+        Image(systemName: listening ? "waveform" : "mic").font(Desk.font(size: 13, weight: .semibold))
+            .symbolEffect(.variableColor.iterative, isActive: listening)
+            .frame(width: 14)
+            .foregroundStyle(listening ? Desk.onAccent : Desk.accent)
         .padding(.horizontal, 10).frame(height: 30)
         .background(listening ? AnyShapeStyle(Desk.accent) : AnyShapeStyle(.white.opacity(0.07)), in: Capsule())
         .overlay { Capsule().strokeBorder(Desk.edge.opacity(0.8), lineWidth: 1).allowsHitTesting(false) }

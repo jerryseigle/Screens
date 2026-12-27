@@ -120,7 +120,7 @@ Director understands talk with AI (Jerry, December 2026), chosen in Settings ›
 - A decision made this way is only ever to show something, never one of the actions listed under Safety.
 
 ### Find Scripture, for a volunteer running the service
-Director is also a helper for a person who likes to run Screens. When a preacher gives a passage the volunteer missed or doesn't know, they press **Find Scripture**, a button on the Bible page beside Options with a key of its own (Jerry, December 2026). It works with the rest of Director turned off.
+Director is also a helper for a person who likes to run Screens. When a preacher gives a passage the volunteer missed or doesn't know, they press **Find Scripture**, the microphone beside Options on the Bible page, with a key of its own (Jerry, December 2026). It works with the rest of Director turned off.
 
 | How it is used | What happens |
 |---|---|

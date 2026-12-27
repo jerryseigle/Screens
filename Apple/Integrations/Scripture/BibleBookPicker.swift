@@ -233,6 +233,7 @@ struct BibleChoicesPicker: View {
     @ObservedObject var store: StudioStore
     @ObservedObject private var library = BibleLibrary.shared
     @ObservedObject private var browser = ScriptureBrowser.shared
+    @ObservedObject private var account = CloudAccount.shared
 
     static let size = CGSize(width: 400, height: 440)
 
@@ -247,33 +248,59 @@ struct BibleChoicesPicker: View {
                     Spacer()
                     Button { runAsync("refresh_bibles") } label: { Image(systemName: "arrow.clockwise") }
                         .buttonStyle(DeskIconButton(size: 30, tint: Desk.primary)).deskIcon("Refresh List")
-                        .disabled(!CloudAccount.shared.isSignedIn)
+                        .disabled(!account.isSignedIn)
                 }
             }
             .padding(.horizontal, 10).frame(height: 46)
             DeskRule()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    let here = all.filter { library.isDownloaded($0.id) }, others = all.filter { !library.isDownloaded($0.id) }
-                    if all.isEmpty {
-                        Text(CloudAccount.shared.isSignedIn ? "No Bibles yet." : "Sign in to Screens Cloud in Settings › Cloud to download Bibles.")
-                            .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity).padding(.vertical, 24)
-                    }
-                    if !here.isEmpty {
-                        SectionCaption(label: "On this Mac")
-                        ForEach(here) { entry in row(entry) }
-                    }
-                    if !others.isEmpty {
-                        SectionCaption(label: "More Bibles").padding(.top, here.isEmpty ? 0 : 10)
-                        ForEach(others) { entry in row(entry) }
-                    }
-                }
-                .padding(14)
-            }
+            if account.isSignedIn { bibles } else { signIn }
         }
         .foregroundStyle(Desk.primary).tint(Desk.accent)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bible-choices")
+    }
+
+    /// Every Bible comes from Screens Cloud, so signing in is one button here, in place of a trip to Settings.
+    private var signIn: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(Desk.secondary)
+            Text(account.signingIn ? "Finish signing in with your browser." : "Sign in to get your Bibles.")
+                .font(Desk.font(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+            if account.signingIn {
+                ProgressView().controlSize(.small)
+                Button("Cancel") { runAsync("cancel_cloud_sign_in") }.buttonStyle(DeskControl())
+            } else {
+                Button("Sign In") {
+                    if account.problem != nil { runAsync("dismiss_cloud_problem") }
+                    runAsync("sign_in_to_cloud")
+                }.buttonStyle(.bordered).controlSize(.large).tint(Desk.primary)
+                if let problem = account.problem {
+                    Text(problem.message).font(Desk.font(size: 11.5)).foregroundStyle(Desk.secondary).multilineTextAlignment(.center)
+                }
+            }
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var bibles: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                let here = all.filter { library.isDownloaded($0.id) }, others = all.filter { !library.isDownloaded($0.id) }
+                if all.isEmpty {
+                    Text("No Bibles yet.")
+                        .font(Desk.font(size: 12)).foregroundStyle(Desk.secondary).frame(maxWidth: .infinity).padding(.vertical, 24)
+                }
+                if !here.isEmpty {
+                    SectionCaption(label: "On this Mac")
+                    ForEach(here) { entry in row(entry) }
+                }
+                if !others.isEmpty {
+                    SectionCaption(label: "More Bibles").padding(.top, here.isEmpty ? 0 : 10)
+                    ForEach(others) { entry in row(entry) }
+                }
+            }
+            .padding(14)
+        }
     }
 
     @ViewBuilder private func row(_ entry: BibleLibrary.Entry) -> some View {

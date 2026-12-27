@@ -184,6 +184,8 @@ final class CloudAccount: ObservableObject {
                 Keychain.set(Self.passKey, pass)
                 self.pass = pass
                 take(account)
+                // The Bibles list fills in by itself, because it may be where Sign In was pressed.
+                BibleLibrary.shared.refreshQuietly()
                 try await Workspaces.shared.signedIn()
                 KnownScreens.shared.report()
             } catch { report(error, title: "Couldn't sign in") }
