@@ -76,6 +76,8 @@ final class SpeechEngines: ObservableObject {
 
     @Published private(set) var choice: SpeechEngineKind
     @Published private(set) var readiness: [SpeechEngineKind: Readiness] = [:]
+    /// NVIDIA Nemotron and Apple Fast both listen, so they can be compared.
+    @Published private(set) var compares = false
     @Published private(set) var problem: String?
     /// How much of NVIDIA Nemotron has arrived, from 0 to 1, while it downloads.
     @Published private(set) var downloaded: Double?
@@ -103,6 +105,7 @@ final class SpeechEngines: ObservableObject {
             guard let self else { return }
             let next = Self.choice(setup, self.key)
             if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false }
+            if setup.comparesEngines != self.compares { self.compares = setup.comparesEngines; self.waitsToBeAsked = false }
             // Each language has its own files, so which engine is ready can change with it.
             Task { await self.refresh() }
         }
@@ -110,23 +113,28 @@ final class SpeechEngines: ObservableObject {
 
     /// An engine to listen with and whether it was ready. It is part of what a microphone is opened for, so a microphone
     /// is opened again when either changes.
-    struct Pick: Equatable { let kind: SpeechEngineKind; let state: Readiness }
+    struct Pick: Equatable {
+        let kind: SpeechEngineKind; let state: Readiness
+        /// Another engine that hears Director's microphones too, to be compared (EngineComparison).
+        var other: SpeechEngineKind?
+    }
 
     /// The engine that listens now: the one chosen, or the best one ready. It is nil until the computer has said which
     /// are ready, a moment after Screens opens, and nothing listens before then.
-    var pick: Pick? { Self.pick(choice, readiness) }
+    var pick: Pick? { Self.pick(choice, readiness, compares: compares) }
 
-    static func pick(_ choice: SpeechEngineKind, _ readiness: [SpeechEngineKind: Readiness]) -> Pick? {
+    static func pick(_ choice: SpeechEngineKind, _ readiness: [SpeechEngineKind: Readiness], compares: Bool = false) -> Pick? {
         guard !readiness.isEmpty else { return nil }
         // While NVIDIA Nemotron downloads, a service is still heard.
         let chosen = choice == .nemotron && readiness[.nemotron] != .ready ? .automatic : choice
         let kind = chosen != .automatic ? chosen : readiness[.live] == .ready ? .live : .classic
-        return Pick(kind: kind, state: readiness[kind] ?? .unavailable)
+        let other = EngineComparison.engines.contains(kind) ? EngineComparison.engines.first { $0 != kind } : nil
+        return Pick(kind: kind, state: readiness[kind] ?? .unavailable, other: compares ? other.flatMap { readiness[$0] == .ready ? $0 : nil } : nil)
     }
 
     /// Tells whoever keeps a microphone open that another engine should listen.
     var changes: AnyPublisher<Pick?, Never> {
-        $choice.combineLatest($readiness).map(Self.pick).removeDuplicates().receive(on: RunLoop.main).eraseToAnyPublisher()
+        $choice.combineLatest($readiness, $compares).map { Self.pick($0, $1, compares: $2) }.removeDuplicates().receive(on: RunLoop.main).eraseToAnyPublisher()
     }
 
     static func make(_ kind: SpeechEngineKind) -> SpeechEngine {
@@ -198,7 +206,7 @@ final class SpeechEngines: ObservableObject {
         next[.nemotron] = !NemotronFiles.fitsThisComputer || !NemotronFiles.knows(language) ? .unavailable
             : download != nil ? .installing : NemotronFiles.isComplete ? .ready : .needsInstall
         if next != readiness { readiness = next }
-        if choice == .nemotron {
+        if choice == .nemotron || compares {
             if next[.nemotron] == .needsInstall, !waitsToBeAsked { try? startDownload() }
             // Loaded before it is needed, because the first time takes a while.
             if next[.nemotron] == .ready { Task { _ = try? await NemotronModel.shared() } }
@@ -449,7 +457,7 @@ final class SpeechListener: ObservableObject {
     let key: String
     private let engine = AVAudioEngine()
     private let speech: SpeechEngine
-    private let kind: SpeechEngineKind
+    private let needsApplesPermission: Bool
     private let deviceUID: String
     private let channel: Int
     private let language: String
@@ -463,15 +471,15 @@ final class SpeechListener: ObservableObject {
     /// How loud the input is, for the page's meter.
     let meter = PeakMeter(channels: 1)
 
-    init(key: String, engine: SpeechEngineKind, deviceUID: String, channel: Int, language: String, hints: [String], heard: @escaping (SpeechHeard) -> Void) {
+    init(key: String, engine: SpeechEngineKind, deviceUID: String, channel: Int, language: String, hints: [String], comparedWith other: SpeechEngineKind? = nil, heard: @escaping (SpeechHeard) -> Void) {
         self.key = key
         self.deviceUID = deviceUID
         self.channel = channel
         self.language = language
         self.hints = hints
         self.heard = heard
-        kind = engine
-        speech = SpeechEngines.make(engine)
+        needsApplesPermission = engine != .nemotron || other != nil
+        speech = other.map { ComparedSpeech(engine, $0, voice: channel) } ?? SpeechEngines.make(engine)
     }
 
     func expect(_ hints: [String]) {
@@ -487,7 +495,7 @@ final class SpeechListener: ObservableObject {
         Task { @MainActor [weak self] in
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .audio) }
             // Only Apple's engines need Apple's permission for speech recognition.
-            let asks = self?.kind != .nemotron
+            let asks = self?.needsApplesPermission ?? false
             if asks, SFSpeechRecognizer.authorizationStatus() == .notDetermined {
                 _ = await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) } }
             }

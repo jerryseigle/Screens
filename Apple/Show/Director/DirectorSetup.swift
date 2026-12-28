@@ -45,6 +45,8 @@ struct DirectorSetup: Codable, Equatable {
     var soundEngine: String?
     /// Write down what it hears and does, in a file on that computer, to find out why it got something wrong.
     var keepsLog = false
+    /// NVIDIA Nemotron and Apple Fast hear the same microphones, and the log scores both.
+    var comparesEngines = false
 
     /// The names set_director_ai and set_sound_engine use too.
     static let ais = ["automatic", "chatgpt", "on_device", "anthropic", "openai", "gemini", "grok", "local"]
@@ -52,7 +54,7 @@ struct DirectorSetup: Codable, Equatable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case enabled, scope, waitSeconds, handSigns, handSignsInput, personX, personY, thinking, ai, soundEngine, keepsLog }
+    private enum CodingKeys: String, CodingKey { case enabled, scope, waitSeconds, handSigns, handSignsInput, personX, personY, thinking, ai, soundEngine, keepsLog, comparesEngines }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -68,10 +70,11 @@ struct DirectorSetup: Codable, Equatable {
         ai = read(.ai, nil)
         soundEngine = read(.soundEngine, nil)
         keepsLog = read(.keepsLog, false)
+        comparesEngines = read(.comparesEngines, false)
     }
 
     var record: JSONRecord {
-        var result: JSONRecord = ["enabled": enabled, "follows": scope.rawValue, "wait_seconds": waitSeconds, "hand_signs": handSigns, "hand_signs_input": handSignsInput, "keep_log": keepsLog]
+        var result: JSONRecord = ["enabled": enabled, "follows": scope.rawValue, "wait_seconds": waitSeconds, "hand_signs": handSigns, "hand_signs_input": handSignsInput, "keep_log": keepsLog, "compare_engines": comparesEngines]
         result["person_x"] = personX
         result["person_y"] = personY
         result["ai"] = ai
@@ -94,6 +97,7 @@ extension ShowCommands {
             CommandField("thinking", "string", "Not used any more. Director always works with its rules and an AI together.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
             CommandField("ai", "string", "The AI that works with its rules. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
             CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast classic is Apple Standard and nemotron is NVIDIA Nemotron, which that computer downloads when it is chosen.", required: false, choices: DirectorSetup.soundEngines),
+            CommandField("compare_engines", "boolean", "Let NVIDIA Nemotron and Apple Fast hear the same microphones, to find out which is more accurate and faster. The one sound_engine chooses runs the slides and the other only listens. get_engine_comparison reads the scores, and keep_log writes them down.", required: false),
             CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. get_director_log reads this session's.", required: false)
         ], result: CommandField.structure([CommandField("director", "object", "Director's settings.")]), draftEdit: true) { state, args in
             var setup = state.session.showSetup.director
@@ -119,6 +123,7 @@ extension ShowCommands {
             if let v = args.optionalString("ai") { setup.ai = v }
             if let v = args.optionalString("sound_engine") { setup.soundEngine = v }
             if let v = args.optionalFlag("keep_log") { setup.keepsLog = v }
+            if let v = args.optionalFlag("compare_engines") { setup.comparesEngines = v }
             state.session.showSetup.director = setup
             return ["director": setup.record]
         }

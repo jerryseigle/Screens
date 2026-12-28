@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Settings › Director › Sound Engine: which engine hears the words for Director, the guide track and Find Scripture.
 /// Every one runs on this computer. Each control runs set_sound_engine, install_sound_engine,
-/// cancel_sound_engine_download or remove_sound_engine.
+/// cancel_sound_engine_download, remove_sound_engine, set_director or restart_engine_comparison.
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
     @ObservedObject private var director = Director.shared
+    @ObservedObject private var comparison = EngineComparison.shared
 
     var body: some View {
         Form {
@@ -57,6 +58,21 @@ struct SoundEngineSettingsPage: View {
                     }
                 } footer: {
                     Text("Licensed by NVIDIA Corporation under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).")
+                }
+            }
+            if NemotronFiles.fitsThisComputer, SpeechEngineKind.live.fitsThisComputer {
+                Section {
+                    Toggle(isOn: Binding(get: { engines.compares }, set: { run("set_director", $0 ? ["compare_engines": true, "keep_log": true] : ["compare_engines": false]) })) {
+                        Text("Compare NVIDIA Nemotron and Apple Fast")
+                        Text("Both listen at once. The engine chosen above runs the slides, and the other only listens. This also turns on Keep a log.")
+                    }
+                    if engines.compares {
+                        if engines.pick?.other == nil { Text("Waiting for both engines to be ready.").foregroundStyle(.secondary) }
+                        LabeledContent("Words right in songs and readings") { Text(comparison.score.accuracy).multilineTextAlignment(.trailing) }
+                        LabeledContent("Faster") { Text(comparison.score.speed).multilineTextAlignment(.trailing) }
+                        LabeledContent("Words changed afterward") { Text(comparison.score.changes).multilineTextAlignment(.trailing) }
+                        Button("Start over") { run("restart_engine_comparison", [:]) }
+                    }
                 }
             }
             if let problem = engines.problem { Section { Text(problem).font(.callout).foregroundStyle(.secondary) } }

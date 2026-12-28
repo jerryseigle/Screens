@@ -487,6 +487,26 @@ struct DirectorRulesChecks {
         check(SpeechEngines.pick(.live, [.live: .needsInstall]) != SpeechEngines.pick(.live, [.live: .ready]), "the one chosen starts by itself once it is installed")
         check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .installing])?.kind == .live, "a service is still heard while NVIDIA Nemotron downloads")
         check(SpeechEngines.pick(.nemotron, [.live: .ready, .nemotron: .ready])?.kind == .nemotron, "and it listens once it is here")
+        let both: [SpeechEngineKind: SpeechEngines.Readiness] = [.classic: .ready, .live: .ready, .nemotron: .ready]
+        check(SpeechEngines.pick(.nemotron, both, compares: true)?.other == .live && SpeechEngines.pick(.automatic, both, compares: true)?.other == .nemotron, "the engine that isn't running the slides listens too when they are compared")
+        check(SpeechEngines.pick(.nemotron, both)?.other == nil && SpeechEngines.pick(.live, [.live: .ready, .nemotron: .installing], compares: true)?.other == nil, "and only then, and only when it is ready")
+        var score = EngineScore([.nemotron, .live]); let start = Date(timeIntervalSince1970: 1_000_000)
+        func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+        let line = HeardWords.split("grace is flowing down the river tonight")
+        for index in line.indices {
+            // One is half a second later and right. The other mishears a word, then takes another back.
+            score.hear(.nemotron, tail: Array(line.prefix(index + 1)), count: index + 1, voice: 1, at: at(Double(index) + 0.5))
+            var other = Array(line.prefix(index + 1)); if index >= 2 { other[2] = "glowing" }; if index == 5 { other[5] = "rider" }
+            score.hear(.live, tail: other, count: index + 1, voice: 1, at: at(Double(index)))
+        }
+        let right = score.slide(HeardWords.normalized(line), voice: 1, from: at(0), to: at(8))
+        check(right?[.nemotron] == 7 && right?[.live] == 6, "each engine is scored on the slide's words \(String(describing: right))")
+        check(score.slide(["words", "nobody", "sang", "here"], voice: 1, from: at(0), to: at(8)) == nil, "and words nobody sang count against neither")
+        check(EngineScore.spelled(["john", "3", "23"]) == ["john", "three", "twenty", "three"], "a number counts the same written either way")
+        score.compare(before: at(20)); let count = score.gaps.count; score.compare(before: at(20))
+        check(count == 6 && score.gaps.count == 6 && score.gap.map { abs($0 + 0.5) < 0.01 } == true, "the sooner one is found from words both gave, each once \(score.gaps)")
+        check(score.changed(.live) == 1 && score.changed(.nemotron) == 0, "and words taken back are counted \(score.changed(.live))")
+        check(score.unwritten(.live, voice: 1, before: at(20)) == "grace is glowing down the river tonight" && score.unwritten(.live, voice: 1, before: at(20)).isEmpty, "what each heard is written once")
         var words = NemotronWords()
         for (piece, end) in [("▁John", 1.0), ("▁3", 1.4), (":", 1.5), ("16", 1.6), (",", 1.7), ("▁wor", 2.0), ("ship", 2.2)] { words.add(piece, end: end) }
         let heard = words.heard(now: 3)

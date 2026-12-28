@@ -82,6 +82,7 @@ final class Director: ObservableObject {
         HandSigns.shared.register(in: store)
         DirectorMind.shared.register(in: store)
         DirectorLog.shared.register(in: store)
+        EngineComparison.shared.register(in: store)
         PictureReader.shared.register(in: store)
         let state = CommandField.structure([
             CommandField("director", "object", "Its settings, changed with set_director."), CommandField("listening", "object", "What each input channel it follows is doing."),
@@ -190,7 +191,7 @@ final class Director: ObservableObject {
         let engine = SpeechEngines.shared.pick
         let channels = (on || finding?.listens == true) && observation != nil && engine != nil ? band.followedChannels : []
         for voice in Set(listeners.keys).union(channels).sorted() {
-            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)" : nil }
+            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\($0.other?.rawValue ?? "")" : nil }
             guard listeners[voice]?.key != key else { continue }
             listeners[voice]?.stop()
             listeners[voice] = nil
@@ -200,7 +201,7 @@ final class Director: ObservableObject {
             transcripts[voice] = HeardTranscript()
             brain.startedListening(voice)
             DirectorMind.shared.forget(voice)
-            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channel: voice, language: language, hints: hints) { [weak self] in self?.hear($0, from: voice) }
+            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channel: voice, language: language, hints: hints, comparedWith: engine.other) { [weak self] in self?.hear($0, from: voice) }
             listeners[voice] = listener
             listener.onChange = { [weak self] in self?.listenAgain() }
             listener.start { [weak self, weak listener] report in
@@ -560,6 +561,8 @@ final class Director: ObservableObject {
             }
         }
         if card != brain.card { card = brain.card }
+        let script = brain.situation.live == .song || brain.situation.live == .reading ? brain.finder : nil, line = script?.current
+        EngineComparison.shared.show(line.map { "\(brain.scriptKey ?? "")#\($0)" }, name: script!.entries[line!].words.prefix(5).joined(separator: " "), words: script!.entries[line!].words)
         let live = brain.situation.live == .nothing ? nil : brain.situation.currentItemID
         if live != part.id {
             part = (live, transcripts.mapValues(\.total))
