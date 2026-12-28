@@ -10,6 +10,8 @@ enum DirectorAction: Equatable {
     /// The Bible page at a book, when only the book was named. It changes no display.
     case openBible(book: String)
     case item(id: String, title: String)
+    /// An item that is under way, at the slide its words were on.
+    case place(itemID: String, slideID: String, title: String)
     /// The first slide of the section that is up.
     case sectionStart
 
@@ -21,7 +23,7 @@ enum DirectorAction: Equatable {
         case .undo: "Go back"
         case .section(let name): name
         case .passage(let reference): reference.text
-        case .item(_, let title): title
+        case .item(_, let title), .place(_, _, let title): title
         case .openBible(let book): "Bible: " + book
         case .sectionStart: "Back to the start of this section"
         }
@@ -32,7 +34,7 @@ enum DirectorAction: Equatable {
         switch self {
         case .slide(let id, let occurrence, _): "slide \(id)#\(occurrence)"
         case .passage(let reference): "passage " + reference.text
-        case .item(let id, _): "item " + id
+        case .item(let id, _), .place(let id, _, _): "item " + id
         case .section(let name): "section " + name.lowercased()
         default: title
         }
@@ -48,6 +50,8 @@ struct DirectorSituation {
     var scope = DirectorScope.item
     var waitSeconds = 6.0
     var books: [SpokenReference.Book] = []
+    /// A Bible is on this computer. Without one only verses on the service's own slides can be shown.
+    var hasBible = true
     /// The passage on the Bible page: its book, chapter and the verses that are up.
     var open: (book: SpokenReference.Book, chapter: Int, verse: Int, last: Int)?
     /// Chapters already in the service or named on a slide, as "GEN 1".
@@ -78,7 +82,7 @@ enum DirectorJudge {
         "turn with me", "turn to", "turn in", "turn your", "open your bible", "open your bibles", "open to", "go to", "go with me", "go over to", "our scripture", "our text", "our reading",
         "scripture reading", "scripture lesson", "scripture comes from", "reading comes from", "reading from", "reading is", "read from", "text is", "text comes from", "passage is", "lets read", "let us read", "read with me",
         "lets look at", "let us look at", "look with me", "look at", "lets go", "found in", "stand for the reading", "join me in", "if you have your bible", "if you have your bibles", "lets turn", "flip over to",
-        "put up", "pull up", "show", "bring up", "tonights scripture", "todays scripture", "this mornings scripture"
+        "put up", "pull up", "show", "bring up", "meet me in", "read my scripture", "comes from", "tonights scripture", "todays scripture", "this mornings scripture"
     ])
     private static let asksAfter = phrases(["lets read", "let us read", "and it says", "it says", "it reads", "and it reads", "the bible says", "read with me", "reads like this", "says this", "when you have it say amen", "say amen", "if you are there", "and i am reading"])
     private static let mentions = phrases([
@@ -116,6 +120,26 @@ enum DirectorJudge {
         verdict.score = min(1, max(0, verdict.score))
         return verdict
     }
+
+    /// Whether words said between the lines of a song may call for a part of it. Praise and misheard lyrics have none of
+    /// these, so the AI isn't kept busy with them.
+    static func mayCall(_ said: [String], _ sections: [String]) -> Bool {
+        let names = Set(sections.flatMap { HeardWords.split($0) }.filter { Int($0) == nil })
+        return said.contains { names.contains($0) || ["again", "more", "back", "repeat", "top", "verse", "chorus", "bridge", "vamp", "tag", "lets", "let", "take", "go", "sing", "pray"].contains($0) }
+    }
+
+    /// "One more time" or "sing it again". The word again by itself is often a misheard lyric.
+    static func asksAgain(_ said: [String]) -> Bool {
+        count(phrases(["more time", "repeat", "do it again", "do that again", "sing it again", "sing that again", "say it again", "say that again", "again one", "once again", "again church", "again yall", "again everybody", "go back", "back to", "run it back", "over again"]), in: said[...]) > 0 || said == ["again"]
+    }
+
+    /// Whether talk may be taking the service somewhere: it asks for something, starts something, or has a word of a part
+    /// still to come. Everything else is only talk, and reading it would keep the AI from what matters.
+    static func maySteer(_ said: [String], coming: Set<String>) -> Bool {
+        let words = HeardWords.normalized(said)
+        return words.contains { coming.contains(HeardWords.stem($0)) } || count(steers, in: words[...]) > 0 || count(asks, in: words[...]) > 0 || count(goes, in: words[...]) > 0
+    }
+    private static let steers = phrases(["let us", "stand", "be seated", "turn", "welcome", "next", "ready", "slide", "screen", "verse", "chapter", "scripture", "point", "number", "pray", "prayer", "bow", "sing", "song", "offering", "preach", "sermon", "text", "theme", "subject", "begin", "start", "open", "come to the", "altar", "dismiss", "announcements", "bible"])
 
     // MARK: Spoken directions
 

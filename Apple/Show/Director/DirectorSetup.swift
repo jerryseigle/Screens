@@ -19,18 +19,9 @@ enum DirectorScope: String, Codable, CaseIterable {
     }
 }
 
-/// How Director decides, in everything it hears: with the built-in rules, or with an AI and none of the rules.
-enum DirectorThinking: String, Codable, CaseIterable {
-    case superFast = "super_fast", autonomous
-
-    var title: String { self == .superFast ? "Super Fast" : "Autonomous" }
-    var detail: String {
-        switch self {
-        case .superFast: "Works with built-in rules. It acts at once, but it only understands common ways of saying things, so it may miss some."
-        case .autonomous: "AI decides everything. It follows songs and readings by thinking ahead to the words that come next, understands what people mean however they say it, and takes back a wrong guess."
-        }
-    }
-}
+/// A choice earlier versions had between the rules and an AI. Director now always works with both together, so it is only
+/// read, to keep a workspace those versions still use as they left it.
+enum DirectorThinking: String, Codable, CaseIterable { case superFast = "super_fast", autonomous }
 
 /// Settings for Director. Each computer has its own, like its sound inputs, so two computers in one workspace never both
 /// direct, and any computer's can be set from anywhere (ComputerSetups). The microphones it hears are Voice Follow's, in
@@ -47,11 +38,13 @@ struct DirectorSetup: Codable, Equatable {
     /// Someone the operator clicked in the picture, from 0 to 1 across and down. Nil finds the person by itself.
     var personX: Double?
     var personY: Double?
-    /// AI Engine: how it decides, and which AI. Nil until someone chooses.
+    /// AI Engine: which AI. Nil until someone chooses.
     var thinking: DirectorThinking?
     var ai: String?
     /// Which engine hears the words. Nil until someone chooses.
     var soundEngine: String?
+    /// Write down what it hears and does, in a file on that computer, to find out why it got something wrong.
+    var keepsLog = false
 
     /// The names set_director_ai and set_sound_engine use too.
     static let ais = ["automatic", "chatgpt", "on_device", "anthropic", "openai", "gemini", "grok", "local"]
@@ -59,7 +52,7 @@ struct DirectorSetup: Codable, Equatable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case enabled, scope, waitSeconds, handSigns, handSignsInput, personX, personY, thinking, ai, soundEngine }
+    private enum CodingKeys: String, CodingKey { case enabled, scope, waitSeconds, handSigns, handSignsInput, personX, personY, thinking, ai, soundEngine, keepsLog }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -74,13 +67,13 @@ struct DirectorSetup: Codable, Equatable {
         thinking = read(.thinking, nil)
         ai = read(.ai, nil)
         soundEngine = read(.soundEngine, nil)
+        keepsLog = read(.keepsLog, false)
     }
 
     var record: JSONRecord {
-        var result: JSONRecord = ["enabled": enabled, "follows": scope.rawValue, "wait_seconds": waitSeconds, "hand_signs": handSigns, "hand_signs_input": handSignsInput]
+        var result: JSONRecord = ["enabled": enabled, "follows": scope.rawValue, "wait_seconds": waitSeconds, "hand_signs": handSigns, "hand_signs_input": handSignsInput, "keep_log": keepsLog]
         result["person_x"] = personX
         result["person_y"] = personY
-        result["thinking"] = thinking?.rawValue
         result["ai"] = ai
         result["sound_engine"] = soundEngine
         return result
@@ -89,7 +82,7 @@ struct DirectorSetup: Codable, Equatable {
 
 extension ShowCommands {
     static let directorCommands: [CommandDefinition] = [
-        CommandDefinition("set_director", "Change Director's settings: whether it is on, how far it goes by itself, how long a suggested slide waits, and hand signs. get_director reads them with what it is hearing. set_band_sync chooses the microphones (vocal_device_uid and vocal_channels), and thinking, ai and sound_engine are its AI Engine and Sound Engine. Each computer has its own settings; set_up_computer runs this for another computer, on or off.", [
+        CommandDefinition("set_director", "Change Director's settings: whether it is on, how far it goes by itself, how long a suggested slide waits, and hand signs. get_director reads them with what it is hearing. set_band_sync chooses the microphones (vocal_device_uid and vocal_channels), and ai and sound_engine are its AI Engine and Sound Engine. Each computer has its own settings; set_up_computer runs this for another computer, on or off.", [
             CommandField("enabled", "boolean", "Turn Director on. It listens whenever it is on.", required: false),
             CommandField("follows", "string", "item stays on the service item that is up, and shows Scripture when someone turns to it; service also goes to the next items by itself.", required: false, choices: DirectorScope.allCases.map(\.rawValue)),
             CommandField("wait_seconds", "number", "When it isn't sure it suggests a slide, and waits this long before deciding by itself.", required: false, min: 2, max: 30),
@@ -98,9 +91,10 @@ extension ShowCommands {
             CommandField("person_x", "number", "Watch the person standing here across the picture, 0 to 1. Without it Director finds the person by itself.", required: false, min: 0, max: 1),
             CommandField("person_y", "number", "Where they are down the picture, 0 to 1.", required: false, min: 0, max: 1),
             CommandField("find_person", "boolean", "Forget the person chosen and find one automatically.", required: false),
-            CommandField("thinking", "string", "AI Engine: super_fast uses built-in rules only, and autonomous has an AI decide everything.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
-            CommandField("ai", "string", "The AI for autonomous. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
-            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast and classic is Apple Standard.", required: false, choices: DirectorSetup.soundEngines)
+            CommandField("thinking", "string", "Not used any more. Director always works with its rules and an AI together.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
+            CommandField("ai", "string", "The AI that works with its rules. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
+            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast and classic is Apple Standard.", required: false, choices: DirectorSetup.soundEngines),
+            CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. get_director_log reads this session's.", required: false)
         ], result: CommandField.structure([CommandField("director", "object", "Director's settings.")]), draftEdit: true) { state, args in
             var setup = state.session.showSetup.director
             if let v = args.optionalFlag("enabled") {
@@ -124,6 +118,7 @@ extension ShowCommands {
             if let v = args.optionalString("thinking").flatMap(DirectorThinking.init(rawValue:)) { setup.thinking = v }
             if let v = args.optionalString("ai") { setup.ai = v }
             if let v = args.optionalString("sound_engine") { setup.soundEngine = v }
+            if let v = args.optionalFlag("keep_log") { setup.keepsLog = v }
             state.session.showSetup.director = setup
             return ["director": setup.record]
         }

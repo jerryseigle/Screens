@@ -53,23 +53,30 @@ extension OnDeviceAI {
 
     #if canImport(FoundationModels)
     @available(macOS 26, iOS 26, *)
-    private static func following(_ instructions: String) -> LanguageModelSession {
-        LanguageModelSession(model: SystemLanguageModel(guardrails: .permissiveContentTransformations), instructions: instructions)
+    private static func following(_ instructions: String, _ examples: [(said: String, answer: String)]) -> LanguageModelSession {
+        let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
+        guard !examples.isEmpty else { return LanguageModelSession(model: model, instructions: instructions) }
+        var entries: [Transcript.Entry] = [.instructions(.init(segments: [.text(.init(content: instructions))], toolDefinitions: []))]
+        for example in examples {
+            entries.append(.prompt(.init(segments: [.text(.init(content: example.said))])))
+            entries.append(.response(.init(assetIDs: [], segments: [.text(.init(content: example.answer))])))
+        }
+        return LanguageModelSession(model: model, transcript: Transcript(entries: entries))
     }
     #endif
 
-    /// A few words of plain text, for following a song. The words are the church's own slides, so it only works with text
-    /// it was given.
-    static func write(_ question: String, instructions: String, limit: Int) async throws -> String {
+    /// A few words of plain text, for following a song and understanding talk. `examples` are questions it is shown as
+    /// already answered, always the same ones with the same instructions.
+    static func write(_ question: String, instructions: String, examples: [(said: String, answer: String)] = [], limit: Int) async throws -> String {
         #if canImport(FoundationModels)
         if #available(macOS 26, iOS 26, *) {
             if let problem { throw StudioError(problem) }
             do {
                 // Each question starts afresh. The next one is likely to have the same instructions, so it is read in ahead.
-                let session = waiting.removeValue(forKey: instructions) as? LanguageModelSession ?? following(instructions)
+                let session = waiting.removeValue(forKey: instructions) as? LanguageModelSession ?? following(instructions, examples)
                 defer {
-                    if waiting.count > 3 { waiting = [:] }
-                    let next = following(instructions)
+                    if waiting.count > 6 { waiting = [:] }
+                    let next = following(instructions, examples)
                     next.prewarm()
                     waiting[instructions] = next
                 }
@@ -98,32 +105,6 @@ extension OnDeviceAI {
             } catch let error as LanguageModelSession.GenerationError {
                 if case .guardrailViolation = error { return ("", "none") }
                 if case .refusal = error { return ("", "none") }
-                throw StudioError("This \(SystemWords.device)'s own AI couldn't read that.")
-            }
-        }
-        #endif
-        throw StudioError(problem ?? "This \(SystemWords.device)'s own AI isn't available.")
-    }
-
-    /// One pick for Director from a list, made without commands, so it comes back as soon as it can.
-    static func choose(_ said: String, from labels: [String], instructions: String) async throws -> (pick: String, reference: String, sure: Bool) {
-        #if canImport(FoundationModels)
-        if #available(macOS 26, iOS 26, *) {
-            if let problem { throw StudioError(problem) }
-            do {
-                let pick = DynamicGenerationSchema(name: "Pick", anyOf: labels)
-                let answer = DynamicGenerationSchema(name: "Answer", properties: [
-                    .init(name: "pick", description: "What goes on the screen now.", schema: pick),
-                    .init(name: "reference", description: "The Bible book, chapter and verses, as Romans 8:28-30. Empty unless a Bible pick.", schema: .init(type: String.self)),
-                    .init(name: "sure", description: "They clearly want it now.", schema: .init(type: Bool.self))
-                ])
-                let schema = try GenerationSchema(root: answer, dependencies: [])
-                let content = try await LanguageModelSession(instructions: instructions).respond(to: "\"\(said)\"", schema: schema, options: GenerationOptions(sampling: .greedy)).content
-                return (try content.value(String.self, forProperty: "pick"), try content.value(String.self, forProperty: "reference"), try content.value(Bool.self, forProperty: "sure"))
-            } catch let error as LanguageModelSession.GenerationError {
-                // It declines some talk outright. There is nothing to show for it.
-                if case .guardrailViolation = error { return ("", "", false) }
-                if case .refusal = error { return ("", "", false) }
                 throw StudioError("This \(SystemWords.device)'s own AI couldn't read that.")
             }
         }

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import Network
 import Speech
@@ -28,6 +29,7 @@ final class BandFollowing: ObservableObject {
     private var playheadAt = Date()
     private weak var store: StudioStore?
     private var guide: SpeechListener?
+    private var engineChanges: AnyCancellable?
     private var guideHandled = 0
     private var guideWait: Task<Void, Never>?
 
@@ -128,10 +130,14 @@ final class BandFollowing: ObservableObject {
 
     /// Starts and stops the guide listener to match the settings. Director opens the singer's and speaker's microphones.
     func apply(_ band: BandSyncSetup) {
-        let guideKey = band.guideEnabled ? "\(band.guideDeviceUID)#\(band.guideChannel)#\(band.language)" : nil
+        if engineChanges == nil {
+            engineChanges = SpeechEngines.shared.changes.sink { [weak self] _ in if let self, let store = self.store { self.apply(store.showSetup.band) } }
+        }
+        let engine = band.guideEnabled ? SpeechEngines.shared.pick : nil
+        let guideKey = engine.map { "\(band.guideDeviceUID)#\(band.guideChannel)#\(band.language)#\($0.kind)#\($0.state)" }
         if guideKey != guide?.key {
             guide?.stop()
-            guide = guideKey.map { SpeechListener(key: $0, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] in self?.heardGuide($0) } }
+            guide = guideKey.map { SpeechListener(key: $0, engine: engine!.kind, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] in self?.heardGuide($0) } }
             guideHandled = 0
             if guide == nil { listening["guide"] = "Off" }
             guide?.start { [weak self] in self?.listening["guide"] = $0 }

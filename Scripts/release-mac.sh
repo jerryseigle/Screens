@@ -4,6 +4,9 @@
 #   Scripts/release-mac.sh build 1.1.0      raises the version, builds it, has Apple notarize it and signs the update
 #   Scripts/release-mac.sh publish 1.1.0    puts it where copies of Screens, the website and GitHub find it
 #
+# A beta is the same with a name such as 1.5.0-beta.1. It goes only on the website's versions page and GitHub, for people
+# who choose it: installed copies and the usual download stay on the newest finished version.
+#
 # Write what's new in Apple/Resources/WhatsNew.txt before building. Commit and push between the two steps, because
 # GitHub's release points at that commit. The key that signs updates is in this Mac's data protection
 # keychain, used only through Scripts/update-signer.sh, and must never be in a file here. Without it, no copy of Screens accepts an update.
@@ -11,7 +14,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 step=${1:-} version=${2:-}
-[[ $step =~ ^(build|publish)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,10p' "$0"; exit 64; }
+[[ $step =~ ^(build|publish)$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { sed -n '2,13p' "$0"; exit 64; }
+# The version a beta will become, and what the app calls the beta.
+base=${version%%-*} beta=
+[ "$base" = "$version" ] || beta="beta ${version##*.}"
 
 project=Screens.xcodeproj/project.pbxproj
 notes=Apple/Resources/WhatsNew.txt
@@ -30,19 +36,18 @@ say() { printf '\n%s\n' "$*"; }
 stop() { echo "$*" >&2; exit 1; }
 setting() { sed -n "s/.*$1 = \(.*\);/\1/p" "$project" | sort -u; }
 
-python3 Scripts/make-update-feed.py --notes "$version" "$notes" > /dev/null
+python3 Scripts/make-update-feed.py --notes "$base" "$notes" > /dev/null
 
 if [ "$step" = build ]; then
   [ -f Vendor/NDI/libndi.dylib ] || stop "NDI's library is missing from Vendor/NDI, so this copy would have no NDI."
-  [ ! -e "$out/mac.xml" ] || stop "$version was already built in $out. Move that folder away to build it again."
+  [ ! -e "$zip" ] || stop "$version was already built in $out. Move that folder away to build it again."
   mkdir -p "$out"
-  if [ "$(setting MARKETING_VERSION)" != "$version" ]; then
-    build=$(( $(setting CURRENT_PROJECT_VERSION) + 1 ))
-    sed -i '' "s/MARKETING_VERSION = .*;/MARKETING_VERSION = $version;/; s/CURRENT_PROJECT_VERSION = .*;/CURRENT_PROJECT_VERSION = $build;/" "$project"
-  fi
+  # Every build has a higher number than the last, which is how a copy of a beta knows the finished version is newer.
+  build=$(( $(setting CURRENT_PROJECT_VERSION) + 1 ))
+  sed -i '' "s/MARKETING_VERSION = .*;/MARKETING_VERSION = $base;/; s/CURRENT_PROJECT_VERSION = .*;/CURRENT_PROJECT_VERSION = $build;/" "$project"
   say "Building Screens $version ($(setting CURRENT_PROJECT_VERSION))"
   xcodebuild archive -project Screens.xcodeproj -scheme Screens -configuration Release -destination 'generic/platform=macOS' \
-    -archivePath "$out/Screens-mac.xcarchive" DEVELOPMENT_TEAM=$team CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates > "$out/mac-archive.log" 2>&1 \
+    -archivePath "$out/Screens-mac.xcarchive" DEVELOPMENT_TEAM=$team CODE_SIGN_STYLE=Automatic SCREENS_BETA="$beta" -allowProvisioningUpdates > "$out/mac-archive.log" 2>&1 \
     || { grep -E 'error:' "$out/mac-archive.log" | sort -u; stop "The build failed. See $out/mac-archive.log"; }
   cat > "$out/mac.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>method</key><string>developer-id</string><key>destination</key><string>upload</string><key>signingStyle</key><string>automatic</string><key>teamID</key><string>$team</string></dict></plist>
@@ -62,6 +67,12 @@ PLIST
   xcrun stapler validate -q "$out/zip/ChurchPolished Screens.app"
   spctl --assess --type execute "$out/zip/ChurchPolished Screens.app"
   ditto -c -k --sequesterRsrc --keepParent "$out/zip/ChurchPolished Screens.app" "$zip"
+
+  if [ -n "$beta" ]; then
+    say "Screens $version is ready in $out. Nobody has it yet."
+    echo "Try it, commit and push, then run: Scripts/release-mac.sh publish $version"
+    exit 0
+  fi
 
   say "Signing the update"
   tools=$(find build -path '*artifacts/sparkle/Sparkle/bin' -maxdepth 7 2>/dev/null | head -1)
@@ -83,8 +94,8 @@ PLIST
 fi
 
 # Publishing: everything is checked first, and the record that points people at it goes last.
-[ -f "$feed" ] && [ -f "$zip" ] || stop "Build $version first."
-[ "$(setting MARKETING_VERSION)" = "$version" ] || stop "The project is at $(setting MARKETING_VERSION), not $version."
+[ -f "$zip" ] && { [ -n "$beta" ] || [ -f "$feed" ]; } || stop "Build $version first."
+[ "$(setting MARKETING_VERSION)" = "$base" ] || stop "The project is at $(setting MARKETING_VERSION), not $base."
 [ -z "$(git status --porcelain)" ] || stop "Commit everything first, so GitHub's release is the code people get."
 commit=$(git rev-parse HEAD)
 [ -n "$(git branch -r --contains "$commit")" ] || stop "Push this commit first."
@@ -93,17 +104,32 @@ wrangler() { npx wrangler "$@" --profile "$profile"; }
 if curl -sf -o /dev/null -I "$site/updates/mac/$version.zip"; then
   [ "$(curl -s "$site/updates/mac/$version.zip" | shasum -a 256)" = "$(shasum -a 256 < "$zip")" ] || stop "A different $version is already out. Raise the version."
 fi
-say "This gives Screens $version to everyone: installed copies, the website's button and GitHub."
-python3 "$root/Scripts/make-update-feed.py" --notes "$version" "$root/$notes"
+if [ -n "$beta" ]; then say "This offers Screens $version on the website's versions page and GitHub. Installed copies don't get it."
+else say "This gives Screens $version to everyone: installed copies, the website's button and GitHub."; fi
+python3 "$root/Scripts/make-update-feed.py" --notes "$base" "$root/$notes"
+# The versions page's list is read first, so a version is only ever added to it.
+curl -sf "$site/updates/mac/versions" -o "$out/versions-before.json" || stop "The list of versions couldn't be read, so nothing was put out."
+grep -q '"version"' "$out/versions-before.json" || stop "The list of versions online is empty. Put the earlier ones in it first."
+python3 "$root/Scripts/make-version-list.py" "$out/versions-before.json" "$version" "$(stat -f %z "$zip")" "$(date +%F)" "$root/$notes" "$out/versions.json"
 if [ "${3:-}" != --yes ]; then
   read -r -p "Put it out? Type the version to confirm: " answer
   [ "$answer" = "$version" ] || stop "Nothing was put out."
 fi
 wrangler r2 object put "$bucket/releases/$version.zip" --remote --content-type application/zip --file "$zip"
 [ "$(curl -sf "$site/updates/mac/$version.zip" | shasum -a 256)" = "$(shasum -a 256 < "$zip")" ] || stop "The file at $site/updates/mac/$version.zip isn't the one that was built, so nobody was told about it."
+list_version() { wrangler r2 object put "$bucket/updates/versions.json" --remote --content-type application/json --file "$out/versions.json"; }
+if [ -n "$beta" ]; then
+  list_version
+  cd "$root"
+  python3 Scripts/make-update-feed.py --notes "$base" "$notes" > "$out/notes.md"
+  gh release create "v$version" "$zip" --target "$commit" --title "Screens $base $beta for Mac" --notes-file "$out/notes.md" --prerelease --latest=false
+  say "Screens $version is on the versions page. Nobody else gets it."
+  exit 0
+fi
 wrangler r2 object put "$bucket/updates/mac.xml" --remote --content-type application/rss+xml --file "$feed"
 printf '{"version":"%s","file":"releases/%s.zip"}' "$version" "$version" > "$out/mac.json"
 wrangler r2 object put "$bucket/updates/mac.json" --remote --content-type application/json --file "$out/mac.json"
+list_version
 curl -sf "$site/updates/mac" | cmp - "$feed" || stop "The list of versions online isn't the one that was signed."
 cd "$root"
 python3 Scripts/make-update-feed.py --notes "$version" "$notes" > "$out/notes.md"

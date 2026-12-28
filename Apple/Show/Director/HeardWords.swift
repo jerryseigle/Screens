@@ -76,7 +76,8 @@ struct HeardTranscript {
     private(set) var total = 0
 
     /// Takes the engine's latest words. `count` is how many it has given in all, `tail` the last of them.
-    mutating func update(tail: [String], count: Int, at now: Date, keeping seconds: Double = 60) {
+    /// `ages` is how many seconds ago each word was said, where the engine knows, and otherwise they count as said now.
+    mutating func update(tail: [String], count: Int, at now: Date, keeping seconds: Double = 60, ages: [Double]? = nil) {
         let start = count - tail.count
         // Words that didn't change keep the time they were first heard.
         let first = total - words.count
@@ -84,6 +85,7 @@ struct HeardTranscript {
         for (offset, text) in tail.enumerated() {
             let index = start + offset - first
             if words.indices.contains(index), words[index].text == text { next.append(words[index]) }
+            else if let ages, ages.indices.contains(offset) { next.append(Word(text: text, at: now.addingTimeInterval(-ages[offset]))) }
             else { next.append(Word(text: text, at: words.indices.contains(index) ? words[index].at : now)) }
         }
         words = next.filter { now.timeIntervalSince($0.at) <= seconds }

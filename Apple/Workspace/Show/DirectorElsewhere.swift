@@ -49,13 +49,15 @@ struct OtherComputerDirector: View {
                 SettingRow(title: "Director", detail: "While it is on, it listens there and changes the slides.") {
                     Toggle("", isOn: Binding(get: { director["enabled"] as? Bool ?? false }, set: { change("set_director", ["enabled": $0]) })).labelsHidden()
                 }
-                choice("AI Engine", director["thinking"] as? String ?? DirectorThinking.autonomous.rawValue, DirectorThinking.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["thinking": $0]) }
                 choice("AI", director["ai"] as? String ?? "automatic", DirectorSetup.ais.map { ($0, AskAIService(rawValue: $0)?.title ?? "Automatic") },
                        detail: "Any but Automatic, Apple Intelligence and a model on the network needs its sign-in or key on that computer.") { change("set_director", ["ai": $0]) }
                 choice("Sound Engine", director["sound_engine"] as? String ?? "automatic", SpeechEngineKind.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["sound_engine": $0]) }
                 choice("Follow", director["follows"] as? String ?? "item", DirectorScope.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["follows": $0]) }
                 SettingRow(title: "When it isn't sure", detail: "Seconds a suggested slide waits for someone there.") {
                     NumberField(value: (director["wait_seconds"] as? NSNumber)?.doubleValue ?? 6, width: 44) { change("set_director", ["wait_seconds": max(2, min(30, $0))]) }
+                }
+                SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, in a file on that computer only.") {
+                    Toggle("", isOn: Binding(get: { director["keep_log"] as? Bool ?? false }, set: { change("set_director", ["keep_log": $0]) })).labelsHidden()
                 }
             }.deskCard()
         }

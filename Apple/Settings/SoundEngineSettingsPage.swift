@@ -15,7 +15,7 @@ struct SoundEngineSettingsPage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(kind.title)
-                                if kind == engines.inUse, engines.choice == .automatic { Text("In use").font(.caption).foregroundStyle(.secondary) }
+                                if kind == engines.pick?.kind, engines.choice == .automatic { Text("In use").font(.caption).foregroundStyle(.secondary) }
                                 else if kind != .automatic, engines.readiness[kind] == .needsInstall { Text("Not installed").font(.caption).foregroundStyle(.secondary) }
                             }
                             Text(kind.detail).font(.callout).foregroundStyle(.secondary)

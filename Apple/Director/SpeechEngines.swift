@@ -33,7 +33,13 @@ enum SpeechEngineKind: String, CaseIterable, Identifiable {
 
 /// What an engine has heard so far. `tail` is the last of the words and may still change; `count` is how many there have
 /// been in all.
-struct SpeechHeard { let tail: [String]; let count: Int }
+struct SpeechHeard {
+    let tail: [String]
+    let count: Int
+    /// How many seconds ago each word of the tail was said, where the engine knows. It gives words a second or two after
+    /// they are sung, and a slide has to change with the voice and not with the engine.
+    var ages: [Double]?
+}
 
 /// Turns sound into words. It is given sound as it arrives and says what it heard as soon as it can, correcting itself.
 @MainActor
@@ -84,18 +90,32 @@ final class SpeechEngines: ObservableObject {
 
     /// Keeps to the settings, whoever changed them and wherever they were.
     private func follow(_ store: StudioStore) {
-        settings = store.sessionChanges.map(\.showSetup.director).removeDuplicates().sink { [weak self] setup in
-            guard let self, Self.choice(setup, self.key) != self.choice else { return }
-            self.choice = Self.choice(setup, self.key)
-            self.problem = nil
-            Task { await self.refresh(); Director.shared.listenAgain() }
+        settings = store.sessionChanges.map { ($0.showSetup.director, $0.showSetup.band.language) }.removeDuplicates { $0 == $1 }.sink { [weak self] setup, _ in
+            guard let self else { return }
+            let next = Self.choice(setup, self.key)
+            if next != self.choice { self.choice = next; self.problem = nil }
+            // Each language has its own files, so which engine is ready can change with it.
+            Task { await self.refresh() }
         }
     }
 
-    /// The engine that listens now: the one chosen, or the best one ready.
-    var inUse: SpeechEngineKind {
-        if choice != .automatic { return choice }
-        return readiness[.live] == .ready ? .live : .classic
+    /// An engine to listen with and whether it was ready. It is part of what a microphone is opened for, so a microphone
+    /// is opened again when either changes.
+    struct Pick: Equatable { let kind: SpeechEngineKind; let state: Readiness }
+
+    /// The engine that listens now: the one chosen, or the best one ready. It is nil until the computer has said which
+    /// are ready, a moment after Screens opens, and nothing listens before then.
+    var pick: Pick? { Self.pick(choice, readiness) }
+
+    static func pick(_ choice: SpeechEngineKind, _ readiness: [SpeechEngineKind: Readiness]) -> Pick? {
+        guard !readiness.isEmpty else { return nil }
+        let kind = choice != .automatic ? choice : readiness[.live] == .ready ? .live : .classic
+        return Pick(kind: kind, state: readiness[kind] ?? .unavailable)
+    }
+
+    /// Tells whoever keeps a microphone open that another engine should listen.
+    var changes: AnyPublisher<Pick?, Never> {
+        $choice.combineLatest($readiness).map(Self.pick).removeDuplicates().receive(on: RunLoop.main).eraseToAnyPublisher()
     }
 
     static func make(_ kind: SpeechEngineKind) -> SpeechEngine {
@@ -109,7 +129,7 @@ final class SpeechEngines: ObservableObject {
         let kinds = SpeechEngineKind.allCases.map(\.rawValue)
         let state = CommandField.structure([
             CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: kinds),
-            CommandField("in_use", "string", "The engine that listens now.", choices: kinds),
+            CommandField("in_use", "string", "The engine that listens now, or empty for a moment after Screens opens, until the computer has said which are ready."),
             CommandField("engines", "array", "Each engine with its engine name, title, detail and state: ready, needs_install, installing or unavailable.", items: ["type": "object"]),
             CommandField("issue", "string", "What went wrong last.", required: false)
         ])
@@ -131,7 +151,7 @@ final class SpeechEngines: ObservableObject {
     }
 
     private var record: JSONRecord {
-        var result: JSONRecord = ["engine": choice.rawValue, "in_use": inUse.rawValue, "engines": SpeechEngineKind.allCases.filter { $0 != .automatic }.map {
+        var result: JSONRecord = ["engine": choice.rawValue, "in_use": pick?.kind.rawValue ?? "", "engines": SpeechEngineKind.allCases.filter { $0 != .automatic }.map {
             ["engine": $0.rawValue, "title": $0.title, "detail": $0.detail, "state": (readiness[$0] ?? .unavailable).rawValue] as JSONRecord
         }]
         result["issue"] = problem
@@ -160,7 +180,6 @@ final class SpeechEngines: ObservableObject {
             problem = "The language files couldn't be installed. " + error.localizedDescription
             throw StudioError(problem!)
         }
-        Director.shared.listenAgain()
     }
 }
 
@@ -174,10 +193,14 @@ final class AppleLiveSpeech: SpeechEngine {
         private var into: AsyncStream<AnalyzerInput>.Continuation?
         private var converter: AVAudioConverter?
         private var format: AVAudioFormat?
+        private var given = 0.0
+        /// Seconds of sound handed over so far, which is where the engine's own clock is.
+        var seconds: Double { lock.withLock { given } }
 
         func open(_ into: AsyncStream<AnalyzerInput>.Continuation, from: AVAudioFormat, to: AVAudioFormat) {
             lock.withLock {
                 self.into = into
+                given = 0
                 format = to
                 converter = from == to ? nil : AVAudioConverter(from: from, to: to)
                 // Waiting to fill the converter would hold back the newest sound.
@@ -189,6 +212,7 @@ final class AppleLiveSpeech: SpeechEngine {
         func give(_ buffer: AVAudioPCMBuffer) {
             lock.withLock {
                 guard let into, let format else { return }
+                given += Double(buffer.frameLength) / buffer.format.sampleRate
                 guard let converter else { into.yield(AnalyzerInput(buffer: buffer)); return }
                 let room = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate + 16)
                 guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return }
@@ -207,20 +231,33 @@ final class AppleLiveSpeech: SpeechEngine {
     private var analyzer: SpeechAnalyzer?
     private var reading: Task<Void, Never>?
     /// Words the engine is sure of, then the ones it may still change.
-    private var settled: [String] = []
+    private var settled: [(text: String, end: Double)] = []
     private var forgotten = 0
     private var last: [String] = []
 
     private static func live(_ locale: Locale) -> SpeechTranscriber {
-        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange])
     }
     private static func module(_ language: String) async -> SpeechTranscriber? {
         guard SpeechTranscriber.isAvailable else { return nil }
         return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)).map(live)
     }
 
+    /// The system shares language files between apps, but each app has to claim them before it can use them. Until then
+    /// files that are already here look as if they were missing. This downloads nothing.
+    private static func claim(_ language: String) async {
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) else { return }
+        let key = locale.identifier(.bcp47)
+        guard await !AssetInventory.reservedLocales.contains(where: { $0.identifier(.bcp47) == key }),
+              await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == key }) else { return }
+        // Only a few languages can be claimed at once, so one from an earlier choice gives way.
+        if await AssetInventory.reservedLocales.count >= AssetInventory.maximumReservedLocales, let old = await AssetInventory.reservedLocales.first { _ = await AssetInventory.release(reservedLocale: old) }
+        _ = try? await AssetInventory.reserve(locale: locale)
+    }
+
     static func readiness(language: String) async -> SpeechEngines.Readiness {
         guard let module = await module(language) else { return .unavailable }
+        await claim(language)
         return switch await AssetInventory.status(forModules: [module]) {
         case .installed: .ready
         case .downloading: .installing
@@ -236,6 +273,7 @@ final class AppleLiveSpeech: SpeechEngine {
 
     func start(language: String, hints: [String], format: AVAudioFormat, heard: @escaping (SpeechHeard) -> Void) async throws {
         guard let module = await Self.module(language) else { throw StudioError("This engine doesn't know \(language). Choose another in Settings › Director › Sound Engine.") }
+        await Self.claim(language)
         guard await AssetInventory.status(forModules: [module]) == .installed else { throw StudioError("Install this engine's language files in Settings › Director › Sound Engine.") }
         guard let wanted = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: format) else { throw StudioError("This engine can't use this sound input.") }
         let (sound, into) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(200))
@@ -246,22 +284,30 @@ final class AppleLiveSpeech: SpeechEngine {
         feed.open(into, from: format, to: wanted)
         reading = Task { [weak self] in
             do {
-                for try await result in module.results { self?.take(String(result.text.characters), final: result.isFinal, heard) }
+                for try await result in module.results { self?.take(result.text, final: result.isFinal, heard) }
             } catch {}
         }
         try await analyzer.start(inputSequence: sound)
     }
 
-    private func take(_ text: String, final: Bool, _ heard: (SpeechHeard) -> Void) {
-        let words = HeardWords.split(text)
+    private func take(_ text: AttributedString, final: Bool, _ heard: (SpeechHeard) -> Void) {
+        // The words are split as a whole, because a word can be in two parts of the text, and then given their times.
+        let words = HeardWords.split(String(text.characters))
+        var ends: [Double] = [], letters = 0
+        for run in text.runs {
+            letters += text[run.range].characters.filter { $0.isLetter || $0.isNumber }.count
+            ends += Array(repeating: run.audioTimeRange?.end.seconds ?? ends.last ?? feed.seconds, count: max(0, letters - ends.count))
+        }
+        var at = 0
+        let timed = words.map { word in at += word.count; return (text: word, end: ends.isEmpty ? feed.seconds : ends[min(ends.count, max(1, at)) - 1]) }
         if final {
-            settled += words
+            settled += timed
             if settled.count > 80 { forgotten += settled.count - 60; settled = Array(settled.suffix(60)) }
         }
-        let all = final ? settled : settled + words
-        guard all != last else { return }
-        last = all
-        heard(SpeechHeard(tail: Array(all.suffix(60)), count: forgotten + all.count))
+        let all = final ? settled : settled + timed, now = feed.seconds
+        guard all.map(\.text) != last else { return }
+        last = all.map(\.text)
+        heard(SpeechHeard(tail: last.suffix(60), count: forgotten + all.count, ages: all.suffix(60).map { max(0, now - $0.end) }))
     }
 
     nonisolated func hear(_ buffer: AVAudioPCMBuffer) { feed.give(buffer) }
@@ -359,14 +405,14 @@ final class SpeechListener: ObservableObject {
     /// How loud the input is, for the page's meter.
     let meter = PeakMeter(channels: 1)
 
-    init(key: String, deviceUID: String, channel: Int, language: String, hints: [String], heard: @escaping (SpeechHeard) -> Void) {
+    init(key: String, engine: SpeechEngineKind, deviceUID: String, channel: Int, language: String, hints: [String], heard: @escaping (SpeechHeard) -> Void) {
         self.key = key
         self.deviceUID = deviceUID
         self.channel = channel
         self.language = language
         self.hints = hints
         self.heard = heard
-        speech = SpeechEngines.make(SpeechEngines.shared.inUse)
+        speech = SpeechEngines.make(engine)
     }
 
     func expect(_ hints: [String]) {
