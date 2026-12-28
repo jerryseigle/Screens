@@ -15,7 +15,7 @@ final class DirectorLog: ObservableObject {
         let date: Date
         let kind: Kind
         let text: String
-        var record: JSONRecord { ["time": date.formatted(.iso8601), "kind": kind.rawValue, "text": text] }
+        var record: JSONRecord { ["time": date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)), "kind": kind.rawValue, "text": text] }
     }
 
     private(set) var lines: [Line] = []
@@ -73,10 +73,13 @@ final class DirectorLog: ObservableObject {
         write(line)
     }
 
+    /// Tenths of a second, because that is how close the engines are.
+    static func clock(_ date: Date) -> String { date.formatted(Date.FormatStyle().hour().minute().second().secondFraction(.fractional(1))) }
+
     private func write(_ line: Line) {
         let day = line.date.formatted(.iso8601.year().month().day()), file = Self.folder.appendingPathComponent("Director \(day).txt")
         let name = switch line.kind { case .service: "SERVICE"; case .heard: "HEARD"; case .did: "DID"; case .operatorDid: "YOU"; case .problem: "PROBLEM"; case .compared: "ENGINES" }
-        let text = line.date.formatted(date: .omitted, time: .standard) + "  " + name.padding(toLength: 8, withPad: " ", startingAt: 0) + line.text + "\n"
+        let text = Self.clock(line.date) + "  " + name.padding(toLength: 8, withPad: " ", startingAt: 0) + line.text + "\n"
         do {
             if !FileManager.default.fileExists(atPath: file.path) {
                 try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)

@@ -68,8 +68,12 @@ struct SoundEngineSettingsPage: View {
                     }
                     if engines.compares {
                         if engines.pick?.other == nil { Text("Waiting for both engines to be ready.").foregroundStyle(.secondary) }
-                        LabeledContent("Words right in songs and readings") { Text(comparison.score.accuracy).multilineTextAlignment(.trailing) }
-                        LabeledContent("Faster") { Text(comparison.score.speed).multilineTextAlignment(.trailing) }
+                        LabeledContent { Text(comparison.score.accuracy(\.atFirst)).multilineTextAlignment(.trailing) } label: {
+                            Text("Right when first given")
+                            Text("In songs and Scripture. These are the words Director acts on.")
+                        }
+                        LabeledContent("Right in the end") { Text(comparison.score.accuracy(\.atLast)).multilineTextAlignment(.trailing) }
+                        LabeledContent("First with the right word") { Text(comparison.score.speed).multilineTextAlignment(.trailing) }
                         LabeledContent("Words changed afterward") { Text(comparison.score.changes).multilineTextAlignment(.trailing) }
                         Button("Start over") { run("restart_engine_comparison", [:]) }
                     }

@@ -495,18 +495,27 @@ struct DirectorRulesChecks {
         let line = HeardWords.split("grace is flowing down the river tonight")
         for index in line.indices {
             // One is half a second later and right. The other mishears a word, then takes another back.
-            score.hear(.nemotron, tail: Array(line.prefix(index + 1)), count: index + 1, voice: 1, at: at(Double(index) + 0.5))
+            _ = score.hear(.nemotron, tail: Array(line.prefix(index + 1)), count: index + 1, voice: 1, at: at(Double(index) + 0.5))
             var other = Array(line.prefix(index + 1)); if index >= 2 { other[2] = "glowing" }; if index == 5 { other[5] = "rider" }
-            score.hear(.live, tail: other, count: index + 1, voice: 1, at: at(Double(index)))
+            _ = score.hear(.live, tail: other, count: index + 1, voice: 1, at: at(Double(index)))
         }
         let right = score.slide(HeardWords.normalized(line), voice: 1, from: at(0), to: at(8))
-        check(right?[.nemotron] == 7 && right?[.live] == 6, "each engine is scored on the slide's words \(String(describing: right))")
+        check(right?[.nemotron]?.atFirst == 7 && right?[.nemotron]?.atLast == 7 && right?[.live]?.atFirst == 5 && right?[.live]?.atLast == 6, "each engine is scored on the slide's words, as first given and in the end \(String(describing: right))")
         check(score.slide(["words", "nobody", "sang", "here"], voice: 1, from: at(0), to: at(8)) == nil, "and words nobody sang count against neither")
         check(EngineScore.spelled(["john", "3", "23"]) == ["john", "three", "twenty", "three"], "a number counts the same written either way")
         score.compare(before: at(20)); let count = score.gaps.count; score.compare(before: at(20))
         check(count == 6 && score.gaps.count == 6 && score.gap.map { abs($0 + 0.5) < 0.01 } == true, "the sooner one is found from words both gave, each once \(score.gaps)")
         check(score.changed(.live) == 1 && score.changed(.nemotron) == 0, "and words taken back are counted \(score.changed(.live))")
-        check(score.unwritten(.live, voice: 1, before: at(20)) == "grace is glowing down the river tonight" && score.unwritten(.live, voice: 1, before: at(20)).isEmpty, "what each heard is written once")
+        var ear = EngineScore.Ear()
+        var changes = ear.hear(tail: ["is"], count: 1, at: at(0)) + ear.hear(tail: ["is", "we"], count: 2, at: at(0.3)) + ear.hear(tail: ["is", "we", "go"], count: 3, at: at(0.6)) + ear.hear(tail: ["is", "we", "good"], count: 3, at: at(0.8))
+        check(changes.isEmpty && ear.finishedSentence(at: at(1)) == nil, "growing words and the rest of a word aren't changes \(changes)")
+        let sentence = ear.finishedSentence(at: at(2.1))
+        check(sentence?.text == "is we good" && ear.finishedSentence(at: at(2.2)) == nil, "a sentence is written as it was first given, once \(String(describing: sentence))")
+        changes = ear.hear(tail: ["are", "we", "good"], count: 3, at: at(2.2))
+        check(changes.count == 1 && changes.first?.from == "is we" && changes.first?.to == "are we" && abs(changes[0].after - 2.2) < 0.01, "a change is written with what it was and how late it came \(changes)")
+        _ = ear.hear(tail: ["are", "we", "good", "yes"], count: 4, at: at(3))
+        let settled = ear.settledSentence(at: at(7))
+        check(settled?.text == "are we good" && settled?.first.text == "is we good" && settled?.after.map { abs($0 - 1.4) < 0.01 } == true, "and how the sentence ended \(String(describing: settled))")
         var words = NemotronWords()
         for (piece, end) in [("▁John", 1.0), ("▁3", 1.4), (":", 1.5), ("16", 1.6), (",", 1.7), ("▁wor", 2.0), ("ship", 2.2)] { words.add(piece, end: end) }
         let heard = words.heard(now: 3)
