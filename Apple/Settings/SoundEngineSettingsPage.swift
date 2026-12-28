@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Settings › Director › Sound Engine: which engine hears the words for Director, the guide track and Find Scripture.
-/// Every one runs on this computer. Each control runs set_sound_engine or install_sound_engine.
+/// Every one runs on this computer. Each control runs set_sound_engine, install_sound_engine,
+/// cancel_sound_engine_download or remove_sound_engine.
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
@@ -11,12 +12,12 @@ struct SoundEngineSettingsPage: View {
         Form {
             Section {
                 Picker("Sound engine", selection: Binding(get: { engines.choice }, set: { run("set_sound_engine", ["engine": $0.rawValue]) })) {
-                    ForEach(SpeechEngineKind.allCases.filter(\.isBuiltIn)) { kind in
+                    ForEach(SpeechEngineKind.allCases.filter(\.fitsThisComputer)) { kind in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(kind.title)
                                 if kind == engines.pick?.kind, engines.choice == .automatic { Text("In use").font(.caption).foregroundStyle(.secondary) }
-                                else if kind != .automatic, engines.readiness[kind] == .needsInstall { Text("Not installed").font(.caption).foregroundStyle(.secondary) }
+                                else if kind != .automatic, engines.readiness[kind] == .needsInstall { Text(kind == .nemotron ? "Not downloaded" : "Not installed").font(.caption).foregroundStyle(.secondary) }
                             }
                             Text(kind.detail).font(.callout).foregroundStyle(.secondary)
                         }.tag(kind)
@@ -26,7 +27,7 @@ struct SoundEngineSettingsPage: View {
             } footer: {
                 Text("The sound engine turns voices into words. The AI Engine works out what they mean. It runs on this \(SystemWords.device), and no sound is sent anywhere.")
             }
-            if engines.choice != .classic, let state = engines.readiness[.live], state == .needsInstall || state == .installing {
+            if engines.choice != .classic, engines.choice != .nemotron, let state = engines.readiness[.live], state == .needsInstall || state == .installing {
                 Section {
                     LabeledContent {
                         if state == .installing { ProgressView().controlSize(.small) }
@@ -35,6 +36,27 @@ struct SoundEngineSettingsPage: View {
                         Text("Apple Fast isn't installed yet")
                         Text("\(SystemWords.system) downloads its language files from Apple and keeps them.")
                     }
+                }
+            }
+            if let state = engines.readiness[.nemotron], state != .unavailable {
+                Section {
+                    LabeledContent {
+                        switch state {
+                        case .installing:
+                            HStack {
+                                ProgressView(value: engines.downloaded ?? 0).frame(width: 110)
+                                Text(engines.downloaded ?? 0, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
+                                Button("Cancel") { run("cancel_sound_engine_download", [:]) }
+                            }
+                        case .ready: Button("Remove") { run("remove_sound_engine", [:]) }
+                        default: Button("Download") { run("install_sound_engine", ["engine": SpeechEngineKind.nemotron.rawValue]) }
+                        }
+                    } label: {
+                        Text("NVIDIA Nemotron")
+                        Text(state == .ready ? "Downloaded. It uses \(NemotronFiles.size) on this \(SystemWords.device)." : "A free speech model. The download is \(NemotronFiles.size).")
+                    }
+                } footer: {
+                    Text("Licensed by NVIDIA Corporation under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).")
                 }
             }
             if let problem = engines.problem { Section { Text(problem).font(.callout).foregroundStyle(.secondary) } }

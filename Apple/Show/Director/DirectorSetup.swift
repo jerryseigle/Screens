@@ -48,7 +48,7 @@ struct DirectorSetup: Codable, Equatable {
 
     /// The names set_director_ai and set_sound_engine use too.
     static let ais = ["automatic", "chatgpt", "on_device", "anthropic", "openai", "gemini", "grok", "local"]
-    static let soundEngines = ["automatic", "live", "classic"]
+    static let soundEngines = ["automatic", "live", "classic", "nemotron"]
 
     init() {}
 
@@ -93,7 +93,7 @@ extension ShowCommands {
             CommandField("find_person", "boolean", "Forget the person chosen and find one automatically.", required: false),
             CommandField("thinking", "string", "Not used any more. Director always works with its rules and an AI together.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
             CommandField("ai", "string", "The AI that works with its rules. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
-            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast and classic is Apple Standard.", required: false, choices: DirectorSetup.soundEngines),
+            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast classic is Apple Standard and nemotron is NVIDIA Nemotron, which that computer downloads when it is chosen.", required: false, choices: DirectorSetup.soundEngines),
             CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. get_director_log reads this session's.", required: false)
         ], result: CommandField.structure([CommandField("director", "object", "Director's settings.")]), draftEdit: true) { state, args in
             var setup = state.session.showSetup.director

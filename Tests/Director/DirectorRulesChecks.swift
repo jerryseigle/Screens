@@ -485,6 +485,14 @@ struct DirectorRulesChecks {
         let waiting = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])
         check(waiting?.kind == .classic && waiting != ready, "and takes over from the slower one when it is installed")
         check(SpeechEngines.pick(.live, [.live: .needsInstall]) != SpeechEngines.pick(.live, [.live: .ready]), "the one chosen starts by itself once it is installed")
+        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .installing])?.kind == .live, "a service is still heard while NVIDIA Nemotron downloads")
+        check(SpeechEngines.pick(.nemotron, [.live: .ready, .nemotron: .ready])?.kind == .nemotron, "and it listens once it is here")
+        var words = NemotronWords()
+        for (piece, end) in [("▁John", 1.0), ("▁3", 1.4), (":", 1.5), ("16", 1.6), (",", 1.7), ("▁wor", 2.0), ("ship", 2.2)] { words.add(piece, end: end) }
+        let heard = words.heard(now: 3)
+        check(heard.tail == ["john", "3", "16", "worship"] && heard.count == 4 && abs(heard.ages![3] - 0.8) < 0.001, "its pieces become words with their times \(heard)")
+        for index in 0..<200 { words.add("▁word\(index)", end: 3) }
+        check(words.heard(now: 3).count == 204, "and no word is lost from the count as old ones are forgotten")
     }
 
     /// A steady song whose words are heard badly: the beat says when the next slide comes.
