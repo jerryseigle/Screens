@@ -42,7 +42,7 @@ struct DirectorRulesChecks {
         mutating func take(_ outcomes: [DirectorBrain.Outcome]) {
             for case .act(let action, _) in outcomes {
                 acts.append(action)
-                if case .slide(let id, let occurrence, _) = action { brain.moved(to: id, occurrence: occurrence) }
+                if case .slide(let id, let occurrence, _) = action { brain.moved(to: id, occurrence: occurrence, at: now) }
             }
         }
         var slides: [String] { acts.compactMap { if case .slide(let id, let occurrence, _) = $0 { occurrence > 1 ? "\(id)#\(occurrence)" : id } else { nil } } }
@@ -81,20 +81,23 @@ struct DirectorRulesChecks {
 
     static func main() throws {
         songs()
+        keepingTime()
         signs()
+        engines()
         let arguments = CommandLine.arguments
         guard arguments.count > 1 else { finish() }
         let file = try JSONDecoder().decode(BibleFileContents.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
         let books = file.books.map { SpokenReference.Book(name: $0.name, code: $0.code, verses: $0.chapters.map(\.count)) }
         references(books)
         judging(books)
+        noticing(books)
         finding(file)
         finish()
     }
 
     static func finish() -> Never { print(failures == 0 ? "All passed." : "\(failures) failed."); exit(failures == 0 ? 0 : 1) }
 
-    /// Autonomous: the AI's answers are given by hand here, and no rule about the words is used.
+    /// Following with an AI, whose answers are given by hand here.
     static func ahead() {
         let entries = order.reduce(into: (list: [PlaceFinder.Entry](), times: [String: Int]())) { result, id in
             result.times[id, default: 0] += 1
@@ -127,7 +130,7 @@ struct DirectorRulesChecks {
         }
 
         // Where a leader or a hand sends the song.
-        func autonomous(at id: String, _ occurrence: Int = 1) -> Room { var room = singing(at: id, occurrence: occurrence); room.brain.isAutonomous = true; return room }
+        func autonomous(at id: String, _ occurrence: Int = 1) -> Room { var room = singing(at: id, occurrence: occurrence); room.brain.hasAI = true; return room }
         func on(_ room: inout Room) { room.take(room.brain.placed(nil, isOnSlide: true, voice: 1, at: room.now)) }
         func to(_ room: inout Room, _ entry: Int) { room.take(room.brain.placed(.init(entry: entry, reason: .nextWords), isOnSlide: false, voice: 1, at: room.now)) }
         var room = autonomous(at: "c1", 2)
@@ -294,14 +297,215 @@ struct DirectorRulesChecks {
         one.take(one.brain.understood(.passage(genesis), sure: false, why: "maybe", voice: 1, end: 5, at: one.now))
         check(one.passages.isEmpty && one.brain.card != nil, "what it isn't sure of is offered")
         one.wait(10)
-        check(one.passages == ["Genesis 4:4"], "and shown when nobody answers")
-        let picks = DirectorMind.picks(items: [(number: 3, title: "Prayer"), (number: 5, title: "Prayer")], slides: 2, sections: [])
-        let wrapped = DirectorMind.read("Sure:\n```json\n{\"pick\":\"Start: prayer\",\"sure\":true}\n```", picks: picks)
-        check(wrapped == .init(action: "item", target: "3", sure: true) && picks.contains(.init(label: "start: Prayer (item 5)", action: "item", target: "5")), "an answer is read whatever is around it, and two items of one name stay apart")
-        check(DirectorMind.read(#"{"pick":"quit_screens","sure":true}"#, picks: picks).action == "none", "an action that isn't on the list is nothing")
+        check(one.passages.isEmpty && one.brain.card == nil, "and left alone when nobody answers")
+        let parts: [DirectorTalk.Moment.Part] = [.init(number: 3, title: "Prayer"), .init(number: 5, title: "Prayer"), .init(number: 6, title: "Deep Rivers", kind: .song)]
+        func item(_ reply: String, after now: Int) -> String { DirectorTalk.item(reply, parts, after: now, why: "").target }
+        check(item("Prayer.", after: 1) == "3" && item("prayer", after: 4) == "5" && item("Prayer", after: 6) == "3", "of two items with one name, the next one to come is meant")
+        check(item("Deep Rivers (song)", after: 1) == "6" && item("deep rivers", after: 1) == "6" && item("quit_screens", after: 1) == "" && item("none", after: 1) == "", "only the service's own items can be named")
+        check(DirectorTalk.doing("Praying.") == .praying && DirectorTalk.doing("I think so") == .talking, "an answer it doesn't know is only talk")
+        let sermon = DirectorTalk.Moment(slides: ["a", "b"], slide: 0)
+        check(DirectorTalk.slide("Slide B", sermon).target == "2" && DirectorTalk.slide("K", sermon).action == "none" && DirectorTalk.slide("A", sermon).action == "none", "only another slide that is there can be asked for")
+        check(DirectorTalk.passage("Acts", isAsked: true).action == "bible" && DirectorTalk.passage("Acts", isAsked: false).action == "none" && !DirectorTalk.passage("Job 1", isAsked: false).sure, "a passage named in passing is only offered")
+        knowing()
         one = room(.song)
         one.say("John three sixteen")
         check(one.passages.isEmpty, "a reference sung in a song changes nothing \(one.passages)")
+    }
+
+    /// What Director knows about the service, and what it asks the AI about because of it.
+    static func knowing() {
+        func item(_ title: String, _ kind: ItemKind, _ slides: [String]) -> ServiceItem {
+            ServiceItem(title: title, section: "", kind: kind, slides: slides.enumerated().map { StudioSlide(id: "\(title)-\($0.offset + 1)", label: "Slide", theme: .ink, objects: [SlideObject(text: $0.element)]) })
+        }
+        let knowledge = ServiceKnowledge([item("Welcome", .announcement, ["Welcome"]), item("Small River", .song, ["Small river running through the meadow", "Carry every sorrow out to sea"]),
+                                          item("Prayer", .announcement, ["Prayer"]), item("The Garden", .message, ["The Garden", "1. He planted a seed", "2. He waited for the rain"])])
+        let found = knowledge.places(of: HeardWords.normalized("carry every sorry out to the sea"), besides: 1).first
+        check(found?.slideID == "Small River-2" && (found?.evidence ?? 0) > 2.6, "words sung from the middle of a song are found on their slide, with one misheard \(String(describing: found))")
+        check(knowledge.places(of: HeardWords.normalized("good morning it is so good to be here with you"), besides: 1).allSatisfy { $0.evidence < 2.6 }, "ordinary talk is nowhere in the service")
+        // Slides that are only images are known by what the images say and show.
+        var flyer = item("IMG_2041", .announcement, [""]), hymn = item("Old Hymn", .song, ["", "Carry every sorrow out to sea"]), hands = item("Untitled", .announcement, [""])
+        flyer.slides[0].backgroundMediaID = "flyer"; hymn.slides[0].backgroundMediaID = "page"; hymn.slides[1].backgroundMediaID = "logo"; hands.slides[0].backgroundMediaID = "hands"
+        let pictures = SlidePictures(readings: ["flyer": .init(words: "MEN'S BREAKFAST\nSaturday at eight"), "page": .init(words: "Small river running through the meadow"), "logo": .init(words: "Grace Chapel"), "hands": .init(shows: "Two hands in a prayer position")])
+        let read = [flyer, hymn, hands].map(pictures.read), seen = ServiceKnowledge(read, pictures: pictures)
+        check(read[0].title == "men's breakfast saturday at eight" || read[0].title.hasPrefix("mens breakfast"), "a presentation named after its file is called by the words on it, \(read[0].title)")
+        check(read[1].title == "Old Hymn" && read[1].slides[0].text.contains("Small river") && !read[1].slides[1].text.contains("Grace"), "a song's words are read from its images, and a logo behind lyrics isn't one of them")
+        check(seen.parts[2].shows == "Two hands in a prayer position" && read[2].title == "Two hands in a prayer position", "an image with no words is known by what it shows")
+        check(seen.places(of: HeardWords.normalized("the mens breakfast is saturday at eight"), besides: 2).first?.slideID == "IMG_2041-1", "what a flyer says is found when it is said")
+        check(["IMG_2041", "Slide 3", "flyer_final.png", "Screenshot 2026-12-20 at 9.04", "12"].allSatisfy(SlidePictures.isFileName) && !["Welcome", "Psalm 121", "Slide Into Grace", "Image of God", "Video Testimony"].contains(where: SlidePictures.isFileName), "file names are told from titles")
+        func moment(_ up: Int, _ said: String, lately: (doing: DirectorTalk.Doing, words: Int)? = nil, slide: Int? = nil) -> DirectorTalk.Moment {
+            let parts = knowledge.parts.map { part in var part = part; part.nature = DirectorTalk.nature(part) ?? (part.title == "Prayer" ? .prayer : .other); return part }
+            return .init(now: parts[up - 1], others: parts.filter { $0.number != up }, slides: up == 4 ? ["the garden", "1 he planted a seed", "2 he waited for the rain"] : [], slide: slide, places: knowledge.places(of: HeardWords.normalized(said), besides: up), lately: lately)
+        }
+        let prayed = "father we come to you this morning and we thank you"
+        check(DirectorTalk.mayHaveBegun(.praying, prayed, moment(1, prayed))?.part.title == nil, "a short prayer doesn't pass over a song")
+        check(DirectorTalk.mayHaveBegun(.praying, prayed, moment(1, prayed, lately: (.praying, 20)))?.part.title == "Prayer", "a longer one may be the time of prayer")
+        check(DirectorTalk.mayHaveBegun(.praying, prayed, moment(3, prayed, lately: (.praying, 90)))?.part.title == nil, "prayer during the prayer changes nothing")
+        check(DirectorTalk.heardIn(moment(4, "small river running through"), songs: true) == nil, "a preacher quoting a song isn't singing it")
+        check(DirectorTalk.comingSlide("so he sat down and he waited for the rain", moment(4, "", slide: 1))?.index == 2 && DirectorTalk.comingSlide("he planted a seed", moment(4, "", slide: 2)) == nil, "a point is noticed without its number, and never backward")
+        check(DirectorTalk.named("i want to talk about the garden this morning", moment(1, ""))?.title == "The Garden", "the sermon's title is noticed")
+        var memory = ServiceMemory(); let now = Date()
+        memory.add(.talking, "hello there", at: now); memory.add(.praying, "father we come", at: now); memory.add(.praying, "and we thank you", at: now)
+        check(memory.lately?.words == 7 && memory.before == "father we come and we thank you", "it remembers how long someone has prayed")
+        memory.moved()
+        check(memory.lately == nil, "and starts again with each part")
+        // Passing over a part is only a guess, which is offered once and never moves the service.
+        var one = Room()
+        one.brain.situation.scope = .service
+        let go = DirectorAction.item(id: "p", title: "Prayer")
+        one.take(one.brain.understood(go, sure: false, why: "", voice: 1, end: 5, at: one.now))
+        let offered = one.brain.card != nil
+        one.wait(10)
+        one.take(one.brain.understood(go, sure: false, why: "", voice: 1, end: 9, at: one.now))
+        check(offered && one.brain.card == nil && one.acts.isEmpty, "a guess at another item is offered once, and not again right away")
+    }
+
+    /// What the rules notice by themselves, in a made-up service where everything but the song is a presentation.
+    static func noticing(_ books: [SpokenReference.Book]) {
+        func item(_ title: String, _ kind: ItemKind, _ slides: [(String, String)]) -> ServiceItem {
+            ServiceItem(title: title, section: "", kind: kind, slides: slides.enumerated().map { StudioSlide(id: "\(title)-\($0.offset + 1)", label: $0.element.0, theme: .ink, objects: [SlideObject(text: $0.element.1)]) })
+        }
+        let items = [item("Greeting", .message, [("Slide", "")]), item("Morning Prayer", .message, [("Slide", "")]), item("Time of Praise", .message, [("Slide", "")]),
+                     item("Song", .song, song.map { ("", $0.1) }), item("Sermon", .message, [("The Garden Gate Is Open", ""), ("Point 1 — Patience of the Gardener", ""), ("Point 2 — Promise of the Harvest", ""), ("John 3:16", "For God so loved the world that he gave his only begotten Son")])]
+        check(DirectorTalk.plainNature(items[1]) == .prayer && DirectorTalk.plainNature(items[0]) == .other && DirectorTalk.plainNature(items[4]) == .sermon, "a part is what people do in it, and not its kind")
+        let cues = ServiceCues(items, books: books)
+        func cue(_ said: String, at slide: String, shown: Set<String> = []) -> ServiceCues.Cue? { cues.cue(in: HeardWords.split(said), at: slide, shown: shown.union([slide])) }
+        check(cue("father we thank you for this day and we bless your name", at: "Greeting-1").map { $0.kind == .prayer && $0.stop.title == "Morning Prayer" } == true, "a prayer nobody announced is noticed")
+        check(cue("good morning it is so good to see you", at: "Greeting-1") == nil, "a greeting is not a prayer")
+        let hello = ServiceCues([item("Testimony", .message, [("Slide", "")]), item("Welcome", .message, [("Slide", "")])], books: books)
+        check(hello.cue(in: HeardWords.split("yeah all right welcome to our church this morning"), at: hello.stops[0].slideID, shown: []).map { $0.isPlain } == true, "a welcome is plain \(HeardWords.stem("welcome"))")
+        let order = ServiceCues([item("Morning Prayer", .message, [("Slide", "")]), item("Tithes and Offering", .message, [("Slide", "")]), item("Deep Rivers", .song, [("Verse 1", "deep rivers run beneath my feet")]),
+                                 item("Walking on Water", .message, [("Title", "Walking on Water"), ("Point 1", "1. Jesus sends us"), ("Point 2", "2. Keep your eyes on Jesus")])], books: books)
+        func said(_ words: String, at index: Int) -> ServiceCues.Cue? { order.cue(in: HeardWords.split(words), at: order.stops[index].slideID, shown: []) }
+        check(said("we are going to worship now with our tithes and our offering", at: 0) == nil, "nothing moves until the prayer is over")
+        check(said("in jesus name amen now we worship with our tithes and our offering", at: 0).map { $0.isPlain && $0.stop.itemID == order.stops[1].itemID } == true, "a title with small words between is the title")
+        check(said("open up your hearts my message is called walking on water", at: 1).map { $0.isPlain && $0.stop.nature == .sermon } == true, "a named message is plain past a song that wasn't sung")
+        check(said("thank you jesus we bless your name", at: 1) == nil, "a line of praise isn't the prayer that was passed over")
+        var preaching = Room()
+        preaching.brain.situation.items = items.map { .init(id: $0.id, title: $0.title, kind: $0.kind) } + [.init(id: "altar", title: "Altar Call", kind: .message)]
+        preaching.brain.situation.currentItemID = items[0].id
+        preaching.brain.cues = ServiceCues(items + [item("Altar Call", .message, [("Altar Call / Prayer", "")])], books: books)
+        /// Whether the AI's wish to go somewhere is let through, with what was said.
+        func goes(_ room: Room, _ index: Int, _ said: String) -> Bool {
+            var brain = room.brain
+            brain.situation.scope = .service
+            return brain.understood(.item(id: items[index].id, title: items[index].title), sure: true, why: "", said: HeardWords.split(said), voice: 1, end: 9, at: room.now).contains { if case .act = $0 { true } else { false } }
+        }
+        check(!goes(preaching, 4, "give me the prayer not just my mother"), "a place nothing said points to is left alone")
+        check(!goes(preaching, 1, "that old song says his love is wide") && goes(preaching, 1, "come on lets pray together"), "a prayer that comes next needs a word of one")
+        praying(items, books)
+        check(cue("lord we give you a time of praise in this place", at: "Morning Prayer-1") == nil, "nothing said to God goes anywhere")
+        check(cue("in your name we pray amen come on let us give him a hand", at: "Morning Prayer-1").map { $0.kind == .afterPrayer && $0.stop.title == "Time of Praise" } == true, "what follows a prayer starts when it ends")
+        func opening(_ said: String) -> ServiceCues.Cue? { cues.cue(in: HeardWords.split(said), at: nil, shown: []) }
+        check(opening("father look down on our pastor this morning protect them and we thank you").map { $0.isPlain && $0.stop.title == "Morning Prayer" } == true, "a service that starts with a prayer starts there")
+        check(opening("good morning everybody it is so good to see you today") == nil, "talk before the service starts nothing")
+        check(cue("in jesus name we pray amen well lets clap all over the room this is sunday", at: "Morning Prayer-1").map { $0.isPlain } == true, "after an amen and some talk the prayer is plainly over")
+        check(cues.cue(in: HeardWords.split("father look down on us and protect us we thank you"), at: "Morning Prayer-1", shown: [], hasEnded: true).map { !$0.isPlain } ?? true, "a prayer that goes on isn't over")
+        check(cue("i want us to see the promise of the harvest", at: "Sermon-2").map { $0.isPlain && $0.stop.slideID == "Sermon-3" } == true, "a point said word for word is plain")
+        check(cue("because the garden gate is open", at: "Sermon-2", shown: ["Sermon-1"]) == nil, "the sermon's title said again doesn't go back to it")
+        check(SpokenReference.all(in: HeardWords.split("john three sixteen"), books: books).last.flatMap { cues.stop(for: $0, shown: []) }?.slideID == "Sermon-4", "a verse the church put on a slide is found there")
+        let later = ServiceCues([item("Closing Song", .song, song.map { ("", $0.1) }), item("Testimony — Still Standing", .message, [("Slide", "")])], books: books)
+        check(later.cue(in: HeardWords.split("tell your neighbor your testimony just say still standing"), at: "Closing Song-3", item: later.stops[0].itemID, shown: []).map { $0.isPlain && $0.stop.item == 1 } == true, "what follows a song is noticed from any of its slides, by the parts of its title")
+        check(cue("you may be seated i want to preach to you for a while", at: "Time of Praise-1") == nil, "preaching two parts ahead is not jumped to")
+        check(BibleBooks.all.count == 66 && BibleBooks.all.reduce(0) { $0 + $1.verses.reduce(0, +) } == 31102, "the books are known with no Bible here")
+        check(!DirectorJudge.maySteer(HeardWords.split("and he told me it would all work out"), coming: []) && DirectorJudge.maySteer(HeardWords.split("please stand with me"), coming: []), "only talk that may lead somewhere is given to the AI")
+        var plate = Room()
+        let giving = [item("Tithes and Offering", .announcement, [("Slide", "Tithes and Offering"), ("Slide", "Text GIVE to the number on your bulletin")]), item("Psalm 121", .scripture, [("Slide", "I will lift up mine eyes unto the hills, from whence cometh my help."), ("Slide", "My help cometh from the LORD, which made heaven and earth.")])]
+        plate.brain.situation.items = giving.map { .init(id: $0.id, title: $0.title, kind: $0.kind) }
+        plate.brain.situation.scope = .service
+        plate.brain.situation.currentItemID = giving[0].id
+        plate.brain.situation.live = .other
+        plate.brain.cues = ServiceCues(giving, books: books)
+        plate.brain.knowledge = ServiceKnowledge(giving)
+        plate.brain.hasAI = true
+        plate.say("we are going to worship now with our tithes and our offering")
+        plate.say("i remember when we had nothing in the cupboard and somebody left groceries on the porch")
+        plate.say("my father used to say you can not out give god and i did not believe him until i was forty")
+        plate.say("lord bless this gift and bless every hand that gave it amen")
+        plate.say("i will lift up mine eyes unto the hills from whence cometh my help")
+        check(plate.acts.contains { if case .place(giving[1].id, "Psalm 121-1", _) = $0 { true } else { false } }, "a reading nobody announced comes up from its words \(plate.acts) \(plate.brain.knowledge.places(of: HeardWords.split("i will lift up mine eyes unto the hills from whence cometh my help"), besides: nil))")
+        var room = Room()
+        room.brain.situation.items = items.map { .init(id: $0.id, title: $0.title, kind: $0.kind) }
+        room.brain.situation.scope = .service
+        room.brain.situation.currentItemID = items[2].id
+        room.brain.situation.live = .other
+        room.brain.knowledge = ServiceKnowledge(items)
+        room.say("yes come on forever faithful forever near")
+        check(room.acts.first.map { if case .place(_, let slide, _) = $0 { slide == "Song-4" } else { false } } == true, "a song is known by any of its lines \(room.acts)")
+        // The engine gives words late and says when they were sung.
+        var late = HeardTranscript(); let now = Date()
+        late.update(tail: ["so", "loved"], count: 2, at: now, ages: [2.5, 2])
+        check(abs(now.timeIntervalSince(late.words[1].at) - 2) < 0.01, "a word counts from when it was sung")
+    }
+
+    /// One place knows whether someone is praying, and nothing that was heard moves the service until they have finished.
+    static func praying(_ items: [ServiceItem], _ books: [SpokenReference.Book]) {
+        var watch = PrayerWatch()
+        func hear(_ said: String, onPrayer: Bool = false) -> Bool { watch.hear(HeardWords.normalized(HeardWords.split(said)), toPrayer: onPrayer); return watch.isPraying }
+        watch.moved(toPrayer: true)
+        check(hear("good morning", onPrayer: true), "a prayer's slide is a prayer until its amen")
+        check(hear("lord we thank you in jesus name amen and father we ask you to touch them", onPrayer: true), "an amen in the middle of a prayer doesn't end it")
+        check(!hear("in jesus name amen come on give him a hand", onPrayer: true) && watch.hasEnded, "an amen ends it")
+        watch.moved(toPrayer: false)
+        check(!hear("his father dug a well and my father drank from it and their father sold the land"), "a father in a story isn't prayed to")
+        check(hear("father we thank you for this day and we bless your name"), "a prayer is known with no prayer slide up")
+        check(!hear("so he went back to the house and he found the door open and the lamp was on and nobody was there to meet him at all that night when he came in"), "and is over when the talk goes on without a word to God")
+
+        func room(_ index: Int) -> Room {
+            var room = Room()
+            room.brain.situation.items = items.map { .init(id: $0.id, title: $0.title, kind: $0.kind) }
+            room.brain.situation.scope = .service
+            room.brain.situation.live = .other
+            room.brain.situation.currentItemID = items[index].id
+            room.brain.cues = ServiceCues(items, books: books)
+            room.brain.knowledge = ServiceKnowledge(items)
+            room.brain.moved(to: items[index].slides[0].id, occurrence: 1, at: room.now)
+            return room
+        }
+        let sermon = DirectorAction.item(id: items[4].id, title: "Sermon"), praise = DirectorAction.item(id: items[2].id, title: "Time of Praise")
+        for (name, index) in [("its own slide", 1), ("another slide", 0)] {
+            var one = room(index)
+            one.say("father we thank you for this day and we bless your name we are going to time of praise and now the sermon")
+            one.take(one.brain.understood(sermon, sure: true, why: "", said: ["sermon"], voice: 1, end: 30, at: one.now))
+            check(!one.acts.contains { $0.key == sermon.key || $0.key == praise.key }, "nobody's prayer moves the service, with \(name) up \(one.acts)")
+        }
+        var one = room(1)
+        one.brain.situation.books = books
+        one.say("father we thank you and we bless your name our scripture reading comes from john three sixteen")
+        check(one.acts.contains { $0.key == sermon.key || $0.key.hasPrefix("passage") }, "an announced passage comes up though nobody said amen \(one.acts)")
+        one = room(1)
+        one.say("lord we thank you in jesus name amen")
+        one.say("alright everybody now it is time of praise come on")
+        check(one.acts.contains { $0.key == praise.key }, "and after the amen it moves again \(one.acts)")
+    }
+
+    /// Which engine listens, from what was chosen and what the computer has.
+    static func engines() {
+        check(SpeechEngines.pick(.automatic, [:]) == nil && SpeechEngines.pick(.classic, [:]) == nil, "nothing listens before the computer says which engines are ready")
+        check(SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])?.kind == .live, "the fastest one ready listens")
+        let waiting = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])
+        check(waiting?.kind == .classic && waiting != ready, "and takes over from the slower one when it is installed")
+        check(SpeechEngines.pick(.live, [.live: .needsInstall]) != SpeechEngines.pick(.live, [.live: .ready]), "the one chosen starts by itself once it is installed")
+    }
+
+    /// A steady song whose words are heard badly: the beat says when the next slide comes.
+    static func keepingTime() {
+        var pace = SongPace(); let began = Date(timeIntervalSince1970: 1_000_000)
+        func at(_ seconds: Double) -> Date { began.addingTimeInterval(seconds) }
+        for (entry, start) in [(0, 0.0), (1, 8), (2, 16)] {
+            pace.moved(to: entry, at: at(start + 0.5), onTime: false)
+            for word in [2, 5, 8] { pace.heard(entry, word: word, of: 10, at: at(start + Double(word) * 0.64)) }
+        }
+        check(pace.length.map { abs($0 - 8) < 0.3 } == true, "the length of a line is learned from when its words were sung \(pace.length ?? 0)")
+        check(pace.ends(10).map { abs($0.timeIntervalSince(at(24))) < 0.4 } == true, "the next slide is due when this line is over")
+        pace.moved(to: 3, at: at(24), onTime: true)
+        check(pace.unheard == 1 && pace.ends(10).map { abs($0.timeIntervalSince(at(32))) < 0.4 } == true, "and the one after it, with no word heard")
+        pace.moved(to: 4, at: at(32), onTime: true)
+        check(pace.unheard == 2, "slides that nobody was heard to sing are counted")
+        pace.heard(4, word: 6, of: 10, at: at(37))
+        check(pace.unheard == 0, "until a word is")
+        var finder = finder(["v1a", "v1b", "c1", "c2"])
+        finder.moved(to: 0, heard: 0)
+        check(finder.finishOnTime()?.entry == 1 && finder.finishOnTime() == nil, "a slide is finished once")
     }
 
     static func finding(_ file: BibleFileContents) {

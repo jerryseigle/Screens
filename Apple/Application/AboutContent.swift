@@ -14,9 +14,13 @@ enum AboutScreens {
     }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
-    static var versionLine: String { build.isEmpty ? "Version \(version)" : "Version \(version) (\(build))" }
+    /// "beta 1" in a beta, set by Scripts/release-mac.sh, or "internal test" in a copy built by Scripts/build-mac.sh.
+    /// Empty in a finished version.
+    static var beta: String { Bundle.main.object(forInfoDictionaryKey: "ScreensBeta") as? String ?? "" }
+    private static var fullVersion: String { beta.isEmpty ? version : "\(version) \(beta)" }
+    static var versionLine: String { build.isEmpty ? "Version \(fullVersion)" : "Version \(fullVersion) (\(build))" }
     /// What Copy Version puts on the clipboard, so a volunteer can paste it into a support request.
-    static var versionReport: String { "\(name) \(version)" + (build.isEmpty ? "" : " (\(build))") }
+    static var versionReport: String { "\(name) \(fullVersion)" + (build.isEmpty ? "" : " (\(build))") }
 
     /// The credits as plain text, in the order the window shows them.
     static var credits: String {

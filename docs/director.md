@@ -1,5 +1,7 @@
 # Director plan
 
+Start with [How Director works, and why](director-how-it-works.md): the decisions, the rules for microphones and for whose words to follow, and where to look when it does something wrong.
+
 Status: built on the branch `director` (December 2026), checked with words and prepared answers, and not yet tried with a real voice, camera or AI account. What is left is under [Still to settle](#still-to-settle).
 
 Director listens to the service and runs Screens. A person sings, reads or speaks, and the right thing is on the screens. **Speed comes first**: when two designs do the same job, the faster one wins. All of it is built and released together, not in stages.
@@ -8,7 +10,7 @@ Director listens to the service and runs Screens. A person sings, reads or speak
 
 | Moment | What Director does |
 |---|---|
-| A song starts | Finds its place in the words and follows. The next slide comes as this one ends, and with Autonomous a little ahead. |
+| A song starts | Finds its place in the words and follows. The next slide comes as this one ends, timed by the pace of the words. |
 | A section is repeated, skipped or jumped to | Hears which section is being sung and goes there: chorus to bridge, back to verse 1, a vamp as many times as it is sung. |
 | "Our scripture reading comes from Genesis 1, verse 2" | Opens the Bible at that passage and shows it, with nobody saying the word Bible. |
 | Someone reads a passage | Stays with the reader. It moves to the next verse when they reach it, or when they say "the next verse says". Given a range ("verses 1 through 5"), it follows to the end and stops. |
@@ -26,7 +28,7 @@ Nothing waits for a pause, and nothing that can be decided on the computer goes 
 2. **It knows what to expect.** Before anyone speaks, Director has loaded the current song, the next item, the service's titles and points, and the names of the Bible's books. Matching against those takes almost no time.
 3. **The next thing is ready.** The likely next slides, the passage being announced ("Genesis…" loads Genesis before the chapter is said) and their media are prepared before they are needed.
 4. **Commands run directly.** Screens has a command for everything, so Director never looks at the screen or moves a pointer.
-5. **The AI is asked short questions.** With Autonomous it decides everything, so each question is a few words long and answered on the computer, and it is asked what comes next rather than what just happened.
+5. **Rules act first, and the AI is asked one short question.** What is plain, such as the last words of a slide or a title said word for word, is done at once by built-in rules. When the rules spot something that may be starting, the AI is asked about that one thing alone, which takes about a third of the time of asking it to work everything out.
 
 ### Speed targets
 
@@ -62,16 +64,18 @@ The engine sits behind one small interface so Windows, Android and Screens Web c
 
 The engine is chosen in Settings › Director › Sound Engine. Apple's engines are built. The newer one is faster and uses language files from Apple, which the operator installs with one click there. The others can join the same list once Jerry approves their downloads and licenses.
 
-**Next (Jerry, December 2026): add Whisper as a choice, and look at other ways of hearing, including ChatGPT's.** Try each on the same singing and preaching beside Apple Fast and Apple Standard, for words misheard and for delay. Whisper works on finished clips, so it may lag behind a singer, and its model is a download with a license to check. ChatGPT's would send sound over the internet, which Screens doesn't do today, so Jerry decides that before it is built. The current Apple recognizer stays for Macs that can't run the chosen engine. Sound for following never leaves the computer: if an engine can't run on the computer, Director says so and does not listen. Today's Voice Follow can use Apple's servers for some languages, and that is fixed here.
+**Next (Jerry, December 2026):** other models are tried one at a time, each on its own branch, starting with NVIDIA Nemotron Speech Streaming ([speech models to try](director-speech-models.md)). Sound for following never leaves the computer unless Jerry approves a paid service and the operator turns it on: if an engine can't run on the computer, Director says so and does not listen. Free models on the computer hear every microphone by itself, and paid services get them combined.
 
 ### Place finder
-Used by Super Fast. Autonomous follows with an AI instead ([AI Engine](#ai-engine)).
+Follows every song, reading and sermon by itself. The AI is asked when it has lost the voice ([AI Engine](#ai-engine)).
 
 Keeps a running estimate of where the voice is, across the whole song and not only the current slide.
 
 - Close matches count ("love" for "loved", "gonna" for "going to"), and missed or extra words don't lose the place.
 - The current slide and what normally follows are the most likely, then the section's start, then the rest of the song. When lines are the same in two places, it stays with the likelier one until the words tell them apart.
-- A slide changes after its last word. The old setting for a number of words early goes away.
+- **A song's slides change on the beat** ([SongPace.swift](../Apple/Show/Director/SongPace.swift)). An engine gives sung words most of a second late and mishears many, so waiting for the last word is always late. Lines of a song take about as long as each other, and the engine says when each word was sung. The words that are heard say where the voice is, the length of the last few lines says when the next one begins, and its slide goes up a moment before. Two slides at most go up on time alone; then a word of the song has to be heard, so a break or a prayer isn't taken for singing.
+- A reading's verse changes after its last word, by the pace of the reader.
+- Singers change words. When a line fits a later section a little better and most of it is also in what comes next, what comes next wins.
 - Instrumental breaks, spoken encouragement and ad libs hold the slide.
 - It uses the song's chosen arrangement through `SongPosition`, but the voice wins when the two disagree.
 - The same code follows Bible verses and sermon points.
@@ -92,23 +96,45 @@ It weighs these signals:
 - **What happens next.** If the speaker goes on to read the verse aloud, the card stays ready, but a sermon point is not replaced unless the setting allows it.
 - **What the operator does.** Showing or dismissing a card teaches it for the rest of that service.
 
-These rules are Super Fast's. With Autonomous an AI decides, below, and none of them are used.
+With an AI ready, going to another item on anything less than plain words is asked about first, below.
 
 **How far Director goes** is one choice: **only this service item**, which never leaves the song, reading or sermon that is up, or **the full service**, which also moves from item to item, for a service with nobody at the computer.
 
 ### AI Engine
-Director understands talk with AI (Jerry, December 2026), chosen in Settings › Director › AI Engine.
+There is one way of working, rules and AI together (Jerry, December 2026, after trying each alone: rules miss what people mean, and an AI asked about everything was too slow). There is no choice between them on screen.
 
-| Choice | What it does |
+| What is heard | Who decides |
 |---|---|
-| Super Fast | Built-in rules only. Acts at once, and may miss an unusual way of saying something. |
-| Autonomous (the default) | An AI decides everything: songs, readings, points, passages, moving through the service and what a leader calls for. None of the built-in rules act. |
+| Lyrics, verses, the last words of a slide, a title or point said word for word, a Bible reference that is asked for, "next slide" | Rules, at once |
+| A title said loosely, a prayer that begins or ends, a song's first words during talk | Rules spot it ([ServiceCues.swift](../Apple/Show/Director/ServiceCues.swift)), and the AI answers yes or no about that one thing |
+| Everything else people say | The AI, by itself |
+| A song or reading when the rules have lost the voice | The AI, until they find it again |
 
+The computer's AI answers one question at a time. Asked to work out every sentence, it took 2 to 6 seconds an answer, held up the questions that mattered and named places nobody had pointed to. So:
+
+- A yes or no about something that may be starting goes before anything else it was to be asked.
+- Talk is only read when it may lead somewhere: it asks, starts or names something, or has a word of a part still to come. A prayer isn't read at all until its amen.
+- Where the AI wants to go has to agree with what was said, unless it is the part that comes next.
+- **One gate.** Whatever noticed it, a move passes one place that says whether it may happen, and [PrayerWatch.swift](../Apple/Show/Director/PrayerWatch.swift) alone says whether someone is praying ([how it works](director-how-it-works.md#prayer)).
+- The next song's words heard twice are enough, whatever the AI said about them.
+
+**With no AI ready the rules work alone.** What they can't be sure of is then offered on a card. Settings › Director › AI Engine chooses which AI. The old `thinking` input is still accepted and changes nothing.
+
+- **A part is what people do in it, and not its kind.** A prayer, a welcome and a sermon are all presentations. Its title says which it is, then its slides, and otherwise the AI is asked once.
+- **It doesn't go back to where it has been** because the words were said again. A preacher says the sermon's title all through it. Asking for a slide, a verse or a section still goes anywhere.
+- **A verse the church put on a slide** is shown there, and not from the Bible page.
 - **The computer's own AI is the default**: Apple Intelligence on a Mac, and whatever Windows has built in on Windows. It is free, needs no account or internet, and nothing leaves the computer. Without one, Director uses the AI chosen for Ask AI. Any other choice there works here with the same sign-in or key, a local model included, and an online service uses its quick model.
-- **It works ahead in songs and readings.** As words arrive the AI is given the lines around the slide that is up and asked which words come next. When it says only the last word is left, or names the next slide's words, the next slide goes up. Earlier on a slide it is asked which line is being sung, which is how it notices a jump. It needs the same answer twice before it jumps, and a slide it put up too soon is taken back the same way.
-- **Talk is read when the speaker pauses.** The AI picks from a list made of this service's own items, slides and sections, so its answer always fits something real. During a song only the words between the lyrics are read, first as a call to the band (“one more time”) and then as something for the service (“go to prayer”).
+- **It finds the place when the rules have lost it.** As words arrive the AI is given the lines around the slide that is up and asked which words come next. When it says only the last word is left, or names the next slide's words, the next slide goes up. Earlier on a slide it is asked which line is being sung, which is how it notices a jump. It needs the same answer twice before it jumps, and a slide it put up too soon is taken back the same way.
+- **It stays with the moment it is in** (Jerry, December 2026: in a prayer, "Lord, we give you the praise" jumped to Giving Time). Talk is read when the speaker pauses, in steps. First the AI says what the speaker is doing: praying, preaching, talking, directing the service, starting a song, coming to a point, or naming a passage. For praying, preaching and talking nothing moves. Only for the others is it asked where, from this service's own parts or slides, and a move to another part is asked about once more before it happens ([DirectorTalk.swift](../Apple/Show/Director/DirectorTalk.swift)). It is shown worked examples from a made-up service, because a small model follows those far better than rules.
+- **It knows the whole service** (Jerry, December 2026). When Director turns on, and whenever the service changes, every item and slide is read, and the AI says once what each part is for, such as prayer. A small AI can't be handed all of it with every question, so [ServiceKnowledge.swift](../Apple/Show/Director/ServiceKnowledge.swift) finds the few places the words just heard could be from and the AI is told about those. A presentation's own notes are given too.
+- **It looks at images** (Jerry, December 2026: not everything is words). The words on an image are read, and one with hardly any is described by Apple's AI, such as “two hands in a prayer position” (macOS 27 or iOS 27 with Apple Intelligence; elsewhere only words are read). They join their slide's words, so flyers, sermon graphics and lyrics kept as images are followed like typed ones, and a presentation still named IMG_2041 is called by what it says or shows. A video is looked at in one frame from its middle, and a logo behind lyrics is left out. Images are read on the computer whichever AI Director uses, and never sent. `look_at_images` gives any chatbot the same for the whole media library ([PictureReader.swift](../Apple/Director/PictureReader.swift), [SlidePictures.swift](../Apple/Show/Director/SlidePictures.swift)).
+- **It remembers** what the speaker has been doing and for how long, in memory only, so a sentence of prayer isn't taken for the time of prayer.
+- **Nobody has to announce anything.** When someone has begun to pray and prayer is next, a song's words are sung, a sermon's title is given or a point is said without its number, the AI is asked whether that part has begun. The next part needs little to go on, and one further down needs more. Passing over a part to reach prayer is only offered on a card, once a minute at most. A song quoted in a sermon needs a longer run of its words.
+- **The log** (Settings › Director › Keep a log, off by default) writes what was heard, what the AI made of it, what Director did and what the operator did instead to a file for each day, on that computer only, keeping ten days. `get_director_log` reads this session's ([DirectorLog.swift](../Apple/Director/DirectorLog.swift)).
+- During a song only the words between the lyrics are read, first as a call to the band (“one more time”) and then as something for the service (“go to prayer”).
+- **A guess never moves the service.** What the AI isn't sure of, such as a passage only named in passing, is offered on a card and left alone when nobody answers.
+- **New words never cancel a question.** Until 1.4.1 they did, and what was said was lost.
 - **A hand sign or a click comes first.** The slide it chose stays until the voice reaches it or is clearly somewhere else.
-- **It never falls back to the rules.** With no AI ready, Director holds what is up and says why. Super Fast is one click away.
 - Measured with typed words on Jerry's Mac (December 2026): 0.3 to 0.5 seconds for each question in a song, and about 0.9 seconds for talk. At 100 words a minute the next slide came between the last two words of the slide before it and the first word of its own in 7 of 8 changes. A section repeated without warning was picked up after 6 to 9 words. It has not been tried with a real singer.
 - Only words are sent, never sound. Nothing said in the room can make it do anything outside the list.
 - Apple Intelligence took 2.9 seconds to understand "let's go to the Bible, we're in Genesis chapter four, starting at verse four" the first time it was asked (December 2026).
@@ -188,7 +214,7 @@ Every engine and model gets its license checked before it ships, separately from
 
 | Part | Place |
 |---|---|
-| Place finder and Judge (Super Fast), and SongAhead, which reads the AI's answers: no equipment, shared with other platforms | `Apple/Show/Director` |
+| Place finder, Judge and ServiceCues, and SongAhead, which reads the AI's answers: no equipment, shared with other platforms | `Apple/Show/Director` |
 | Listener, gestures, and the running Director | `Apple/Director` |
 | Ask AI and its connections | `Apple/Assistant/AskAI` |
 | Pages and panels | `Apple/Settings`, `Apple/Workspace` |
@@ -197,6 +223,7 @@ Every engine and model gets its license checked before it ships, separately from
 
 ## How it is tested
 
+- **A whole service**, spoken as words at the pace of talking, with the computer's own AI answering for real (`Scripts/check-director-service.sh`). It checks what stays on the screens through prayers, stories, points and moves. Add the words of anything that goes wrong in a real service to it, with made-up names.
 - **Written tests** feed words with times into the place finder and Judge: missed words, wrong words, repeats, skips, ad libs, two sections that start alike, a mention against an announcement, a card nobody answers, a verse read from another translation. They play no sound.
 - **Recordings** Jerry supplies or approves, read from files with no sound played, compare the engines and measure speed. Church recordings stay out of the repository.
 - **A real service**, first with the audience screens off, then live.
@@ -210,7 +237,8 @@ It is ready when it meets the speed targets on Jerry's Mac, follows a full worsh
 3. Whether Screens should download a larger local model itself, and which one.
 4. The name Director, which should be checked before release.
 5. Gestures from a real camera at a real distance.
-6. Hearing: add Whisper to the Sound Engine page, and compare other methods, including ChatGPT's (see [Listener](#listener)).
+6. Hearing: which speech model replaces or joins Apple's ([speech models to try](director-speech-models.md)), and naming each microphone Lead, Background or Preacher ([whose words to follow](director-how-it-works.md#whose-words-to-follow)).
+7. The default slide for when Director is lost.
 
 ## Setting it up from somewhere else
 

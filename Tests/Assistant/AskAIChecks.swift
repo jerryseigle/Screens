@@ -50,40 +50,11 @@ struct AskAIChecks {
     /// Director's AI: its own choice, one key for everything, and an answer that comes back as one thing to do.
     static func director(_ store: StudioStore) async throws {
         if !store.hasCommand("set_director_ai") { DirectorMind.shared.register(in: store) }
-        let state = try store.perform("set_director_ai", ["thinking": "super_fast"])
-        check(state["in_use"] as? String == "", "Super Fast uses no AI")
-        check(try store.perform("set_director_ai", ["thinking": "autonomous", "service": "local"])["in_use"] as? String == "local", "Autonomous uses the AI chosen for it")
+        check(try store.perform("set_director_ai", ["service": "local"])["in_use"] as? String == "local", "Director uses the AI chosen for it")
+        check(try store.perform("set_director_ai", ["thinking": "super_fast"])["in_use"] as? String == "local", "the old choice between rules and AI changes nothing")
         check(try store.perform("set_director_ai", ["service": "automatic"])["service"] as? String == "automatic" && DirectorMind.shared.picked == (OnDeviceAI.isReady ? .onDevice : AskAI.shared.service), "the Mac's own AI comes first by default")
         check(AskAI.kept.isSuperset(of: ["set_ai_key", "answer_ask_ai"]), "an AI can't change the keys")
         if OnDeviceAI.isReady {
-            // A service and sentences that are nowhere in the instructions.
-            let items = [(number: 2, title: "Announcements"), (number: 3, title: "Great Is Thy Faithfulness"), (number: 4, title: "Prayer"), (number: 5, title: "Walking on Water"), (number: 6, title: "Tithes and Offering")]
-            let picks = DirectorMind.picks(items: items, slides: 3, sections: [])
-            let about = """
-            On the screens: announcement "Welcome"
-            Slides of what is up:
-            slide 1: welcome to church (on now)
-            slide 2: find us online
-            slide 3: small groups start monday
-            The service:
-            - announcement Welcome (on now)
-            - announcement Announcements
-            - song Great Is Thy Faithfulness, first words: great is thy faithfulness o god my father
-            - announcement Prayer
-            - message Walking on Water
-            - announcement Tithes and Offering
-            """
-            let talk: [(String, String)] = [("all right everybody let's go to the bible we're in genesis chapter four starting at verse four", "passage"), ("let us bow our heads in prayer", "item 4"), ("go to prayer", "item 4"),
-                                            ("go down to the announcements", "item 2"), ("great is thy faithfulness o god my father", "item 3"), ("next slide", "next_slide"), ("click on the third slide", "slide 3"),
-                                            ("it is so good to see everybody here today", "none"), ("i prayed all night long and the lord answered me", "none"), ("open your bibles to the book of ruth", "bible Ruth")]
-            var understood = 0, missed: [String] = []
-            let began = Date()
-            for (said, meant) in talk {
-                let answer = try await DirectorMind.shared.answer(said, about: about, picks: picks, .onDevice)
-                let got = answer.action == "passage" ? (answer.target.contains("Genesis 4") ? "passage" : answer.target) : [answer.action, answer.target].filter { !$0.isEmpty }.joined(separator: " ")
-                if got == meant { understood += 1 } else { missed.append("\(said): \(got)") }
-            }
-            check(understood >= talk.count - 1, "Apple Intelligence understands talk, \(understood) of \(talk.count), \(Int(Date().timeIntervalSince(began) * 1000) / talk.count) ms each \(missed)")
             // A leader in the middle of a song, in words the instructions don't give.
             let parts = ["Verse 1", "Verse 2", "Chorus", "Bridge"], asking = Date()
             var right = 0, slips: [String] = []

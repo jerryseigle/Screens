@@ -349,10 +349,15 @@ final class AskAI: ObservableObject {
         listenProblem = nil
         isListening = on
         guard on, let store else { return }
+        // Only in the first moment after Screens opens isn't it known which engine can listen.
+        guard let engine = SpeechEngines.shared.pick?.kind else {
+            Task { [weak self] in await SpeechEngines.shared.refresh(); if let self, self.isListening, self.listener == nil { self.listen(true) } }
+            return
+        }
         transcript = HeardTranscript()
         sent = 0
         let hints = store.service.items.map(\.title) + ["next slide", "chorus", "bridge", "clear", "Scripture"]
-        let listener = SpeechListener(key: "ask-ai", deviceUID: "", channel: 1, language: store.showSetup.band.language, hints: hints) { [weak self] in self?.hear($0) }
+        let listener = SpeechListener(key: "ask-ai", engine: engine, deviceUID: "", channel: 1, language: store.showSetup.band.language, hints: hints) { [weak self] in self?.hear($0) }
         self.listener = listener
         listener.onChange = { [weak self] in self?.listen(true) }
         listener.start { [weak self, weak listener] report in

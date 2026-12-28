@@ -23,6 +23,8 @@ struct PlaceFinder {
         var text = ""
         /// False for a section the arrangement leaves out. It can be sung, but nothing leads into it.
         var inOrder = true
+        /// A verse among a sermon's points, which is read word for word where they are talked about.
+        var isRead = false
     }
 
     struct Place: Equatable {
@@ -34,7 +36,7 @@ struct PlaceFinder {
     }
 
     struct Move: Equatable {
-        enum Reason: String { case lastWord = "last_word", nextWords = "next_words", jump }
+        enum Reason: String { case lastWord = "last_word", nextWords = "next_words", onTime = "on_time", jump }
         let entry: Int
         let reason: Reason
         let evidence: Double
@@ -42,10 +44,14 @@ struct PlaceFinder {
 
     let style: Style
     let entries: [Entry]
+    /// Slides that have been up. A point made once isn't gone back to because its words are said again.
+    var shown: Set<String> = []
     private let script: [(word: String, entry: Int, index: Int, weight: Double)]
     /// The entry that is up.
     private(set) var current: Int?
     private(set) var place: Place?
+    /// How many words before the newest one the last of its own was, for the time it was sung.
+    private(set) var back = 0
     /// The entry before it, when its last word led here, as a section sung again is usually the one just sung.
     private var before: Int?
     /// The last word's slide change is made once, then waits for the voice to move on.
@@ -88,7 +94,12 @@ struct PlaceFinder {
         guard !words.isEmpty else { return nil }
         let found = matches(words)
         guard !found.isEmpty else { return nil }
-        return style == .points ? point(found, total: total) : follow(found, words: words, total: total)
+        guard style == .points else { return follow(found, words: words, total: total) }
+        if let current, entries[current].isRead {
+            let read = found.filter { entries[script[$0.position].entry].isRead && $0.heard >= words.count - 3 }
+            if !read.isEmpty, let move = follow(read, words: words, total: total) { return move }
+        }
+        return point(found, total: total)
     }
 
     // MARK: Songs and readings
@@ -107,8 +118,14 @@ struct PlaceFinder {
             let ahead = at.entry > current ? Double(at.entry - current) : Double(entries.count + current - at.entry)
             return 0.4 - 0.3 * ahead / Double(entries.count * 2) - (entries[at.entry].inOrder ? 0 : 0.05)
         }
-        guard let best = found.max(by: { $0.evidence + expected($0) < $1.evidence + expected($1) }) else { return nil }
+        guard var best = found.max(by: { $0.evidence + expected($0) < $1.evidence + expected($1) }) else { return nil }
+        // Singers change a word or two, which can make a line match a later section better. When most of it is also in
+        // what comes next, that is where they are.
+        if let current, entries[current].inOrder, !(current...current + 2).contains(script[best.position].entry),
+           let near = found.filter({ (current...current + 2).contains(script[$0.position].entry) && entries[script[$0.position].entry].inOrder }).max(by: { $0.evidence < $1.evidence }),
+           near.evidence >= max(1.7, best.evidence * 0.6), entries[script[near.position].entry].words != entries[script[best.position].entry].words { best = near }
         let at = script[best.position]
+        back = words.count - 1 - best.heard
         guard let current else {
             guard best.evidence >= 1.6 else { return nil }
             place = Place(entry: at.entry, word: at.index + 1, evidence: best.evidence)
@@ -149,15 +166,33 @@ struct PlaceFinder {
         return Move(entry: next, reason: .lastWord, evidence: place.evidence)
     }
 
-    /// The words are one before the last of this slide, said steadily enough to know when the last will end.
-    var isOnLastWord: Bool {
-        guard style == .words, let current, let place, place.entry == current, finished != current else { return false }
-        return place.word == entries[current].words.count - 1 && place.word >= 5 && place.evidence >= 3.5
+    /// How many words are left on this slide, once there are four or fewer and the voice is plainly on it. An engine
+    /// gives each word most of a second after it is said, so waiting for the last one is always late.
+    var wordsLeft: Int? {
+        guard style == .words || current.map({ entries[$0].isRead }) == true, let current, let place, place.entry == current, finished != current, next(after: current) != nil else { return nil }
+        let left = entries[current].words.count - place.word
+        return (1...4).contains(left) && place.word >= 4 && place.evidence >= 2.6 ? left : nil
+    }
+
+    /// The words of the slide that is up, when another follows it and this one hasn't been finished.
+    var wordsToEnd: Int? {
+        guard style == .words, let current, finished != current, next(after: current) != nil else { return nil }
+        return entries[current].words.count
+    }
+
+    /// Words up to here were sung before the slide that is up began, so they aren't its own.
+    mutating func skip(to total: Int) { ignore = max(ignore, total) }
+
+    /// The song's own beat says this slide's line is over.
+    mutating func finishOnTime() -> Move? {
+        guard wordsToEnd != nil, let current, let next = next(after: current) else { return nil }
+        finished = current
+        return Move(entry: next, reason: .onTime, evidence: place?.evidence ?? 0)
     }
 
     /// Finishes the slide because its last word's time has passed.
     mutating func finishByPace() -> Move? {
-        guard isOnLastWord, let current, let next = next(after: current) else { return nil }
+        guard wordsLeft != nil, let current, let next = next(after: current) else { return nil }
         finished = current
         return Move(entry: next, reason: .lastWord, evidence: place?.evidence ?? 0)
     }
@@ -170,7 +205,7 @@ struct PlaceFinder {
     }
 
     private func next(after entry: Int) -> Int? {
-        entries.indices.contains(entry + 1) && entries[entry].inOrder && entries[entry + 1].inOrder ? entry + 1 : nil
+        entries.indices.contains(entry + 1) && entries[entry].inOrder && entries[entry + 1].inOrder && (style == .words || entries[entry].isRead && entries[entry + 1].isRead) ? entry + 1 : nil
     }
 
     // MARK: Talk between the words
@@ -213,7 +248,7 @@ struct PlaceFinder {
         let own = entries[top.key].words.reduce(0.0) { $0 + (HeardWords.common.contains($1) ? 0.4 : 1) }
         guard top.value >= max(1.5, min(own * 0.6, 4.5)), top.value > (ranked.dropFirst().first?.value ?? 0) + 0.6 else { return nil }
         place = Place(entry: top.key, word: 0, evidence: top.value)
-        guard top.key != current else { return nil }
+        guard top.key != current, !shown.contains(entries[top.key].slideID) else { return nil }
         opening = (top.key, total, place)
         return Move(entry: top.key, reason: .jump, evidence: top.value)
     }

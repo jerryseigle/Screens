@@ -8,6 +8,7 @@ struct DirectorDesk: View {
     @ObservedObject private var mind = DirectorMind.shared
     @ObservedObject private var ai = AskAI.shared
     @ObservedObject private var signIn = ChatGPTSignIn.shared
+    @ObservedObject private var log = DirectorLog.shared
     @ObservedObject private var engines = SpeechEngines.shared
     @ObservedObject private var meters = DirectorInput.shared
     @ObservedObject private var permissions = Permissions.shared
@@ -52,6 +53,12 @@ struct DirectorDesk: View {
                 }
                 SettingRow(title: "When it isn't sure", detail: "It suggests a slide and waits this many seconds for you. Then it shows the slide if it probably fits, or drops it.") {
                     NumberField(value: direct.waitSeconds, width: 44) { change(["wait_seconds": max(2, min(30, $0))]) }
+                }
+                SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, on this \(SystemWords.device) only, to find out why it got something wrong.") {
+                    HStack {
+                        if log.hasFiles { Button("Show in \(FilesApp.name)") { run("show_director_logs", [:]) }.buttonStyle(DeskControl()) }
+                        Toggle("", isOn: Binding(get: { direct.keepsLog }, set: { change(["keep_log": $0]) })).labelsHidden()
+                    }
                 }
                 if let problem = director.problem { SettingRow(title: "Needs attention", detail: problem) { EmptyView() } }
             }.deskCard()

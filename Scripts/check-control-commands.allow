@@ -67,6 +67,7 @@ panel | Files/ServiceFiles.swift | fileExporter( | export_service_file opens it 
 panel | Live/LiveControls.swift | fileImporter( | set_live_audio_picker opens and closes it.
 panel | Live/MediaFolders.swift | activateFileViewerSelecting | show_media_in_finder.
 panel | Broadcast/BroadcastCommands.swift | activateFileViewerSelecting | show_recording_in_finder.
+panel | Director/DirectorLog.swift | activateFileViewerSelecting | show_director_logs.
 panel | Assistant/ChatAppCommands.swift | NSOpenPanel() | choose_chat_app.
 panel | Application/AppCommands.swift | NSAlert() | quit_screens opens it and answer_quit_prompt answers it.
 panel | Application/AppCommands.swift | .runModal() | Only with no operator window to hold it. quit_screens with anyway skips it.
