@@ -73,7 +73,7 @@ struct DirectorDesk: View {
     // MARK: Voice Follow
 
     private var voiceFollow: some View {
-        DeskSection(title: "Voice Follow", detail: "The microphones Director hears. Check the worship leader's, the preacher's, or both.") {
+        DeskSection(title: "Voice Follow", detail: "Check the microphones Director should hear, and choose what each one is for.") {
             VStack(alignment: .leading, spacing: 4) {
                 SettingRow(title: "Input") {
                     Picker("", selection: Binding(get: { band.vocalDeviceUID }, set: { run("set_band_sync", ["vocal_device_uid": $0]) })) {
@@ -90,6 +90,8 @@ struct DirectorDesk: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08)) }
                 if band.followedChannels.isEmpty { SettingRow(title: "No channel is checked", detail: "Director can't hear anyone until you check one.") { EmptyView() } }
+                Text("Talking in the control room takes over from everyone, until you say to follow the service or another microphone. Then the background singers come first whenever they sing, and then the leading microphones.")
+                    .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
                 DirectorPermissionRows(run: run)
             }.deskCard()
         }
@@ -109,6 +111,9 @@ struct DirectorDesk: View {
             .checkboxToggle().frame(width: 96, alignment: .leading)
             SoundMeter(read: reading, thickness: 5)
             PeakReadout(read: reading).font(.caption.monospacedDigit()).frame(width: 30, alignment: .trailing)
+            if on {
+                MicrophoneRolePicker(role: band.role(of: number)) { run("set_band_sync", MicrophoneRolePicker.fields(number, $0, background: band.channels(for: .background), control: band.channels(for: .control))) }
+            }
         }
         .padding(.horizontal, 10).padding(.vertical, 7).opacity(on ? 1 : 0.55)
     }
@@ -145,6 +150,23 @@ struct DirectorDesk: View {
             choices.report("band", error.localizedDescription)
             throw error
         }
+    }
+}
+
+/// What a microphone is for, beside its channel.
+struct MicrophoneRolePicker: View {
+    let role: MicrophoneRole
+    let set: (MicrophoneRole) -> Void
+
+    var body: some View {
+        Picker("What this microphone is for", selection: Binding(get: { role }, set: set)) {
+            ForEach(MicrophoneRole.allCases) { Text($0.title).tag($0) }
+        }.labelsHidden().choiceWidth(190)
+    }
+
+    /// The two lists set_band_sync takes, with one channel's changed.
+    static func fields(_ channel: Int, _ role: MicrophoneRole, background: [Int], control: [Int]) -> JSONRecord {
+        ["background_channels": background.filter { $0 != channel } + (role == .background ? [channel] : []), "control_channels": control.filter { $0 != channel } + (role == .control ? [channel] : [])]
     }
 }
 

@@ -51,7 +51,7 @@ struct OtherComputerDirector: View {
                 }
                 choice("AI", director["ai"] as? String ?? "automatic", DirectorSetup.ais.map { ($0, AskAIService(rawValue: $0)?.title ?? "Automatic") },
                        detail: "Any but Automatic, Apple Intelligence and a model on the network needs its sign-in or key on that computer.") { change("set_director", ["ai": $0]) }
-                choice("Sound Engine", Self.engine(director["sound_engine"] as? String), SpeechEngineChoice.allCases.filter { $0 != .elevenLabs || AboutScreens.isForTesting }.map { ($0.rawValue, $0.title) }, detail: "NVIDIA is more accurate. A Mac without an M processor uses Apple.") { change("set_director", ["sound_engine": $0]) }
+                choice("Sound Engine", Self.engine(director["sound_engine"] as? String), SpeechEngineChoice.allCases.map { ($0.rawValue, $0.title) }, detail: "A Mac without an M processor uses Apple in place of NVIDIA. ElevenLabs is an add-on.") { change("set_director", ["sound_engine": $0]) }
                 choice("Follow", director["follows"] as? String ?? "item", DirectorScope.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["follows": $0]) }
                 SettingRow(title: "When it isn't sure", detail: "Seconds a suggested slide waits for someone there.") {
                     NumberField(value: (director["wait_seconds"] as? NSNumber)?.doubleValue ?? 6, width: 44) { change("set_director", ["wait_seconds": max(2, min(30, $0))]) }
@@ -71,11 +71,19 @@ struct OtherComputerDirector: View {
                        detail: reported ? nil : "Its microphones are listed once it has opened this workspace.") { change("set_band_sync", ["vocal_device_uid": $0]) }
                 let followed = (vocal["channels"] as? [NSNumber] ?? []).map(\.intValue)
                 let count = (inputs.first { $0["uid"] as? String == uid }?["input_channels"] as? NSNumber)?.intValue ?? 8
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 6) {
+                let background = (vocal["background_channels"] as? [NSNumber] ?? []).map(\.intValue), control = (vocal["control_channels"] as? [NSNumber] ?? []).map(\.intValue)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), alignment: .leading)], alignment: .leading, spacing: 6) {
                     ForEach(1...max(1, count, followed.max() ?? 1), id: \.self) { number in
-                        Toggle("Channel \(number)", isOn: Binding(get: { followed.contains(number) }, set: { on in
-                            change("set_band_sync", ["vocal_channels": on ? followed + [number] : followed.filter { $0 != number }])
-                        })).checkboxToggle()
+                        HStack(spacing: 8) {
+                            Toggle("Channel \(number)", isOn: Binding(get: { followed.contains(number) }, set: { on in
+                                change("set_band_sync", ["vocal_channels": on ? followed + [number] : followed.filter { $0 != number }])
+                            })).checkboxToggle().frame(width: 96, alignment: .leading)
+                            if followed.contains(number) {
+                                MicrophoneRolePicker(role: control.contains(number) ? .control : background.contains(number) ? .background : .lead) {
+                                    change("set_band_sync", MicrophoneRolePicker.fields(number, $0, background: background, control: control))
+                                }
+                            }
+                        }
                     }
                 }.padding(.vertical, 4)
             }.deskCard()

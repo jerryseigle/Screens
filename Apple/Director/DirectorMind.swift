@@ -284,6 +284,37 @@ final class DirectorMind: ObservableObject {
         return kind == songKinds[1] && (said.isEmpty || DirectorJudge.asksAgain(HeardWords.split(said))) ? .again : .nothing
     }
 
+    // MARK: The control room
+
+    private var controlWait: Task<Void, Never>?
+    /// How far the control room's words have been read, so an old sentence isn't read into a new one.
+    private var controlRead = 0
+    /// The control room's microphone was opened again, so its words are counted from the start.
+    func startControlAgain() { controlRead = 0 }
+
+    /// Asks whether the control room is giving control back, and to whom, each time whoever is there pauses.
+    func askWhoHasControl(on microphone: Int) {
+        guard isWorking else { return }
+        controlWait?.cancel()
+        controlWait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.5))
+            guard !Task.isCancelled, let self, let service = self.service, let words = Director.shared.controlWords(on: microphone, since: self.controlRead) else { return }
+            // On its own, so the next word can't cancel a question already asked.
+            Task {
+                self.checking += 1
+                defer { self.checking -= 1 }
+                do {
+                    let reply = try await self.write("They said: " + words.said, rule: MicrophoneOrder.rule, examples: MicrophoneOrder.examples.map { ("They said: " + $0.said, $0.answer) }, limit: 6, service)
+                    // They may have given it back, or taken it again, while the AI answered.
+                    guard Director.shared.controlWords(on: microphone, since: words.end - 1) != nil else { return }
+                    self.controlRead = words.end
+                    guard let next = MicrophoneOrder.given(reply: reply, said: HeardWords.split(words.said)) else { return }
+                    Director.shared.give(to: next, "the control room said “\(words.said)”")
+                } catch { self.problem = error.localizedDescription }
+            }
+        }
+    }
+
     // MARK: Checking what the rules spotted
 
     /// Asks one short question about the one thing the rules spotted, ahead of anything else.

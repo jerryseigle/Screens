@@ -23,6 +23,10 @@ struct BandSyncSetup: Codable, Equatable {
     /// chosen before there could be several.
     var vocalChannels: [Int]?
     var followedChannels: [Int] { vocalChannels ?? [vocalChannel] }
+    /// What each of those channels is for. One that isn't here is a leading microphone.
+    var vocalRoles: [String: MicrophoneRole]?
+    func role(of channel: Int) -> MicrophoneRole { vocalRoles?["\(channel)"] ?? .lead }
+    func channels(for role: MicrophoneRole) -> [Int] { followedChannels.filter { self.role(of: $0) == role } }
     /// Put the next slide up when the singer reaches this many words from the end of the current one.
     var vocalLeadWords = 2
     /// The guide or vocal recognizer's language.
@@ -38,7 +42,7 @@ struct BandSyncSetup: Codable, Equatable {
         ["playback": ["enabled": playbackEnabled, "port": playbackPort, "follow_timing": followTiming],
          "midi_sections": ["enabled": midiSectionsEnabled, "channel": midiSectionsChannel, "map": midiSections],
          "guide": ["enabled": guideEnabled, "device_uid": guideDeviceUID, "channel": guideChannel],
-         "vocal": ["enabled": vocalEnabled, "device_uid": vocalDeviceUID, "channel": vocalChannel, "channels": followedChannels, "lead_words": vocalLeadWords],
+         "vocal": ["enabled": vocalEnabled, "device_uid": vocalDeviceUID, "channel": vocalChannel, "channels": followedChannels, "background_channels": channels(for: .background), "control_channels": channels(for: .control), "lead_words": vocalLeadWords],
          "language": language]
     }
 }
@@ -74,6 +78,8 @@ extension ShowCommands {
                            CommandField("vocal_device_uid", "string", "Audio input Director hears, from list_audio_devices. Empty uses the default input.", required: false),
                            CommandField("vocal_channel", "integer", "Follow only this input channel. vocal_channels follows several.", required: false, min: 1, max: 64),
                            CommandField("vocal_channels", "array", "Every input channel Director follows, such as the lead vocal's and the preacher's microphones, up to 8. list_audio_devices says how many the input has.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
+                           CommandField("background_channels", "array", "Which of vocal_channels are the background singers' or choir's. Director follows them before the leading microphones whenever they sing. The channels in neither list are leading microphones: the worship leader's, the preacher's and anyone else's who speaks.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
+                           CommandField("control_channels", "array", "Which of vocal_channels are the control room's. Talking there takes over from every other microphone until whoever is there gives control back in their own words, or give_director_control does.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
                            CommandField("vocal_lead_words", "integer", "Put the next slide up this many words before the end of the current one.", required: false, min: 1, max: 6),
                            CommandField("language", "string", "Recognizer language, such as en-US or es-ES.", required: false)],
                           result: CommandField.structure([CommandField("band", "object", "Band following settings.")]), draftEdit: true) { state, args in
@@ -92,6 +98,7 @@ extension ShowCommands {
                 // Another device's channels are other microphones.
                 band.vocalChannel = 1
                 band.vocalChannels = nil
+                band.vocalRoles = nil
             }
             if let v = args.optionalNumber("vocal_channel") { band.vocalChannel = Int(v); band.vocalChannels = nil }
             if let list = args.raw["vocal_channels"] as? [Any] {
@@ -102,6 +109,15 @@ extension ShowCommands {
                 band.vocalChannels = channels
                 if let first = channels.first { band.vocalChannel = first }
             }
+            for (name, role) in [("background_channels", MicrophoneRole.background), ("control_channels", .control)] {
+                guard let list = args.raw[name] as? [Any] else { continue }
+                let channels = list.compactMap { ($0 as? NSNumber)?.intValue }
+                guard channels.allSatisfy(band.followedChannels.contains) else { throw StudioError("Put those channels in vocal_channels too, so Director hears them.") }
+                var roles = (band.vocalRoles ?? [:]).filter { $0.value != role }
+                for channel in channels { roles["\(channel)"] = role }
+                band.vocalRoles = roles
+            }
+            if let roles = band.vocalRoles { band.vocalRoles = roles.filter { band.followedChannels.map(String.init).contains($0.key) } }
             if let v = args.optionalNumber("vocal_lead_words") { band.vocalLeadWords = Int(v) }
             if let v = args.optionalString("language") { band.language = v }
             state.session.showSetup.band = band

@@ -11,7 +11,7 @@ final class DirectorLog: ObservableObject {
     static let shared = DirectorLog()
 
     struct Line {
-        enum Kind: String { case service, heard, did, operatorDid = "operator", problem, compared }
+        enum Kind: String { case service, heard, did, operatorDid = "operator", problem }
         let date: Date
         let kind: Kind
         let text: String
@@ -48,7 +48,7 @@ final class DirectorLog: ObservableObject {
         store.registerNativeTool(name: "get_director_log", description: "Read what Director heard, what it made of it, what it did and what the operator did instead, oldest first, to find out why it got something wrong. It covers this session; keep_log in set_director also writes each day to a file on that computer.",
                                  inputs: CommandField.structure([CommandField("limit", "integer", "How many of the newest lines. Defaults to 100.", required: false, min: 1, max: 1000)]),
                                  outputSchema: CommandField.structure([
-                                    CommandField("lines", "array", "Each line's time, kind (service, heard, did, operator, problem, or compared, which is how the sound engines compare) and text.", items: ["type": "object"]),
+                                    CommandField("lines", "array", "Each line's time, kind (service, heard, did, operator or problem) and text.", items: ["type": "object"]),
                                     CommandField("keeps_log", "boolean", "It is also written to a file."), CommandField("has_files", "boolean", "There are logs show_director_logs can show."), CommandField("issue", "string", "Why the file couldn't be written.", required: false)
                                  ]), readOnly: true) { [self, weak store] args in
             var result: JSONRecord = ["lines": lines.suffix((args["limit"] as? NSNumber)?.intValue ?? 100).map(\.record), "keeps_log": store?.showSetup.director.keepsLog ?? false, "has_files": hasFiles]
@@ -79,7 +79,7 @@ final class DirectorLog: ObservableObject {
 
     private func write(_ line: Line) {
         let day = line.date.formatted(.iso8601.year().month().day()), file = Self.folder.appendingPathComponent("Director \(day).txt")
-        let name = switch line.kind { case .service: "SERVICE"; case .heard: "HEARD"; case .did: "DID"; case .operatorDid: "YOU"; case .problem: "PROBLEM"; case .compared: "ENGINES" }
+        let name = switch line.kind { case .service: "SERVICE"; case .heard: "HEARD"; case .did: "DID"; case .operatorDid: "YOU"; case .problem: "PROBLEM" }
         let text = Self.clock(line.date) + "  " + name.padding(toLength: 8, withPad: " ", startingAt: 0) + line.text + "\n"
         do {
             if !FileManager.default.fileExists(atPath: file.path) {

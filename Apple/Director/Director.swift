@@ -32,6 +32,9 @@ final class Director: ObservableObject {
     /// Something the operator should know, such as a microphone that stopped.
     @Published private(set) var problem: String?
     @Published var finding: ScriptureFinding?
+    /// Who has control of the microphones: everyone in the usual order, or whom the control room chose (MicrophoneOrder).
+    @Published private(set) var control = MicrophoneOrder.Control.everyone
+    private let turns = MicrophoneTurns()
 
     private(set) weak var store: StudioStore?
     private var brain = DirectorBrain()
@@ -82,11 +85,10 @@ final class Director: ObservableObject {
         HandSigns.shared.register(in: store)
         DirectorMind.shared.register(in: store)
         DirectorLog.shared.register(in: store)
-        EngineComparison.shared.register(in: store)
         PictureReader.shared.register(in: store)
         let state = CommandField.structure([
             CommandField("director", "object", "Its settings, changed with set_director."), CommandField("listening", "object", "What each input channel it follows is doing."),
-            CommandField("holding", "boolean", "Holding what is up."), CommandField("heard", "string", "The last words heard."),
+            CommandField("holding", "boolean", "Holding what is up."), CommandField("control", "string", "Who has control of the microphones. give_director_control changes it.", choices: MicrophoneOrder.Control.allCases.map(\.rawValue)), CommandField("heard", "string", "The last words heard."),
             CommandField("following", "object", "What it follows: kind, title, the slide it believes the voice is on and how sure it is."),
             CommandField("card", "object", "The suggestion waiting for an answer, with its title, reasons, score and seconds_left.", required: false),
             CommandField("finding", "object", "Find Scripture: whether it is listening, what it found and the choices.", required: false),
@@ -98,6 +100,15 @@ final class Director: ObservableObject {
         store.registerNativeTool(name: "hold_director", description: "Hold what is up, so Director changes nothing until it is let go, as the Hold button does. It keeps listening.",
                                  inputs: CommandField.structure([CommandField("on", "boolean", "Hold, or let go.")]), outputSchema: state) { [self] args in
             hold(args["on"] as? Bool ?? true)
+            return record
+        }
+        store.registerNativeTool(name: "give_director_control", description: "Choose whose microphones Director follows, as the control room does by talking and Release does on screen. everyone is the usual order: the background singers when they sing, then the leading microphones, with the control room taking over whenever someone talks there. lead and background follow only those until this or the control room changes it. set_band_sync says what each channel is for.",
+                                 inputs: CommandField.structure([CommandField("to", "string", "Who gets control.", choices: MicrophoneOrder.Control.allCases.map(\.rawValue))]), outputSchema: state) { [self] args in
+            let next = MicrophoneOrder.Control(rawValue: args["to"] as? String ?? "") ?? .everyone
+            guard setup.enabled else { throw StudioError("Turn Director on first.") }
+            let needed: MicrophoneRole? = switch next { case .everyone: nil; case .lead: .lead; case .background: .background; case .controlRoom: .control }
+            guard needed.map({ !band.channels(for: $0).isEmpty }) ?? true else { throw StudioError("No channel is set as \(needed!.title). Choose one in Settings › Director.") }
+            give(to: next, "the operator chose it")
             return record
         }
         store.registerNativeTool(name: "answer_director_card", description: "Answer the suggestion Director is waiting on: show it now, or not this time.",
@@ -120,6 +131,7 @@ final class Director: ObservableObject {
             let before = transcripts[voice] ?? HeardTranscript()
             var said = before.words.map(\.text), count = before.total
             for word in HeardWords.split(args["text"] as? String ?? "") {
+                turns.level(band.role(of: voice), -10, seconds: 0.5)
                 said.append(word); count += 1
                 hear(SpeechHeard(tail: Array(said.suffix(60)), count: count), from: voice)
             }
@@ -129,7 +141,7 @@ final class Director: ObservableObject {
     }
 
     var record: JSONRecord {
-        var result: JSONRecord = ["director": setup.record, "listening": Dictionary(uniqueKeysWithValues: listening.map { (String($0.key), $0.value) }), "holding": holding, "heard": heard,
+        var result: JSONRecord = ["director": setup.record, "listening": Dictionary(uniqueKeysWithValues: listening.map { (String($0.key), $0.value) }), "holding": holding, "control": control.rawValue, "heard": heard,
                                   "decisions": decisions.map(\.record), "can_undo": !history.isEmpty]
         var following: JSONRecord = ["kind": kindName, "follows": brain.situation.scope.rawValue]
         if let item = brain.situation.items.first(where: { $0.id == brain.situation.currentItemID }) { following["title"] = item.title }
@@ -185,27 +197,37 @@ final class Director: ObservableObject {
     /// talking at once are never mixed into one.
     func apply() {
         let on = setup.enabled, language = band.language
-        if on != wasOn { wasOn = on; if on { brain.begin() } }
+        if on != wasOn { wasOn = on; if on { brain.begin(); turns.begin(); control = .everyone } }
         // The checks give words themselves and never open a microphone.
         // Nothing is opened until the engine to use is known, so no microphone starts on the wrong one.
         let engine = SpeechEngines.shared.pick
         let followed = (on || finding?.listens == true) && observation != nil && engine != nil ? band.followedChannels : []
-        // An engine paid for by the minute hears them all as one, which goes by the first one's number.
-        let channels = engine?.hearsAllAsOne == true ? Array(followed.prefix(1)) : followed, asOne = engine?.hearsAllAsOne == true ? followed : []
+        let roles = Dictionary(grouping: band.followedChannels, by: band.role)
+        turns.hears(Set(roles.keys))
+        if control != turns.control { control = turns.control }
+        // An engine paid for by the minute has one listener for them all, which goes by the first one's number.
+        let channels = engine?.kind.hearsOneFeed == true ? Array(followed.prefix(1)) : followed, asOne = engine?.kind.hearsOneFeed == true ? followed : []
         for voice in Set(listeners.keys).union(channels).sorted() {
-            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\($0.others.map(\.rawValue))#\(asOne)" : nil }
+            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\(asOne.isEmpty ? [band.role(of: voice).rawValue] : asOne.map { "\($0) " + band.role(of: $0).rawValue })" : nil }
             guard listeners[voice]?.key != key else { continue }
             listeners[voice]?.stop()
             listeners[voice] = nil
             listening[voice] = nil
             transcripts[voice] = nil
             guard let key, let engine else { continue }
-            transcripts[voice] = HeardTranscript()
-            brain.startedListening(voice)
-            DirectorMind.shared.forget(voice)
-            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channels: asOne.isEmpty ? [voice] : asOne, language: language, hints: hints, comparedWith: engine.others) { [weak self] in self?.hear($0, from: voice) }
+            // With one feed, each kind of microphone's words go by the number of its first channel.
+            let heardAs = asOne.isEmpty ? [voice] : roles.values.compactMap(\.first)
+            for voice in heardAs {
+                transcripts[voice] = HeardTranscript()
+                brain.startedListening(voice)
+                DirectorMind.shared.forget(voice)
+                if band.role(of: voice) == .control { controlFrom = 0; DirectorMind.shared.startControlAgain() }
+            }
+            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channels: asOne.isEmpty ? [voice] : asOne, language: language, hints: hints, roles: asOne.isEmpty ? [band.role(of: voice): [voice]] : roles, turns: turns) { [weak self] heard in
+                self?.hear(heard, from: heard.role.flatMap { roles[$0]?.first } ?? voice)
+            }
             listeners[voice] = listener
-            log(.service, "\(engine.kind.title) hears channel \((asOne.isEmpty ? [voice] : asOne).map(String.init).joined(separator: " and ")) and runs the slides" + (engine.others.isEmpty ? "" : ", and " + engine.others.map(\.title).joined(separator: " and ") + " only listen"))
+            log(.service, "\(engine.kind.title) hears " + (asOne.isEmpty ? [voice] : asOne).map { "channel \($0) (\(band.role(of: $0).title))" }.joined(separator: ", "))
             listener.onChange = { [weak self] in self?.listenAgain() }
             listener.start { [weak self, weak listener] report in
                 guard let self, let listener, self.listeners[voice] === listener else { return }
@@ -235,15 +257,20 @@ final class Director: ObservableObject {
     func hear(_ new: SpeechHeard, from voice: Voice) {
         let now = Date()
         var transcript = transcripts[voice] ?? HeardTranscript()
+        let before = transcript.total
         // The last minute is kept, in memory only, so Find Scripture can reach back to a reference that was missed.
         transcript.update(tail: new.tail, count: new.count, at: now, keeping: 60, ages: new.ages)
         transcripts[voice] = transcript
         if new.ages != nil { timed.insert(voice) } else { timed.remove(voice) }
+        let role = band.role(of: voice), verdict = turns.words(transcript.total - before, from: role)
         let words = transcript.last(14).joined(separator: " ")
-        if heard != words { heard = words }
+        if verdict != .ignore, heard != words { heard = words }
         if finding?.listens == true { look(in: transcript) }
         guard setup.enabled else { return }
         sync()
+        if verdict == .wait { return }
+        guard verdict == .follow else { brain.skip(voice, to: transcript.total); DirectorMind.shared.forget(voice, to: transcript.total); return }
+        if role == .control, turns.control == .controlRoom, !controlRoomSaid(transcript, voice) { return }
         guard !holding else { brain.skip(voice, to: transcript.total); DirectorMind.shared.forget(voice, to: transcript.total); return }
         // The rules act on what is plain as soon as it is heard. The AI understands the rest, so it is only asked where
         // the rules can't tell, and with no AI the rules carry on alone.
@@ -255,6 +282,54 @@ final class Director: ObservableObject {
         guard brain.hasAI else { return }
         if brain.situation.live == .song || brain.situation.live == .reading, !brain.isFollowing(voice, at: now, within: 3) { DirectorMind.shared.follow(voice) }
         readOn(voice)
+    }
+
+    // MARK: The control room
+
+    /// Where the control room's words began, since it took over.
+    private var controlFrom = 0
+    private var lettingGo: Task<Void, Never>?
+
+    /// Someone in the control room is talking, and is followed until they give control back. Returns false once they have.
+    private func controlRoomSaid(_ transcript: HeardTranscript, _ voice: Voice) -> Bool {
+        if control != .controlRoom {
+            control = .controlRoom
+            controlFrom = max(0, transcript.total - 4)
+            // Nobody else moves the slides now, or finishes a line that was being timed.
+            pace?.cancel()
+            log(.heard, "the control room took over: “\(transcript.last(4).joined(separator: " "))”")
+        }
+        let said = transcript.last(min(12, max(0, transcript.total - controlFrom)))
+        lettingGo?.cancel()
+        if let next = MicrophoneOrder.given(in: said) {
+            let why = "the control room said “\(said.joined(separator: " "))”"
+            if next != .everyone || MicrophoneOrder.isWholeRelease(said) { give(to: next, why); return false }
+            // They may still say to whom.
+            lettingGo = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(0.8))
+                if !Task.isCancelled, self?.control == .controlRoom { self?.give(to: next, why) }
+            }
+            return false
+        }
+        // Any other way of saying it is understood by the AI, once they pause.
+        DirectorMind.shared.askWhoHasControl(on: voice)
+        return true
+    }
+
+    /// What the control room said lately, while it has control.
+    func controlWords(on voice: Voice, since read: Int) -> (said: String, end: Int)? {
+        guard control == .controlRoom, let transcript = transcripts[voice], transcript.total > max(read, controlFrom) else { return nil }
+        // A few words from before, because a sentence can have a pause in it.
+        return (transcript.last(min(20, max(5, transcript.total - read), transcript.total - controlFrom)).joined(separator: " "), transcript.total)
+    }
+
+    /// Gives control to whom the control room named, or a person chose on screen.
+    func give(to next: MicrophoneOrder.Control, _ why: String) {
+        turns.give(to: next)
+        control = turns.control
+        // What was said while someone else had control isn't acted on now.
+        for (voice, transcript) in transcripts { brain.skip(voice, to: transcript.total); DirectorMind.shared.forget(voice, to: transcript.total); if band.role(of: voice) == .control { controlFrom = transcript.total } }
+        log(.did, "control went to \(control.title), because \(why)")
     }
 
     /// The AI said that what the rules spotted is starting.
@@ -511,7 +586,6 @@ final class Director: ObservableObject {
 
     private func tick() {
         take(brain.tick(at: Date()), heardAt: Date())
-        EngineComparison.shared.tick()
         if card == nil, !setup.enabled { ticker?.invalidate(); ticker = nil }
     }
 
@@ -565,8 +639,6 @@ final class Director: ObservableObject {
             }
         }
         if card != brain.card { card = brain.card }
-        let script = brain.situation.live == .song || brain.situation.live == .reading ? brain.finder : nil, line = script?.current
-        EngineComparison.shared.show(line.map { "\(brain.scriptKey ?? "")#\($0)" }, name: script!.entries[line!].words.prefix(5).joined(separator: " "), words: script!.entries[line!].words)
         let live = brain.situation.live == .nothing ? nil : brain.situation.currentItemID
         if live != part.id {
             part = (live, transcripts.mapValues(\.total))

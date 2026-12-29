@@ -56,7 +56,7 @@ final class AskAI: ObservableObject {
     // MARK: What the AI may do
 
     /// Commands the AI in this panel never gets: its own controls, and answers that belong to a person.
-    static let kept: Set<String> = ["ask_ai", "show_ask_ai", "stop_ask_ai", "clear_ask_ai", "answer_ask_ai", "set_ask_ai", "set_ai_key", "set_sound_engine_key", "set_ask_ai_place", "set_ask_ai_draft", "sign_in_to_chatgpt", "sign_out_of_chatgpt", "listen_to_ask_ai",
+    static let kept: Set<String> = ["ask_ai", "show_ask_ai", "stop_ask_ai", "clear_ask_ai", "answer_ask_ai", "set_ask_ai", "set_ai_key", "set_ask_ai_place", "set_ask_ai_draft", "sign_in_to_chatgpt", "sign_out_of_chatgpt", "listen_to_ask_ai",
                                     "dismiss_ask_ai_notice", "open_ask_ai_page", "resolve_operator_removal", "answer_quit_prompt"]
     /// Commands that ask first, because they can't be undone, reach outside Screens or change who may use it.
     private static let serious: Set<String> = [

@@ -69,6 +69,19 @@ struct AskAIChecks {
                 let call = try await DirectorMind.shared.call(said, parts: verses, .onDevice)
                 check(call == meant, "a song with only verses: \(said) is \(call)")
             }
+            // The control room giving control back, in words nobody listed. One it misses is said again. One it imagines gives the
+            // service away, so there may be none of those.
+            let gives: [(String, MicrophoneOrder.Control)] = [("you guys can have it back now", .everyone), ("i'm done go ahead without me", .everyone), ("let the worship leader run it", .lead), ("hand it over to the choir", .background), ("okay the singers have it from here", .background),
+                                                              ("i'm letting go now", .everyone), ("it's all yours pastor", .lead), ("take it away choir", .background), ("the preacher has it now", .lead), ("you can stop listening to me", .everyone)]
+            let keeps = ["put up the announcements", "camera three push in slowly", "go back to verse two", "stay right there", "we're going to skip the bridge", "do the chorus one more time", "the choir is about to come up", "turn up the pastor's microphone", "last verse", "wait for the drums then go to the bridge"]
+            func given(_ said: String) async throws -> MicrophoneOrder.Control? {
+                let reply = try await DirectorMind.shared.write("They said: " + said, rule: MicrophoneOrder.rule, examples: MicrophoneOrder.examples.map { ("They said: " + $0.said, $0.answer) }, limit: 6, .onDevice)
+                return MicrophoneOrder.given(reply: reply, said: HeardWords.split(said))
+            }
+            var missed: [String] = [], imagined: [String] = []
+            for (said, meant) in gives where try await given(said) != meant { missed.append(said) }
+            for said in keeps where try await given(said) != nil { imagined.append(said) }
+            check(missed.count < 3 && imagined.isEmpty, "Apple Intelligence understands the control room giving control back, missed \(missed) imagined \(imagined)")
             check(right >= calls.count - 1, "Apple Intelligence understands a leader during a song, \(right) of \(calls.count), \(Int(Date().timeIntervalSince(asking) * 1000) / (calls.count + 4)) ms each \(slips)")
         } else { print("   Apple Intelligence isn't on here, so it wasn't asked") }
     }

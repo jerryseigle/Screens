@@ -488,12 +488,9 @@ struct DirectorRulesChecks {
         check(SpeechEngines.pick(.nemotron, [.live: .ready, .nemotron: .ready])?.kind == .nemotron, "and it listens once it is here")
         check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .unavailable])?.kind == .live, "where NVIDIA can't run, Apple listens")
         let both: [SpeechEngineKind: SpeechEngines.Readiness] = [.classic: .ready, .live: .ready, .nemotron: .ready]
-        check(SpeechEngines.pick(.nemotron, both, compares: true)?.others == [.live] && SpeechEngines.pick(.apple, both, compares: true)?.others == [.nemotron], "the engine that isn't running the slides listens too when they are compared")
-        check(SpeechEngines.pick(.nemotron, both)?.others == [] && SpeechEngines.pick(.apple, [.live: .ready, .nemotron: .installing], compares: true)?.others == [], "and only then, and only when it is ready")
-        let all = both.merging([.elevenLabs: .ready]) { $1 }, paid = SpeechEngines.pick(.elevenLabs, all, compares: true)
-        check(paid?.kind == .elevenLabs && paid?.others == [.nemotron, .live] && paid?.hearsAllAsOne == true, "ElevenLabs runs the slides with the other two compared, all on the microphones as one")
-        check(SpeechEngines.pick(.nemotron, all)?.hearsAllAsOne == false, "and an engine on this computer hears each microphone by itself")
-        check([.needsKey, .unavailable].allSatisfy { SpeechEngines.pick(.elevenLabs, both.merging([.elevenLabs: $0]) { $1 })?.kind == .nemotron }, "without its key, or when it stops, NVIDIA listens")
+        check([.needsAddOn, .unavailable].allSatisfy { SpeechEngines.pick(.elevenLabs, both.merging([.elevenLabs: $0]) { $1 })?.kind == .nemotron }, "without the add-on, or when its time runs out, NVIDIA listens")
+        check(SpeechEngines.pick(.elevenLabs, both.merging([.elevenLabs: .ready]) { $1 })?.kind == .elevenLabs, "with it, ElevenLabs does")
+        check(SpeechEngineKind.allCases.filter(\.hearsOneFeed) == [.elevenLabs], "only the engine paid for by the minute is given one feed")
         check(["live", "classic", "apple"].allSatisfy { SpeechEngineChoice(saved: $0) == .apple } && [nil, "automatic", "nemotron"].allSatisfy { SpeechEngineChoice(saved: $0) == (NemotronFiles.fitsThisComputer ? .nemotron : .apple) }, "a choice an earlier version saved still means the same, and NVIDIA is what a Mac starts with")
         func answer(word: Float, nothing: Float) -> Int {
             var scores = [Float](repeating: -20, count: NemotronEar.blank + 1)
@@ -501,32 +498,6 @@ struct DirectorRulesChecks {
             return scores.withUnsafeBufferPointer { NemotronEar.highest($0) }
         }
         check(answer(word: 4, nothing: 5) == 7 && answer(word: 4, nothing: 9) == NemotronEar.blank, "a word that is nearly as likely as nothing is taken, and silence stays silent")
-        var score = EngineScore([.nemotron, .live]); let start = Date(timeIntervalSince1970: 1_000_000)
-        func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
-        let line = HeardWords.split("grace is flowing down the river tonight")
-        for index in line.indices {
-            // One is half a second later and right. The other mishears a word, then takes another back.
-            _ = score.hear(.nemotron, tail: Array(line.prefix(index + 1)), count: index + 1, voice: 1, at: at(Double(index) + 0.5))
-            var other = Array(line.prefix(index + 1)); if index >= 2 { other[2] = "glowing" }; if index == 5 { other[5] = "rider" }
-            _ = score.hear(.live, tail: other, count: index + 1, voice: 1, at: at(Double(index)))
-        }
-        let right = score.slide(HeardWords.normalized(line), voice: 1, from: at(0), to: at(8))
-        check(right?[.nemotron]?.atFirst == 7 && right?[.nemotron]?.atLast == 7 && right?[.live]?.atFirst == 5 && right?[.live]?.atLast == 6, "each engine is scored on the slide's words, as first given and in the end \(String(describing: right))")
-        check(score.slide(["words", "nobody", "sang", "here"], voice: 1, from: at(0), to: at(8)) == nil, "and words nobody sang count against neither")
-        check(EngineScore.spelled(["john", "3", "23"]) == ["john", "three", "twenty", "three"], "a number counts the same written either way")
-        score.compare(before: at(20)); let count = score.races[0].gaps.count; score.compare(before: at(20))
-        check(count == 6 && score.races[0].gaps.count == 6 && score.races[0].gap.map { abs($0 + 0.5) < 0.01 } == true, "the sooner one is found from words both gave, each once \(score.races[0].gaps)")
-        check(score.changed(.live) == 1 && score.changed(.nemotron) == 0, "and words taken back are counted \(score.changed(.live))")
-        var ear = EngineScore.Ear()
-        var changes = ear.hear(tail: ["is"], count: 1, at: at(0)) + ear.hear(tail: ["is", "we"], count: 2, at: at(0.3)) + ear.hear(tail: ["is", "we", "go"], count: 3, at: at(0.6)) + ear.hear(tail: ["is", "we", "good"], count: 3, at: at(0.8))
-        check(changes.isEmpty && ear.finishedSentence(at: at(1)) == nil, "growing words and the rest of a word aren't changes \(changes)")
-        let sentence = ear.finishedSentence(at: at(2.1))
-        check(sentence?.text == "is we good" && ear.finishedSentence(at: at(2.2)) == nil, "a sentence is written as it was first given, once \(String(describing: sentence))")
-        changes = ear.hear(tail: ["are", "we", "good"], count: 3, at: at(2.2))
-        check(changes.count == 1 && changes.first?.from == "is we" && changes.first?.to == "are we" && abs(changes[0].after - 2.2) < 0.01, "a change is written with what it was and how late it came \(changes)")
-        _ = ear.hear(tail: ["are", "we", "good", "yes"], count: 4, at: at(3))
-        let settled = ear.settledSentence(at: at(7))
-        check(settled?.text == "are we good" && settled?.first.text == "is we good" && settled?.after.map { abs($0 - 1.4) < 0.01 } == true, "and how the sentence ended \(String(describing: settled))")
         var words = NemotronWords()
         for (piece, end) in [("▁John", 1.0), ("▁3", 1.4), (":", 1.5), ("16", 1.6), (",", 1.7), ("▁wor", 2.0), ("ship", 2.2)] { words.add(piece, end: end) }
         let heard = words.heard(now: 3)

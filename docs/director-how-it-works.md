@@ -49,70 +49,46 @@ microphone ─► speech engine ─► words with times ─► rules ─► the 
 | The model that hears | Microphones |
 |---|---|
 | Free, on the computer | **Kept apart.** Every channel is heard by itself, so it is known who said what. Never combine them. |
-| Paid, over the internet | **Combined into one feed**, because each feed is paid for. Two microphones must not cost twice as much. |
+| Paid, over the internet | **One feed**, because each feed is paid for. Two microphones must not cost twice as much. Screens chooses which channels go into it ([who comes first](#who-comes-first)). |
 
-## Who is speaking
+## Who comes first
 
-*Planned. It is needed by the first branch that hears channels apart. Today every channel is followed by itself, without a name.*
-
-**Jerry's rule:** each channel has a role, chosen beside it in Settings › Director: **Lead**, **Background** or **Preacher**. Its words carry that name everywhere: in what the rules match, in what the AI reads and in the log.
-
-```
-Lead: oh I know the river
-Background: I know the river is wide
-Preacher: yes Lord
-```
-
-With one combined feed there are no names, so words are matched to the slides and anything that matches none is left out.
-
-### Who comes first
-
-**Decided by Jerry, December 28, 2026. Only Jerry changes this order.** *Planned, not built yet.* A church can use as many microphones as it wants, and puts each one in one of three categories. The higher one always overrides the lower one.
+**Decided by Jerry, December 28 and 29, 2026. Only Jerry changes this order.** A church can check as many channels as it wants, and chooses beside each one what it is for. A new one is a leading microphone.
 
 | Order | Category | What happens |
 |---|---|---|
-| 1 | **Director / Control Room** | Overrides everybody. Director doesn't move any farther, whatever else it hears, until the control room tells it what to do or releases control. |
-| 2 | **Background Vocals** | While they sing, they override the leading microphones, so a lead's ad-libs can't move the slides. |
-| 3 | **Leading Mics** | Followed when no background is singing. |
+| 1 | **Control room** | Talking there takes over from everyone, and keeps control through any amount of singing or preaching, until whoever is there gives it back. |
+| 2 | **Background singers / Choir** | Followed whenever they sing words, even while the lead sings too, because the congregation sings their part. |
+| 3 | **Leading** | The worship leader, the preacher and anyone else who speaks. Followed whenever the two above are quiet. |
 
-**Why:** a lead singer often ad-libs all through a song, while the background normally sings the words as written. The background is the better guide whenever it sings.
+[MicrophoneOrder.swift](../Apple/Show/Director/MicrophoneOrder.swift) is the only place that decides this. It goes by how loud each category is and by the words heard on it, with nothing for the operator to set. If a level ever has to be adjustable, it goes on an Advanced page.
 
-It needs each category heard apart. In a test with everyone on one mixed channel (December 2026), three sound engines wrote mostly the loudest voice, the lead, and none of them wrote the background's answering line. So a paid service would get one feed for each category that needs it, not one feed of everything.
+- **Taking over.** The control room has to talk at a normal level for almost half a second, and say two words. Soft talk, a knock and a noisy talkback don't take over.
+- **Giving it back** can be said in any words. The plain ones ("follow the service", "release control", "give control to the background singers") are read by rules, so they work with no AI. For the rest, the AI chosen in AI Engine says each time they pause whether they are showing something, waiting, talking to the crew or letting go, and plain code reads whom they named. Asked everything at once, the computer's own AI gave control away on "go back to verse two", so a change here is judged on wrong releases first (`Scripts/check-ask-ai.sh`).
+- **To whom.** With nobody named, and for "follow the service", everyone is followed in the usual order. "The leading microphones", "the pastor", "the background singers" or "the choir" gives it to them alone, until the control room talks again or someone presses **Release** in Director's strip (`give_director_control`).
+- **The leader in the choir's microphones.** The choir's microphones hear the leader across the stage. When they are much quieter than the leader's, it isn't the choir.
+- **A choir that hums** gives way, after five seconds without a word, to a lead who is singing.
+- While the choir sings, what the lead says is left out, a call such as "one more time" too. The control room's call is always heard.
 
-Still to be settled with Jerry:
-- The background taking over by its words from the song and not by how loud it is, because its microphones also pick up the lead and the band.
-- Whether the control room takes over whenever it talks, or only when it speaks to Director, and the words that release control.
-- Whether the preacher is one of the leading microphones, and whether a lead's direction, such as "one more time", counts while the background sings.
-- Choirs whose parts sing different words, and how to tell what an ad-lib is.
+### One feed for ElevenLabs
+
+It is paid for by the minute, so it gets the one category whose turn it is, chosen on this computer ([MicrophoneTurns.swift](../Apple/Director/MicrophoneTurns.swift)). Channels of the same category are combined and two categories never are. The last half second is kept for each, so the first word isn't cut when the turn changes, and each category's words are kept apart.
 
 ### Whose words to follow
 
-*The order above comes first. Where a row below disagrees with it, the order wins, and the row is brought in line when this is built.*
+Within that order, words are compared with the slide that is up, the one that comes next, and then the rest of the song.
 
-Both are always compared with the slide that is up, the one that comes next, and then the rest of the song. **What matches the slides decides, and not who said it.**
+| What is heard | What to do |
+|---|---|
+| Only the lead sings, and the words match a slide | Follow the lead. The slide is up while it is sung. |
+| Only the lead is heard, and the words match no slide | It is an ad-lib. Stay. |
+| The choir sings, whatever the lead does | Follow the choir |
+| The lead sings a line and the choir sings it back, and the slides have it once | Call and response. Stay on the slide for both. |
+| The same, but the slides have the line twice | The lead's line is the first slide and the choir's is the second |
+| The control room says "go to the chorus" | Do it, whatever anyone is singing |
+| Neither matches | Hold the slide |
 
-| What is heard | What it is | What to do |
-|---|---|---|
-| The lead's words match a slide | The lead is singing the song | Follow the lead |
-| The lead's words match no slide, and the background's do | The lead is ad-libbing | Follow the background |
-| Both match the same slide | They are singing together | Follow both; the one further along sets the time |
-| The lead sings a line, the background sings it back, and the slide that is up or next has that line | Call and response | One slide. Stay on it for both, and don't go forward for the answer |
-| The same, but the slides have the line twice, on two slides | Call and response written out | The lead's line is the first slide and the background's is the second |
-| Each matches a different slide | One of them is early, or it is a round | The slide the background is on, because a group sings what is written; the lead only when its match is much longer |
-| Neither matches | Ad-libs, a break or talk | Hold the slide |
-| The lead calls a part: "verse three", "one more time" | A direction | Do it, whatever the background is singing |
-| The preacher speaks during a song | Talk or encouragement | Leave it out, unless it is a direction |
-| The preacher speaks during the sermon | The sermon | Follow the preacher. The others are only answering |
-
-**Worked examples**, with a made-up song. The slide that is up says "I know the river is wide" and the next says "I know the river is deep".
-
-1. `Lead: oh I know, I know it` · `Background: I know the river is wide` → the lead's words fit any slide and the background's fit this one. Follow the background and stay.
-2. `Lead: I know the river is deep` · `Background: (nothing)` → the lead has gone on. Show the next slide.
-3. `Lead: I know the river is wide` · `Background: I know the river is wide` → call and response on one slide. Stay.
-4. `Lead: somebody ought to thank him` · `Background: I know the river is deep` → the lead is ad-libbing and the background has gone on. Show the next slide.
-5. `Preacher: yes Lord` · `Background: I know the river is wide` → stay.
-
-**How the AI is taught this.** A small model follows worked examples far better than rules, so it is given the names, the slide that is up, the next slide and examples like these, always from a made-up song. The plain rules do the table first, because they take no time, and the AI is asked only when they can't tell. Each row above is a check that a branch must pass.
+Not settled: choirs whose parts sing different words.
 
 ## Why did it do that?
 
@@ -126,6 +102,7 @@ In a beta or a test version, turn on Settings › Director › Keep a log, or re
 | It jumped inside a song | "words from another place were heard" is the rules, and "the AI heard the song go there" is the AI |
 | It was late in a song | "its line is over" is the beat, and is on time. "the next slide's words were heard" is late by as long as the engine takes. |
 | It went to another item | The reason names it: a title, a prayer, or the item's own words |
+| It ignored someone | Who has control, in Director's strip, `get_director` or the log's "the control room took over" and "control went to" |
 | A card came up | It wasn't sure. A guess never moves the service. |
 
 ## What was wrong, and how it was fixed

@@ -75,6 +75,7 @@ enum CloudCommands {
         }
         registerOtherMacs(in: store)
         LiveVideoAddOn.shared.register(in: store)
+        DirectorVoiceAddOn.shared.register(in: store)
         registerWorkspaces(in: store)
         registerScreens(in: store)
     }

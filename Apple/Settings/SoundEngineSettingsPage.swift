@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// Settings › Director › Sound Engine: NVIDIA or Apple hears the words for Director, the guide track and Find Scripture.
-/// Both run on this computer, and turning Director on gets whatever the one chosen needs. Versions for testing also have
-/// ElevenLabs, which hears over the internet and needs a key (set_sound_engine_key, open_sound_engine_page). Each control runs
-/// set_sound_engine, install_sound_engine, cancel_sound_engine_download or remove_sound_engine. A version for testing can
-/// also compare them (set_director, restart_engine_comparison).
+/// Settings › Director › Sound Engine: who hears the words for Director. NVIDIA and Apple are free and run on this
+/// computer, and turning Director on gets whatever the one chosen needs. ElevenLabs is the premium one, an add-on of
+/// Screens Cloud with a free test (DirectorVoiceAddOn). Each control runs set_sound_engine, sign_in_to_cloud,
+/// open_cloud_website, install_sound_engine, cancel_sound_engine_download or remove_sound_engine.
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
-    @ObservedObject private var director = Director.shared
-    @ObservedObject private var comparison = EngineComparison.shared
+    @ObservedObject private var addOn = DirectorVoiceAddOn.shared
+    @ObservedObject private var account = CloudAccount.shared
 
     var body: some View {
         Form {
@@ -23,18 +22,18 @@ struct SoundEngineSettingsPage: View {
                     }
                 }
                 .radioChoices().labelsHidden()
-            } footer: {
-                Text((engines.choice == .elevenLabs ? "The sound engine turns voices into words. All the microphones go to ElevenLabs as one, only while there is sound. If it can't be reached, \(NemotronFiles.fitsThisComputer ? "NVIDIA" : "Apple") listens on this \(SystemWords.device) instead." : "The sound engine turns voices into words, on this \(SystemWords.device). No sound is sent anywhere.") + (NemotronFiles.fitsThisComputer ? "" : " NVIDIA is more accurate, but it needs a Mac with an M processor."))
-            }
-            if AboutScreens.isForTesting, engines.choice == .elevenLabs || engines.compares {
+            } footer: { Text("The sound engine turns voices into words, so Director can follow them.") }
+            if engines.choice == .elevenLabs {
                 Section {
-                    LabeledContent {
-                        SavedKeyControl(saved: ElevenLabs.hasKey, removable: true, getKey: { run("open_sound_engine_page", [:]) }) { run("set_sound_engine_key", ["key": $0]) }
-                    } label: {
-                        Text("ElevenLabs key")
-                        Text(engines.readiness[.elevenLabs] == .needsKey ? "ElevenLabs listens once its key is here. It is kept in the Keychain on this \(SystemWords.device)." : "Kept in the Keychain on this \(SystemWords.device).")
+                    LabeledContent { premiumButton } label: {
+                        Text("ElevenLabs")
+                        Text(addOn.summary)
                     }
-                }
+                } footer: { Text("Your microphones' sound is sent to ElevenLabs while Director listens. When the time runs out it stops, and \(NemotronFiles.fitsThisComputer ? "NVIDIA" : "Apple") goes on listening for free.") }
+                    .task {
+                        // Buying it happens in the browser, so the page keeps up by itself.
+                        while !Task.isCancelled { await addOn.load(); try? await Task.sleep(for: .seconds(10)) }
+                    }
             }
             if engines.isGettingReady || engines.problem != nil {
                 Section {
@@ -44,38 +43,14 @@ struct SoundEngineSettingsPage: View {
                     }
                 }
             }
-            if let state = engines.readiness[.nemotron], state == .ready || state == .needsInstall, !engines.isGettingReady, engines.problem == nil {
+            if engines.choice == .apple, engines.readiness[.nemotron] == .ready {
                 Section {
-                    LabeledContent {
-                        if state == .ready { Button("Remove") { run("remove_sound_engine", [:]) } }
-                        else { Button("Download") { run("install_sound_engine", ["engine": SpeechEngineKind.nemotron.rawValue]) } }
-                    } label: {
+                    LabeledContent { Button("Remove") { run("remove_sound_engine", [:]) } } label: {
                         Text("NVIDIA's files")
-                        Text(state == .ready ? "They use \(NemotronFiles.size) on this \(SystemWords.device). Remove takes them off and chooses Apple."
-                             : engines.choice == .nemotron ? "Turning Director on downloads them by itself." : "Download them now to have them ready.")
+                        Text("They use \(NemotronFiles.size) on this \(SystemWords.device), and aren't used while Apple is chosen.")
                     }
                 }
             }
-            if AboutScreens.isForTesting, NemotronFiles.fitsThisComputer {
-                Section {
-                    Toggle(isOn: Binding(get: { engines.compares }, set: { run("set_director", $0 ? ["compare_engines": true, "keep_log": true] : ["compare_engines": false]) })) {
-                        Text("Compare the sound engines")
-                        Text("ElevenLabs, NVIDIA and Apple listen at once. The one chosen above runs the slides, and the others only listen. ElevenLabs charges for the time it listens. This also turns on Keep a log.")
-                    }
-                    if engines.compares {
-                        LabeledContent("Listening now") { Text(engines.pick.map { ([$0.kind] + $0.others).map(\.title).joined(separator: ", ") } ?? "None yet") }
-                        LabeledContent { Text(comparison.score.accuracy(\.atFirst, "\n")).multilineTextAlignment(.trailing) } label: {
-                            Text("Right when first given")
-                            Text("In songs and Scripture. These are the words Director acts on.")
-                        }
-                        LabeledContent("Right in the end") { Text(comparison.score.accuracy(\.atLast, "\n")).multilineTextAlignment(.trailing) }
-                        LabeledContent("First with the right word") { Text(comparison.score.speed("\n")).multilineTextAlignment(.trailing) }
-                        LabeledContent("Words changed afterward") { Text(comparison.score.changes("\n")).multilineTextAlignment(.trailing) }
-                        Button("Start over") { run("restart_engine_comparison", [:]) }
-                    }
-                }
-            }
-            if !director.heard.isEmpty { Section("Hearing now") { Text(director.heard) } }
             if NemotronFiles.fitsThisComputer {
                 Section {} footer: {
                     Text("NVIDIA Nemotron is licensed by NVIDIA Corporation under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).")
@@ -84,6 +59,17 @@ struct SoundEngineSettingsPage: View {
         }
         .formStyle(.grouped)
         .task { await engines.refresh() }
+    }
+
+    @ViewBuilder private var premiumButton: some View {
+        if !account.isSignedIn { Button("Sign In") { run("sign_in_to_cloud", [:]) } }
+        else if let info = addOn.info, info.runsLow {
+            if account.isOwner { Button("Add \(info.extraText)…") { run("open_cloud_website", ["page": "billing"]) } }
+            else { Text("An owner can add hours").foregroundStyle(.secondary) }
+        } else if let info = addOn.info, info.onSale, !info.active {
+            if account.isOwner { Button(info.isLate ? "Update Card…" : "Add for \(info.priceText)…") { run("open_cloud_website", ["page": "billing"]) } }
+            else { Text("An owner can add it").foregroundStyle(.secondary) }
+        }
     }
 }
 

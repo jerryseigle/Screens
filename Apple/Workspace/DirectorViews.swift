@@ -36,6 +36,15 @@ struct DirectorStrip: View {
                         .buttonStyle(DeskIconButton(size: 26)).deskIcon("Director settings")
                 }
             }
+            if on, director.control != .everyone {
+                HStack(spacing: 6) {
+                    Image(systemName: "headset").font(Desk.font(size: 11, weight: .semibold)).foregroundStyle(Desk.accent)
+                    Text(director.control == .controlRoom ? "The control room has control" : director.control.title).font(Desk.font(size: 11, weight: .medium)).foregroundStyle(Desk.primary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("Release") { run("give_director_control", ["to": MicrophoneOrder.Control.everyone.rawValue]) }.buttonStyle(DeskControl())
+                        .help("Follow every microphone again.")
+                }.padding(.leading, 8)
+            }
             if on, let line = director.problem ?? (director.heard.isEmpty ? nil : director.heard) {
                 Text(line).font(Desk.font(size: 11)).foregroundStyle(director.problem == nil ? Desk.secondary : Desk.warning)
                     .lineLimit(director.problem == nil ? 1 : 3).truncationMode(.head).padding(.leading, 8)
