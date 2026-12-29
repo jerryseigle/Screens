@@ -65,7 +65,29 @@ Preacher: yes Lord
 
 With one combined feed there are no names, so words are matched to the slides and anything that matches none is left out.
 
+### Who comes first
+
+**Decided by Jerry, December 28, 2026. Only Jerry changes this order.** *Planned, not built yet.* A church can use as many microphones as it wants, and puts each one in one of three categories. The higher one always overrides the lower one.
+
+| Order | Category | What happens |
+|---|---|---|
+| 1 | **Director / Control Room** | Overrides everybody. Director doesn't move any farther, whatever else it hears, until the control room tells it what to do or releases control. |
+| 2 | **Background Vocals** | While they sing, they override the leading microphones, so a lead's ad-libs can't move the slides. |
+| 3 | **Leading Mics** | Followed when no background is singing. |
+
+**Why:** a lead singer often ad-libs all through a song, while the background normally sings the words as written. The background is the better guide whenever it sings.
+
+It needs each category heard apart. In a test with everyone on one mixed channel (December 2026), three sound engines wrote mostly the loudest voice, the lead, and none of them wrote the background's answering line. So a paid service would get one feed for each category that needs it, not one feed of everything.
+
+Still to be settled with Jerry:
+- The background taking over by its words from the song and not by how loud it is, because its microphones also pick up the lead and the band.
+- Whether the control room takes over whenever it talks, or only when it speaks to Director, and the words that release control.
+- Whether the preacher is one of the leading microphones, and whether a lead's direction, such as "one more time", counts while the background sings.
+- Choirs whose parts sing different words, and how to tell what an ad-lib is.
+
 ### Whose words to follow
+
+*The order above comes first. Where a row below disagrees with it, the order wins, and the row is brought in line when this is built.*
 
 Both are always compared with the slide that is up, the one that comes next, and then the rest of the song. **What matches the slides decides, and not who said it.**
 
