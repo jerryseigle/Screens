@@ -51,13 +51,15 @@ struct OtherComputerDirector: View {
                 }
                 choice("AI", director["ai"] as? String ?? "automatic", DirectorSetup.ais.map { ($0, AskAIService(rawValue: $0)?.title ?? "Automatic") },
                        detail: "Any but Automatic, Apple Intelligence and a model on the network needs its sign-in or key on that computer.") { change("set_director", ["ai": $0]) }
-                choice("Sound Engine", director["sound_engine"] as? String ?? "automatic", SpeechEngineKind.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["sound_engine": $0]) }
+                choice("Sound Engine", Self.engine(director["sound_engine"] as? String), SpeechEngineChoice.allCases.map { ($0.rawValue, $0.title) }, detail: "NVIDIA is more accurate. A Mac without an M processor uses Apple.") { change("set_director", ["sound_engine": $0]) }
                 choice("Follow", director["follows"] as? String ?? "item", DirectorScope.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["follows": $0]) }
                 SettingRow(title: "When it isn't sure", detail: "Seconds a suggested slide waits for someone there.") {
                     NumberField(value: (director["wait_seconds"] as? NSNumber)?.doubleValue ?? 6, width: 44) { change("set_director", ["wait_seconds": max(2, min(30, $0))]) }
                 }
-                SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, in a file on that computer only.") {
-                    Toggle("", isOn: Binding(get: { director["keep_log"] as? Bool ?? false }, set: { change("set_director", ["keep_log": $0]) })).labelsHidden()
+                if AboutScreens.isForTesting {
+                    SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, in a file on that computer only.") {
+                        Toggle("", isOn: Binding(get: { director["keep_log"] as? Bool ?? false }, set: { change("set_director", ["keep_log": $0]) })).labelsHidden()
+                    }
                 }
             }.deskCard()
         }
@@ -91,6 +93,9 @@ struct OtherComputerDirector: View {
             }.deskCard()
         }
     }
+
+    /// One that was never chosen there is NVIDIA, which is what a computer starts with.
+    private static func engine(_ saved: String?) -> String { DirectorSetup.soundEngine(saved) == "apple" ? "apple" : "nemotron" }
 
     private func choice(_ title: String, _ value: String, _ options: [(String, String)], detail: String? = nil, _ set: @escaping (String) -> Void) -> some View {
         SettingRow(title: title, detail: detail) {

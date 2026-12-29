@@ -21,7 +21,7 @@ enum NemotronFiles {
         File(from: encoder + "weights/weight.bin", name: "encoder.mlmodelc/weights/weight.bin", bytes: 589_057_600, sha256: "8ced31411f7903eaec52de85e94c7847228f3e44028d8f0040800e5603943a40")
     ]
     static let bytes = files.reduce(0) { $0 + $1.bytes }
-    static var size: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+    static var size: String { "\(Int((Double(bytes) / 1_000_000).rounded())) MB" }
 
     static var folder: URL {
         BundleMigration.libraryFolder(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
@@ -45,8 +45,9 @@ enum NemotronFiles {
         return (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value == file.bytes
     }
 
-    /// Downloads what is missing. A file that already arrived is kept, so trying again goes on from there.
-    @MainActor static func download(_ progress: @escaping @MainActor (Double) -> Void) async throws {
+    /// Downloads what is missing. A file that already arrived is kept, so trying again goes on from there. Unless
+    /// `anyConnection`, it stays off a phone's data, a hotspot and Low Data Mode.
+    @MainActor static func download(anyConnection: Bool, _ progress: @escaping @MainActor (Double) -> Void) async throws {
         let missing = files.filter { !isThere($0) }
         var done = bytes - missing.reduce(0) { $0 + $1.bytes }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -59,7 +60,7 @@ enum NemotronFiles {
         for file in missing {
             try Task.checkCancellation()
             let before = done
-            let arrived = try await SpeechFileDownload().run(home.appendingPathComponent(file.from)) { written in
+            let arrived = try await SpeechFileDownload().run(home.appendingPathComponent(file.from), anyConnection: anyConnection) { written in
                 Task { @MainActor in progress(Double(before + min(written, file.bytes)) / Double(bytes)) }
             }
             defer { try? FileManager.default.removeItem(at: arrived) }
@@ -94,9 +95,12 @@ private final class SpeechFileDownload: NSObject, URLSessionDownloadDelegate, @u
     private var progress: (@Sendable (Int64) -> Void)?
     private var task: URLSessionDownloadTask?
 
-    func run(_ url: URL, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
+    func run(_ url: URL, anyConnection: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         self.progress = progress
-        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil), task = session.downloadTask(with: url)
+        let connection = URLSessionConfiguration.ephemeral
+        connection.allowsExpensiveNetworkAccess = anyConnection
+        connection.allowsConstrainedNetworkAccess = anyConnection
+        let session = URLSession(configuration: connection, delegate: self, delegateQueue: nil), task = session.downloadTask(with: url)
         self.task = task
         defer { session.finishTasksAndInvalidate() }
         return try await withTaskCancellationHandler {
@@ -119,7 +123,8 @@ private final class SpeechFileDownload: NSObject, URLSessionDownloadDelegate, @u
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        waiting?.resume(with: error.map { .failure($0) } ?? arrived ?? .failure(StudioError("The download stopped. Try again.")))
+        let limited = [.expensive, .constrained].contains((error as? URLError)?.networkUnavailableReason)
+        waiting?.resume(with: error.map { .failure(limited ? StudioError("This connection may charge for data. Connect to Wi-Fi, or press Try again to use it anyway.") : $0) } ?? arrived ?? .failure(StudioError("The download stopped. Try again.")))
         waiting = nil
     }
 }

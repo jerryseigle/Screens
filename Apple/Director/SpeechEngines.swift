@@ -3,35 +3,54 @@ import Combine
 import Foundation
 import Speech
 
-/// The engines that can hear words for Director. Each runs on this computer only; one that can't is not offered.
-enum SpeechEngineKind: String, CaseIterable, Identifiable {
-    case automatic, live, classic, nemotron
+/// What an operator chooses between. Screens works out the rest, and gets whatever the choice needs by itself.
+enum SpeechEngineChoice: String, CaseIterable, Identifiable {
+    case nemotron, apple
 
     var id: String { rawValue }
 
+    /// What is saved, by any version. Earlier ones had a choice for each of Apple's engines, and an automatic one, which
+    /// is now whatever Screens recommends on this computer.
+    init(saved: String?) {
+        switch DirectorSetup.soundEngine(saved) {
+        case "apple": self = .apple
+        case "nemotron": self = NemotronFiles.fitsThisComputer ? .nemotron : .apple
+        default: self = Self.recommended
+        }
+    }
+
+    /// NVIDIA's model hears best. It hasn't been tried on a real iPhone or iPad yet, so they start with Apple.
+    static var recommended: SpeechEngineChoice {
+        #if os(macOS)
+        NemotronFiles.fitsThisComputer ? .nemotron : .apple
+        #else
+        .apple
+        #endif
+    }
+
+    /// The ones this computer can use.
+    static var offered: [SpeechEngineChoice] { allCases.filter { $0 != .nemotron || NemotronFiles.fitsThisComputer } }
+
+    var title: String { self == .nemotron ? "NVIDIA" : "Apple" }
+
+    var detail: String {
+        switch self {
+        case .nemotron: "Most accurate for singing and talking. Needs a \(NemotronFiles.size) download" + (SystemWords.device == "Mac" ? " and a Mac with an M processor." : ".")
+        case .apple: "No NVIDIA download needed. Works well for one person speaking clearly, such as a director calling shots from the control room."
+        }
+    }
+}
+
+/// The engines that can hear words for Director. Each runs on this computer only.
+enum SpeechEngineKind: String, CaseIterable {
+    case live, classic, nemotron
+
     var title: String {
         switch self {
-        case .automatic: "Automatic"
         case .live: "Apple Fast"
         case .classic: "Apple Standard"
         case .nemotron: "NVIDIA Nemotron"
         }
-    }
-
-    var detail: String {
-        switch self {
-        case .automatic: "Uses the fastest one this \(SystemWords.device) has. The best choice for almost everyone."
-        case .live: "Gives each word while it is still being said. Needs \(SystemWords.system) 26 or later."
-        case .classic: "For an older \(SystemWords.device), or while Apple Fast isn't installed."
-        case .nemotron: "Gives words about half a second after they are said, and doesn't change them afterward. English only. Choosing it downloads \(NemotronFiles.size) once, and the best Apple engine listens until it is ready."
-        }
-    }
-
-    /// Whether this computer can use it at all, downloaded or not.
-    var fitsThisComputer: Bool {
-        if self == .nemotron { return NemotronFiles.fitsThisComputer }
-        if #available(macOS 26, iOS 26, *) { return true }
-        return self == .automatic || self == .classic
     }
 }
 
@@ -74,16 +93,22 @@ final class SpeechEngines: ObservableObject {
         }
     }
 
-    @Published private(set) var choice: SpeechEngineKind
+    @Published private(set) var choice: SpeechEngineChoice
     @Published private(set) var readiness: [SpeechEngineKind: Readiness] = [:]
-    /// NVIDIA Nemotron and Apple Fast both listen, so they can be compared.
+    /// NVIDIA Nemotron and Apple Fast both listen, so they can be compared. Only a version for testing does it.
     @Published private(set) var compares = false
     @Published private(set) var problem: String?
-    /// How much of NVIDIA Nemotron has arrived, from 0 to 1, while it downloads.
+    /// How much of NVIDIA's model has arrived, from 0 to 1, while it downloads. It is nil while the computer gets it ready.
     @Published private(set) var downloaded: Double?
     private var download: Task<Void, Error>?
-    /// Set when a download is cancelled or fails, so it isn't started again until someone asks.
+    /// Set when a download is cancelled or fails, so it isn't started again until someone asks or turns Director on again.
     private var waitsToBeAsked = false
+    /// Something listens with these engines, so what they need is worth getting.
+    private var isWanted = false
+    /// NVIDIA's model is here but this computer couldn't start it, so Apple's engine listens until Screens opens again.
+    private var couldNotStart = false
+    /// The app is running, and not a check, which must never download anything.
+    private var isRunning = false
     private let key = "screens.speechEngine"
     private weak var store: StudioStore?
     private var language: String { store?.showSetup.band.language ?? "en-US" }
@@ -92,20 +117,26 @@ final class SpeechEngines: ObservableObject {
 
     private init() { choice = Self.choice(DirectorSetup(), key) }
 
-    /// What Director's settings say, or what this computer kept before they synced. An engine this computer is too old for
-    /// gives way to the best one it has.
-    private static func choice(_ setup: DirectorSetup, _ key: String) -> SpeechEngineKind {
-        let kind = SpeechEngineKind(rawValue: setup.soundEngine ?? ScreensPreferences.current.string(forKey: key) ?? "") ?? .automatic
-        return kind.fitsThisComputer ? kind : .automatic
+    /// What Director's settings say, or what this computer kept before they synced.
+    private static func choice(_ setup: DirectorSetup, _ key: String) -> SpeechEngineChoice {
+        SpeechEngineChoice(saved: setup.soundEngine ?? ScreensPreferences.current.string(forKey: key))
+    }
+
+    /// Lets engines be downloaded and loaded, once the app has opened.
+    func start() {
+        isRunning = true
+        Task { await refresh() }
     }
 
     /// Keeps to the settings, whoever changed them and wherever they were.
     private func follow(_ store: StudioStore) {
-        settings = store.sessionChanges.map { ($0.showSetup.director, $0.showSetup.band.language) }.removeDuplicates { $0 == $1 }.sink { [weak self] setup, _ in
+        settings = store.sessionChanges.map { ($0.showSetup.director, $0.showSetup.band.language, $0.showSetup.band.guideEnabled) }.removeDuplicates { $0 == $1 }.sink { [weak self] setup, _, guide in
             guard let self else { return }
-            let next = Self.choice(setup, self.key)
+            let next = Self.choice(setup, self.key), wanted = setup.enabled || guide
             if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false }
-            if setup.comparesEngines != self.compares { self.compares = setup.comparesEngines; self.waitsToBeAsked = false }
+            if wanted != self.isWanted { self.isWanted = wanted; self.waitsToBeAsked = false }
+            let compares = setup.comparesEngines && AboutScreens.isForTesting
+            if compares != self.compares { self.compares = compares; self.waitsToBeAsked = false }
             // Each language has its own files, so which engine is ready can change with it.
             Task { await self.refresh() }
         }
@@ -119,17 +150,30 @@ final class SpeechEngines: ObservableObject {
         var other: SpeechEngineKind?
     }
 
-    /// The engine that listens now: the one chosen, or the best one ready. It is nil until the computer has said which
+    /// The engine that listens now: the one chosen, or the best of Apple's until it is ready. It is nil until the computer has said which
     /// are ready, a moment after Screens opens, and nothing listens before then.
     var pick: Pick? { Self.pick(choice, readiness, compares: compares) }
 
-    static func pick(_ choice: SpeechEngineKind, _ readiness: [SpeechEngineKind: Readiness], compares: Bool = false) -> Pick? {
+    static func pick(_ choice: SpeechEngineChoice, _ readiness: [SpeechEngineKind: Readiness], compares: Bool = false) -> Pick? {
         guard !readiness.isEmpty else { return nil }
-        // While NVIDIA Nemotron downloads, a service is still heard.
-        let chosen = choice == .nemotron && readiness[.nemotron] != .ready ? .automatic : choice
-        let kind = chosen != .automatic ? chosen : readiness[.live] == .ready ? .live : .classic
+        // While NVIDIA's model downloads, a service is still heard.
+        let kind: SpeechEngineKind = choice == .nemotron && readiness[.nemotron] == .ready ? .nemotron : readiness[.live] == .ready ? .live : .classic
         let other = EngineComparison.engines.contains(kind) ? EngineComparison.engines.first { $0 != kind } : nil
         return Pick(kind: kind, state: readiness[kind] ?? .unavailable, other: compares ? other.flatMap { readiness[$0] == .ready ? $0 : nil } : nil)
+    }
+
+    /// An engine is downloading, or the computer is getting it ready.
+    var isGettingReady: Bool { readiness.values.contains(.installing) }
+    /// What the engine chosen is still missing after a download stopped.
+    var stillNeeded: SpeechEngineKind? {
+        let kind: SpeechEngineKind = choice == .nemotron && readiness[.nemotron] != .unavailable ? .nemotron : .live
+        return readiness[kind] == .needsInstall ? kind : nil
+    }
+    /// What is happening with it, in a sentence.
+    var gettingReady: String {
+        guard isGettingReady else { return problem ?? "" }
+        guard readiness[.nemotron] == .installing else { return "Downloading Apple's language files." }
+        return (downloaded == nil ? "Setting up NVIDIA, which hears the words." : "Downloading NVIDIA, which hears the words. This happens once.") + " Director listens with Apple until it's ready."
     }
 
     /// Tells whoever keeps a microphone open that another engine should listen.
@@ -146,26 +190,28 @@ final class SpeechEngines: ObservableObject {
     func register(in store: StudioStore) {
         self.store = store
         follow(store)
-        let kinds = SpeechEngineKind.allCases.map(\.rawValue)
+        let names = SpeechEngineChoice.allCases.map(\.rawValue)
         let state = CommandField.structure([
-            CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: kinds),
-            CommandField("in_use", "string", "The engine that listens now, or empty for a moment after Screens opens, until the computer has said which are ready."),
-            CommandField("engines", "array", "Each engine with its engine name, title, detail and state: ready, needs_install, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
+            CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: names),
+            CommandField("in_use", "string", "The engine that listens now: nemotron, live or classic, the last two being Apple's newer and older ones. It is empty for a moment after Screens opens, until the computer has said which are ready."),
+            CommandField("engines", "array", "Each engine with its engine name, title and state: ready, needs_install, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
+            CommandField("choices", "array", "The engines this computer offers, with what each is good at.", items: ["type": "object"]),
             CommandField("issue", "string", "What went wrong last.", required: false)
         ])
         store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. All of them run on this computer and send no sound anywhere.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
-        store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
-                                      inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: kinds)]), outputSchema: state) { [self] args in
-            guard let kind = SpeechEngineKind(rawValue: args["engine"] as? String ?? ""), kind.fitsThisComputer else { throw StudioError("This \(SystemWords.device) can't use that engine.") }
-            try self.store?.perform("set_director", ["sound_engine": kind.rawValue])
+        store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. What it needs is downloaded by itself while Director is on. automatic, live and classic are names earlier versions used: the recommended one, and Apple. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
+                                      inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: DirectorSetup.soundEngines)]), outputSchema: state) { [self] args in
+            let engine = args["engine"] as? String ?? ""
+            guard engine != SpeechEngineChoice.nemotron.rawValue || NemotronFiles.fitsThisComputer else { throw StudioError("NVIDIA needs a Mac with an M processor. This one uses Apple.") }
+            try self.store?.perform("set_director", ["sound_engine": engine])
             await refresh()
             return record
         }
-        store.registerNativeAsyncTool(name: "install_sound_engine", description: "Download what an engine needs, as Install and Download do on Settings › Director › Sound Engine. live is Apple's language files, which \(SystemWords.system) keeps. nemotron is NVIDIA's speech model, \(NemotronFiles.size); it answers at once, and get_sound_engines reads its progress.",
+        store.registerNativeAsyncTool(name: "install_sound_engine", description: "Download what an engine needs now, as Download and Try again do on Settings › Director › Sound Engine. Turning Director on does it by itself. live is Apple's language files, which \(SystemWords.system) keeps. nemotron is NVIDIA's speech model, \(NemotronFiles.size); it answers at once, and get_sound_engines reads its progress.",
                                       inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: [SpeechEngineKind.live.rawValue, SpeechEngineKind.nemotron.rawValue])]), outputSchema: state) { [self] args in
             guard let kind = SpeechEngineKind(rawValue: args["engine"] as? String ?? "") else { throw StudioError("Choose an engine from get_sound_engines.") }
-            if kind == .nemotron { try startDownload() } else { try await install(kind) }
+            if kind == .nemotron { try startDownload(asked: true) } else { try await install(kind) }
             return record
         }
         store.registerNativeTool(name: "cancel_sound_engine_download", description: "Stop downloading NVIDIA Nemotron, as Cancel does on Settings › Director › Sound Engine. Files that already arrived are kept for the next time.",
@@ -174,10 +220,10 @@ final class SpeechEngines: ObservableObject {
             download?.cancel()
             return record
         }
-        store.registerNativeTool(name: "remove_sound_engine", description: "Take NVIDIA Nemotron's files off this computer, as Remove does on Settings › Director › Sound Engine. If it was the engine chosen, Automatic is chosen. It can be downloaded again.",
+        store.registerNativeTool(name: "remove_sound_engine", description: "Take NVIDIA Nemotron's files off this computer, as Remove does on Settings › Director › Sound Engine. If it was the engine chosen, Apple is chosen. It can be downloaded again.",
                                  inputs: CommandField.structure([]), outputSchema: state) { [self] _ in
             guard download == nil else { throw StudioError("NVIDIA Nemotron is downloading. Cancel that first.") }
-            if choice == .nemotron { try self.store?.perform("set_director", ["sound_engine": SpeechEngineKind.automatic.rawValue]); choice = .automatic }
+            if choice == .nemotron { try self.store?.perform("set_director", ["sound_engine": SpeechEngineChoice.apple.rawValue]); choice = .apple }
             waitsToBeAsked = true
             readiness[.nemotron] = .needsInstall
             NemotronModel.forget()
@@ -187,45 +233,68 @@ final class SpeechEngines: ObservableObject {
     }
 
     private var record: JSONRecord {
-        var result: JSONRecord = ["engine": choice.rawValue, "in_use": pick?.kind.rawValue ?? "", "engines": SpeechEngineKind.allCases.filter { $0 != .automatic }.map { (kind: SpeechEngineKind) -> JSONRecord in
-            var engine: JSONRecord = ["engine": kind.rawValue, "title": kind.title, "detail": kind.detail, "state": (readiness[kind] ?? .unavailable).rawValue]
+        var result: JSONRecord = ["engine": choice.rawValue, "in_use": pick?.kind.rawValue ?? "", "engines": SpeechEngineKind.allCases.map { (kind: SpeechEngineKind) -> JSONRecord in
+            var engine: JSONRecord = ["engine": kind.rawValue, "title": kind.title, "state": (readiness[kind] ?? .unavailable).rawValue]
             if kind == .nemotron, let downloaded { engine["progress"] = downloaded }
             return engine
         }]
+        result["choices"] = SpeechEngineChoice.offered.map { ["engine": $0.rawValue, "title": $0.title, "detail": $0.detail] as JSONRecord }
         result["issue"] = problem
         return result
     }
 
-    /// Reads which engines can listen now. The one chosen, here or from another computer, downloads if it isn't here yet.
+    /// Reads which engines can listen now, and gets what the one chosen still needs.
     func refresh() async {
         var next: [SpeechEngineKind: Readiness] = [:]
         next[.classic] = SFSpeechRecognizer(locale: Locale(identifier: language))?.supportsOnDeviceRecognition == true ? .ready : .unavailable
         if #available(macOS 26, iOS 26, *) {
-            next[.live] = readiness[.live] == .installing ? .installing : await AppleLiveSpeech.readiness(language: language)
+            let state = await AppleLiveSpeech.readiness(language: language)
+            next[.live] = readiness[.live] == .installing ? .installing : state
         }
-        next[.nemotron] = !NemotronFiles.fitsThisComputer || !NemotronFiles.knows(language) ? .unavailable
+        next[.nemotron] = !NemotronFiles.fitsThisComputer || !NemotronFiles.knows(language) || couldNotStart ? .unavailable
             : download != nil ? .installing : NemotronFiles.isComplete ? .ready : .needsInstall
         if next != readiness { readiness = next }
+        guard isRunning else { return }
         if choice == .nemotron || compares {
-            if next[.nemotron] == .needsInstall, !waitsToBeAsked { try? startDownload() }
+            if next[.nemotron] == .needsInstall, isWanted, !waitsToBeAsked { try? startDownload(asked: false) }
             // Loaded before it is needed, because the first time takes a while.
-            if next[.nemotron] == .ready { Task { _ = try? await NemotronModel.shared() } }
+            if next[.nemotron] == .ready { Task { await load() } }
         } else { NemotronModel.forget() }
+        // Apple's files are only worth getting when its engine is the one that will listen.
+        if choice == .apple || compares || next[.nemotron] == .unavailable, next[.live] == .needsInstall, readiness[.live] != .installing, isWanted, !waitsToBeAsked {
+            readiness[.live] = .installing
+            Task { try? await install(.live) }
+        }
     }
 
-    private func startDownload() throws {
-        guard NemotronFiles.fitsThisComputer else { throw StudioError("NVIDIA Nemotron needs a \(SystemWords.device) with Apple silicon.") }
+    /// Gets NVIDIA's model into memory. If this computer can't, Apple's engine takes over rather than nothing listening.
+    private func load() async {
+        do { _ = try await NemotronModel.shared() } catch {
+            couldNotStart = true
+            problem = error.localizedDescription + " Apple is listening instead."
+            readiness[.nemotron] = .unavailable
+        }
+    }
+
+    /// `asked` is a person choosing it now, who may use a connection that charges for data. By itself it never does.
+    private func startDownload(asked: Bool) throws {
+        guard NemotronFiles.fitsThisComputer else { throw StudioError("NVIDIA needs a Mac with an M processor. This one uses Apple.") }
         guard download == nil, !NemotronFiles.isComplete else { return }
         waitsToBeAsked = false
         problem = nil
         downloaded = 0
         readiness[.nemotron] = .installing
-        let task = Task { try await NemotronFiles.download { [weak self] part in if self?.download != nil { self?.downloaded = part } } }
+        let task = Task { try await NemotronFiles.download(anyConnection: asked) { [weak self] part in if self?.download != nil { self?.downloaded = part } } }
         download = task
         Task {
-            do { try await task.value } catch {
+            do {
+                try await task.value
+                downloaded = nil
+                // The first time, the computer takes a while to get the model ready. Apple listens until then.
+                await load()
+            } catch {
                 waitsToBeAsked = true
-                if !task.isCancelled { problem = "NVIDIA Nemotron couldn't be downloaded. " + error.localizedDescription }
+                if !task.isCancelled { problem = "NVIDIA couldn't be downloaded. " + error.localizedDescription }
             }
             download = nil
             downloaded = nil
@@ -242,7 +311,8 @@ final class SpeechEngines: ObservableObject {
             readiness[kind] = .ready
         } catch {
             readiness[kind] = .needsInstall
-            problem = "The language files couldn't be installed. " + error.localizedDescription
+            waitsToBeAsked = true
+            problem = "Apple's language files couldn't be installed. " + error.localizedDescription
             throw StudioError(problem!)
         }
     }

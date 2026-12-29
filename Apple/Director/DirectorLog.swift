@@ -5,7 +5,7 @@ import Foundation
 
 /// What Director heard, what it made of it and what it did, so a mistake in a service can be found and put right
 /// afterward. The last of it is kept in memory. With Keep a log on, each day is also written to a file on this computer,
-/// and it goes nowhere else.
+/// and it goes nowhere else. Only versions for testing have it (AboutScreens.isForTesting).
 @MainActor
 final class DirectorLog: ObservableObject {
     static let shared = DirectorLog()
@@ -44,6 +44,7 @@ final class DirectorLog: ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        guard AboutScreens.isForTesting else { return }
         store.registerNativeTool(name: "get_director_log", description: "Read what Director heard, what it made of it, what it did and what the operator did instead, oldest first, to find out why it got something wrong. It covers this session; keep_log in set_director also writes each day to a file on that computer.",
                                  inputs: CommandField.structure([CommandField("limit", "integer", "How many of the newest lines. Defaults to 100.", required: false, min: 1, max: 1000)]),
                                  outputSchema: CommandField.structure([

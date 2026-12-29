@@ -203,6 +203,7 @@ final class EngineComparison: ObservableObject {
     private var nextPublish = Date.distantPast
 
     func register(in store: StudioStore) {
+        guard AboutScreens.isForTesting else { return }
         let state = CommandField.structure([
             CommandField("on", "boolean", "Both engines listen. set_director changes it with compare_engines."), CommandField("listening", "array", "Input channels both are hearing now.", items: ["type": "integer"]),
             CommandField("engines", "array", "Each engine with slide_words (in songs and readings), right_at_first and percent_right_at_first (as each word was first given, which is what Director acts on), right_in_the_end and percent_right_in_the_end, given_first (right words it gave before the other), changed (words it changed after giving them) and changes_after (how many seconds later it usually does).", items: ["type": "object"]),

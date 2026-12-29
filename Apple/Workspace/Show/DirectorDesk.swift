@@ -44,6 +44,9 @@ struct DirectorDesk: View {
                 SettingRow(title: "Director", detail: "While it is on, it listens and changes the slides. A click or key of yours always wins.") {
                     Toggle("", isOn: Binding(get: { direct.enabled }, set: { change(["enabled": $0]) })).labelsHidden()
                 }
+                if engines.isGettingReady || engines.problem != nil {
+                    SettingRow(title: engines.isGettingReady ? "Getting ready" : "Needs attention", detail: engines.gettingReady) { SpeechEngineProgress(run: run) }
+                }
                 SettingsLinkRow(page: .aiEngine, value: mind.summary, run: run).padding(.vertical, 4)
                 SettingsLinkRow(page: .soundEngine, value: engines.choice.title, run: run).padding(.vertical, 4)
                 SettingRow(title: "Follow", detail: direct.scope.detail) {
@@ -54,10 +57,12 @@ struct DirectorDesk: View {
                 SettingRow(title: "When it isn't sure", detail: "It suggests a slide and waits this many seconds for you. Then it shows the slide if it probably fits, or drops it.") {
                     NumberField(value: direct.waitSeconds, width: 44) { change(["wait_seconds": max(2, min(30, $0))]) }
                 }
-                SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, on this \(SystemWords.device) only, to find out why it got something wrong.") {
-                    HStack {
-                        if log.hasFiles { Button("Show in \(FilesApp.name)") { run("show_director_logs", [:]) }.buttonStyle(DeskControl()) }
-                        Toggle("", isOn: Binding(get: { direct.keepsLog }, set: { change(["keep_log": $0]) })).labelsHidden()
+                if AboutScreens.isForTesting {
+                    SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, on this \(SystemWords.device) only, to find out why it got something wrong.") {
+                        HStack {
+                            if log.hasFiles { Button("Show in \(FilesApp.name)") { run("show_director_logs", [:]) }.buttonStyle(DeskControl()) }
+                            Toggle("", isOn: Binding(get: { direct.keepsLog }, set: { change(["keep_log": $0]) })).labelsHidden()
+                        }
                     }
                 }
                 if let problem = director.problem { SettingRow(title: "Needs attention", detail: problem) { EmptyView() } }

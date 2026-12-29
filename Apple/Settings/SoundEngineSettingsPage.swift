@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Settings › Director › Sound Engine: which engine hears the words for Director, the guide track and Find Scripture.
-/// Every one runs on this computer. Each control runs set_sound_engine, install_sound_engine,
-/// cancel_sound_engine_download, remove_sound_engine, set_director or restart_engine_comparison.
+/// Settings › Director › Sound Engine: NVIDIA or Apple hears the words for Director, the guide track and Find Scripture.
+/// Both run on this computer, and turning Director on gets whatever the one chosen needs. Each control runs
+/// set_sound_engine, install_sound_engine, cancel_sound_engine_download or remove_sound_engine. A version for testing can
+/// also compare the two (set_director, restart_engine_comparison).
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
@@ -13,54 +14,38 @@ struct SoundEngineSettingsPage: View {
         Form {
             Section {
                 Picker("Sound engine", selection: Binding(get: { engines.choice }, set: { run("set_sound_engine", ["engine": $0.rawValue]) })) {
-                    ForEach(SpeechEngineKind.allCases.filter(\.fitsThisComputer)) { kind in
+                    ForEach(SpeechEngineChoice.offered) { choice in
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(kind.title)
-                                if kind == engines.pick?.kind, engines.choice == .automatic { Text("In use").font(.caption).foregroundStyle(.secondary) }
-                                else if kind != .automatic, engines.readiness[kind] == .needsInstall { Text(kind == .nemotron ? "Not downloaded" : "Not installed").font(.caption).foregroundStyle(.secondary) }
-                            }
-                            Text(kind.detail).font(.callout).foregroundStyle(.secondary)
-                        }.tag(kind)
+                            Text(choice.title + (choice == .recommended ? " (recommended)" : ""))
+                            Text(choice.detail).font(.callout).foregroundStyle(.secondary)
+                        }.tag(choice)
                     }
                 }
                 .radioChoices().labelsHidden()
             } footer: {
-                Text("The sound engine turns voices into words. The AI Engine works out what they mean. It runs on this \(SystemWords.device), and no sound is sent anywhere.")
+                Text("The sound engine turns voices into words, on this \(SystemWords.device). No sound is sent anywhere." + (NemotronFiles.fitsThisComputer ? "" : " NVIDIA is more accurate, but it needs a Mac with an M processor."))
             }
-            if engines.choice != .classic, engines.choice != .nemotron, let state = engines.readiness[.live], state == .needsInstall || state == .installing {
+            if engines.isGettingReady || engines.problem != nil {
                 Section {
-                    LabeledContent {
-                        if state == .installing { ProgressView().controlSize(.small) }
-                        else { Button("Install…") { run("install_sound_engine", ["engine": SpeechEngineKind.live.rawValue]) } }
-                    } label: {
-                        Text("Apple Fast isn't installed yet")
-                        Text("\(SystemWords.system) downloads its language files from Apple and keeps them.")
+                    LabeledContent { SpeechEngineProgress(run: run) } label: {
+                        Text(engines.isGettingReady ? "Getting ready" : "Needs attention")
+                        Text(engines.gettingReady)
                     }
                 }
             }
-            if let state = engines.readiness[.nemotron], state != .unavailable {
+            if let state = engines.readiness[.nemotron], state == .ready || state == .needsInstall, !engines.isGettingReady, engines.problem == nil {
                 Section {
                     LabeledContent {
-                        switch state {
-                        case .installing:
-                            HStack {
-                                ProgressView(value: engines.downloaded ?? 0).frame(width: 110)
-                                Text(engines.downloaded ?? 0, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
-                                Button("Cancel") { run("cancel_sound_engine_download", [:]) }
-                            }
-                        case .ready: Button("Remove") { run("remove_sound_engine", [:]) }
-                        default: Button("Download") { run("install_sound_engine", ["engine": SpeechEngineKind.nemotron.rawValue]) }
-                        }
+                        if state == .ready { Button("Remove") { run("remove_sound_engine", [:]) } }
+                        else { Button("Download") { run("install_sound_engine", ["engine": SpeechEngineKind.nemotron.rawValue]) } }
                     } label: {
-                        Text("NVIDIA Nemotron")
-                        Text(state == .ready ? "Downloaded. It uses \(NemotronFiles.size) on this \(SystemWords.device)." : "A free speech model. The download is \(NemotronFiles.size).")
+                        Text("NVIDIA's files")
+                        Text(state == .ready ? "They use \(NemotronFiles.size) on this \(SystemWords.device). Remove takes them off and chooses Apple."
+                             : engines.choice == .nemotron ? "Turning Director on downloads them by itself." : "Download them now to have them ready.")
                     }
-                } footer: {
-                    Text("Licensed by NVIDIA Corporation under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).")
                 }
             }
-            if NemotronFiles.fitsThisComputer, SpeechEngineKind.live.fitsThisComputer {
+            if AboutScreens.isForTesting, NemotronFiles.fitsThisComputer {
                 Section {
                     Toggle(isOn: Binding(get: { engines.compares }, set: { run("set_director", $0 ? ["compare_engines": true, "keep_log": true] : ["compare_engines": false]) })) {
                         Text("Compare NVIDIA Nemotron and Apple Fast")
@@ -79,11 +64,35 @@ struct SoundEngineSettingsPage: View {
                     }
                 }
             }
-            if let problem = engines.problem { Section { Text(problem).font(.callout).foregroundStyle(.secondary) } }
             if !director.heard.isEmpty { Section("Hearing now") { Text(director.heard) } }
+            if NemotronFiles.fitsThisComputer {
+                Section {} footer: {
+                    Text("NVIDIA Nemotron is licensed by NVIDIA Corporation under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).")
+                }
+            }
         }
         .formStyle(.grouped)
         .task { await engines.refresh() }
+    }
+}
+
+/// How far a sound engine's download is, with Cancel, or Try again after it stopped. On the Director page and its own.
+struct SpeechEngineProgress: View {
+    let run: (String, JSONRecord) -> Void
+    @ObservedObject private var engines = SpeechEngines.shared
+
+    var body: some View {
+        if let part = engines.downloaded {
+            HStack {
+                ProgressView(value: part).frame(width: 110)
+                Text(part, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
+                Button("Cancel") { run("cancel_sound_engine_download", [:]) }
+            }
+        } else if engines.isGettingReady {
+            ProgressView().controlSize(.small)
+        } else if let kind = engines.stillNeeded {
+            Button("Try again") { run("install_sound_engine", ["engine": kind.rawValue]) }
+        }
     }
 }
 

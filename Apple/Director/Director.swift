@@ -165,7 +165,7 @@ final class Director: ObservableObject {
     /// Starts keeping in step with the settings, the service and what is live. Not used by the checks.
     func start(_ store: StudioStore) {
         self.store = store
-        Task { await SpeechEngines.shared.refresh() }
+        SpeechEngines.shared.start()
         engineChanges = SpeechEngines.shared.changes.sink { [weak self] _ in self?.apply() }
         observation = store.sessionChanges.throttle(for: .milliseconds(100), scheduler: RunLoop.main, latest: true).sink { [weak self] _ in
             self?.apply()
@@ -203,6 +203,7 @@ final class Director: ObservableObject {
             DirectorMind.shared.forget(voice)
             let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channel: voice, language: language, hints: hints, comparedWith: engine.other) { [weak self] in self?.hear($0, from: voice) }
             listeners[voice] = listener
+            log(.service, "\(engine.kind.title) hears channel \(voice) and runs the slides" + (engine.other.map { ", and \($0.title) only listens" } ?? ""))
             listener.onChange = { [weak self] in self?.listenAgain() }
             listener.start { [weak self, weak listener] report in
                 guard let self, let listener, self.listeners[voice] === listener else { return }
@@ -605,7 +606,7 @@ final class Director: ObservableObject {
         log(.heard, "left \(action.title) alone: \(why)")
     }
 
-    func log(_ kind: DirectorLog.Line.Kind, _ text: String) { DirectorLog.shared.add(kind, text, writing: setup.keepsLog) }
+    func log(_ kind: DirectorLog.Line.Kind, _ text: String) { if AboutScreens.isForTesting { DirectorLog.shared.add(kind, text, writing: setup.keepsLog) } }
 
     /// The names of a presentation's sections, or its slides' labels where it has none.
     private static func parts(of item: ServiceItem) -> [String] {

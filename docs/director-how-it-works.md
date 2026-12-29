@@ -94,7 +94,7 @@ Both are always compared with the slide that is up, the one that comes next, and
 
 ## Why did it do that?
 
-Turn on Settings › Director › Keep a log, or read `get_director` and `get_director_log`. Each line says what was heard, what was done and why, and what was left alone and why.
+In a beta or a test version, turn on Settings › Director › Keep a log, or read `get_director` and `get_director_log`. Each line says what was heard, what was done and why, and what was left alone and why.
 
 | What happened | Look at |
 |---|---|

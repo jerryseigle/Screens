@@ -20,7 +20,7 @@ Read sections 1 to 3 before any interface change, section 7 before any new comma
 ## 1. Principles
 
 1. **Calm and clear during a live service.** A volunteer should always see what is on the screens, what comes next, and how to clear it. Nothing in the main window competes with that.
-2. **Set up once, run simply.** Things a church sets up once or rarely live in the Settings window. The main window is for preparing and running a service. This one rule keeps the main window uncluttered.
+2. **Set up once, run simply.** Things a church sets up once or rarely live in the Settings window. The main window is for preparing and running a service. This one rule keeps the main window uncluttered. Turning something on should be the whole setup: Screens gets what it needs and chooses the best settings itself, and only fine-tuning, which few people need, goes on an Advanced page.
 3. **One home for every action.** Each action has exactly one place on screen. Do not add a second button for something that already has one. The menu bar may list an on-screen action when it gives it a keyboard shortcut, because the menu bar is where Mac users find shortcuts.
 4. **Like things live with like things.** Group by what the operator is doing, not by how the code works. Everything about one feature sits together on screen and in code.
 5. **Native first.** Use the platform's own controls, materials and conventions: Liquid Glass and the System Settings look on Mac, with an opaque alternative for older systems and operators who prefer it.

@@ -480,16 +480,17 @@ struct DirectorRulesChecks {
 
     /// Which engine listens, from what was chosen and what the computer has.
     static func engines() {
-        check(SpeechEngines.pick(.automatic, [:]) == nil && SpeechEngines.pick(.classic, [:]) == nil, "nothing listens before the computer says which engines are ready")
-        check(SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])?.kind == .live, "the fastest one ready listens")
-        let waiting = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])
-        check(waiting?.kind == .classic && waiting != ready, "and takes over from the slower one when it is installed")
-        check(SpeechEngines.pick(.live, [.live: .needsInstall]) != SpeechEngines.pick(.live, [.live: .ready]), "the one chosen starts by itself once it is installed")
-        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .installing])?.kind == .live, "a service is still heard while NVIDIA Nemotron downloads")
+        check(SpeechEngines.pick(.nemotron, [:]) == nil && SpeechEngines.pick(.apple, [:]) == nil, "nothing listens before the computer says which engines are ready")
+        check(SpeechEngines.pick(.apple, [.classic: .ready, .live: .ready])?.kind == .live, "Apple is its newer engine when that is ready")
+        let waiting = SpeechEngines.pick(.apple, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.apple, [.classic: .ready, .live: .ready])
+        check(waiting?.kind == .classic && waiting != ready, "and takes over from the older one when it is installed")
+        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .installing])?.kind == .live, "a service is still heard while NVIDIA downloads")
         check(SpeechEngines.pick(.nemotron, [.live: .ready, .nemotron: .ready])?.kind == .nemotron, "and it listens once it is here")
+        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .unavailable])?.kind == .live, "where NVIDIA can't run, Apple listens")
         let both: [SpeechEngineKind: SpeechEngines.Readiness] = [.classic: .ready, .live: .ready, .nemotron: .ready]
-        check(SpeechEngines.pick(.nemotron, both, compares: true)?.other == .live && SpeechEngines.pick(.automatic, both, compares: true)?.other == .nemotron, "the engine that isn't running the slides listens too when they are compared")
-        check(SpeechEngines.pick(.nemotron, both)?.other == nil && SpeechEngines.pick(.live, [.live: .ready, .nemotron: .installing], compares: true)?.other == nil, "and only then, and only when it is ready")
+        check(SpeechEngines.pick(.nemotron, both, compares: true)?.other == .live && SpeechEngines.pick(.apple, both, compares: true)?.other == .nemotron, "the engine that isn't running the slides listens too when they are compared")
+        check(SpeechEngines.pick(.nemotron, both)?.other == nil && SpeechEngines.pick(.apple, [.live: .ready, .nemotron: .installing], compares: true)?.other == nil, "and only then, and only when it is ready")
+        check(["live", "classic", "apple"].allSatisfy { SpeechEngineChoice(saved: $0) == .apple } && [nil, "automatic", "nemotron"].allSatisfy { SpeechEngineChoice(saved: $0) == (NemotronFiles.fitsThisComputer ? .nemotron : .apple) }, "a choice an earlier version saved still means the same, and NVIDIA is what a Mac starts with")
         func answer(word: Float, nothing: Float) -> Int {
             var scores = [Float](repeating: -20, count: NemotronEar.blank + 1)
             (scores[7], scores[NemotronEar.blank]) = (word, nothing)

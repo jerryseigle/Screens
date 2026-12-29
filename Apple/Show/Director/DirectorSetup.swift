@@ -43,14 +43,17 @@ struct DirectorSetup: Codable, Equatable {
     var ai: String?
     /// Which engine hears the words. Nil until someone chooses.
     var soundEngine: String?
-    /// Write down what it hears and does, in a file on that computer, to find out why it got something wrong.
+    /// Write down what it hears and does, in a file on that computer, to find out why it got something wrong. Only versions
+    /// for testing do.
     var keepsLog = false
-    /// NVIDIA Nemotron and Apple Fast hear the same microphones, and the log scores both.
+    /// NVIDIA Nemotron and Apple Fast hear the same microphones, and the log scores both. Only versions for testing do.
     var comparesEngines = false
 
     /// The names set_director_ai and set_sound_engine use too.
     static let ais = ["automatic", "chatgpt", "on_device", "anthropic", "openai", "gemini", "grok", "local"]
-    static let soundEngines = ["automatic", "live", "classic", "nemotron"]
+    static let soundEngines = ["nemotron", "apple", "automatic", "live", "classic"]
+    /// Earlier versions had a choice for each of Apple's two engines. Now Screens picks between them.
+    static func soundEngine(_ saved: String?) -> String { saved == "live" || saved == "classic" ? "apple" : saved ?? "automatic" }
 
     init() {}
 
@@ -96,9 +99,9 @@ extension ShowCommands {
             CommandField("find_person", "boolean", "Forget the person chosen and find one automatically.", required: false),
             CommandField("thinking", "string", "Not used any more. Director always works with its rules and an AI together.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
             CommandField("ai", "string", "The AI that works with its rules. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
-            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. automatic uses the fastest it has, live is Apple Fast classic is Apple Standard and nemotron is NVIDIA Nemotron, which that computer downloads when it is chosen.", required: false, choices: DirectorSetup.soundEngines),
-            CommandField("compare_engines", "boolean", "Let NVIDIA Nemotron and Apple Fast hear the same microphones, to find out which is more accurate and faster. The one sound_engine chooses runs the slides and the other only listens. get_engine_comparison reads the scores, and keep_log writes them down.", required: false),
-            CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. get_director_log reads this session's.", required: false)
+            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. nemotron is NVIDIA, the most accurate, which needs a Mac with an M processor. apple needs no NVIDIA download. automatic is the one recommended for that computer, and live and classic are earlier names for apple. While Director is on, that computer downloads what it needs by itself.", required: false, choices: DirectorSetup.soundEngines),
+            CommandField("compare_engines", "boolean", "Let NVIDIA Nemotron and Apple Fast hear the same microphones, to find out which is more accurate and faster. The one sound_engine chooses runs the slides and the other only listens. get_engine_comparison reads the scores, and keep_log writes them down. Only betas and test versions do it.", required: false),
+            CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. Only betas and test versions write it. get_director_log reads this session's.", required: false)
         ], result: CommandField.structure([CommandField("director", "object", "Director's settings.")]), draftEdit: true) { state, args in
             var setup = state.session.showSetup.director
             if let v = args.optionalFlag("enabled") {
@@ -121,9 +124,9 @@ extension ShowCommands {
             if let v = args.optionalNumber("person_y") { setup.personY = v }
             if let v = args.optionalString("thinking").flatMap(DirectorThinking.init(rawValue:)) { setup.thinking = v }
             if let v = args.optionalString("ai") { setup.ai = v }
-            if let v = args.optionalString("sound_engine") { setup.soundEngine = v }
             if let v = args.optionalFlag("keep_log") { setup.keepsLog = v }
             if let v = args.optionalFlag("compare_engines") { setup.comparesEngines = v }
+            if let v = args.optionalString("sound_engine") { setup.soundEngine = DirectorSetup.soundEngine(v) }
             state.session.showSetup.director = setup
             return ["director": setup.record]
         }

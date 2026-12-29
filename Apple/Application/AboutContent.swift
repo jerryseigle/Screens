@@ -17,6 +17,15 @@ enum AboutScreens {
     /// "beta 1" in a beta, set by Scripts/release-mac.sh, or "internal test" in a copy built by Scripts/build-mac.sh.
     /// Empty in a finished version.
     static var beta: String { Bundle.main.object(forInfoDictionaryKey: "ScreensBeta") as? String ?? "" }
+    /// A beta, an internal test, or a build being worked on. Only these have logs and the sound engine comparison, and a
+    /// finished version neither shows nor runs them.
+    static var isForTesting: Bool {
+        #if DEBUG
+        true
+        #else
+        !beta.isEmpty
+        #endif
+    }
     private static var fullVersion: String { beta.isEmpty ? version : "\(version) \(beta)" }
     static var versionLine: String { build.isEmpty ? "Version \(fullVersion)" : "Version \(fullVersion) (\(build))" }
     /// What Copy Version puts on the clipboard, so a volunteer can paste it into a support request.
