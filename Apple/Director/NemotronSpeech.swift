@@ -41,7 +41,12 @@ actor NemotronEar {
 
     /// Measurements in each piece of sound, and the ones repeated from the piece before it.
     static let measurements = 56, repeated = 9
-    private static let blank = 1024, secondsPerAnswer = 0.08
+    static let blank = 1024
+    private static let secondsPerAnswer = 0.08
+    /// How far "nobody is saying anything" must beat the best word. The model is unsure of long sung words, and taking
+    /// nothing whenever it scored highest left up to a minute of a song unheard. Measured on a real service: at 2 a song
+    /// went from 25% to 49% of its words and a sermon stayed at 98%. At 3 and above it starts making words up.
+    private static let doubt: Float = 2
 
     private let model: NemotronModel
     private var before = [[Float]](repeating: [Float](repeating: 0, count: NemotronSound.pitches), count: repeated)
@@ -122,11 +127,13 @@ actor NemotronEar {
     }
 
     private static func highest(_ scores: MLMultiArray) -> Int {
-        scores.withUnsafeBufferPointer(ofType: Float.self) { values in
-            var best = 0
-            for index in 1...blank where values[index] > values[best] { best = index }
-            return best
-        }
+        scores.withUnsafeBufferPointer(ofType: Float.self) { highest($0) }
+    }
+
+    static func highest(_ scores: UnsafeBufferPointer<Float>) -> Int {
+        var best = 0
+        for index in 1..<blank where scores[index] > scores[best] { best = index }
+        return scores[blank] - doubt > scores[best] ? blank : best
     }
 }
 

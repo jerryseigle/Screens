@@ -490,6 +490,12 @@ struct DirectorRulesChecks {
         let both: [SpeechEngineKind: SpeechEngines.Readiness] = [.classic: .ready, .live: .ready, .nemotron: .ready]
         check(SpeechEngines.pick(.nemotron, both, compares: true)?.other == .live && SpeechEngines.pick(.automatic, both, compares: true)?.other == .nemotron, "the engine that isn't running the slides listens too when they are compared")
         check(SpeechEngines.pick(.nemotron, both)?.other == nil && SpeechEngines.pick(.live, [.live: .ready, .nemotron: .installing], compares: true)?.other == nil, "and only then, and only when it is ready")
+        func answer(word: Float, nothing: Float) -> Int {
+            var scores = [Float](repeating: -20, count: NemotronEar.blank + 1)
+            (scores[7], scores[NemotronEar.blank]) = (word, nothing)
+            return scores.withUnsafeBufferPointer { NemotronEar.highest($0) }
+        }
+        check(answer(word: 4, nothing: 5) == 7 && answer(word: 4, nothing: 9) == NemotronEar.blank, "a word that is nearly as likely as nothing is taken, and silence stays silent")
         var score = EngineScore([.nemotron, .live]); let start = Date(timeIntervalSince1970: 1_000_000)
         func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
         let line = HeardWords.split("grace is flowing down the river tonight")
