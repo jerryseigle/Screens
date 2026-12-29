@@ -189,9 +189,11 @@ final class Director: ObservableObject {
         // The checks give words themselves and never open a microphone.
         // Nothing is opened until the engine to use is known, so no microphone starts on the wrong one.
         let engine = SpeechEngines.shared.pick
-        let channels = (on || finding?.listens == true) && observation != nil && engine != nil ? band.followedChannels : []
+        let followed = (on || finding?.listens == true) && observation != nil && engine != nil ? band.followedChannels : []
+        // An engine paid for by the minute hears them all as one, which goes by the first one's number.
+        let channels = engine?.hearsAllAsOne == true ? Array(followed.prefix(1)) : followed, asOne = engine?.hearsAllAsOne == true ? followed : []
         for voice in Set(listeners.keys).union(channels).sorted() {
-            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\($0.other?.rawValue ?? "")" : nil }
+            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\($0.others.map(\.rawValue))#\(asOne)" : nil }
             guard listeners[voice]?.key != key else { continue }
             listeners[voice]?.stop()
             listeners[voice] = nil
@@ -201,9 +203,9 @@ final class Director: ObservableObject {
             transcripts[voice] = HeardTranscript()
             brain.startedListening(voice)
             DirectorMind.shared.forget(voice)
-            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channel: voice, language: language, hints: hints, comparedWith: engine.other) { [weak self] in self?.hear($0, from: voice) }
+            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channels: asOne.isEmpty ? [voice] : asOne, language: language, hints: hints, comparedWith: engine.others) { [weak self] in self?.hear($0, from: voice) }
             listeners[voice] = listener
-            log(.service, "\(engine.kind.title) hears channel \(voice) and runs the slides" + (engine.other.map { ", and \($0.title) only listens" } ?? ""))
+            log(.service, "\(engine.kind.title) hears channel \((asOne.isEmpty ? [voice] : asOne).map(String.init).joined(separator: " and ")) and runs the slides" + (engine.others.isEmpty ? "" : ", and " + engine.others.map(\.title).joined(separator: " and ") + " only listen"))
             listener.onChange = { [weak self] in self?.listenAgain() }
             listener.start { [weak self, weak listener] report in
                 guard let self, let listener, self.listeners[voice] === listener else { return }

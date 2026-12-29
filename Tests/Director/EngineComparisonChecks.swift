@@ -1,7 +1,7 @@
 import AppKit
 @testable import Screens
 
-/// Checks that Director itself runs the comparison of two engines while a song is up. The words are given by hand, so
+/// Checks that Director itself runs the comparison of the engines while a song is up. The words are given by hand, so
 /// no microphone is opened. The scoring alone is checked in DirectorRulesChecks.
 @main @MainActor struct EngineComparisonChecks {
     static func main() async throws {
@@ -12,7 +12,7 @@ import AppKit
         try store.perform("set_director", ["enabled": true, "compare_engines": true])
         Director.shared.apply()
         let comparison = EngineComparison.shared
-        comparison.bothHear(1)
+        comparison.allHear(1, [.elevenLabs, .nemotron, .live])
         let song = store.service.items.first { $0.kind == .song && $0.slides.count > 1 && HeardWords.normalized($0.slides[0].text).count >= 6 }!
         try store.perform("take_service_slide", ["slide_id": song.slides[0].id])
         Director.shared.sync()
@@ -33,6 +33,7 @@ import AppKit
         check(written.contains { $0.contains("ended with") }, "and how a changed sentence ended")
         check(written.contains { $0.contains("right at first and") }, "and a slide's score after it goes down")
         let live = comparison.score.totals[.live], nvidia = comparison.score.totals[.nemotron]
+        check(comparison.score.totals[.elevenLabs]?.of == line.count && comparison.score.totals[.elevenLabs]?.right.atFirst == 0, "an engine that heard nothing is scored too")
         check(nvidia?.right.atFirst == line.count && live?.right.atFirst == line.count - 1 && live?.right.atLast == line.count, "with the words as first given and in the end")
         if failed > 0 { written.forEach { print("     ", $0) } }
         exit(failed == 0 ? 0 : 1)

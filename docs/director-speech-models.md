@@ -26,7 +26,7 @@ US dollars for one combined feed, at the prices the companies listed on December
 - **A free model on the computer:** each microphone is heard by itself, so the words can be marked as the lead's or the choir's.
 - **A paid service:** the microphones are combined into one feed. Director matches the words to the slides and leaves out ad-libs that match none.
 
-A paid service hears the room's sound over the internet. Today only words ever leave the computer, so one would be off until the operator turns it on.
+A paid service hears the room's sound over the internet. ElevenLabs is the first being tried, in test versions only, and it hears nothing until someone chooses it or the comparison and saves a key.
 
 ## How they are compared
 

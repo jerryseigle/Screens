@@ -5,7 +5,7 @@ import Speech
 
 /// What an operator chooses between. Screens works out the rest, and gets whatever the choice needs by itself.
 enum SpeechEngineChoice: String, CaseIterable, Identifiable {
-    case nemotron, apple
+    case elevenLabs = "elevenlabs", nemotron, apple
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum SpeechEngineChoice: String, CaseIterable, Identifiable {
     init(saved: String?) {
         switch DirectorSetup.soundEngine(saved) {
         case "apple": self = .apple
+        case "elevenlabs" where AboutScreens.isForTesting: self = .elevenLabs
         case "nemotron": self = NemotronFiles.fitsThisComputer ? .nemotron : .apple
         default: self = Self.recommended
         }
@@ -28,28 +29,39 @@ enum SpeechEngineChoice: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// The ones this computer can use.
-    static var offered: [SpeechEngineChoice] { allCases.filter { $0 != .nemotron || NemotronFiles.fitsThisComputer } }
+    /// The ones this computer can use. ElevenLabs is being tried, so only versions for testing have it.
+    static var offered: [SpeechEngineChoice] { allCases.filter { $0 == .nemotron ? NemotronFiles.fitsThisComputer : $0 != .elevenLabs || AboutScreens.isForTesting } }
 
-    var title: String { self == .nemotron ? "NVIDIA" : "Apple" }
+    var title: String {
+        switch self {
+        case .elevenLabs: "ElevenLabs"
+        case .nemotron: "NVIDIA"
+        case .apple: "Apple"
+        }
+    }
 
     var detail: String {
         switch self {
-        case .nemotron: "Most accurate for singing and talking. Needs a \(NemotronFiles.size) download" + (SystemWords.device == "Mac" ? " and a Mac with an M processor." : ".")
+        case .elevenLabs: "Premium. Listens over the internet with an ElevenLabs account, which charges for the time it listens. Your microphones' sound is sent to ElevenLabs."
+        case .nemotron: "Most accurate on this computer, for singing and talking. Needs a \(NemotronFiles.size) download" + (SystemWords.device == "Mac" ? " and a Mac with an M processor." : ".")
         case .apple: "No NVIDIA download needed. Works well for one person speaking clearly, such as a director calling shots from the control room."
         }
     }
 }
 
-/// The engines that can hear words for Director. Each runs on this computer only.
+/// The engines that can hear words for Director. All but ElevenLabs run on this computer only.
 enum SpeechEngineKind: String, CaseIterable {
-    case live, classic, nemotron
+    case live, classic, nemotron, elevenLabs = "elevenlabs"
+
+    /// It is paid for by the minute, so every microphone goes to it as one.
+    var hearsAllAsOne: Bool { self == .elevenLabs }
 
     var title: String {
         switch self {
         case .live: "Apple Fast"
         case .classic: "Apple Standard"
         case .nemotron: "NVIDIA Nemotron"
+        case .elevenLabs: "ElevenLabs"
         }
     }
 }
@@ -82,12 +94,13 @@ final class SpeechEngines: ObservableObject {
     static let shared = SpeechEngines()
 
     enum Readiness: String {
-        case ready, needsInstall = "needs_install", installing, unavailable
+        case ready, needsInstall = "needs_install", installing, needsKey = "needs_key", unavailable
         var title: String {
             switch self {
             case .ready: "Ready"
             case .needsInstall: "Not installed"
             case .installing: "Installing…"
+            case .needsKey: "Needs a key"
             case .unavailable: "Not available"
             }
         }
@@ -95,7 +108,7 @@ final class SpeechEngines: ObservableObject {
 
     @Published private(set) var choice: SpeechEngineChoice
     @Published private(set) var readiness: [SpeechEngineKind: Readiness] = [:]
-    /// NVIDIA Nemotron and Apple Fast both listen, so they can be compared. Only a version for testing does it.
+    /// Every engine that is ready listens, so they can be compared. Only a version for testing does it.
     @Published private(set) var compares = false
     @Published private(set) var problem: String?
     /// How much of NVIDIA's model has arrived, from 0 to 1, while it downloads. It is nil while the computer gets it ready.
@@ -109,6 +122,8 @@ final class SpeechEngines: ObservableObject {
     private var couldNotStart = false
     /// The app is running, and not a check, which must never download anything.
     private var isRunning = false
+    /// Why ElevenLabs gave up, so another engine listens until it is asked for again.
+    private var elevenLabsProblem: String?
     private let key = "screens.speechEngine"
     private weak var store: StudioStore?
     private var language: String { store?.showSetup.band.language ?? "en-US" }
@@ -133,8 +148,8 @@ final class SpeechEngines: ObservableObject {
         settings = store.sessionChanges.map { ($0.showSetup.director, $0.showSetup.band.language, $0.showSetup.band.guideEnabled) }.removeDuplicates { $0 == $1 }.sink { [weak self] setup, _, guide in
             guard let self else { return }
             let next = Self.choice(setup, self.key), wanted = setup.enabled || guide
-            if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false }
-            if wanted != self.isWanted { self.isWanted = wanted; self.waitsToBeAsked = false }
+            if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false; self.elevenLabsProblem = nil }
+            if wanted != self.isWanted { self.isWanted = wanted; self.waitsToBeAsked = false; self.elevenLabsProblem = nil }
             let compares = setup.comparesEngines && AboutScreens.isForTesting
             if compares != self.compares { self.compares = compares; self.waitsToBeAsked = false }
             // Each language has its own files, so which engine is ready can change with it.
@@ -146,27 +161,32 @@ final class SpeechEngines: ObservableObject {
     /// is opened again when either changes.
     struct Pick: Equatable {
         let kind: SpeechEngineKind; let state: Readiness
-        /// Another engine that hears Director's microphones too, to be compared (EngineComparison).
-        var other: SpeechEngineKind?
+        /// The other engines that hear Director's microphones too, to be compared (EngineComparison).
+        var others: [SpeechEngineKind] = []
+        /// They are only compared fairly on the same sound, so one that takes every microphone as one decides for all.
+        var hearsAllAsOne: Bool { ([kind] + others).contains(where: \.hearsAllAsOne) }
     }
 
     /// The engine that listens now: the one chosen, or the best of Apple's until it is ready. It is nil until the computer has said which
     /// are ready, a moment after Screens opens, and nothing listens before then.
     var pick: Pick? { Self.pick(choice, readiness, compares: compares) }
 
+    /// The engine for Ask AI and the guide track, which are never sent over the internet to be heard.
+    var pickHere: Pick? { Self.pick(choice == .elevenLabs ? .nemotron : choice, readiness) }
+
     static func pick(_ choice: SpeechEngineChoice, _ readiness: [SpeechEngineKind: Readiness], compares: Bool = false) -> Pick? {
         guard !readiness.isEmpty else { return nil }
-        // While NVIDIA's model downloads, a service is still heard.
-        let kind: SpeechEngineKind = choice == .nemotron && readiness[.nemotron] == .ready ? .nemotron : readiness[.live] == .ready ? .live : .classic
-        let other = EngineComparison.engines.contains(kind) ? EngineComparison.engines.first { $0 != kind } : nil
-        return Pick(kind: kind, state: readiness[kind] ?? .unavailable, other: compares ? other.flatMap { readiness[$0] == .ready ? $0 : nil } : nil)
+        // While NVIDIA's model downloads, or ElevenLabs can't be reached, a service is still heard.
+        let kind: SpeechEngineKind = choice == .elevenLabs && readiness[.elevenLabs] == .ready ? .elevenLabs : choice != .apple && readiness[.nemotron] == .ready ? .nemotron : readiness[.live] == .ready ? .live : .classic
+        let others = compares && EngineComparison.engines.contains(kind) ? EngineComparison.engines.filter { $0 != kind && readiness[$0] == .ready } : []
+        return Pick(kind: kind, state: readiness[kind] ?? .unavailable, others: others)
     }
 
     /// An engine is downloading, or the computer is getting it ready.
     var isGettingReady: Bool { readiness.values.contains(.installing) }
     /// What the engine chosen is still missing after a download stopped.
     var stillNeeded: SpeechEngineKind? {
-        let kind: SpeechEngineKind = choice == .nemotron && readiness[.nemotron] != .unavailable ? .nemotron : .live
+        let kind: SpeechEngineKind = choice != .apple && readiness[.nemotron] != .unavailable ? .nemotron : .live
         return readiness[kind] == .needsInstall ? kind : nil
     }
     /// What is happening with it, in a sentence.
@@ -183,6 +203,7 @@ final class SpeechEngines: ObservableObject {
 
     static func make(_ kind: SpeechEngineKind) -> SpeechEngine {
         if kind == .nemotron { return NemotronSpeech() }
+        if kind == .elevenLabs { return ElevenLabsSpeech() }
         if #available(macOS 26, iOS 26, *), kind == .live { return AppleLiveSpeech() }
         return AppleClassicSpeech()
     }
@@ -193,20 +214,34 @@ final class SpeechEngines: ObservableObject {
         let names = SpeechEngineChoice.allCases.map(\.rawValue)
         let state = CommandField.structure([
             CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: names),
-            CommandField("in_use", "string", "The engine that listens now: nemotron, live or classic, the last two being Apple's newer and older ones. It is empty for a moment after Screens opens, until the computer has said which are ready."),
-            CommandField("engines", "array", "Each engine with its engine name, title and state: ready, needs_install, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
+            CommandField("in_use", "string", "The engine that listens now: elevenlabs, nemotron, live or classic, the last two being Apple's newer and older ones. It is empty for a moment after Screens opens, until the computer has said which are ready."),
+            CommandField("engines", "array", "Each engine with its engine name, title and state: ready, needs_install, needs_key, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
             CommandField("choices", "array", "The engines this computer offers, with what each is good at.", items: ["type": "object"]),
             CommandField("issue", "string", "What went wrong last.", required: false)
         ])
-        store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. All of them run on this computer and send no sound anywhere.",
+        store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. ElevenLabs hears over the internet, for Director and Find Scripture only. The others run on this computer and send no sound anywhere.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
         store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. What it needs is downloaded by itself while Director is on. automatic, live and classic are names earlier versions used: the recommended one, and Apple. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
                                       inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: DirectorSetup.soundEngines)]), outputSchema: state) { [self] args in
             let engine = args["engine"] as? String ?? ""
             guard engine != SpeechEngineChoice.nemotron.rawValue || NemotronFiles.fitsThisComputer else { throw StudioError("NVIDIA needs a Mac with an M processor. This one uses Apple.") }
+            guard engine != SpeechEngineChoice.elevenLabs.rawValue || AboutScreens.isForTesting else { throw StudioError("ElevenLabs isn't offered in this version of Screens.") }
+            elevenLabsProblem = nil
             try self.store?.perform("set_director", ["sound_engine": engine])
             await refresh()
             return record
+        }
+        if AboutScreens.isForTesting {
+            store.registerNativeAsyncTool(name: "set_sound_engine_key", description: "Save, change or remove the ElevenLabs key, as Settings › Director › Sound Engine does. It is kept in the Keychain on this computer and never shown.",
+                                          inputs: CommandField.structure([CommandField("key", "string", "The key, or empty to remove it.")]), outputSchema: state) { [self] args in
+                ElevenLabs.save(key: args["key"] as? String ?? "")
+                elevenLabsProblem = nil
+                problem = nil
+                await refresh()
+                return record
+            }
+            store.registerNativeTool(name: "open_sound_engine_page", description: "Open the page where ElevenLabs gives out keys, in the browser, as Get a key… does on Settings › Director › Sound Engine.",
+                                     inputs: CommandField.structure([]), outputSchema: PresentationCommands.ack) { _ in CloudAccount.open(ElevenLabs.keyPage); return ["ok": true] }
         }
         store.registerNativeAsyncTool(name: "install_sound_engine", description: "Download what an engine needs now, as Download and Try again do on Settings › Director › Sound Engine. Turning Director on does it by itself. live is Apple's language files, which \(SystemWords.system) keeps. nemotron is NVIDIA's speech model, \(NemotronFiles.size); it answers at once, and get_sound_engines reads its progress.",
                                       inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: [SpeechEngineKind.live.rawValue, SpeechEngineKind.nemotron.rawValue])]), outputSchema: state) { [self] args in
@@ -253,9 +288,11 @@ final class SpeechEngines: ObservableObject {
         }
         next[.nemotron] = !NemotronFiles.fitsThisComputer || !NemotronFiles.knows(language) || couldNotStart ? .unavailable
             : download != nil ? .installing : NemotronFiles.isComplete ? .ready : .needsInstall
+        next[.elevenLabs] = !AboutScreens.isForTesting || elevenLabsProblem != nil ? .unavailable : ElevenLabs.hasKey ? .ready : .needsKey
         if next != readiness { readiness = next }
         guard isRunning else { return }
-        if choice == .nemotron || compares {
+        // It also takes over when ElevenLabs can't be reached.
+        if choice != .apple || compares {
             if next[.nemotron] == .needsInstall, isWanted, !waitsToBeAsked { try? startDownload(asked: false) }
             // Loaded before it is needed, because the first time takes a while.
             if next[.nemotron] == .ready { Task { await load() } }
@@ -264,6 +301,21 @@ final class SpeechEngines: ObservableObject {
         if choice == .apple || compares || next[.nemotron] == .unavailable, next[.live] == .needsInstall, readiness[.live] != .installing, isWanted, !waitsToBeAsked {
             readiness[.live] = .installing
             Task { try? await install(.live) }
+        }
+    }
+
+    /// ElevenLabs stopped in the middle of listening, so the best engine here takes over at once.
+    func elevenLabsStopped(_ why: String, comesBack: Bool) {
+        elevenLabsProblem = why
+        readiness[.elevenLabs] = .unavailable
+        problem = why + (pick.map { " \($0.kind.title) is listening instead." } ?? "")
+        guard comesBack else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(60))
+            guard elevenLabsProblem == why else { return }
+            elevenLabsProblem = nil
+            problem = nil
+            await refresh()
         }
     }
 
@@ -521,7 +573,7 @@ final class AppleClassicSpeech: SpeechEngine {
     }
 }
 
-/// Listens to one channel of a sound input and gives its words. Sound is kept only long enough to be recognized.
+/// Listens to one channel of a sound input, or several as one, and gives its words. Sound is kept only long enough to be recognized.
 @MainActor
 final class SpeechListener: ObservableObject {
     let key: String
@@ -529,7 +581,7 @@ final class SpeechListener: ObservableObject {
     private let speech: SpeechEngine
     private let needsApplesPermission: Bool
     private let deviceUID: String
-    private let channel: Int
+    let channels: [Int]
     private let language: String
     private var hints: [String]
     private let heard: (SpeechHeard) -> Void
@@ -541,15 +593,15 @@ final class SpeechListener: ObservableObject {
     /// How loud the input is, for the page's meter.
     let meter = PeakMeter(channels: 1)
 
-    init(key: String, engine: SpeechEngineKind, deviceUID: String, channel: Int, language: String, hints: [String], comparedWith other: SpeechEngineKind? = nil, heard: @escaping (SpeechHeard) -> Void) {
+    init(key: String, engine: SpeechEngineKind, deviceUID: String, channels: [Int], language: String, hints: [String], comparedWith others: [SpeechEngineKind] = [], heard: @escaping (SpeechHeard) -> Void) {
         self.key = key
         self.deviceUID = deviceUID
-        self.channel = channel
+        self.channels = channels
         self.language = language
         self.hints = hints
         self.heard = heard
-        needsApplesPermission = engine != .nemotron || other != nil
-        speech = other.map { ComparedSpeech(engine, $0, voice: channel) } ?? SpeechEngines.make(engine)
+        needsApplesPermission = ([engine] + others).contains { $0 == .live || $0 == .classic }
+        speech = others.isEmpty ? SpeechEngines.make(engine) : ComparedSpeech(engine, others, voice: channels.first ?? 1)
     }
 
     func expect(_ hints: [String]) {
@@ -593,15 +645,18 @@ final class SpeechListener: ObservableObject {
         guard format.channelCount > 0, format.sampleRate > 0, let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else { throw StudioError("The sound input could not be opened.") }
         try await speech.start(language: language, hints: hints, format: mono, heard: heard)
         guard !stopped else { speech.stop(); return }
-        let pick = max(0, min(Int(format.channelCount) - 1, channel - 1)), speech = speech, meter = meter
+        let picks = Set(channels.map { max(0, min(Int(format.channelCount) - 1, $0 - 1)) }).sorted(), speech = speech, meter = meter
         // Small pieces, so a word reaches the engine as soon as it is said.
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 50), format: format) { buffer, _ in
             guard let samples = buffer.floatChannelData, let copy = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { return }
             copy.frameLength = buffer.frameLength
             let step = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
-            let from = buffer.format.isInterleaved ? samples[0] + pick : samples[pick]
-            for frame in 0..<Int(buffer.frameLength) { copy.floatChannelData![0][frame] = from[frame * step] }
-            meter.record(0, copy.floatChannelData![0], frames: Int(copy.frameLength))
+            let into = copy.floatChannelData![0]
+            for (index, pick) in picks.enumerated() {
+                let from = buffer.format.isInterleaved ? samples[0] + pick : samples[pick]
+                for frame in 0..<Int(buffer.frameLength) { into[frame] = index == 0 ? from[frame * step] : max(-1, min(1, into[frame] + from[frame * step])) }
+            }
+            meter.record(0, into, frames: Int(copy.frameLength))
             speech.hear(copy)
         }
         tapped = true

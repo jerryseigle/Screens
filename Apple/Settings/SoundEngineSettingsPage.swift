@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Settings › Director › Sound Engine: NVIDIA or Apple hears the words for Director, the guide track and Find Scripture.
-/// Both run on this computer, and turning Director on gets whatever the one chosen needs. Each control runs
+/// Both run on this computer, and turning Director on gets whatever the one chosen needs. Versions for testing also have
+/// ElevenLabs, which hears over the internet and needs a key (set_sound_engine_key, open_sound_engine_page). Each control runs
 /// set_sound_engine, install_sound_engine, cancel_sound_engine_download or remove_sound_engine. A version for testing can
-/// also compare the two (set_director, restart_engine_comparison).
+/// also compare them (set_director, restart_engine_comparison).
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
@@ -23,7 +24,17 @@ struct SoundEngineSettingsPage: View {
                 }
                 .radioChoices().labelsHidden()
             } footer: {
-                Text("The sound engine turns voices into words, on this \(SystemWords.device). No sound is sent anywhere." + (NemotronFiles.fitsThisComputer ? "" : " NVIDIA is more accurate, but it needs a Mac with an M processor."))
+                Text((engines.choice == .elevenLabs ? "The sound engine turns voices into words. All the microphones go to ElevenLabs as one, only while there is sound. If it can't be reached, \(NemotronFiles.fitsThisComputer ? "NVIDIA" : "Apple") listens on this \(SystemWords.device) instead." : "The sound engine turns voices into words, on this \(SystemWords.device). No sound is sent anywhere.") + (NemotronFiles.fitsThisComputer ? "" : " NVIDIA is more accurate, but it needs a Mac with an M processor."))
+            }
+            if AboutScreens.isForTesting, engines.choice == .elevenLabs || engines.compares {
+                Section {
+                    LabeledContent {
+                        SavedKeyControl(saved: ElevenLabs.hasKey, removable: true, getKey: { run("open_sound_engine_page", [:]) }) { run("set_sound_engine_key", ["key": $0]) }
+                    } label: {
+                        Text("ElevenLabs key")
+                        Text(engines.readiness[.elevenLabs] == .needsKey ? "ElevenLabs listens once its key is here. It is kept in the Keychain on this \(SystemWords.device)." : "Kept in the Keychain on this \(SystemWords.device).")
+                    }
+                }
             }
             if engines.isGettingReady || engines.problem != nil {
                 Section {
@@ -48,18 +59,18 @@ struct SoundEngineSettingsPage: View {
             if AboutScreens.isForTesting, NemotronFiles.fitsThisComputer {
                 Section {
                     Toggle(isOn: Binding(get: { engines.compares }, set: { run("set_director", $0 ? ["compare_engines": true, "keep_log": true] : ["compare_engines": false]) })) {
-                        Text("Compare NVIDIA Nemotron and Apple Fast")
-                        Text("Both listen at once. The engine chosen above runs the slides, and the other only listens. This also turns on Keep a log.")
+                        Text("Compare the sound engines")
+                        Text("ElevenLabs, NVIDIA and Apple listen at once. The one chosen above runs the slides, and the others only listen. ElevenLabs charges for the time it listens. This also turns on Keep a log.")
                     }
                     if engines.compares {
-                        if engines.pick?.other == nil { Text("Waiting for both engines to be ready.").foregroundStyle(.secondary) }
-                        LabeledContent { Text(comparison.score.accuracy(\.atFirst)).multilineTextAlignment(.trailing) } label: {
+                        LabeledContent("Listening now") { Text(engines.pick.map { ([$0.kind] + $0.others).map(\.title).joined(separator: ", ") } ?? "None yet") }
+                        LabeledContent { Text(comparison.score.accuracy(\.atFirst, "\n")).multilineTextAlignment(.trailing) } label: {
                             Text("Right when first given")
                             Text("In songs and Scripture. These are the words Director acts on.")
                         }
-                        LabeledContent("Right in the end") { Text(comparison.score.accuracy(\.atLast)).multilineTextAlignment(.trailing) }
-                        LabeledContent("First with the right word") { Text(comparison.score.speed).multilineTextAlignment(.trailing) }
-                        LabeledContent("Words changed afterward") { Text(comparison.score.changes).multilineTextAlignment(.trailing) }
+                        LabeledContent("Right in the end") { Text(comparison.score.accuracy(\.atLast, "\n")).multilineTextAlignment(.trailing) }
+                        LabeledContent("First with the right word") { Text(comparison.score.speed("\n")).multilineTextAlignment(.trailing) }
+                        LabeledContent("Words changed afterward") { Text(comparison.score.changes("\n")).multilineTextAlignment(.trailing) }
                         Button("Start over") { run("restart_engine_comparison", [:]) }
                     }
                 }

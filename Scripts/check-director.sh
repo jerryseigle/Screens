@@ -13,7 +13,10 @@ build() {
         "Tests/Director/$1.swift" "$contents/MacOS/Screens.debug.dylib" -o "$scratch/$1"
 }
 build EngineComparisonChecks & comparison=$!
+build ElevenLabsChecks & internet=$!
 build DirectorRulesChecks
 wait $comparison
+wait $internet
 "$scratch/EngineComparisonChecks" --screens-ui-test
+"$scratch/ElevenLabsChecks" --screens-ui-test
 "$scratch/DirectorRulesChecks" ${bible:+"$bible"}

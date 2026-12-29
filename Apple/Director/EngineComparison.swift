@@ -18,8 +18,8 @@ struct EngineScore {
         private(set) var changed = 0
         /// Seconds between giving words and changing them.
         private(set) var delays: [Double] = []
-        /// How many words have been compared with the other engine's.
-        var compared = 0
+        /// How many words have been compared with each other engine's.
+        var compared: [SpeechEngineKind: Int] = [:]
         private var sentence = 0, lastNew = Date.distantPast
         private var settled: [Int: Date] = [:]
         private var closed: [Sentence] = []
@@ -86,17 +86,33 @@ struct EngineScore {
 
     /// Words right when they were first given, right in the end, and how many there were to get.
     struct Right { var atFirst = 0, atLast = 0 }
-    struct Total { var right = Right(), of = 0, first = 0 }
+    struct Total { var right = Right(), of = 0 }
+    /// Two engines' speed against each other.
+    struct Race {
+        let one: SpeechEngineKind, two: SpeechEngineKind
+        /// Seconds from the first engine giving a word to the second giving the same one.
+        fileprivate(set) var gaps: [Double] = []
+        fileprivate(set) var first = (one: 0, two: 0)
+        /// The middle gap, which a few odd ones don't move. Above zero, the first engine is sooner.
+        var gap: Double? { gaps.isEmpty ? nil : gaps.sorted()[gaps.count / 2] }
+        var words: String? {
+            guard let gap else { return nil }
+            let sooner = abs(gap) <= 0.05 ? "\(one.title) and \(two.title) are about the same" : String(format: "%@ is usually %.1f seconds sooner than %@", (gap > 0 ? one : two).title, abs(gap), (gap > 0 ? two : one).title)
+            return sooner + " (first with \(gap > 0 ? first.one : first.two) of \(gaps.count) words, against \(gap > 0 ? first.two : first.one))"
+        }
+    }
 
     let engines: [SpeechEngineKind]
     private(set) var totals: [SpeechEngineKind: Total] = [:]
-    /// Seconds from the first engine giving a word to the second giving the same one.
-    private(set) var gaps: [Double] = []
+    private(set) var races: [Race]
     var ears: [Int: [SpeechEngineKind: Ear]] = [:]
     /// What microphones that were opened again had changed.
     private var changedBefore: [SpeechEngineKind: (count: Int, delays: [Double])] = [:]
 
-    init(_ engines: [SpeechEngineKind]) { self.engines = engines }
+    init(_ engines: [SpeechEngineKind]) {
+        self.engines = engines
+        races = engines.indices.flatMap { one in engines[(one + 1)...].map { Race(one: engines[one], two: $0) } }
+    }
 
     mutating func hear(_ engine: SpeechEngineKind, tail: [String], count: Int, voice: Int, at now: Date) -> [Ear.Change] {
         ears[voice, default: [:]][engine, default: Ear()].hear(tail: tail, count: count, at: now)
@@ -107,6 +123,8 @@ struct EngineScore {
         for (engine, ear) in ears[voice] ?? [:] { changedBefore[engine, default: (0, [])].count += ear.changed; changedBefore[engine]!.delays += ear.delays }
         ears[voice] = nil
     }
+    /// These engines hear it now, so one that gives no word at all is still scored.
+    mutating func listen(_ voice: Int, _ engines: [SpeechEngineKind]) { for engine in engines where ears[voice]?[engine] == nil { ears[voice, default: [:]][engine] = Ear() } }
 
     func changed(_ engine: SpeechEngineKind) -> Int { (changedBefore[engine]?.count ?? 0) + ears.values.reduce(0) { $0 + ($1[engine]?.changed ?? 0) } }
     /// How long after giving words it usually changes them.
@@ -115,15 +133,15 @@ struct EngineScore {
         return delays.isEmpty ? nil : delays.sorted()[delays.count / 2]
     }
 
-    /// Scores a slide's words against what was heard while it was up. Nil when neither engine heard it, so words nobody
-    /// sang count against neither.
+    /// Scores a slide's words against what was heard while it was up. Nil when no engine heard it, so words nobody
+    /// sang count against none.
     mutating func slide(_ words: [String], voice: Int, from: Date, to: Date) -> [SpeechEngineKind: Right]? {
         // Words come a little after they are said, and a slide goes up a little before.
         let words = Self.spelled(words), from = from.addingTimeInterval(-2), to = to.addingTimeInterval(2.5)
         func right(_ heard: [Ear.Word]?) -> Int { Self.pairs(words, Self.spelled(HeardWords.normalized(Ear.text(heard ?? [], from: from, to: to)))).count }
-        let right = Dictionary(uniqueKeysWithValues: engines.map { ($0, Right(atFirst: right(ears[voice]?[$0]?.firsts), atLast: right(ears[voice]?[$0]?.words))) })
+        let right = Dictionary(uniqueKeysWithValues: (ears[voice] ?? [:]).keys.map { ($0, Right(atFirst: right(ears[voice]?[$0]?.firsts), atLast: right(ears[voice]?[$0]?.words))) })
         guard words.count >= 4, right.values.contains(where: { $0.atLast >= 3 || $0.atFirst >= 3 }) else { return nil }
-        for engine in engines { totals[engine, default: Total()].right.atFirst += right[engine]!.atFirst; totals[engine]!.right.atLast += right[engine]!.atLast; totals[engine, default: Total()].of += words.count }
+        for (engine, right) in right { totals[engine, default: Total()].right.atFirst += right.atFirst; totals[engine]!.right.atLast += right.atLast; totals[engine]!.of += words.count }
         return right
     }
 
@@ -135,43 +153,46 @@ struct EngineScore {
         return words.flatMap { word in Int(word).flatMap { numbers.string(from: NSNumber(value: $0)) }.map(HeardWords.split) ?? [word] }
     }
 
-    /// Finds the words both gave, once neither will change them, and which gave each first.
+    /// Finds the words two engines both gave, once neither will change them, and which gave each first.
     mutating func compare(before: Date) {
         for voice in ears.keys {
-            guard engines.count == 2, var one = ears[voice]?[engines[0]], var two = ears[voice]?[engines[1]] else { continue }
-            func fresh(_ ear: Ear) -> [Ear.Word] { ear.words.dropFirst(max(0, ear.compared - ear.first)).prefix { $0.given < before } }
-            let first = fresh(one), second = fresh(two), pairs = Self.pairs(first.map(\.text), second.map(\.text))
-            for (a, b) in pairs {
-                let gap = second[b].given.timeIntervalSince(first[a].given)
-                // Further apart than this, it is the same word said another time.
-                guard abs(gap) < 4 else { continue }
-                gaps.append(gap)
-                if abs(gap) > 0.05 { totals[engines[gap > 0 ? 0 : 1], default: Total()].first += 1 }
+            for index in races.indices {
+                let race = races[index]
+                guard var one = ears[voice]?[race.one], var two = ears[voice]?[race.two] else { continue }
+                func fresh(_ ear: Ear, _ other: SpeechEngineKind) -> [Ear.Word] { ear.words.dropFirst(max(0, ear.compared[other, default: 0] - ear.first)).prefix { $0.given < before } }
+                let first = fresh(one, race.two), second = fresh(two, race.one), pairs = Self.pairs(first.map(\.text), second.map(\.text))
+                for (a, b) in pairs {
+                    let gap = second[b].given.timeIntervalSince(first[a].given)
+                    // Further apart than this, it is the same word said another time.
+                    guard abs(gap) < 4 else { continue }
+                    races[index].gaps.append(gap)
+                    if gap > 0.05 { races[index].first.one += 1 } else if gap < -0.05 { races[index].first.two += 1 }
+                }
+                guard let last = pairs.last else { continue }
+                one.compared[race.two] = max(one.compared[race.two, default: 0], one.first) + last.0 + 1
+                two.compared[race.one] = max(two.compared[race.one, default: 0], two.first) + last.1 + 1
+                ears[voice]?[race.one] = one
+                ears[voice]?[race.two] = two
             }
-            guard let last = pairs.last else { continue }
-            one.compared = max(one.compared, one.first) + last.0 + 1
-            two.compared = max(two.compared, two.first) + last.1 + 1
-            ears[voice]?[engines[0]] = one
-            ears[voice]?[engines[1]] = two
         }
     }
 
-    /// The middle gap, which a few odd ones don't move. Above zero, the first engine is sooner.
-    var gap: Double? { gaps.isEmpty ? nil : gaps.sorted()[gaps.count / 2] }
-
     static func percent(_ right: Int, _ of: Int) -> Int { of == 0 ? 0 : Int((Double(right) / Double(of) * 100).rounded()) }
 
-    func accuracy(_ which: KeyPath<Right, Int>) -> String {
-        engines.allSatisfy { totals[$0]?.of ?? 0 == 0 } ? "No song or reading has been scored yet"
-            : engines.map { let total = totals[$0] ?? Total(); return "\($0.title) \(Self.percent(total.right[keyPath: which], total.of))% (\(total.right[keyPath: which]) of \(total.of) words)" }.joined(separator: ", ")
+    /// The engines that have been scored, the best first.
+    private func scored(_ which: KeyPath<Right, Int>) -> [(engine: SpeechEngineKind, right: Int, of: Int)] {
+        engines.compactMap { engine in totals[engine].flatMap { $0.of > 0 ? (engine, $0.right[keyPath: which], $0.of) : nil } }.sorted { $0.1 * $1.2 > $1.1 * $0.2 }
     }
-    var speed: String {
-        guard let gap else { return "No word has been given by both yet" }
-        let sooner = abs(gap) <= 0.05 ? "about the same" : String(format: "%@ is usually %.1f seconds sooner", engines[gap > 0 ? 0 : 1].title, abs(gap))
-        return sooner + " (first with " + engines.map { "\($0.title) \(totals[$0]?.first ?? 0)" }.joined(separator: ", ") + " of \(gaps.count) words)"
+    func accuracy(_ which: KeyPath<Right, Int>, _ between: String = ", ") -> String {
+        let all = scored(which)
+        return all.isEmpty ? "No song or reading has been scored yet" : all.map { "\($0.engine.title) \(Self.percent($0.right, $0.of))% (\($0.right) of \($0.of) words)" }.joined(separator: between)
     }
-    var changes: String { engines.map { "\($0.title) \(changed($0))" + (changesAfter($0).map { String(format: ", usually %.1f seconds later", $0) } ?? "") }.joined(separator: "; ") }
-    var summary: String { "Right when first given: \(accuracy(\.atFirst)). Right in the end: \(accuracy(\.atLast)). First with the right word: \(speed). Words changed afterward: \(changes)." }
+    func speed(_ between: String = "; ") -> String { races.contains { $0.gap != nil } ? races.compactMap(\.words).joined(separator: between) : "No word has been given by two engines yet" }
+    func changes(_ between: String = "; ") -> String {
+        engines.filter { engine in totals[engine] != nil || ears.values.contains { $0[engine] != nil } || changedBefore[engine] != nil }
+            .map { "\($0.title) \(changed($0))" + (changesAfter($0).map { String(format: ", usually %.1f seconds later", $0) } ?? "") }.joined(separator: between)
+    }
+    var summary: String { "Right when first given: \(accuracy(\.atFirst)). Right in the end: \(accuracy(\.atLast)). First with the right word: \(speed()). Words changed afterward: \(changes())." }
 
     /// The words two lists share in order, as places in each.
     static func pairs(_ a: [String], _ b: [String]) -> [(Int, Int)] {
@@ -186,16 +207,16 @@ struct EngineScore {
     }
 }
 
-/// Compares NVIDIA Nemotron with Apple Fast while a service runs. Both hear the same sound. The engine chosen in Sound
-/// Engine runs the slides, the other only listens, and Director's log says how each did.
+/// Compares ElevenLabs, NVIDIA Nemotron and Apple Fast while a service runs, whichever are ready. All hear the same sound.
+/// The engine chosen in Sound Engine runs the slides, the others only listen, and Director's log says how each did.
 @MainActor
 final class EngineComparison: ObservableObject {
     static let shared = EngineComparison()
-    static let engines: [SpeechEngineKind] = [.nemotron, .live]
+    static let engines: [SpeechEngineKind] = [.elevenLabs, .nemotron, .live]
 
     @Published private(set) var score = EngineScore(engines)
-    /// Microphones both engines hear, and since when.
-    private var both: [Int: Date] = [:]
+    /// Microphones every engine compared hears, and since when.
+    private var together: [Int: Date] = [:]
     private var working = EngineScore(engines)
     private struct Slide { let key: String, name: String, words: [String], from: Date; var to: Date? }
     private var up: Slide?
@@ -205,44 +226,47 @@ final class EngineComparison: ObservableObject {
     func register(in store: StudioStore) {
         guard AboutScreens.isForTesting else { return }
         let state = CommandField.structure([
-            CommandField("on", "boolean", "Both engines listen. set_director changes it with compare_engines."), CommandField("listening", "array", "Input channels both are hearing now.", items: ["type": "integer"]),
-            CommandField("engines", "array", "Each engine with slide_words (in songs and readings), right_at_first and percent_right_at_first (as each word was first given, which is what Director acts on), right_in_the_end and percent_right_in_the_end, given_first (right words it gave before the other), changed (words it changed after giving them) and changes_after (how many seconds later it usually does).", items: ["type": "object"]),
-            CommandField("words_compared", "integer", "Words both gave."), CommandField("nemotron_sooner_by", "number", "Seconds NVIDIA Nemotron is usually ahead of Apple Fast. Below zero, Apple Fast is ahead.", required: false),
+            CommandField("on", "boolean", "The engines all listen. set_director changes it with compare_engines."), CommandField("listening", "array", "Input channels they are all hearing now. Several heard as one go by the first.", items: ["type": "integer"]),
+            CommandField("engines", "array", "Each engine with slide_words (in songs and readings), right_at_first and percent_right_at_first (as each word was first given, which is what Director acts on), right_in_the_end and percent_right_in_the_end, changed (words it changed after giving them) and changes_after (how many seconds later it usually does).", items: ["type": "object"]),
+            CommandField("speeds", "array", "Each two engines against each other: engine and against, words (that both gave), first (how many of them engine gave sooner), against_first, and sooner_by, the seconds engine is usually ahead, below zero when it is behind.", items: ["type": "object"]),
             CommandField("summary", "string", "The scores in words.")
         ])
         func record() -> JSONRecord {
             publish(at: Date())
-            var result: JSONRecord = ["on": store.showSetup.director.comparesEngines, "listening": both.keys.sorted(), "words_compared": score.gaps.count, "summary": score.summary]
-            result["engines"] = score.engines.map { engine -> JSONRecord in
+            var result: JSONRecord = ["on": store.showSetup.director.comparesEngines, "listening": together.keys.sorted(), "summary": score.summary]
+            result["engines"] = score.engines.filter { score.totals[$0] != nil }.map { engine -> JSONRecord in
                 let total = score.totals[engine] ?? .init()
                 var result: JSONRecord = ["engine": engine.rawValue, "title": engine.title, "slide_words": total.of, "right_at_first": total.right.atFirst, "percent_right_at_first": EngineScore.percent(total.right.atFirst, total.of),
-                                          "right_in_the_end": total.right.atLast, "percent_right_in_the_end": EngineScore.percent(total.right.atLast, total.of), "given_first": total.first, "changed": score.changed(engine)]
+                                          "right_in_the_end": total.right.atLast, "percent_right_in_the_end": EngineScore.percent(total.right.atLast, total.of), "changed": score.changed(engine)]
                 result["changes_after"] = score.changesAfter(engine).map { ($0 * 100).rounded() / 100 }
                 return result
             }
-            result["nemotron_sooner_by"] = score.gap.map { ($0 * 100).rounded() / 100 }
+            result["speeds"] = score.races.compactMap { race in race.gap.map { ["engine": race.one.rawValue, "against": race.two.rawValue, "words": race.gaps.count, "first": race.first.one, "against_first": race.first.two, "sooner_by": ($0 * 100).rounded() / 100] as JSONRecord } }
             return result
         }
-        store.registerNativeTool(name: "get_engine_comparison", description: "Read how NVIDIA Nemotron and Apple Fast compare on the same sound, as Settings › Director › Sound Engine shows: how many of the slides' words each got right at first and in the end, which gives words sooner, and what each changed afterward. get_director_log has every slide's score, each sentence as it was first given and in the end, and every change with how late it came.",
+        store.registerNativeTool(name: "get_engine_comparison", description: "Read how ElevenLabs, NVIDIA Nemotron and Apple Fast compare on the same sound, as Settings › Director › Sound Engine shows: how many of the slides' words each got right at first and in the end, which gives words sooner, and what each changed afterward. get_director_log has every slide's score, each sentence as it was first given and in the end, and every change with how late it came.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { _ in record() }
-        store.registerNativeTool(name: "restart_engine_comparison", description: "Start the comparison of NVIDIA Nemotron and Apple Fast over from nothing, as Start over does. The log keeps the earlier scores.",
+        store.registerNativeTool(name: "restart_engine_comparison", description: "Start the comparison of the sound engines over from nothing, as Start over does. The log keeps the earlier scores.",
                                  inputs: CommandField.structure([]), outputSchema: state) { [self] _ in restart(); return record() }
     }
 
     private func restart() {
-        if !working.gaps.isEmpty || !working.totals.isEmpty { Director.shared.log(.compared, "started over") }
+        if working.races.contains(where: { !$0.gaps.isEmpty }) || !working.totals.isEmpty { Director.shared.log(.compared, "started over") }
+        let listening = working.ears.mapValues { Array($0.keys) }
         working = EngineScore(Self.engines)
         ended = []
-        for voice in both.keys { both[voice] = Date() }
+        for (voice, engines) in listening { working.listen(voice, engines) }
+        for voice in together.keys { together[voice] = Date() }
         if up != nil { up = Slide(key: up!.key, name: up!.name, words: up!.words, from: Date()) }
         score = working
     }
 
-    func opened(_ voice: Int) { working.open(voice); both[voice] = nil }
-    func closed(_ voice: Int) { both[voice] = nil }
-    func bothHear(_ voice: Int) {
-        both[voice] = Date()
-        Director.shared.log(.compared, "NVIDIA Nemotron and Apple Fast both hear channel \(voice)")
+    func opened(_ voice: Int) { working.open(voice); together[voice] = nil }
+    func closed(_ voice: Int) { together[voice] = nil }
+    func allHear(_ voice: Int, _ engines: [SpeechEngineKind]) {
+        working.listen(voice, engines)
+        together[voice] = Date()
+        Director.shared.log(.compared, engines.map(\.title).joined(separator: ", ") + " all hear channel \(voice)")
     }
     func couldNotStart(_ engine: SpeechEngineKind, _ why: String) { Director.shared.log(.problem, "\(engine.title) isn't being compared: \(why)") }
 
@@ -254,25 +278,25 @@ final class EngineComparison: ObservableObject {
 
     /// The song or Scripture slide that is up, or nil.
     func show(_ key: String?, name: @autoclosure () -> String, words: @autoclosure () -> [String]) {
-        guard !both.isEmpty || up != nil, key != up?.key else { return }
+        guard !together.isEmpty || up != nil, key != up?.key else { return }
         if var slide = up { slide.to = Date(); ended.append(slide) }
-        up = both.isEmpty ? nil : key.map { Slide(key: $0, name: name(), words: words(), from: Date()) }
+        up = together.isEmpty ? nil : key.map { Slide(key: $0, name: name(), words: words(), from: Date()) }
     }
 
-    /// Scores slides once both engines have had time to finish their words, and writes what each heard.
+    /// Scores slides once the engines have had time to finish their words, and writes what each heard.
     func tick() {
         let now = Date()
-        guard !both.isEmpty || !ended.isEmpty else { return }
+        guard !together.isEmpty || !ended.isEmpty else { return }
         while let slide = ended.first, let to = slide.to, now.timeIntervalSince(to) > 3 {
             ended.removeFirst()
-            for (voice, since) in both.sorted(by: { $0.key < $1.key }) where slide.from >= since {
+            for (voice, since) in together.sorted(by: { $0.key < $1.key }) where slide.from >= since {
                 guard let right = working.slide(slide.words, voice: voice, from: slide.from, to: to) else { continue }
-                Director.shared.log(.compared, "\(slide.name), channel \(voice): " + working.engines.map { "\($0.title) \(right[$0]?.atFirst ?? 0) right at first and \(right[$0]?.atLast ?? 0) in the end" }.joined(separator: ", ") + ", of \(slide.words.count)")
+                Director.shared.log(.compared, "\(slide.name), channel \(voice): " + working.engines.compactMap { engine in right[engine].map { "\(engine.title) \($0.atFirst) right at first and \($0.atLast) in the end" } }.joined(separator: ", ") + ", of \(slide.words.count)")
                 publish(at: now)
                 Director.shared.log(.compared, "so far: " + score.summary)
             }
         }
-        for voice in both.keys.sorted() {
+        for voice in together.keys.sorted() {
             for engine in working.engines {
                 let name = "\(engine.title), channel \(voice), "
                 if let said = working.ears[voice]?[engine]?.finishedSentence(at: now) {
@@ -294,42 +318,47 @@ final class EngineComparison: ObservableObject {
     }
 }
 
-/// Two engines hearing one microphone's same sound. The first one's words are used, and the other's are only scored.
+/// Several engines hearing one microphone's same sound. The first one's words are used, and the others' are only scored.
 @MainActor
 final class ComparedSpeech: SpeechEngine {
-    private nonisolated let used: SpeechEngine, other: SpeechEngine
-    private let kinds: (used: SpeechEngineKind, other: SpeechEngineKind), voice: Int
+    private nonisolated let used: SpeechEngine, others: [SpeechEngine]
+    private let kind: SpeechEngineKind, otherKinds: [SpeechEngineKind], voice: Int
     private var stopped = false
 
-    init(_ used: SpeechEngineKind, _ other: SpeechEngineKind, voice: Int) {
-        kinds = (used, other)
+    init(_ used: SpeechEngineKind, _ others: [SpeechEngineKind], voice: Int) {
+        kind = used
+        otherKinds = others
         self.voice = voice
         self.used = SpeechEngines.make(used)
-        self.other = SpeechEngines.make(other)
+        self.others = others.map(SpeechEngines.make)
     }
 
     func start(language: String, hints: [String], format: AVAudioFormat, heard: @escaping (SpeechHeard) -> Void) async throws {
-        let comparison = EngineComparison.shared, voice = voice, kinds = kinds, other = other
+        let comparison = EngineComparison.shared, voice = voice, kind = kind
         comparison.opened(voice)
         try await used.start(language: language, hints: hints, format: format) { words in
-            comparison.hear(kinds.used, words, voice: voice)
+            comparison.hear(kind, words, voice: voice)
             heard(words)
         }
-        // Director never waits for the engine that only listens, or stops because of it.
+        // Director never waits for the engines that only listen, or stops because of them.
         Task {
-            do {
-                try await other.start(language: language, hints: hints, format: format) { comparison.hear(kinds.other, $0, voice: voice) }
-                if stopped { other.stop() } else { comparison.bothHear(voice) }
-            } catch { comparison.couldNotStart(kinds.other, error.localizedDescription) }
+            var listening = [kind]
+            for (kind, engine) in zip(otherKinds, others) {
+                do {
+                    try await engine.start(language: language, hints: hints, format: format) { comparison.hear(kind, $0, voice: voice) }
+                    listening.append(kind)
+                } catch { comparison.couldNotStart(kind, error.localizedDescription) }
+            }
+            if stopped { others.forEach { $0.stop() } } else { comparison.allHear(voice, listening) }
         }
     }
 
-    nonisolated func hear(_ buffer: AVAudioPCMBuffer) { used.hear(buffer); other.hear(buffer) }
-    func expect(_ hints: [String]) { used.expect(hints); other.expect(hints) }
+    nonisolated func hear(_ buffer: AVAudioPCMBuffer) { used.hear(buffer); for other in others { other.hear(buffer) } }
+    func expect(_ hints: [String]) { used.expect(hints); others.forEach { $0.expect(hints) } }
     func stop() {
         stopped = true
         used.stop()
-        other.stop()
+        others.forEach { $0.stop() }
         EngineComparison.shared.closed(voice)
     }
 }

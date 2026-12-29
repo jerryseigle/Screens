@@ -46,12 +46,12 @@ struct DirectorSetup: Codable, Equatable {
     /// Write down what it hears and does, in a file on that computer, to find out why it got something wrong. Only versions
     /// for testing do.
     var keepsLog = false
-    /// NVIDIA Nemotron and Apple Fast hear the same microphones, and the log scores both. Only versions for testing do.
+    /// Every sound engine that is ready hears the same microphones, and the log scores them. Only versions for testing do.
     var comparesEngines = false
 
     /// The names set_director_ai and set_sound_engine use too.
     static let ais = ["automatic", "chatgpt", "on_device", "anthropic", "openai", "gemini", "grok", "local"]
-    static let soundEngines = ["nemotron", "apple", "automatic", "live", "classic"]
+    static let soundEngines = ["elevenlabs", "nemotron", "apple", "automatic", "live", "classic"]
     /// Earlier versions had a choice for each of Apple's two engines. Now Screens picks between them.
     static func soundEngine(_ saved: String?) -> String { saved == "live" || saved == "classic" ? "apple" : saved ?? "automatic" }
 
@@ -99,8 +99,8 @@ extension ShowCommands {
             CommandField("find_person", "boolean", "Forget the person chosen and find one automatically.", required: false),
             CommandField("thinking", "string", "Not used any more. Director always works with its rules and an AI together.", required: false, choices: DirectorThinking.allCases.map(\.rawValue)),
             CommandField("ai", "string", "The AI that works with its rules. automatic uses the computer's own, and the one Ask AI uses where there is none. The others need their sign-in or key on that computer.", required: false, choices: DirectorSetup.ais),
-            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. nemotron is NVIDIA, the most accurate, which needs a Mac with an M processor. apple needs no NVIDIA download. automatic is the one recommended for that computer, and live and classic are earlier names for apple. While Director is on, that computer downloads what it needs by itself.", required: false, choices: DirectorSetup.soundEngines),
-            CommandField("compare_engines", "boolean", "Let NVIDIA Nemotron and Apple Fast hear the same microphones, to find out which is more accurate and faster. The one sound_engine chooses runs the slides and the other only listens. get_engine_comparison reads the scores, and keep_log writes them down. Only betas and test versions do it.", required: false),
+            CommandField("sound_engine", "string", "Sound Engine, which turns voices into words on that computer. elevenlabs is ElevenLabs, which hears over the internet, needs a key on that computer (set_sound_engine_key) and is only in betas and test versions. nemotron is NVIDIA, the most accurate of those that run on the computer, which needs a Mac with an M processor. apple needs no NVIDIA download. automatic is the one recommended for that computer, and live and classic are earlier names for apple. While Director is on, that computer downloads what it needs by itself.", required: false, choices: DirectorSetup.soundEngines),
+            CommandField("compare_engines", "boolean", "Let ElevenLabs, NVIDIA Nemotron and Apple Fast hear the same microphones, whichever of them are ready, to find out which is most accurate and fastest. The one sound_engine chooses runs the slides and the others only listen. ElevenLabs charges for the time it listens. get_engine_comparison reads the scores, and keep_log writes them down. Only betas and test versions do it.", required: false),
             CommandField("keep_log", "boolean", "Write the words it hears and what it does to a file for each day, on that computer only. The last ten days are kept. Only betas and test versions write it. get_director_log reads this session's.", required: false)
         ], result: CommandField.structure([CommandField("director", "object", "Director's settings.")]), draftEdit: true) { state, args in
             var setup = state.session.showSetup.director
