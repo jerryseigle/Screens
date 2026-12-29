@@ -162,11 +162,11 @@ struct EngineScore {
     static func percent(_ right: Int, _ of: Int) -> Int { of == 0 ? 0 : Int((Double(right) / Double(of) * 100).rounded()) }
 
     func accuracy(_ which: KeyPath<Right, Int>) -> String {
-        engines.allSatisfy { totals[$0]?.of ?? 0 == 0 } ? "No song or reading has been scored yet."
+        engines.allSatisfy { totals[$0]?.of ?? 0 == 0 } ? "No song or reading has been scored yet"
             : engines.map { let total = totals[$0] ?? Total(); return "\($0.title) \(Self.percent(total.right[keyPath: which], total.of))% (\(total.right[keyPath: which]) of \(total.of) words)" }.joined(separator: ", ")
     }
     var speed: String {
-        guard let gap else { return "No word has been given by both yet." }
+        guard let gap else { return "No word has been given by both yet" }
         let sooner = abs(gap) <= 0.05 ? "about the same" : String(format: "%@ is usually %.1f seconds sooner", engines[gap > 0 ? 0 : 1].title, abs(gap))
         return sooner + " (first with " + engines.map { "\($0.title) \(totals[$0]?.first ?? 0)" }.joined(separator: ", ") + " of \(gaps.count) words)"
     }

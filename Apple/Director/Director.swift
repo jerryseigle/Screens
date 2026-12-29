@@ -508,6 +508,7 @@ final class Director: ObservableObject {
 
     private func tick() {
         take(brain.tick(at: Date()), heardAt: Date())
+        EngineComparison.shared.tick()
         if card == nil, !setup.enabled { ticker?.invalidate(); ticker = nil }
     }
 
@@ -697,7 +698,8 @@ final class Director: ObservableObject {
             case .prepare(let reference): if brain.situation.live != .reading, let store { _ = try? store.perform("get_scripture_passage", ["reference": reference.text]) }
             case .check(let cue): DirectorMind.shared.check(cue, on: voice)
             case .leftAlone(let action, let why): logLeftAlone(action, why)
-            case .offered, .withdrawn: break
+            case .offered: if let card = brain.card { log(.heard, "asked whether to show \(card.action.title), because \(card.reasons.joined(separator: ", "))") }
+            case .withdrawn: if let card { log(.heard, "took the question about \(card.action.title) away" + (Date() >= card.decidesAt ? ", because nobody answered in \(Int(setup.waitSeconds)) seconds" : "")) }
             }
         }
         if card != brain.card { card = brain.card }

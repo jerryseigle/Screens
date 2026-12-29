@@ -8,6 +8,12 @@ bible=${2:-}
 contents="$products/Screens.app/Contents"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/screens-director-check.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
-    Tests/Director/DirectorRulesChecks.swift "$contents/MacOS/Screens.debug.dylib" -o "$scratch/DirectorRulesChecks"
+build() {
+    xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
+        "Tests/Director/$1.swift" "$contents/MacOS/Screens.debug.dylib" -o "$scratch/$1"
+}
+build EngineComparisonChecks & comparison=$!
+build DirectorRulesChecks
+wait $comparison
+"$scratch/EngineComparisonChecks" --screens-ui-test
 "$scratch/DirectorRulesChecks" ${bible:+"$bible"}
