@@ -297,14 +297,3 @@ It is ready when it meets the speed targets on Jerry's Mac, follows a full worsh
 ## Setting it up from somewhere else
 
 Director's settings, with its AI Engine, Sound Engine and microphones, belong to one computer and sync with the workspace, so the church's Mac can be set up from home or by a chatbot while it is off. The Computer menu at the top of Settings › Director chooses whose are shown (`set_page_fields` director computer), and `set_up_computer` runs `set_director` and `set_band_sync` for it. Its microphones are listed once it has opened the workspace in 1.4.1 or later; until then its default input and channel numbers can be set. AI keys, sign-ins and macOS permissions are only given on that computer.
-
-## Planned: learning from operators
-
-Jerry's idea, December 2026. Not started.
-
-- A switch on an Advanced page of Settings › Director, **Turn on training**, off until someone turns it on.
-- While it is on, Screens records the words that were heard together with what the operator pressed: Next, Previous, a slide, an item, a layer. It also needs what was up at that moment and the service's items, types and slides, because a press means little without them.
-- The more churches use it, the more there is to train a model of Screens' own.
-- To decide with Jerry first: how people are told and agree, because these are words said in church, prayers included; whether names are taken out; where it is kept and for how long; and how a church deletes its own.
-- The same records are the test. Every way of running Director is scored against what the operator did.
-- Jerry's rules for a church service are what it learns from as well, such as [when a Bible passage is wanted and when it is only quoted](director-how-it-works.md#when-a-bible-passage-goes-on-the-screens).
