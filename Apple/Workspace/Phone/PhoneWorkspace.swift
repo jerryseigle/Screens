@@ -25,6 +25,7 @@ struct PhoneWorkspace<Page: View>: View {
                 arrangement {
                     VStack(spacing: 10) {
                         PhoneHeader(store: store, showsDisplays: !layout.showsDisplay, run: run)
+                        PremiumMessage(run: run)
                         if layout.showsDisplay, wide || !keyboardUp {
                             PhoneMonitor(store: store, wide: wide, run: run)
                         }

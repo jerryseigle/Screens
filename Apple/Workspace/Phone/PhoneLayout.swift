@@ -78,6 +78,8 @@ final class PhoneLayout: ObservableObject {
     /// The order of the icons in the Controls tab, kept on this iPhone.
     @Published private(set) var controlsOrder = ControlSection.ordered(ScreensPreferences.current.stringArray(forKey: orderKey) ?? [])
     private static let orderKey = "studio.phone.controls-order"
+    /// The icons there are. Director has none while it isn't on screen.
+    var shownControls: [ControlSection] { controlsOrder.filter { $0 != .director || DirectorSetup.isOnScreen } }
 
     /// Looks or Director is chosen in Controls. They aren't among the Controls drawer's tabs, which hold every other choice.
     @Published private(set) var beyondTabs: ControlSection?

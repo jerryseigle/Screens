@@ -7,13 +7,11 @@ final class MicrophoneTurns: @unchecked Sendable {
     private let lock = NSLock()
     private var order = MicrophoneOrder()
 
-    var control: MicrophoneOrder.Control { lock.withLock { order.control } }
     func hears(_ roles: Set<MicrophoneRole>) { lock.withLock { if order.hears != roles { order.hears = roles } } }
     func level(_ role: MicrophoneRole, _ decibels: Float, seconds: Double) { lock.withLock { order.level(role, decibels, seconds: seconds, at: Date()) } }
     func turn() -> MicrophoneRole { lock.withLock { order.turn(at: Date()) } }
     func words(_ fresh: Int, from role: MicrophoneRole) -> MicrophoneOrder.Verdict { lock.withLock { order.words(fresh, from: role, at: Date()) } }
-    func give(to control: MicrophoneOrder.Control) { lock.withLock { order.give(to: control, at: Date()) } }
-    /// Director was turned on, so nobody has control yet.
+    /// Director was turned on, so nobody has been heard yet.
     func begin() { lock.withLock { let hears = order.hears; order = MicrophoneOrder(); order.hears = hears } }
 }
 

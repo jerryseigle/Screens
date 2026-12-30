@@ -2,7 +2,7 @@
 
 Start with [How Director works, and why](director-how-it-works.md): the decisions, the rules for microphones and for whose words to follow, and where to look when it does something wrong.
 
-Status: built on the branch `director` (December 2026), checked with words and prepared answers, and not yet tried with a real voice, camera or AI account. What is left is under [Still to settle](#still-to-settle).
+Status: built, and **not on screen for now** (Jerry, December 29, 2026), because it isn't good enough for churches yet. It is off until it is turned on, and used through its commands (`DirectorSetup.isOnScreen`). What is left is under [Still to settle](#still-to-settle).
 
 Director listens to the service and runs Screens. A person sings, reads or speaks, and the right thing is on the screens. **Speed comes first**: when two designs do the same job, the faster one wins. All of it is built and released together, not in stages.
 
@@ -62,7 +62,7 @@ The engine sits behind one small interface so Windows, Android and Screens Web c
 | Streaming Parakeet or Nemotron through FluidAudio | Made for live speech, runs on Apple's Neural Engine | A download; each model has its own license |
 | sherpa-onnx | Runs on every platform Screens plans | A download; needs tuning on each one |
 
-The engine is chosen in Settings › Director › Sound Engine, where there are three (Jerry, December 2026): **NVIDIA**, recommended, **Apple**, and **ElevenLabs**, which is premium. NVIDIA was the more accurate and the faster in the comparison below, for singing and talking. It is what a Mac with an M processor starts with. Apple is what an Intel Mac uses, because running NVIDIA there would need a second way to run the model, another download and separate testing for few computers. It is also for anyone who wants no NVIDIA download, such as for a director calling shots, though which is better for that hasn't been measured. iPhone and iPad start with Apple until NVIDIA has been tried on real ones. Apple has two engines, and Screens uses the newer one where the system has it.
+The engine is chosen in Settings › Director › Sound Engine, where there are two (Jerry, December 2026): **NVIDIA**, recommended, and **Apple**. [Premium](#premium) has one of its own. NVIDIA was the more accurate and the faster in the comparison below, for singing and talking. It is what a Mac with an M processor starts with. Apple is what an Intel Mac uses, because running NVIDIA there would need a second way to run the model, another download and separate testing for few computers. It is also for anyone who wants no NVIDIA download, such as for a director calling shots, though which is better for that hasn't been measured. iPhone and iPad start with Apple until NVIDIA has been tried on real ones. Apple has two engines, and Screens uses the newer one where the system has it.
 
 **It sets itself up.** Turning Director on downloads what the engine chosen needs, with its progress on the Director page, and Apple listens until NVIDIA is ready. By itself it never downloads over a connection that may charge for data. If the computer can't start NVIDIA's model, Apple listens instead and the page says so. Nothing is downloaded while Director is off, unless someone presses Download. NVIDIA's English model is the one built. For other languages, where Apple listens today, NVIDIA's newer Nemotron 3.5 covers 40 languages and regions and is the plan; Screens would pick it by the church's language, with no choice on screen.
 
@@ -70,13 +70,36 @@ Its files come from their publisher at one exact version, are checked against th
 
 **What a real service showed** (December 2026, first words against the transcript, three runs with the same result): talk, NVIDIA 85 to 88% and Apple Fast 77 to 80%; singing, NVIDIA 27 to 31% and Apple Fast 41 to 42%. NVIDIA went quiet for up to a minute on long sung words, because Screens took its "nobody is saying anything" whenever that scored highest. It now has to win clearly (`doubt` in [NemotronSpeech.swift](../Apple/Director/NemotronSpeech.swift)), which replayed at 49% for the same song with a sermon still at 98%. Volume, clearing its memory and starting it over made little difference. One slow song by many voices stays almost unheard by it, and Apple Fast heard about a third of the part compared. Played live with that change, NVIDIA got 90% of the talk and 47% of the singing, Apple Fast 78% and 39%. NVIDIA gave the same word first 328 times of 469 and Apple Fast 100, NVIDIA usually 0.3 seconds sooner, and NVIDIA changed no words afterward while Apple Fast changed 89. That settled which one is recommended, and the comparison stays for testing other services.
 
-**ElevenLabs** is the premium choice (Jerry, December 29, 2026, after trying it against AssemblyAI and OpenAI, which were removed with the comparison). It uses Scribe v3 Live, and is an add-on of Screens Cloud with a free test, so a church needs no account or key with ElevenLabs. An organization that runs out can buy more hours once on the website (Jerry, December 29, 2026). The month's hours are used first, and the extra ones stay until they are used ([DirectorVoiceAddOn.swift](../Apple/Cloud/DirectorVoiceAddOn.swift), `get_director_voice`).
+### Premium
+
+**Premium** is one switch on Settings › Director for both the sound and the AI (Jerry, December 29, 2026). It does the same job as choosing engines and typing keys, with everything set up already. ElevenLabs' Scribe v3 Live hears, chosen after trying it against AssemblyAI and OpenAI, and OpenAI's quick model [gets the whole service](director-how-it-works.md#two-ways-of-asking). It is an add-on of Screens Cloud with a free test. An organization that runs out can buy more hours once on the website. The month's hours are used first, and the extra ones stay until they are used ([DirectorPremium.swift](../Apple/Cloud/DirectorPremium.swift), `get_director_premium`, `set_director_premium`).
+
+| What happens | What Director does | What the person sees |
+|---|---|---|
+| Turned on with no plan, no time left, signed out or without internet | Stays off | What to do first |
+| On and working | Premium's sound and AI | The time left. AI Engine and Sound Engine are hidden. |
+| The internet goes | The engines chosen underneath take over at once | No message. Settings › Director says there is no internet. |
+| The internet is back | Premium again, by itself | Nothing to do |
+| No plan, no hours, a late card or signed out | The engines chosen underneath take over | A message in the main window, with buttons to Settings and to billing or signing in. It isn't shown in Show mode or while editing. |
+| Only its sound engine is blocked by the network | Another sound engine listens, Premium's AI goes on, and the sound is tried again after 1, 5 and 15 minutes | A sentence in Settings › Director |
+| Its AI fails twice | The AI chosen underneath answers for a minute | A sentence in Settings › Director |
+
+Screens never changes the switch by itself, so it is always the way the person left it.
+
+**The sound**
 
 - Screens asks Screens Cloud for a pass, good for one line and a few minutes, and sends the sound straight to ElevenLabs. No sound goes through Screens Cloud.
 - A pass's time comes off what is left when it is given out, and ElevenLabs hangs up when it ends. With nothing left there are no more passes, so it can never cost more than was paid for. NVIDIA or Apple goes on listening.
-- It gets [one feed](director-how-it-works.md#one-feed-for-elevenlabs), and no pass is asked for while the microphones are silent. The next pass takes over between two words.
-- If its line drops it is opened again with a short pass. If words stop for 15 seconds of sound, that is tried once. Then the engine on this computer takes over, and ElevenLabs is tried again later.
+- It gets [one feed](director-how-it-works.md#one-feed-for-premium), and no pass is asked for while the microphones are silent. The next pass takes over between two words.
+- If its line drops it is opened again with a short pass. If words stop for 15 seconds of sound, that is tried once. Then the engine on this computer takes over, and Premium's is tried again later.
 - Ask AI and the guide track never use it ([ElevenLabsSpeech.swift](../Apple/Director/ElevenLabsSpeech.swift)).
+
+**The AI**
+
+- OpenAI has no passes a computer could use, so the words go to Screens Cloud, which adds the key and sends back the answer. The key is never in the app.
+- Screens Cloud chooses the model, asks for the words not to be kept, and keeps or logs none of them itself.
+- It answers only while there is time left or the last pass is still open, and there is a ceiling on what the AI may cost for each hour listened. Past that, the AI chosen underneath answers.
+- `try_director_words` with `premium` tries it without changing anything.
 
 **What the tries showed** (the same service, words right in the end): AssemblyAI had 73% of the talk and 11% of the singing in a run where ElevenLabs had 93% and 53%. On the slides' own words and the others, ElevenLabs had 86% and 78%, NVIDIA 61% and 72%, Apple 55% and 65%, and OpenAI 48% and 69%.
 
@@ -94,7 +117,7 @@ Its files come from their publisher at one exact version, are checked against th
 
 The others can join the same list once Jerry approves their downloads and licenses.
 
-Sound for following never leaves the computer unless Jerry approves a paid service and the operator turns it on: if an engine can't run on the computer, Director says so and does not listen. Free models on the computer hear every microphone by itself, and ElevenLabs gets one feed.
+Sound for following never leaves the computer unless the operator turns on Premium: if an engine can't run on the computer, Director says so and does not listen. Free models on the computer hear every microphone by itself, and ElevenLabs gets one feed.
 
 ### Place finder
 Follows every song, reading and sermon by itself. The AI is asked when it has lost the voice ([AI Engine](#ai-engine)).
@@ -103,8 +126,8 @@ Keeps a running estimate of where the voice is, across the whole song and not on
 
 - Close matches count ("love" for "loved", "gonna" for "going to"), and missed or extra words don't lose the place.
 - The current slide and what normally follows are the most likely, then the section's start, then the rest of the song. When lines are the same in two places, it stays with the likelier one until the words tell them apart.
-- **A song's slides change on the beat** ([SongPace.swift](../Apple/Show/Director/SongPace.swift)). An engine gives sung words most of a second late and mishears many, so waiting for the last word is always late. Lines of a song take about as long as each other, and the engine says when each word was sung. The words that are heard say where the voice is, the length of the last few lines says when the next one begins, and its slide goes up a moment before. Two slides at most go up on time alone; then a word of the song has to be heard, so a break or a prayer isn't taken for singing.
-- A reading's verse changes after its last word, by the pace of the reader.
+- **A song's slides change on the beat** ([SongPace.swift](../Apple/Show/Director/SongPace.swift)). An engine gives sung words most of a second late and mishears many, so waiting for the last word is always late. Lines of a song take about as long as each other, and the engine says when each word was sung. The words that are heard say where the voice is, the length of the last few lines says when the next one begins, and its slide goes up a moment before. A slide stays while the voice is still in the middle of it, whatever the beat says, because one that leaves early is worse than one that comes late. Two slides at most go up on time alone, and only after words of the one that is up were heard, so a break or a prayer isn't taken for singing ([how it is decided](director-how-it-works.md#a-songs-slides)).
+- A reading's verse changes after its last word, by the pace of the reader. That is for a range that was asked for. With one verse or a whole chapter up, the next verse comes when it is being read, and after that each follows the last word.
 - Singers change words. When a line fits a later section a little better and most of it is also in what comes next, what comes next wins.
 - Instrumental breaks, spoken encouragement and ad libs hold the slide.
 - It uses the song's chosen arrangement through `SongPosition`, but the voice wins when the two disagree.
@@ -121,7 +144,8 @@ Decides whether words are an instruction or only talk. This is what keeps a cros
 
 It weighs these signals:
 - **How it was said.** "Turn to", "our scripture is" and "let's read" point to showing it. "Reminds me of", "like when" and "you know in" point to a mention.
-- **Where the service is.** During Scripture reading a reference is expected. In the middle of a sermon point it needs clear words.
+- **Where the service is.** While someone reads or preaches, naming a book and chapter is enough. In any other part a passage goes up only when people are sent to it, because a leader who names a psalm while people praise is quoting it ([the rule](director-how-it-works.md#when-a-bible-passage-goes-on-the-screens), Jerry, December 2026).
+- **A command.** "Put it on the screens for me" shows what was just named or quoted, whatever else is happening.
 - **What was prepared.** A passage already in the service or on a sermon slide is much more likely to be meant.
 - **What happens next.** If the speaker goes on to read the verse aloud, the card stays ready, but a sermon point is not replaced unless the setting allows it.
 - **What the operator does.** Showing or dismissing a card teaches it for the rest of that service.
@@ -156,7 +180,7 @@ The computer's AI answers one question at a time. Asked to work out every senten
 - **The computer's own AI is the default**: Apple Intelligence on a Mac, and whatever Windows has built in on Windows. It is free, needs no account or internet, and nothing leaves the computer. Without one, Director uses the AI chosen for Ask AI. Any other choice there works here with the same sign-in or key, a local model included, and an online service uses its quick model.
 - **It finds the place when the rules have lost it.** As words arrive the AI is given the lines around the slide that is up and asked which words come next. When it says only the last word is left, or names the next slide's words, the next slide goes up. Earlier on a slide it is asked which line is being sung, which is how it notices a jump. It needs the same answer twice before it jumps, and a slide it put up too soon is taken back the same way.
 - **It stays with the moment it is in** (Jerry, December 2026: in a prayer, "Lord, we give you the praise" jumped to Giving Time). Talk is read when the speaker pauses, in steps. First the AI says what the speaker is doing: praying, preaching, talking, directing the service, starting a song, coming to a point, or naming a passage. For praying, preaching and talking nothing moves. Only for the others is it asked where, from this service's own parts or slides, and a move to another part is asked about once more before it happens ([DirectorTalk.swift](../Apple/Show/Director/DirectorTalk.swift)). It is shown worked examples from a made-up service, because a small model follows those far better than rules.
-- **It knows the whole service** (Jerry, December 2026). When Director turns on, and whenever the service changes, every item and slide is read, and the AI says once what each part is for, such as prayer. A small AI can't be handed all of it with every question, so [ServiceKnowledge.swift](../Apple/Show/Director/ServiceKnowledge.swift) finds the few places the words just heard could be from and the AI is told about those. A presentation's own notes are given too.
+- **It knows the whole service** (Jerry, December 2026). When Director turns on, and whenever the service changes, every item and slide is read, and the AI says once what each part is for, such as prayer. An AI with room for it, which is any but the computer's own and a local model, gets all of it with every question and answers with one command ([two ways of asking](director-how-it-works.md#two-ways-of-asking)). For the others [ServiceKnowledge.swift](../Apple/Show/Director/ServiceKnowledge.swift) finds the few places the words just heard could be from and the AI is told about those. A presentation's own notes are given too.
 - **It looks at images** (Jerry, December 2026: not everything is words). The words on an image are read, and one with hardly any is described by Apple's AI, such as “two hands in a prayer position” (macOS 27 or iOS 27 with Apple Intelligence; elsewhere only words are read). They join their slide's words, so flyers, sermon graphics and lyrics kept as images are followed like typed ones, and a presentation still named IMG_2041 is called by what it says or shows. A video is looked at in one frame from its middle, and a logo behind lyrics is left out. Images are read on the computer whichever AI Director uses, and never sent. `look_at_images` gives any chatbot the same for the whole media library ([PictureReader.swift](../Apple/Director/PictureReader.swift), [SlidePictures.swift](../Apple/Show/Director/SlidePictures.swift)).
 - **It remembers** what the speaker has been doing and for how long, in memory only, so a sentence of prayer isn't taken for the time of prayer.
 - **Nobody has to announce anything.** When someone has begun to pray and prayer is next, a song's words are sung, a sermon's title is given or a point is said without its number, the AI is asked whether that part has begun. The next part needs little to go on, and one further down needs more. Passing over a part to reach prayer is only offered on a card, once a minute at most. A song quoted in a sermon needs a longer run of its words.
@@ -273,3 +297,14 @@ It is ready when it meets the speed targets on Jerry's Mac, follows a full worsh
 ## Setting it up from somewhere else
 
 Director's settings, with its AI Engine, Sound Engine and microphones, belong to one computer and sync with the workspace, so the church's Mac can be set up from home or by a chatbot while it is off. The Computer menu at the top of Settings › Director chooses whose are shown (`set_page_fields` director computer), and `set_up_computer` runs `set_director` and `set_band_sync` for it. Its microphones are listed once it has opened the workspace in 1.4.1 or later; until then its default input and channel numbers can be set. AI keys, sign-ins and macOS permissions are only given on that computer.
+
+## Planned: learning from operators
+
+Jerry's idea, December 2026. Not started.
+
+- A switch on an Advanced page of Settings › Director, **Turn on training**, off until someone turns it on.
+- While it is on, Screens records the words that were heard together with what the operator pressed: Next, Previous, a slide, an item, a layer. It also needs what was up at that moment and the service's items, types and slides, because a press means little without them.
+- The more churches use it, the more there is to train a model of Screens' own.
+- To decide with Jerry first: how people are told and agree, because these are words said in church, prayers included; whether names are taken out; where it is kept and for how long; and how a church deletes its own.
+- The same records are the test. Every way of running Director is scored against what the operator did.
+- Jerry's rules for a church service are what it learns from as well, such as [when a Bible passage is wanted and when it is only quoted](director-how-it-works.md#when-a-bible-passage-goes-on-the-screens).

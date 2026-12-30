@@ -219,8 +219,9 @@ struct AIServiceSetup: View {
     }
 
     private var detail: String {
-        if service.key == nil { return service == .local ? "Most local models need none." : "Kept in the Keychain on this \(SystemWords.device). Ask AI, Director and Pictures share it." }
-        return service.hasOwnKey ? "Saved. Ask AI, Director and Pictures share it." : "Uses the key saved in Pictures."
+        let shared = DirectorSetup.isOnScreen ? "Ask AI, Director and Pictures share it." : "Ask AI and Pictures share it."
+        if service.key == nil { return service == .local ? "Most local models need none." : "Kept in the Keychain on this \(SystemWords.device). \(shared)" }
+        return service.hasOwnKey ? "Saved. \(shared)" : "Uses the key saved in Pictures."
     }
 }
 

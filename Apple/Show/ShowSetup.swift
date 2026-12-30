@@ -83,8 +83,8 @@ struct ShowSetup: Codable, Equatable {
         bible = read(.bible, BibleSetup())
         director = read(.director, DirectorSetup())
         computers = read(.computers, [:])
-        // Voice Follow was a switch of its own before the Director button covered it.
-        if !values.contains(.director) { director.enabled = band.vocalEnabled }
+        // Voice Follow was a switch of its own once. Director's covers it, and it is off until someone turns it on.
+        band.vocalEnabled = director.enabled
     }
 
     func validate() throws {

@@ -46,6 +46,9 @@ struct SpokenReference: Equatable {
         words.indices.compactMap { book(in: words, at: $0, books: books)?.0 }
     }
 
+    /// Whether any word is a book's name, or the end of one, as in "Peter one".
+    static func mentionsBook(_ words: [String], books: [Book]) -> Bool { words.contains(where: isBookWord) || !booksNamed(in: words, books: books).isEmpty }
+
     /// "Verse five", "verses five through eight" or "chapter two" while a passage is open.
     static func within(_ words: [String], book: Book, chapter: Int) -> SpokenReference? {
         for index in words.indices.reversed() {
@@ -114,8 +117,10 @@ struct SpokenReference: Equatable {
         var next = index
         while words.indices.contains(next), ["and", "verse", "verses", "beginning", "starting", "at", "with", "in", "the", "from"].contains(words[next]) { next += 1 }
         let saidVerse = next > index && words[index..<next].contains { $0.hasPrefix("verse") }
-        // "Genesis four and two men" is not a verse unless verse was said.
-        if verse == nil, next == index || saidVerse, let (value, after) = number(words, next), (1...limit).contains(value) { verse = value; index = after }
+        // "First Peter two and nine" is how many preachers say 2:9. "Acts two and three thousand souls" is not a verse.
+        let saidAnd = next == index + 1 && words[index] == "and"
+        if verse == nil, next == index || saidVerse || saidAnd, let (value, after) = number(words, next), (1...limit).contains(value),
+           !saidAnd || !words.indices.contains(after) || !["men", "women", "people", "souls", "hundred", "thousand", "others", "more"].contains(words[after]) { verse = value; index = after }
         guard let verse else { return SpokenReference(book: book, chapter: chapter, words: start..<index, isOpen: saidVerse) }
         let range = range(words, index, from: verse, limit: limit)
         return SpokenReference(book: book, chapter: chapter, verse: verse, endVerse: range.end, words: start..<range.after, isOpen: range.open)

@@ -5,7 +5,7 @@ import Speech
 
 /// What an operator chooses between. Screens works out the rest, and gets whatever the choice needs by itself.
 enum SpeechEngineChoice: String, CaseIterable, Identifiable {
-    case nemotron, apple, elevenLabs = "elevenlabs"
+    case nemotron, apple
 
     var id: String { rawValue }
 
@@ -14,7 +14,6 @@ enum SpeechEngineChoice: String, CaseIterable, Identifiable {
     init(saved: String?) {
         switch DirectorSetup.soundEngine(saved) {
         case "apple": self = .apple
-        case "elevenlabs": self = .elevenLabs
         case "nemotron": self = NemotronFiles.fitsThisComputer ? .nemotron : .apple
         default: self = Self.recommended
         }
@@ -37,7 +36,6 @@ enum SpeechEngineChoice: String, CaseIterable, Identifiable {
         switch self {
         case .nemotron: "NVIDIA"
         case .apple: "Apple"
-        case .elevenLabs: "ElevenLabs"
         }
     }
 
@@ -45,14 +43,13 @@ enum SpeechEngineChoice: String, CaseIterable, Identifiable {
         switch self {
         case .nemotron: "Free. Hears singing and talking well, on this \(SystemWords.device)."
         case .apple: "Free. Best for one person speaking clearly."
-        case .elevenLabs: "Premium. The most accurate, over the internet."
         }
     }
 }
 
-/// The engines that can hear words for Director. All but ElevenLabs run on this computer only.
+/// The engines that can hear words for Director. All but ElevenLabs, which is Premium's, run on this computer only.
 enum SpeechEngineKind: String, CaseIterable {
-    case live, classic, nemotron, elevenLabs = "elevenlabs"
+    case live, classic, nemotron, elevenLabs = "premium"
 
     /// It is paid for by the minute, so it gets one feed: whoever comes first (MicrophoneOrder).
     var hearsOneFeed: Bool { self == .elevenLabs }
@@ -62,7 +59,7 @@ enum SpeechEngineKind: String, CaseIterable {
         case .live: "Apple Fast"
         case .classic: "Apple Standard"
         case .nemotron: "NVIDIA Nemotron"
-        case .elevenLabs: "ElevenLabs"
+        case .elevenLabs: "Premium"
         }
     }
 }
@@ -103,13 +100,13 @@ final class SpeechEngines: ObservableObject {
     static let shared = SpeechEngines()
 
     enum Readiness: String {
-        case ready, needsInstall = "needs_install", installing, needsAddOn = "needs_add_on", unavailable
+        case ready, needsInstall = "needs_install", installing, needsPremium = "needs_premium", unavailable
         var title: String {
             switch self {
             case .ready: "Ready"
             case .needsInstall: "Not installed"
             case .installing: "Installing…"
-            case .needsAddOn: "Needs the add-on"
+            case .needsPremium: "Needs Premium"
             case .unavailable: "Not available"
             }
         }
@@ -129,12 +126,11 @@ final class SpeechEngines: ObservableObject {
     private var couldNotStart = false
     /// The app is running, and not a check, which must never download anything.
     private var isRunning = false
-    /// Why ElevenLabs gave up, so another engine listens until it is asked for again.
+    /// Why Premium's engine gave up, so another engine listens until it is tried again.
     private var gaveUp: String?
     /// When it last did, and how often close together, so a blocked network isn't tried again and again.
     private var lastGaveUp = Date.distantPast, timesGivenUp = 0
-    private var addOn: AnyCancellable?
-    private var asking: Task<Void, Never>?
+    private var premium: AnyCancellable?
     private let key = "screens.speechEngine"
     private weak var store: StudioStore?
     private var language: String { store?.showSetup.band.language ?? "en-US" }
@@ -151,7 +147,7 @@ final class SpeechEngines: ObservableObject {
     /// Lets engines be downloaded and loaded, once the app has opened.
     func start() {
         isRunning = true
-        askAboutAddOn()
+        DirectorPremium.shared.start()
         Task { await refresh() }
     }
 
@@ -160,10 +156,17 @@ final class SpeechEngines: ObservableObject {
         settings = store.sessionChanges.map { ($0.showSetup.director, $0.showSetup.band.language, $0.showSetup.band.guideEnabled) }.removeDuplicates { $0 == $1 }.sink { [weak self] setup, _, guide in
             guard let self else { return }
             let next = Self.choice(setup, self.key), wanted = setup.enabled || guide
-            if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false; self.gaveUp = nil }
-            if wanted != self.isWanted { self.isWanted = wanted; self.waitsToBeAsked = false; self.gaveUp = nil; self.askAboutAddOn() }
-            if next == .elevenLabs, DirectorVoiceAddOn.shared.info == nil { self.askAboutAddOn() }
+            if next != self.choice { self.choice = next; self.problem = nil; self.waitsToBeAsked = false }
+            if wanted != self.isWanted { self.isWanted = wanted; self.waitsToBeAsked = false; self.gaveUp = nil }
             // Each language has its own files, so which engine is ready can change with it.
+            Task { await self.refresh() }
+        }
+        premium = DirectorPremium.shared.$state.removeDuplicates().sink { [weak self] state in
+            guard let self else { return }
+            if state == .working { self.gaveUp = nil; DirectorPremium.shared.soundTrouble = nil }
+            // At once, so not a word is missed when the internet goes. Until the computer has said which engines are ready
+            // there is nothing to change.
+            if !self.readiness.isEmpty { self.readiness[.elevenLabs] = self.premiumReadiness(state) }
             Task { await self.refresh() }
         }
     }
@@ -172,18 +175,21 @@ final class SpeechEngines: ObservableObject {
     /// is opened again when either changes.
     struct Pick: Equatable { let kind: SpeechEngineKind; let state: Readiness }
 
-    /// The engine that listens now: the one chosen, or the best one here until it is ready. It is nil until the computer has
+    /// Premium's engine is ready while Premium is on and working, and it is then the one that listens.
+    private func premiumReadiness(_ state: DirectorPremium.State) -> Readiness { gaveUp != nil ? .unavailable : state == .working ? .ready : .needsPremium }
+
+    /// The engine that listens now: Premium's while it works, the one chosen, or the best one here until that is ready. It is nil until the computer has
     /// said which are ready, a moment after Screens opens, and nothing listens before then.
     var pick: Pick? { Self.pick(choice, readiness) }
 
     /// The engine for Ask AI and the guide track, which are never sent over the internet to be heard.
-    var pickHere: Pick? { Self.pick(choice == .elevenLabs ? .nemotron : choice, readiness) }
+    var pickHere: Pick? { Self.pick(choice, readiness.filter { $0.key != .elevenLabs }) }
 
     static func pick(_ choice: SpeechEngineChoice, _ readiness: [SpeechEngineKind: Readiness]) -> Pick? {
         guard !readiness.isEmpty else { return nil }
         // While NVIDIA's model downloads, or the internet is out, the church service is still heard.
-        let kind: SpeechEngineKind = choice == .elevenLabs && readiness[.elevenLabs] == .ready ? .elevenLabs
-            : choice != .apple && readiness[.nemotron] == .ready ? .nemotron : readiness[.live] == .ready ? .live : .classic
+        let kind: SpeechEngineKind = readiness[.elevenLabs] == .ready ? .elevenLabs
+            : choice == .nemotron && readiness[.nemotron] == .ready ? .nemotron : readiness[.live] == .ready ? .live : .classic
         return Pick(kind: kind, state: readiness[kind] ?? .unavailable)
     }
 
@@ -219,18 +225,17 @@ final class SpeechEngines: ObservableObject {
         let names = SpeechEngineChoice.allCases.map(\.rawValue)
         let state = CommandField.structure([
             CommandField("engine", "string", "The engine chosen on Settings › Director › Sound Engine.", choices: names),
-            CommandField("in_use", "string", "The engine that listens now: elevenlabs, nemotron, live or classic, the last two being Apple's newer and older ones. It is empty for a moment after Screens opens, until the computer has said which are ready."),
-            CommandField("engines", "array", "Each engine with its engine name, title and state: ready, needs_install, needs_add_on, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
+            CommandField("in_use", "string", "The engine that listens now: premium, nemotron, live or classic, the last two being Apple's newer and older ones. It is empty for a moment after Screens opens, until the computer has said which are ready."),
+            CommandField("engines", "array", "Each engine with its engine name, title and state: ready, needs_install, needs_premium, installing or unavailable. One that is downloading has progress, from 0 to 1.", items: ["type": "object"]),
             CommandField("choices", "array", "The engines this computer offers, with what each is good at.", items: ["type": "object"]),
             CommandField("issue", "string", "What went wrong last.", required: false)
         ])
-        store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. ElevenLabs hears over the internet, for Director and Find Scripture only, and is an add-on (get_director_voice). The others run on this computer and send no sound anywhere.",
+        store.registerNativeTool(name: "get_sound_engines", description: "Read the engines that hear words for Director, the guide track and Find Scripture, which is chosen and which are ready. Premium (get_director_premium) has one of its own, over the internet, for Director and Find Scripture only, and it listens instead of the one chosen while Premium is on and working. The others run on this computer and send no sound anywhere.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
         store.registerNativeAsyncTool(name: "set_sound_engine", description: "Choose the engine that hears words for Director, the guide track and Find Scripture, as Settings › Director › Sound Engine does. What it needs is downloaded by itself while Director is on. automatic, live and classic are names earlier versions used: the recommended one, and Apple. Each computer has its own choice; set_director makes the same one, and set_up_computer runs that for another computer.",
                                       inputs: CommandField.structure([CommandField("engine", "string", "The engine.", choices: DirectorSetup.soundEngines)]), outputSchema: state) { [self] args in
             let engine = args["engine"] as? String ?? ""
             guard engine != SpeechEngineChoice.nemotron.rawValue || NemotronFiles.fitsThisComputer else { throw StudioError("NVIDIA needs a Mac with an M processor. This one uses Apple.") }
-            gaveUp = nil
             try self.store?.perform("set_director", ["sound_engine": engine])
             await refresh()
             return record
@@ -280,10 +285,10 @@ final class SpeechEngines: ObservableObject {
         }
         next[.nemotron] = !NemotronFiles.fitsThisComputer || !NemotronFiles.knows(language) || couldNotStart ? .unavailable
             : download != nil ? .installing : NemotronFiles.isComplete ? .ready : .needsInstall
-        next[.elevenLabs] = gaveUp != nil ? .unavailable : DirectorVoiceAddOn.shared.info?.canListen == true ? .ready : .needsAddOn
+        next[.elevenLabs] = premiumReadiness(DirectorPremium.shared.state)
         if next != readiness { readiness = next }
         guard isRunning else { return }
-        // It also takes over when ElevenLabs can't be reached.
+        // It also takes over when Premium can't work.
         if choice != .apple {
             if next[.nemotron] == .needsInstall, isWanted, !waitsToBeAsked { try? startDownload(asked: false) }
             // Loaded before it is needed, because the first time takes a while.
@@ -296,34 +301,17 @@ final class SpeechEngines: ObservableObject {
         }
     }
 
-    /// Finds out whether ElevenLabs can listen, and again when that changes, as after someone buys it.
-    private func askAboutAddOn() {
-        guard isRunning, choice == .elevenLabs else { return }
-        if addOn == nil {
-            addOn = DirectorVoiceAddOn.shared.$info.map { $0?.canListen ?? false }.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] can in
-                guard let self else { return }
-                if can { self.gaveUp = nil; self.problem = nil }
-                Task { await self.refresh() }
-            }
-        }
-        guard asking == nil else { return }
-        asking = Task {
-            defer { asking = nil }
-            // Hours come back by themselves next month, or when someone buys more in a browser, on this computer or another.
-            repeat {
-                await DirectorVoiceAddOn.shared.load()
-                try? await Task.sleep(for: .seconds(60))
-            } while isWanted && choice == .elevenLabs && DirectorVoiceAddOn.shared.info?.canListen != true
-        }
-    }
-
-    /// ElevenLabs stopped in the middle of listening, so the best engine here takes over at once.
+    /// Premium's engine stopped in the middle of listening, so the best engine here takes over at once. The Premium switch
+    /// stays on, and its engine is tried again: when the internet or the hours come back, or after a while when this network
+    /// blocks it, because each try uses up a little of the time that was paid for.
     func stopped(_ kind: SpeechEngineKind, _ why: String, comesBack: Bool) {
+        let premium = DirectorPremium.shared
         gaveUp = why
         readiness[kind] = .unavailable
-        problem = why + (pick.map { " \($0.kind.title) is listening instead." } ?? "")
-        Director.shared.log(.problem, problem ?? why)
-        guard comesBack else { askAboutAddOn(); return }
+        // When there is no internet or no time left, Premium says so itself.
+        if premium.works { premium.soundTrouble = why }
+        Director.shared.log(.problem, why + (pick.map { " \($0.kind.title) is listening instead." } ?? ""))
+        guard comesBack || premium.works else { return }
         timesGivenUp = Date().timeIntervalSince(lastGaveUp) < 1800 ? timesGivenUp + 1 : 1
         lastGaveUp = Date()
         let wait = [60.0, 300, 900][min(2, timesGivenUp - 1)]
@@ -331,7 +319,7 @@ final class SpeechEngines: ObservableObject {
             try? await Task.sleep(for: .seconds(wait))
             guard gaveUp == why else { return }
             gaveUp = nil
-            problem = nil
+            premium.soundTrouble = nil
             await refresh()
         }
     }

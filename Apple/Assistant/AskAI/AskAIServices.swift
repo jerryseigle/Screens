@@ -3,6 +3,10 @@ import Foundation
 /// An AI that can answer Ask AI. The chatbot connections (local and through Screens Cloud) are separate and need none of these.
 enum AskAIService: String, CaseIterable, Identifiable {
     case chatgpt, onDevice = "on_device", anthropic, openai, gemini, grok, local
+    /// The AI that comes with Premium for Director (DirectorPremium). It is never a choice of its own: the switch chooses it.
+    case premium
+    /// The ones a person can choose.
+    static let allCases: [AskAIService] = [.chatgpt, .onDevice, .anthropic, .openai, .gemini, .grok, .local]
     var id: Self { self }
 
     var title: String {
@@ -14,6 +18,7 @@ enum AskAIService: String, CaseIterable, Identifiable {
         case .gemini: "Google Gemini"
         case .grok: "xAI Grok"
         case .local: "Model on this network"
+        case .premium: "Premium"
         }
     }
 
@@ -22,11 +27,12 @@ enum AskAIService: String, CaseIterable, Identifiable {
         case .chatgpt: "Sign in with ChatGPT and use the plan you already pay for. No key."
         case .onDevice: "This \(SystemWords.device)'s own AI. No account, no key and nothing leaves this \(SystemWords.device). Best for short requests."
         case .anthropic, .openai, .gemini, .grok: "Uses your own API key, which the service bills."
+        case .premium: "Comes with Premium for Director. No key and nothing to set up."
         case .local: "An AI app such as Ollama or LM Studio, on this computer or another one here."
         }
     }
 
-    var takesKey: Bool { ![.chatgpt, .onDevice].contains(self) }
+    var takesKey: Bool { ![.chatgpt, .onDevice, .premium].contains(self) }
     var keyPage: URL? {
         switch self {
         case .anthropic: URL(string: "https://platform.claude.com/settings/keys")
@@ -47,15 +53,20 @@ enum AskAIService: String, CaseIterable, Identifiable {
     var hasOwnKey: Bool { takesKey && Keychain.has(keyName) }
     func save(key: String) { Keychain.set(keyName, key.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
+    /// Whether it can take a whole service at once. The computer's own can't, and what a church runs on its own network is
+    /// usually small too, so those are asked in small steps.
+    var readsWholeService: Bool { self != .onDevice && self != .local }
+
     /// The model that answers soonest, for Director, which can't wait. The service's usual one when it has none.
     func quick(among models: [AskAIModel]) -> String? {
         let names = models.map(\.id).filter { id in !["image", "video", "tts", "live", "audio"].contains { id.contains($0) } }
         let quick: String? = switch self {
         case .anthropic: "claude-haiku-5-5"
-        case .openai, .chatgpt: names.first { $0.contains("mini") }
+        // As often right as the newer one with Director's questions (December 2026), a third sooner, and seldom late.
+        case .openai, .chatgpt: names.first { $0 == "gpt-5.6-luna" } ?? names.first { $0.contains("luna") } ?? names.first { $0.contains("mini") }
         case .gemini: names.filter { $0.contains("flash-lite") }.sorted().last
         case .grok: names.filter { $0.contains("fast") || $0.contains("mini") }.sorted().last
-        case .local, .onDevice: nil
+        case .local, .onDevice, .premium: nil
         }
         return quick ?? usual(among: models)
     }
@@ -68,7 +79,7 @@ enum AskAIService: String, CaseIterable, Identifiable {
         case .gemini: models.map(\.id).filter { id in id.contains("flash") && !["lite", "image", "tts", "live", "audio"].contains { id.contains($0) } }.sorted().last
         case .grok: models.map(\.id).filter { !$0.contains("image") && !$0.contains("video") }.sorted().last
         case .chatgpt, .local: models.first?.id
-        case .onDevice: nil
+        case .onDevice, .premium: nil
         }
     }
 }
@@ -99,13 +110,19 @@ struct AskAIConnection {
     let address: String
     /// The key, or the signed-in person's pass.
     let pass: String?
+    /// For Director, which needs a few words at once: the model doesn't think first, and what it is told is kept by the
+    /// service between questions, so a whole service isn't read again each time.
+    var isQuick = false
+
+    /// Models that turned down answering with no thinking at all, which a ChatGPT plan may do where an API key doesn't.
+    @MainActor private static var mustThink: Set<String> = []
 
     private var speaksResponses: Bool { service == .chatgpt || service == .openai }
 
     static func base(_ service: AskAIService, address: String) -> String {
         switch service {
         case .anthropic: "https://api.anthropic.com/v1"
-        case .chatgpt, .openai, .onDevice: "https://api.openai.com/v1"
+        case .chatgpt, .openai, .onDevice, .premium: "https://api.openai.com/v1"
         case .gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
         case .grok: "https://api.x.ai/v1"
         case .local: address
@@ -135,7 +152,8 @@ struct AskAIConnection {
 
     private func request(_ path: String, _ body: JSONRecord? = nil) throws -> URLRequest {
         guard let url = URL(string: Self.base(service, address: address) + path) else { throw StudioError("The address of the model isn't right.") }
-        var request = URLRequest(url: url, timeoutInterval: 90)
+        // An answer for Director that takes longer than this is about something that has gone by.
+        var request = URLRequest(url: url, timeoutInterval: isQuick ? 12 : 90)
         if service == .anthropic {
             request.setValue(pass, forHTTPHeaderField: "x-api-key")
             request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
@@ -186,6 +204,11 @@ struct AskAIConnection {
         var body: JSONRecord = ["model": model, "max_tokens": 16000, "system": instructions, "messages": conversation, "cache_control": ["type": "ephemeral"]]
         if !tools.isEmpty { body["tools"] = tools.map { ["name": $0["name"]!, "description": $0["description"]!, "input_schema": $0["schema"]!] as JSONRecord } }
         if !model.contains("haiku-4") { body["output_config"] = ["effort": "low"] }
+        if isQuick {
+            body["cache_control"] = nil
+            body["system"] = [["type": "text", "text": instructions, "cache_control": ["type": "ephemeral"]] as JSONRecord]
+            if model.contains("haiku-5") { body["thinking"] = ["type": "disabled"] }
+        }
         let json = try await send(request("/messages", body))
         guard json["stop_reason"] as? String != "refusal" else { throw StudioError("Claude declined that request. Try saying it another way.") }
         let blocks = json["content"] as? [JSONRecord] ?? []
@@ -222,13 +245,23 @@ struct AskAIConnection {
         var body: JSONRecord = ["model": model, "instructions": instructions, "input": conversation, "store": false, "stream": true, "include": ["reasoning.encrypted_content"]]
         // A ChatGPT plan takes an app's own commands only inside a named group.
         if !tools.isEmpty { body["tools"] = service == .chatgpt ? [["type": "namespace", "name": "screens", "description": "Runs the Screens presentation app.", "tools": functions] as JSONRecord] : functions }
-        if model.hasPrefix("gpt-5") || model.hasPrefix("gpt-6") { body["reasoning"] = ["effort": "low"] }
+        if model.hasPrefix("gpt-5") || model.hasPrefix("gpt-6") {
+            // Only the small models answer with no thinking at all.
+            let mustThink = await Self.mustThink.contains(service.rawValue + model)
+            body["reasoning"] = ["effort": isQuick && !mustThink && ["luna", "mini", "nano"].contains(where: model.contains) ? "none" : "low"]
+        }
         let asking = try request("/responses", body)
         let (bytes, response) = try await connect { try await URLSession.shared.bytes(for: asking) }
         if !(200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0) {
             var data = Data()
             for try await byte in bytes.prefix(100_000) { data.append(byte) }
-            try check(response, try? JSONSerialization.jsonObject(with: data) as? JSONRecord)
+            let json = try? JSONSerialization.jsonObject(with: data) as? JSONRecord
+            let said = ((json?["error"] as? JSONRecord)?["message"] as? String ?? json?["detail"] as? String ?? "").lowercased()
+            if (response as? HTTPURLResponse)?.statusCode == 400, (body["reasoning"] as? JSONRecord)?["effort"] as? String == "none", said.contains("reasoning") || said.contains("effort") {
+                _ = await MainActor.run { Self.mustThink.insert(service.rawValue + model) }
+                return try await askResponses(conversation, instructions, tools, heard)
+            }
+            try check(response, json)
         }
         var reply = AskAIReply(), finished = false
         for try await line in bytes.lines where line.hasPrefix("data:") {

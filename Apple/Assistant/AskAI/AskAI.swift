@@ -113,6 +113,7 @@ final class AskAI: ObservableObject {
         case .chatgpt: ChatGPTSignIn.shared.isSignedIn
         case .onDevice: OnDeviceAI.isReady
         case .local: true
+        case .premium: DirectorPremium.shared.answers
         default: service.key != nil
         }
     }
@@ -149,7 +150,7 @@ final class AskAI: ObservableObject {
             name = service.quick(among: offered)
         }
         guard let name else { throw StudioError("\(service.title) lists no models.") }
-        return AskAIConnection(service: service, model: name, address: address, pass: pass)
+        return AskAIConnection(service: service, model: name, address: address, pass: pass, isQuick: true)
     }
 
     /// Reads the models the service offers this person.

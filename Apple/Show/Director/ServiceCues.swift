@@ -19,6 +19,13 @@ struct ServiceCues {
         let isFirst: Bool
         let isAnnouncement: Bool
         var reference: SpokenReference?
+
+        /// Whether its verse is the passage, or a part of the chapter that was named.
+        func holds(_ passage: SpokenReference) -> Bool {
+            guard let reference, reference.book == passage.book, reference.chapter == passage.chapter else { return false }
+            guard let verse = passage.verse else { return true }
+            return (reference.verse ?? 1)...max(reference.verse ?? 1, reference.endVerse ?? reference.verse ?? 1) ~= verse
+        }
     }
 
     struct Cue: Equatable {
@@ -29,7 +36,9 @@ struct ServiceCues {
         /// Plain enough to act on without asking. Otherwise the AI is asked, and without one it is offered.
         let isPlain: Bool
         let why: String
-        var action: DirectorAction { .place(itemID: stop.itemID, slideID: stop.slideID, title: stop.title) }
+        /// What to do in place of going there, such as clearing an announcement for a prayer that has no slide.
+        var instead: DirectorAction?
+        var action: DirectorAction { instead ?? .place(itemID: stop.itemID, slideID: stop.slideID, title: stop.title) }
     }
 
     let stops: [Stop]
@@ -66,21 +75,20 @@ struct ServiceCues {
         return parts.count > 1 ? parts.filter { !$0.isEmpty && !["point", "part", "number"].contains($0[0]) && $0 != ["live"] } : []
     }
 
-    /// The slide of the service with a verse on it, the one still to come first.
-    func stop(for reference: SpokenReference, shown: Set<String>) -> Stop? {
-        let same = stops.filter { stop in
-            guard let on = stop.reference, on.book == reference.book, on.chapter == reference.chapter else { return false }
-            guard let verse = reference.verse else { return true }
-            return (on.verse ?? 1)...max(on.verse ?? 1, on.endVerse ?? on.verse ?? 1) ~= verse
-        }
-        return same.first { !shown.contains($0.slideID) } ?? same.first
+    /// The slide of the service with a verse on it, the one still to come first. A chapter is named to read it from its
+    /// start, however many of its verses have been up, and in the part that is up before any other.
+    func stop(for reference: SpokenReference, shown: Set<String>, in itemID: String? = nil) -> Stop? {
+        let same = stops.filter { $0.holds(reference) }
+        guard reference.verse == nil else { return same.first { !shown.contains($0.slideID) } ?? same.first }
+        return same.first { $0.itemID == itemID } ?? same.first { stop in !same.contains { $0.itemID == stop.itemID && shown.contains($0.slideID) } } ?? same.first
     }
 
     /// What the last words may be starting. `shown` is every slide that has been up, so words said all through a service
     /// don't take it back to where it has been.
     /// `itemID` finds the place from the later slides of a song or reading, and `hasEnded` is when the amen of the prayer
-    /// that is up was heard.
-    func cue(in heard: [String], at slideID: String?, item itemID: String? = nil, shown: Set<String>, hasEnded: Bool = false) -> Cue? {
+    /// that is up was heard. `instead` is what an announcement that is up gives way to when there is no prayer to go to. A
+    /// prayer a little further on is the one then, because announcements are often left up until something else starts.
+    func cue(in heard: [String], at slideID: String?, item itemID: String? = nil, shown: Set<String>, hasEnded: Bool = false, instead: DirectorAction? = nil) -> Cue? {
         let words = HeardWords.normalized(heard)
         guard let now = stops.firstIndex(where: { $0.slideID == slideID }) ?? stops.lastIndex(where: { $0.itemID == itemID }) else {
             // Nothing is up yet, as when a service begins. A prayer near the start is the one being prayed.
@@ -107,11 +115,25 @@ struct ServiceCues {
         }
         if let named = title(in: Array(words.suffix(16)), now: now, shown: shown) { return named }
         guard PrayerWatch.signs(in: Array(words.suffix(30))) >= 3 else { return nil }
-        func isNear(_ stop: Stop) -> Bool { stop.item == here.item || (stop.item - here.item == 1) || (-2 ... -1 ~= stop.item - here.item && stop.isFirst) }
+        if let stop = prayer(near: now, shown: shown, reach: instead == nil ? 1 : 3) { return Cue(stop: stop, kind: .prayer, isPlain: false, why: "a prayer began") }
+        // There is none to go to. What is up stays, unless it is an announcement.
+        return instead.map { Cue(stop: here, kind: .prayer, isPlain: false, why: "a prayer began over an announcement", instead: $0) }
+    }
+
+    /// Where a prayer that has begun is, from the slide that is up: in the same part or the next one. Announcements are often
+    /// left up until something else starts, so from those it may be a little further on. Nil when a prayer is up already.
+    func prayer(from slideID: String, isNews: Bool, shown: Set<String>) -> Stop? {
+        guard let now = stops.firstIndex(where: { $0.slideID == slideID }), stops[now].nature != .prayer else { return nil }
+        return prayer(near: now, shown: shown, reach: isNews ? 3 : 1)
+    }
+
+    /// The time of prayer that has most likely begun, of those not up yet.
+    private func prayer(near now: Int, shown: Set<String>, reach: Int) -> Stop? {
+        let here = stops[now]
+        func isNear(_ stop: Stop) -> Bool { 0...reach ~= stop.item - here.item || (-2 ... -1 ~= stop.item - here.item && stop.isFirst) }
         let near = stops.enumerated().filter { $0.offset != now && $0.element.nature == .prayer && !shown.contains($0.element.slideID) && isNear($0.element) && ($0.offset > now || $0.element.item != here.item) }
         // The one to come before one that was passed over.
-        guard let stop = (near.first { $0.offset > now } ?? near.last)?.element else { return nil }
-        return Cue(stop: stop, kind: .prayer, isPlain: false, why: "a prayer began")
+        return (near.first { $0.offset > now } ?? near.last)?.element
     }
 
     /// The words without the titles that have been up already. A preacher says the sermon's title all through it, and a

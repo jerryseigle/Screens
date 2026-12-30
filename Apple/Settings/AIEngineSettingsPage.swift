@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Settings › Director › AI Engine: which AI works with Director's built-in rules. Each
-/// control runs set_director_ai, and the AI's sign-in or key is the same one Ask AI uses.
+/// control runs set_director_ai, and the AI's sign-in or key is the same one Ask AI uses. Premium has an AI of its own, so
+/// this page is hidden while its switch is on.
 struct AIEngineSettingsPage: View {
     let run: DeskRun
     @ObservedObject private var mind = DirectorMind.shared
@@ -20,7 +21,7 @@ struct AIEngineSettingsPage: View {
                     }
                     if let service = mind.picked { AIServiceSetup(service: service, answersAskAI: false, run: run) }
                     if let service = mind.picked, service != .onDevice {
-                        SettingRow(title: "What is sent", detail: service == .local ? "The words Director hears and what is on the screens go to that model. Never sound." : "The words Director hears and what is on the screens go to \(service.title). Never sound.") { EmptyView() }
+                        SettingRow(title: "What is sent", detail: service == .local ? "The words Director hears and what is on the screens go to that model. Never sound, images or videos." : "The words Director hears and the words of the service go to \(service.title). Never sound, images or videos.") { EmptyView() }
                     }
                     if let problem = mind.problem { SettingRow(title: "Needs attention", detail: problem) { EmptyView() } }
                     else if let took = mind.took { SettingRow(title: "Last answer", detail: "Took \((Double(took) / 1000).formatted(.number.precision(.fractionLength(1)))) seconds.") { EmptyView() } }

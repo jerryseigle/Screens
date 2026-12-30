@@ -27,6 +27,8 @@ struct BandSyncSetup: Codable, Equatable {
     var vocalRoles: [String: MicrophoneRole]?
     func role(of channel: Int) -> MicrophoneRole { vocalRoles?["\(channel)"] ?? .lead }
     func channels(for role: MicrophoneRole) -> [Int] { followedChannels.filter { self.role(of: $0) == role } }
+    /// The channels Director listens to. The control room's do nothing yet, so their microphones aren't even opened.
+    var heardChannels: [Int] { followedChannels.filter { role(of: $0) != .control } }
     /// Put the next slide up when the singer reaches this many words from the end of the current one.
     var vocalLeadWords = 2
     /// The guide or vocal recognizer's language.
@@ -79,7 +81,7 @@ extension ShowCommands {
                            CommandField("vocal_channel", "integer", "Follow only this input channel. vocal_channels follows several.", required: false, min: 1, max: 64),
                            CommandField("vocal_channels", "array", "Every input channel Director follows, such as the lead vocal's and the preacher's microphones, up to 8. list_audio_devices says how many the input has.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
                            CommandField("background_channels", "array", "Which of vocal_channels are the background singers' or choir's. Director follows them before the leading microphones whenever they sing. The channels in neither list are leading microphones: the worship leader's, the preacher's and anyone else's who speaks.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
-                           CommandField("control_channels", "array", "Which of vocal_channels are the control room's. Talking there takes over from every other microphone until whoever is there gives control back in their own words, or give_director_control does.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
+                           CommandField("control_channels", "array", "Which of vocal_channels are the control room's. For now this only names them: Director doesn't listen to them, and nothing said there does anything.", required: false, items: ["type": "integer", "minimum": 1, "maximum": 128]),
                            CommandField("vocal_lead_words", "integer", "Put the next slide up this many words before the end of the current one.", required: false, min: 1, max: 6),
                            CommandField("language", "string", "Recognizer language, such as en-US or es-ES.", required: false)],
                           result: CommandField.structure([CommandField("band", "object", "Band following settings.")]), draftEdit: true) { state, args in

@@ -10,6 +10,9 @@ struct PrayerWatch: Equatable {
     private var isHeard = false
     /// The amen of this prayer was heard. What follows it may take a minute to start.
     private(set) var hasEnded = false
+    /// What the AI has read as something other than prayer since it last read any as prayer: how many times, and how many
+    /// words that was.
+    private var readings = 0, quiet = 0
 
     var isPraying: Bool { (isPrayerUp || isHeard) && !hasEnded }
     /// A prayer's own slide is up and the prayer goes on.
@@ -27,6 +30,23 @@ struct PrayerWatch: Equatable {
         if after != nil { hasEnded = signs < 2 } else if hasEnded, signs >= 2 { hasEnded = false }
         if hasEnded { isHeard = false } else if signs >= 3 { isHeard = true } else if signs == 0, recent.count >= 25 { isHeard = false }
     }
+
+    /// What the AI made of the last words. An amen is easily missed, and a prayer that never ended would keep the service
+    /// where it is for good. It takes a good few sentences with nothing said to God, or once when a part was plainly
+    /// announced. A few words out of the middle of a prayer, such as "we are here to give", tell nobody what they are, so
+    /// words are counted here and not only readings.
+    mutating func read(isPraying praying: Bool, _ words: [String], isAnnounced: Bool = false) {
+        guard isPraying, !praying, words.count >= 4, Self.signs(in: words) == 0 else { readings = 0; quiet = 0; return }
+        readings += 1
+        quiet += words.count
+        if readings >= 2 && quiet >= 25 || isAnnounced { hasEnded = true; isHeard = false; readings = 0; quiet = 0 }
+    }
+
+    /// Whether the people are told to pray, as in "bow your heads", which is said to them and not to God.
+    static func isCalled(in words: [String]) -> Bool { calls.contains { has($0, in: words) } }
+
+    /// Nothing said to God lately, so whoever was praying may be done.
+    static func isQuiet(_ words: [String]) -> Bool { words.count >= 12 && signs(in: words) == 0 }
 
     // MARK: Words
 

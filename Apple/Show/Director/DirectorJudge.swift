@@ -1,6 +1,7 @@
 import Foundation
 
-/// Something Director can do. None of these clears everything, ends a stream, deletes or changes settings.
+/// Something Director can do. None of these clears everything, ends a stream, deletes or changes settings. The most it
+/// ever takes down is the slide that is up.
 enum DirectorAction: Equatable {
     /// A slide of the presentation that is up, or of the reading on the Bible page.
     case slide(id: String, occurrence: Int, name: String)
@@ -14,6 +15,10 @@ enum DirectorAction: Equatable {
     case place(itemID: String, slideID: String, title: String)
     /// The first slide of the section that is up.
     case sectionStart
+    /// A welcome that stands in for an announcement while someone prays. The service stays where it was.
+    case standIn(slideID: String, title: String)
+    /// Takes the slide down, and no other layer.
+    case clearSlide
 
     var title: String {
         switch self {
@@ -26,6 +31,8 @@ enum DirectorAction: Equatable {
         case .item(_, let title), .place(_, _, let title): title
         case .openBible(let book): "Bible: " + book
         case .sectionStart: "Back to the start of this section"
+        case .standIn(_, let title): title
+        case .clearSlide: "Clear the slide"
         }
     }
 
@@ -58,8 +65,20 @@ struct DirectorSituation {
     var prepared: Set<String> = []
     var items: [Item] = []
     var currentItemID: String?
+    /// An announcement is up, and this is what it gives way to while someone prays and there is no prayer to go to: a
+    /// welcome, or nothing. Nil when what is up may stay (Jerry, December 2026).
+    var behindPrayer: DirectorAction?
     /// The section names of the song that is up.
     var sections: [String] = []
+
+    /// Whether this takes the service to a time of prayer.
+    func isGoingToPray(_ action: DirectorAction?, _ cues: ServiceCues) -> Bool {
+        switch action {
+        case .item(let id, _), .place(let id, _, _): cues.stops.first { $0.itemID == id }?.nature == .prayer
+        case .slide(let id, _, _): cues.stops.first { $0.slideID == id }?.nature == .prayer
+        default: false
+        }
+    }
 
     var nextItem: Item? {
         guard let index = items.firstIndex(where: { $0.id == currentItemID }), items.indices.contains(index + 1) else { return currentItemID == nil ? items.first : nil }
@@ -73,6 +92,8 @@ enum DirectorJudge {
         /// From 0, only talk, to 1, plainly asked for.
         var score: Double
         var reasons: [String] = []
+        /// People were sent to it, or it is about to be read.
+        var isSent = false
         var isClear: Bool { score >= 0.7 }
         var isMaybe: Bool { score >= 0.3 && !isClear }
     }
@@ -82,7 +103,8 @@ enum DirectorJudge {
         "turn with me", "turn to", "turn in", "turn your", "open your bible", "open your bibles", "open to", "go to", "go with me", "go over to", "our scripture", "our text", "our reading",
         "scripture reading", "scripture lesson", "scripture comes from", "reading comes from", "reading from", "reading is", "read from", "text is", "text comes from", "passage is", "lets read", "let us read", "read with me",
         "lets look at", "let us look at", "look with me", "look at", "lets go", "found in", "stand for the reading", "join me in", "if you have your bible", "if you have your bibles", "lets turn", "flip over to",
-        "put up", "pull up", "show", "bring up", "meet me in", "read my scripture", "comes from", "tonights scripture", "todays scripture", "this mornings scripture"
+        "put up", "pull up", "show", "bring up", "meet me in", "read my scripture", "comes from", "tonights scripture", "todays scripture", "this mornings scripture",
+        "bible says in", "word says in", "scripture says in", "bible declares in", "bible tells us in", "says in", "written in"
     ])
     private static let asksAfter = phrases(["lets read", "let us read", "and it says", "it says", "it reads", "and it reads", "the bible says", "read with me", "reads like this", "says this", "when you have it say amen", "say amen", "if you are there", "and i am reading"])
     private static let mentions = phrases([
@@ -95,28 +117,28 @@ enum DirectorJudge {
         return list.filter { phrase in words.count >= phrase.count && (0...words.count - phrase.count).contains { Array(words[$0..<$0 + phrase.count]) == phrase } }.count
     }
 
-    /// Weighs a reference by how it was said, where the service is and what was prepared. `isRead` is true once the
-    /// speaker has started to read the passage itself.
-    static func weigh(_ reference: SpokenReference, in words: [String], _ situation: DirectorSituation, isRead: Bool = false) -> Verdict {
-        var verdict = Verdict(score: reference.verse == nil ? 0.28 : 0.4)
-        func add(_ value: Double, _ reason: String) { verdict.score += value; verdict.reasons.append(reason) }
+    /// Weighs a reference by how it was said, where the service is and what was prepared. `isTime` is while people read or
+    /// preach, and `isNext` is a passage the service itself has next. Anywhere else a reference is only quoted unless
+    /// someone sends people to it.
+    static func weigh(_ reference: SpokenReference, in words: [String], _ situation: DirectorSituation, isTime: Bool, isNext: Bool = false) -> Verdict {
         let before = words[max(0, reference.words.lowerBound - 9)..<reference.words.lowerBound]
         let after = words[reference.words.upperBound..<min(words.count, reference.words.upperBound + 12)]
-        let asked = count(asks, in: before) > 0, followed = count(asksAfter, in: after) > 0, mentioned = count(mentions, in: before) > 0
+        let sent = ScriptureWatch.sends(Array(before)), isRead = ScriptureWatch.isAboutToBeRead(Array(after))
+        guard isTime || isNext || sent || isRead else { return Verdict(score: 0, reasons: ["only quoted"]) }
+        var verdict = Verdict(score: 0.4)
+        func add(_ value: Double, _ reason: String) { verdict.score += value; verdict.reasons.append(reason) }
+        let asked = sent || count(asks, in: before) > 0, followed = isRead || count(asksAfter, in: after) > 0, mentioned = count(mentions, in: before) > 0
+        verdict.isSent = asked || followed
         if asked { add(0.4, "asked for") }
         if followed { add(0.35, "about to be read") }
         if mentioned { add(asked ? -0.3 : -0.4, "only mentioned") }
         if situation.prepared.contains("\(reference.book.code) \(reference.chapter)") { add(0.25, "in this service") }
-        if situation.nextItem?.kind == .scripture, situation.live != .song { add(0.2, "Scripture is next") }
-        switch situation.live {
-        case .song: add(-0.3, "during a song")
-        case .reading: add(0.15, "during Scripture")
-        case .sermon: add(-0.05, "during the sermon")
-        case .nothing, .other: break
-        }
-        if isRead { add(0.5, "being read") }
+        if isNext { add(0.35, "it comes next") }
+        else if isTime, !mentioned { add(0.2, situation.live == .reading ? "during Scripture" : "during the sermon") }
+        // The last song is often still up as the preacher begins.
+        if situation.live == .song, !sent { add(-0.3, "during a song") }
         // The speaker has moved on.
-        if !isRead, !followed, words.count - reference.words.upperBound > 22 { add(-0.25, "the talk moved on") }
+        if !followed, words.count - reference.words.upperBound > 22 { add(-0.25, "the talk moved on") }
         verdict.score = min(1, max(0, verdict.score))
         return verdict
     }

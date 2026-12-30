@@ -140,7 +140,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .integrations: "planning center connections accounts"
         case .cloud: "account sign in sign out create account workspaces sync church people computers storage billing website media images videos audio"
         case .remoteControl: "screens web browser phone tablet mobile remote control run take slides step clear layers show hide display"
-        case .sync: "sync auto follow voice follow director preacher singer vocal microphone channels hand signs gestures camera sound engine ai engine band playback app tracks guide track midi markers timing"
+        case .sync: "premium subscription hours sync auto follow voice follow director preacher singer vocal microphone channels hand signs gestures camera sound engine ai engine band playback app tracks guide track midi markers timing"
         case .ai: "assistant chatbot claude chatgpt mcp connection cloud remote image openai gemini grok meta keys graphics"
         case .showMode: "volunteer locked exit code multiview"
         case .library: "backups restore library folder changes undo crash media check collect"
@@ -166,6 +166,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         default: nil
         }
     }
+
+    /// Whether the sidebar and its search show it. Director's pages still open by command while Director isn't on screen.
+    var isListed: Bool { DirectorSetup.isOnScreen || self != .sync && parent != .sync }
 
     /// The sidebar's groups, separated as System Settings separates its own.
     static let groups: [[SettingsPage]] = [
@@ -196,6 +199,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     @MainActor
     func access(in store: StudioStore) -> ShowModeProfile.PartState {
+        // Premium takes the place of both engines, and what was chosen on their pages is there again when it is off.
+        if [.soundEngine, .aiEngine].contains(self), store.showSetup.director.premium { return .hidden }
         guard ShowWorkspace.shared.showModeActive else { return .open }
         let part: ShowModeProfile.Part = switch self {
         case .displays: .displays
@@ -227,7 +232,7 @@ final class SettingsWindowState: ObservableObject {
     func canGoForward(in store: StudioStore) -> Bool { forward.contains { $0.access(in: store) == .open } }
     func matches(in store: StudioStore) -> [SettingsPage] {
         // Planning Center's steps need a connected account, so search leads to Integrations instead.
-        SettingsPage.allCases.filter { $0 != .about && $0.parent != .integrations && $0.access(in: store) != .hidden && $0.matches(search) }
+        SettingsPage.allCases.filter { $0 != .about && $0.isListed && $0.parent != .integrations && $0.access(in: store) != .hidden && $0.matches(search) }
     }
 
     func show(_ next: SettingsPage) {
@@ -306,18 +311,20 @@ final class SettingsWindowState: ObservableObject {
             guard let store else { return [:] }
             return ["open": isOpen, "page": page.rawValue, "shows_list": PhoneLayout.isPhone && showsList, "search": search, "matching_pages": matches(in: store).map(\.rawValue),
                     "can_go_back": canGoBack(in: store), "can_go_forward": canGoForward(in: store),
-                    "pages": SettingsPage.allCases.filter { $0.access(in: store) != .hidden }
+                    "pages": SettingsPage.allCases.filter { $0.isListed && $0.access(in: store) != .hidden }
                         .map { ["id": $0.rawValue, "title": $0.title, "access": $0.access(in: store).rawValue] }]
         }
         store.registerNativeTool(name: "get_settings", description: "Read the Settings window: whether it is open, the page it shows, its search, which pages match and whether back and forward are available.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [weak store] _ in snapshot(store) }
-        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations (and Planning Center's planning_center, planning_plans and planning_plan steps, which set_planning_browser also moves between), cloud (and its cloud_organizations page, Switch Organization), remote control, sync (Director, and its sound_engine page), ai, show mode or library and backups. Every setting on those pages has its own command too.",
+        store.registerNativeTool(name: "open_settings", description: "Open the Settings window (app menu › Settings…, Command-comma), on a page if one is given: general (and its permissions page), appearance, sections and labels, key mappings, displays, inputs (and its ndi_discovery and timecode pages), audio, network, devices, media, import, integrations (and Planning Center's planning_center, planning_plans and planning_plan steps, which set_planning_browser also moves between), cloud (and its cloud_organizations page, Switch Organization), remote control, sync (Director, with its sound_engine, ai_engine and playback_timing pages, which aren't in the sidebar for now), ai, show mode or library and backups. Every setting on those pages has its own command too.",
                                  inputs: CommandField.structure([CommandField("page", "string", "Page to show.", required: false, choices: pages)]), outputSchema: state) { [self, weak store] args in
             guard let store else { throw StudioError("Open Screens first.") }
             let available = SettingsPage.allCases.filter { $0.access(in: store) == .open }
             let requested = (args["page"] as? String).flatMap(SettingsPage.init(rawValue:))
             guard let next = requested ?? (available.contains(page) ? page : available.first),
-                  available.contains(next) else { throw StudioError("Leave Show mode to open these settings.") }
+                  available.contains(next) else {
+                throw StudioError([.soundEngine, .aiEngine].contains(requested) && !ShowWorkspace.shared.showModeActive ? "Premium is on, so Director uses its own sound and AI. Turn it off in Settings › Director to choose them yourself." : "Leave Show mode to open these settings.")
+            }
             show(next)
             showsList = requested == nil
             opener?()
@@ -472,7 +479,7 @@ struct SettingsWindowView: View {
                 NavigationLink(value: SettingsPage.about) { appRow }.disabled(SettingsPage.about.access(in: store) == .locked)
             }
             ForEach(Array(SettingsPage.groups.enumerated()), id: \.offset) { _, group in
-                let shown = group.filter { $0.matches(settings.search) && $0.access(in: store) != .hidden }
+                let shown = group.filter { $0.isListed && $0.matches(settings.search) && $0.access(in: store) != .hidden }
                 if !shown.isEmpty {
                     Section { ForEach(shown) { page in NavigationLink(value: page) { row(page) }.disabled(page.access(in: store) == .locked) } }
                 }
@@ -567,7 +574,7 @@ struct SettingsWindowView: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(Array(SettingsPage.groups.enumerated()), id: \.offset) { _, group in
-                let shown = group.filter { $0.matches(settings.search) && $0.access(in: store) != .hidden }
+                let shown = group.filter { $0.isListed && $0.matches(settings.search) && $0.access(in: store) != .hidden }
                 if !shown.isEmpty {
                     Section {
                         ForEach(shown) { page in row(page).tag(page).disabled(page.access(in: store) == .locked) }

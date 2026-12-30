@@ -1,10 +1,12 @@
+## 1.4.2
+- Find Scripture understands more of the ways people say a passage, such as "First Peter two and nine".
+
 ## 1.4.1
-- Set up any computer from anywhere. Director, its microphones, sound and other equipment settings now travel with your cloud workspace, each computer keeping its own. Set up the church's Mac from home, and it's ready when Screens opens there.
+- Set up any computer from anywhere. Sound, microphones and other equipment settings now travel with your cloud workspace, each computer keeping its own. Set up the church's Mac from home, and it's ready when Screens opens there.
 - A chatbot connected through Screens Cloud can do the same, even while every computer is off.
 - The Bible your workspace uses downloads by itself on each signed-in computer.
 
 ## 1.4.0
-- Director listens to your service and moves the slides for you. It follows songs, Scripture and sermon points, and you can take over at any time. It's off until you turn it on in Settings › Director.
 - Ask AI is now a panel inside Screens. Type or say what you need, such as a new slide or a Bible passage, and it does it.
 - Missed the verse? Press the microphone on the Bible page. Screens listens, finds the passage and gets it ready for you to show.
 - The Bible page is simpler. The theme, reference and verse choices are together in Options, and you can sign in to get your Bibles right from the Bibles list.

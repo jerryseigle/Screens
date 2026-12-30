@@ -1,6 +1,6 @@
 # Speech models tried for Director
 
-**Settled by Jerry, December 29, 2026:** NVIDIA is the usual one, Apple is free too, and ElevenLabs is the premium add-on. AssemblyAI and OpenAI were tried and removed. The rest of this page is the record of how they were chosen.
+**Settled by Jerry, December 29, 2026:** NVIDIA is the usual one, Apple is free too, and ElevenLabs is the one Premium uses. AssemblyAI and OpenAI were tried and removed. The rest of this page is the record of how they were chosen.
 
 Director needs words that are right and arrive while they are being sung or spoken. These are the models Jerry wants to compare, one at a time, starting with NVIDIA Nemotron Speech Streaming (December 2026).
 

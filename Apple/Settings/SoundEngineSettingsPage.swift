@@ -1,14 +1,12 @@
 import SwiftUI
 
 /// Settings › Director › Sound Engine: who hears the words for Director. NVIDIA and Apple are free and run on this
-/// computer, and turning Director on gets whatever the one chosen needs. ElevenLabs is the premium one, an add-on of
-/// Screens Cloud with a free test (DirectorVoiceAddOn). Each control runs set_sound_engine, sign_in_to_cloud,
-/// open_cloud_website, install_sound_engine, cancel_sound_engine_download or remove_sound_engine.
+/// computer, and turning Director on gets whatever the one chosen needs. Premium has one of its own, so this page is hidden
+/// while its switch is on. Each control runs set_sound_engine, install_sound_engine, cancel_sound_engine_download or
+/// remove_sound_engine.
 struct SoundEngineSettingsPage: View {
     let run: (String, JSONRecord) -> Void
     @ObservedObject private var engines = SpeechEngines.shared
-    @ObservedObject private var addOn = DirectorVoiceAddOn.shared
-    @ObservedObject private var account = CloudAccount.shared
 
     var body: some View {
         Form {
@@ -23,18 +21,6 @@ struct SoundEngineSettingsPage: View {
                 }
                 .radioChoices().labelsHidden()
             } footer: { Text("The sound engine turns voices into words, so Director can follow them.") }
-            if engines.choice == .elevenLabs {
-                Section {
-                    LabeledContent { premiumButton } label: {
-                        Text("ElevenLabs")
-                        Text(addOn.summary)
-                    }
-                } footer: { Text("Your microphones' sound is sent to ElevenLabs while Director listens. When the time runs out it stops, and \(NemotronFiles.fitsThisComputer ? "NVIDIA" : "Apple") goes on listening for free.") }
-                    .task {
-                        // Buying it happens in the browser, so the page keeps up by itself.
-                        while !Task.isCancelled { await addOn.load(); try? await Task.sleep(for: .seconds(10)) }
-                    }
-            }
             if engines.isGettingReady || engines.problem != nil {
                 Section {
                     LabeledContent { SpeechEngineProgress(run: run) } label: {
@@ -59,17 +45,6 @@ struct SoundEngineSettingsPage: View {
         }
         .formStyle(.grouped)
         .task { await engines.refresh() }
-    }
-
-    @ViewBuilder private var premiumButton: some View {
-        if !account.isSignedIn { Button("Sign In") { run("sign_in_to_cloud", [:]) } }
-        else if let info = addOn.info, info.runsLow {
-            if account.isOwner { Button("Add \(info.extraText)…") { run("open_cloud_website", ["page": "billing"]) } }
-            else { Text("An owner can add hours").foregroundStyle(.secondary) }
-        } else if let info = addOn.info, info.onSale, !info.active {
-            if account.isOwner { Button(info.isLate ? "Update Card…" : "Add for \(info.priceText)…") { run("open_cloud_website", ["page": "billing"]) } }
-            else { Text("An owner can add it").foregroundStyle(.secondary) }
-        }
     }
 }
 

@@ -166,6 +166,7 @@ struct WorkspaceView: View {
             let side = media && area.size.width >= 660
             let inset = Desk.panelInset
             VStack(spacing: 0) {
+                if ![.edit, .themes].contains(navigation.destination) { PremiumMessage(run: run).padding([.horizontal, .bottom], inset) }
                 HStack(spacing: 0) {
                     pageContent
                         .frame(maxWidth: .infinity,maxHeight: .infinity)

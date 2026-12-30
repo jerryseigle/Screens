@@ -102,7 +102,7 @@ enum SystemPermission: String, CaseIterable, Identifiable {
         case .camera: "Cameras and capture cards on the Video layer and inside slides."
         case .microphone: "Sound from a mixer, audio interface or capture card, streams, timecode and following the band."
         case .screenRecording: "Other apps’ windows as a video input."
-        case .speechRecognition: "Director, which hears the guide track or a voice, and timing songs from recordings, on this Mac."
+        case .speechRecognition: "Find Scripture, which hears a passage being said or read, and timing songs from recordings, on this Mac."
         case .localNetwork: "NDI, ProPresenter, lighting, Companion and other equipment on your network."
         case .accessibility: "Placing your chat app’s window beside Screens."
         case .files: "The Screens folder in Documents and the folders in your Media bin."

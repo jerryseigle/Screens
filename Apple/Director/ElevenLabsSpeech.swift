@@ -40,7 +40,7 @@ struct ServiceWords {
 
 /// ElevenLabs Scribe v3 Live, the premium engine. It is the only one that sends sound away, and it costs money for the time
 /// it listens. So it gets one microphone feed, whoever comes first in MicrophoneOrder, and nothing at all while that is
-/// silent. Each line to it is opened with a pass from Screens Cloud (DirectorVoiceAddOn) that lasts a few minutes, and the
+/// silent. Each line to it is opened with a pass from Screens Cloud (DirectorPremium) that lasts a few minutes, and the
 /// next takes over between two words.
 @MainActor
 final class ElevenLabsSpeech: SpeechEngine {
@@ -212,7 +212,7 @@ final class ElevenLabsSpeech: SpeechEngine {
     private var triedAgain = false
     /// Where it answers. Only the checks change it, to a stand-in on this computer.
     var request: (_ token: String, _ language: String) -> URLRequest = { ElevenLabsSpeech.request(token: $0, language: $1) }
-    var pass: (_ seconds: Int?) async throws -> DirectorVoiceAddOn.Pass = { try await DirectorVoiceAddOn.shared.pass(seconds: $0) }
+    var pass: (_ seconds: Int?) async throws -> DirectorPremium.Pass = { try await DirectorPremium.shared.pass(seconds: $0) }
     /// It gave up, with the reason and whether it is worth trying again later. Another engine takes over.
     var gaveUp: (String, Bool) -> Void = { SpeechEngines.shared.stopped(.elevenLabs, $0, comesBack: $1) }
 
@@ -225,15 +225,15 @@ final class ElevenLabsSpeech: SpeechEngine {
                 do { try await self.listen(language, heard) } catch {
                     if Task.isCancelled { return }
                     if error is WentQuiet {
-                        Director.shared.log(.problem, "ElevenLabs gave no words for \(Int(self.goesQuietAfter)) seconds of sound. " + (self.triedAgain ? "Opening its line again didn't help." : "Its line is opened again."))
-                        if self.triedAgain { return self.gaveUp("ElevenLabs stopped giving words.", true) }
+                        Director.shared.log(.problem, "Premium gave no words for \(Int(self.goesQuietAfter)) seconds of sound. " + (self.triedAgain ? "Opening its line again didn't help." : "Its line is opened again."))
+                        if self.triedAgain { return self.gaveUp("Premium's sound engine stopped giving words.", true) }
                         self.triedAgain = true
                         continue
                     }
                     if let refused = error as? Refused { return self.gaveUp(refused.why, refused.comesBack) }
                     self.failures += 1
                     // Each try uses up a pass, so a network that blocks ElevenLabs isn't tried for long.
-                    if self.failures > 2 { return self.gaveUp("ElevenLabs can't be reached.", true) }
+                    if self.failures > 2 { return self.gaveUp("Premium's sound engine can't be reached from here.", true) }
                     try? await Task.sleep(for: .milliseconds(300 * self.failures))
                 }
             }
@@ -241,9 +241,9 @@ final class ElevenLabsSpeech: SpeechEngine {
     }
 
     private func open(_ language: String, _ heard: @escaping (SpeechHeard) -> Void) async throws -> Line {
-        let pass: DirectorVoiceAddOn.Pass
+        let pass: DirectorPremium.Pass
         // After trouble a short one is asked for, because a pass is used up whether its line works or not.
-        do { pass = try await self.pass(failures > 0 || triedAgain ? 60 : nil) } catch let none as DirectorVoiceAddOn.NoPass { throw Refused(why: none.why, comesBack: none.comesBack) }
+        do { pass = try await self.pass(failures > 0 || triedAgain ? 60 : nil) } catch let none as DirectorPremium.NoPass { throw Refused(why: none.why, comesBack: none.comesBack) }
         try Task.checkCancellation()
         lines += 1
         let line = Line(number: lines, request: request(pass.token, language), seconds: pass.seconds)

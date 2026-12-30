@@ -177,6 +177,9 @@ enum LinkedText: String, CaseIterable {
         }
     }
 
+    /// What the editors' menus offer. Director's three still work where they are used.
+    var isOffered: Bool { DirectorSetup.isOnScreen || ![.syncSong, .syncPlayhead, .syncSectionCall].contains(self) }
+
     /// Groups for the stage designer's Stage menu, in the order it lists them.
     static let stageGroups: [(title: String, symbol: String, items: [LinkedText])] = [
         ("Slides", "rectangle.on.rectangle", [.currentText, .nextText, .currentSlideElement, .nextSlideElement, .currentSlideLabel, .nextSlideLabel, .slideNumber, .slideCount, .slidesRemaining, .slideAdvance]),

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Director: turning it on, how far it goes, the microphones it hears and hand signs. The engines behind it
+/// Settings › Director: turning it on, Premium, how far it goes, the microphones it hears and hand signs. The engines behind it
 /// and what playback apps send have pages of their own.
 struct DirectorDesk: View {
     @ObservedObject var store: StudioStore
@@ -10,6 +10,8 @@ struct DirectorDesk: View {
     @ObservedObject private var signIn = ChatGPTSignIn.shared
     @ObservedObject private var log = DirectorLog.shared
     @ObservedObject private var engines = SpeechEngines.shared
+    @ObservedObject private var premium = DirectorPremium.shared
+    @ObservedObject private var account = CloudAccount.shared
     @ObservedObject private var meters = DirectorInput.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var choices = ScreenChoices.shared
@@ -47,8 +49,19 @@ struct DirectorDesk: View {
                 if engines.isGettingReady || engines.problem != nil {
                     SettingRow(title: engines.isGettingReady ? "Getting ready" : "Needs attention", detail: engines.gettingReady) { SpeechEngineProgress(run: run) }
                 }
-                SettingsLinkRow(page: .aiEngine, value: mind.summary, run: run).padding(.vertical, 4)
-                SettingsLinkRow(page: .soundEngine, value: engines.choice.title, run: run).padding(.vertical, 4)
+                SettingRow(title: "Premium", detail: premium.summary) {
+                    HStack(spacing: 10) {
+                        premiumButton
+                        Toggle("", isOn: Binding(get: { direct.premium }, set: { run("set_director_premium", ["on": $0]) })).labelsHidden().accessibilityLabel("Premium")
+                    }
+                }
+                // Premium is both engines, so there is nothing to choose while it is on.
+                if direct.premium {
+                    SettingRow(title: "What is sent", detail: "While Director listens, the sound of your microphones and the words of the service go over the internet. Images and videos never do.") { EmptyView() }
+                } else {
+                    SettingsLinkRow(page: .aiEngine, value: mind.summary, run: run).padding(.vertical, 4)
+                    SettingsLinkRow(page: .soundEngine, value: engines.choice.title, run: run).padding(.vertical, 4)
+                }
                 SettingRow(title: "Follow", detail: direct.scope.detail) {
                     Picker("", selection: Binding(get: { direct.scope }, set: { change(["follows": $0.rawValue]) })) {
                         ForEach(DirectorScope.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -67,6 +80,18 @@ struct DirectorDesk: View {
                 }
                 if let problem = director.problem { SettingRow(title: "Needs attention", detail: problem) { EmptyView() } }
             }.deskCard()
+        }
+        .task {
+            // Buying it happens in the browser, so the page keeps up by itself.
+            while !Task.isCancelled { await premium.load(); try? await Task.sleep(for: .seconds(10)) }
+        }
+    }
+
+    /// What there is to do about its plan: signing in, buying it, adding hours or a new card.
+    @ViewBuilder private var premiumButton: some View {
+        if !account.isSignedIn { Button("Sign In…") { run("sign_in_to_cloud", [:]) }.buttonStyle(DeskControl()) }
+        else if account.isOwner, let info = premium.info, let title = info.runsLow ? "Add \(info.extraText)…" : info.active || !info.onSale ? nil : info.isLate ? "Update Card…" : "Add for \(info.priceText)…" {
+            Button(title) { run("open_cloud_website", ["page": "billing"]) }.buttonStyle(DeskControl())
         }
     }
 
@@ -89,8 +114,8 @@ struct DirectorDesk: View {
                 }
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08)) }
-                if band.followedChannels.isEmpty { SettingRow(title: "No channel is checked", detail: "Director can't hear anyone until you check one.") { EmptyView() } }
-                Text("Talking in the control room takes over from everyone, until you say to follow the service or another microphone. Then the background singers come first whenever they sing, and then the leading microphones.")
+                if band.heardChannels.isEmpty { SettingRow(title: band.followedChannels.isEmpty ? "No channel is checked" : "Only control room channels are checked", detail: "Director can't hear anyone until you check a singer's or a speaker's.") { EmptyView() } }
+                Text("The background singers come first whenever they sing, and then the leading microphones. A control room microphone does nothing yet.")
                     .font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
                 DirectorPermissionRows(run: run)
             }.deskCard()

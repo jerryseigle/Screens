@@ -78,6 +78,22 @@ struct ServiceKnowledge {
         }.sorted { $0.evidence == $1.evidence ? $0.part < $1.part : $0.evidence > $1.evidence }
     }
 
+    /// Whether a part is being sung or read from its very first word, five words in a row.
+    func isOpening(_ part: DirectorTalk.Moment.Part, in heard: [String]) -> Bool {
+        let first = part.firstWords.split(separator: " ").prefix(5).map { HeardWords.stem(String($0)) }, said = HeardWords.normalized(heard).map(HeardWords.stem)
+        return first.count == 5 && said.count >= 5 && (0...(said.count - 5)).contains { Array(said[$0..<($0 + 5)]) == first }
+    }
+
+    /// Whether the words are a song's own, or call for it. People praise God and tell the church to stand and clap all
+    /// through a service, and none of that has begun a song. `part` counts from 1.
+    func isSung(_ part: Int, in said: [String]) -> Bool {
+        let heard = HeardWords.normalized(said)
+        if !Set(heard).isDisjoint(with: Self.songCalls) { return true }
+        let title = parts.first { $0.number == part }.map { HeardWords.normalized(HeardWords.split($0.title)).filter { !HeardWords.common.contains($0) } } ?? []
+        return !title.isEmpty && Set(title).isSubset(of: heard) || places(of: heard, besides: nil).contains { $0.part == part && $0.evidence >= 1.5 }
+    }
+    private static let songCalls: Set<String> = ["sing", "singing", "song", "songs", "choir", "band", "music", "singers"]
+
     /// The service's own word for one that was heard, or the nearest to it.
     private func known(_ word: String) -> String? {
         let stem = HeardWords.stem(word)

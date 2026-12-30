@@ -61,7 +61,7 @@ import Network
         let standIn: StandIn, engine = ElevenLabsSpeech(), format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
         var heard: [SpeechHeard] = [], stopped: (String, Bool)?, asked: [Int?] = []
         var length = 300
-        var none: DirectorVoiceAddOn.NoPass?
+        var none: DirectorPremium.NoPass?
 
         init() async throws {
             standIn = try StandIn()
@@ -125,15 +125,15 @@ import Network
             return buffer
         }
         let turns = MicrophoneTurns()
-        turns.hears([.lead, .background, .control])
-        let mix = MicrophoneMix([.lead: [1, 2], .background: [3], .control: [4]], format: format, turns: turns)
+        turns.hears([.lead, .background])
+        let mix = MicrophoneMix([.lead: [1, 2], .background: [3]], format: format, turns: turns)
         var given = mix.take(sound([0.25, 0.125, 0, 0]))
         check(given.count == 1 && given[0].role == .lead && given[0].sound.floatChannelData![0][100] == 0.375, "the leading microphones are one feed when nobody else is heard")
-        for _ in 0..<30 { given = mix.take(sound([0.25, 0, 0.5, 0])) }
-        check(given.count == 1 && given[0].role == .background && given[0].sound.floatChannelData![0][100] == 0.5, "only the choir is sent while it sings, and never both")
-        var first: [MicrophoneRole] = []
-        for _ in 0..<30 where first.isEmpty { given = mix.take(sound([0.25, 0, 0.5, 0.4])); if given.last?.role == .control { first = given.map(\.role) } }
-        check(first.count > 10 && Set(first) == [.control] && given[given.count - 2].sound.floatChannelData![0][0] == 0.4, "the control room's first word is sent too \(first.count)")
+        var first: [MicrophoneRole] = [], start: Float = 0
+        for _ in 0..<30 where first.isEmpty { given = mix.take(sound([0.25, 0, 0.5, 0.4])); if given.last?.role == .background { first = given.map(\.role); start = given[given.count - 2].sound.floatChannelData![0][0] } }
+        check(first.count > 10 && Set(first) == [.background] && start == 0.5, "the choir's first word is sent too \(first.count)")
+        for _ in 0..<30 { given = mix.take(sound([0.25, 0, 0.5, 0.4])) }
+        check(given.count == 1 && given[0].role == .background && given[0].sound.floatChannelData![0][100] == 0.5, "only the choir is sent while it sings, never both, and never the control room")
     }
 
     static func following() async throws {
@@ -149,6 +149,8 @@ import Network
         await desk.play(2, loud: true)
         check(desk.standIn.lines == 2 && desk.stopped == nil && desk.heard.last?.count == 4 && desk.asked == [nil, 60], "a line that drops is opened again with a short pass, and the words go on \(desk.asked)")
         desk.engine.stop()
+        // What was sent just before may still be on its way.
+        try await Task.sleep(for: .seconds(0.3))
         let sent = desk.standIn.seconds
         await desk.play(1, loud: true)
         check(desk.standIn.seconds == sent, "nothing is sent after it stops")
@@ -174,9 +176,9 @@ import Network
         desk.standIn.ending = { _, end in [final(end == 0 ? "amazing grace" : "go to the chorus")] }
         try await desk.start()
         await desk.play(1.5, loud: true)
-        await desk.play(2.5, loud: true, from: .control)
+        await desk.play(2.5, loud: true, from: .background)
         await desk.play(1, loud: true)
-        check(desk.heard.map { "\($0.role?.rawValue ?? "nobody"): \($0.tail.joined(separator: " "))" } == ["lead: amazing", "lead: amazing grace", "control: go to", "control: go to the chorus"], "each one's words are kept apart, on one line \(desk.heard.map(\.tail)) \(desk.standIn.lines)")
+        check(desk.heard.map { "\($0.role?.rawValue ?? "nobody"): \($0.tail.joined(separator: " "))" } == ["lead: amazing", "lead: amazing grace", "background: go to", "background: go to the chorus"], "each one's words are kept apart, on one line \(desk.heard.map(\.tail)) \(desk.standIn.lines)")
         desk.engine.stop()
     }
 
