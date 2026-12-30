@@ -53,7 +53,7 @@ struct DisplayPanel: View {
             // pins Add service item.
             DeskRule().padding(.horizontal, 12)
             // The microphones are at the Mac they are connected to.
-            if other.mac == nil { DirectorStrip(store: store, run: run); DeskRule().padding(.horizontal, 12) }
+            if other.mac == nil, DirectorSetup.isOnScreen { DirectorStrip(store: store, run: run); DeskRule().padding(.horizontal, 12) }
             foot
         }
 

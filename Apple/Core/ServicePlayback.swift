@@ -27,7 +27,7 @@ extension StudioSession {
         return followers
     }
 
-    mutating func takeServiceSlide(_ slideID: String, forceSlide: Bool = false) throws -> JSONRecord {
+    mutating func takeServiceSlide(_ slideID: String, forceSlide: Bool = false, keepsPlace: Bool = false) throws -> JSONRecord {
         let followers = try followingOutputIndices()
         let location = try slideLocation(slideID)
         let item = service.items[location.item]
@@ -36,10 +36,12 @@ extension StudioSession {
         // A stage-only slide goes to the stage screens; the audience keeps its slide, and Next carries on from here.
         let targets = followers.filter { slide.goes(to: outputs[$0]) }
         var cue = snapshot(item: item, slide: slide, backgroundOnly: false)
-        cue.followsServiceTiming = true
+        cue.followsServiceTiming = !keepsPlace
         if forceSlide { cue.hasExplicitDestination = true }
         let asAnnouncement = !forceSlide && item.playsAsAnnouncement(slide)
         for index in targets { outputs[index].take(cue, asAnnouncement: asAnnouncement) }
+        // Shown for a moment, such as a welcome during a prayer. Next still goes on from where the service was.
+        if keepsPlace { return ["slide_id": slideID, "output_ids": targets.map { outputs[$0].id }] }
         servicePlayback = ServicePlaybackPosition(serviceID: service.id, slideID: slideID, takeID: cue.takeID)
         selectedItemID = item.id
         selectedSlideID = slideID
@@ -109,9 +111,11 @@ extension PresentationCommands {
     private static let serviceTakeResult = CommandField.structure([slideID, followerIDs])
     static let servicePlaybackCommands: [CommandDefinition] = [
         CommandDefinition("take_service_slide", "Take a service slide together on every following display. Each display uses its own Look. Preserves independent displays and the operator’s selected display. When the song's arrangement repeats a section, occurrence says which time, as clicking that copy in the slide grid does, so Next carries on from there.",
-                          [slideID, CommandField("occurrence", "integer", "Which time the slide comes in its song's arrangement, such as 2 for the second chorus. Defaults to the first.", required: false, min: 1)],
+                          [slideID, CommandField("occurrence", "integer", "Which time the slide comes in its song's arrangement, such as 2 for the second chorus. Defaults to the first.", required: false, min: 1),
+                           CommandField("keep_place", "boolean", "Show the slide without moving the service to it, so Next still goes on from where the service was. Director puts a welcome up this way while someone prays.", required: false)],
                           result: serviceTakeResult) { state, args in
             let slideID = args.string("slide_id")
+            if args.optionalFlag("keep_place") == true { return try state.session.takeServiceSlide(slideID, keepsPlace: true) }
             let occurrence = args.integer("occurrence", default: 1)
             if occurrence > 1 {
                 let location = try state.session.slideLocation(slideID)

@@ -95,7 +95,7 @@ struct StageElementsMenu: View {
         Menu {
             Button { add(StageDesigner.fields(for: .stageMessage)) } label: { MenuPictureLabel("Stage message", systemImage: "person.wave.2") }
             Divider()
-            ForEach(LinkedText.stageGroups, id: \.title) { group in
+            ForEach(LinkedText.stageGroups.filter { $0.items.contains(where: \.isOffered) }, id: \.title) { group in
                 Menu {
                     ForEach(group.items, id: \.self) { link in
                         Button(link.title) { add(StageDesigner.fields(for: link)) }

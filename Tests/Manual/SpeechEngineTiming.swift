@@ -4,13 +4,13 @@ import Speech
 @testable import Screens
 
 /// Measures how soon a listening engine gives each word of a sound file, feeding it at the speed it would be said and
-/// playing nothing. Usage: SpeechEngineTiming <live|classic> <file>
+/// playing nothing. Usage: SpeechEngineTiming <live|classic|nemotron> <file>
 @main
 @MainActor
 struct SpeechEngineTiming {
     static func main() async throws {
         let kind = SpeechEngineKind(rawValue: CommandLine.arguments[1])!, url = URL(fileURLWithPath: CommandLine.arguments[2])
-        if #available(macOS 26, *), kind != .classic { print(kind.rawValue, "is", await AppleLiveSpeech.readiness(language: "en-US").title) }
+        if #available(macOS 26, *), kind == .live { print(kind.rawValue, "is", await AppleLiveSpeech.readiness(language: "en-US").title) }
         let file = try AVAudioFile(forReading: url), format = file.processingFormat
         let engine = SpeechEngines.make(kind)
         var began = Date(), last: [String] = []

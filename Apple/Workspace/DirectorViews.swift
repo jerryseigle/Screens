@@ -52,6 +52,52 @@ struct DirectorStrip: View {
     }
 }
 
+/// Says that Premium is on and only a person can put it right: no plan, no hours, a late card or signed out. It is above the
+/// slides in the main window and on iPhone, and never on a display. It isn't shown without internet, because nothing is
+/// known then and Premium comes back by itself. Screens leaves the switch as it is, so the buttons go to where the
+/// person changes it.
+struct PremiumMessage: View {
+    let run: DeskRun
+    @ObservedObject private var premium = DirectorPremium.shared
+    @ObservedObject private var account = CloudAccount.shared
+    @ObservedObject private var workspace = ShowWorkspace.shared
+
+    var body: some View {
+        if let message = premium.message, !workspace.showModeActive {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { words(message).frame(minWidth: 260, idealWidth: 330, maxWidth: .infinity, alignment: .leading); buttons; close }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) { words(message); Spacer(minLength: 0); close }
+                    HStack(spacing: 8) { buttons }
+                }
+            }
+            .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+            .deskPanel()
+            .accessibilityElement(children: .contain).accessibilityIdentifier("premium-message")
+        }
+    }
+
+    private func words(_ message: DirectorPremium.Message) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").font(Desk.font(size: 14, weight: .semibold)).foregroundStyle(Desk.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(message.title).font(Desk.font(size: 13, weight: .semibold)).foregroundStyle(Desk.primary)
+                Text(message.detail).font(Desk.font(size: 11)).foregroundStyle(Desk.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Open Settings") { run("open_settings", ["page": "sync"]) }.buttonStyle(DeskControl())
+        if premium.state == .signedOut { Button("Sign In…") { run("sign_in_to_cloud", [:]) }.buttonStyle(DeskControl(primary: true)) }
+        else if account.isOwner { Button("Manage Billing…") { run("open_cloud_website", ["page": "billing"]) }.buttonStyle(DeskControl(primary: true)) }
+    }
+
+    private var close: some View {
+        Button { run("hide_premium_message", [:]) } label: { Image(systemName: "xmark") }.buttonStyle(DeskIconButton(size: 26)).deskIcon("Close this message")
+    }
+}
+
 /// One suggestion at a time over the bottom of the slides, with its countdown. It never reaches a display.
 struct DirectorCardView: View {
     let run: DeskRun

@@ -49,15 +49,23 @@ struct OtherComputerDirector: View {
                 SettingRow(title: "Director", detail: "While it is on, it listens there and changes the slides.") {
                     Toggle("", isOn: Binding(get: { director["enabled"] as? Bool ?? false }, set: { change("set_director", ["enabled": $0]) })).labelsHidden()
                 }
-                choice("AI", director["ai"] as? String ?? "automatic", DirectorSetup.ais.map { ($0, AskAIService(rawValue: $0)?.title ?? "Automatic") },
-                       detail: "Any but Automatic, Apple Intelligence and a model on the network needs its sign-in or key on that computer.") { change("set_director", ["ai": $0]) }
-                choice("Sound Engine", director["sound_engine"] as? String ?? "automatic", SpeechEngineKind.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["sound_engine": $0]) }
+                let premium = director["premium"] as? Bool ?? false
+                SettingRow(title: "Premium", detail: "The most accurate sound and the best AI, with nothing to set up there. It uses your organization's hours, and sends the sound and the words over the internet.") {
+                    Toggle("", isOn: Binding(get: { premium }, set: { run("set_director_premium", ["on": $0, "computer_id": computer.id]) })).labelsHidden().accessibilityLabel("Premium")
+                }
+                if !premium {
+                    choice("AI", director["ai"] as? String ?? "automatic", DirectorSetup.ais.map { ($0, AskAIService(rawValue: $0)?.title ?? "Automatic") },
+                           detail: "Any but Automatic, Apple Intelligence and a model on the network needs its sign-in or key on that computer.") { change("set_director", ["ai": $0]) }
+                    choice("Sound Engine", Self.engine(director["sound_engine"] as? String), SpeechEngineChoice.allCases.map { ($0.rawValue, $0.title) }, detail: "A Mac without an M processor uses Apple in place of NVIDIA.") { change("set_director", ["sound_engine": $0]) }
+                }
                 choice("Follow", director["follows"] as? String ?? "item", DirectorScope.allCases.map { ($0.rawValue, $0.title) }) { change("set_director", ["follows": $0]) }
                 SettingRow(title: "When it isn't sure", detail: "Seconds a suggested slide waits for someone there.") {
                     NumberField(value: (director["wait_seconds"] as? NSNumber)?.doubleValue ?? 6, width: 44) { change("set_director", ["wait_seconds": max(2, min(30, $0))]) }
                 }
-                SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, in a file on that computer only.") {
-                    Toggle("", isOn: Binding(get: { director["keep_log"] as? Bool ?? false }, set: { change("set_director", ["keep_log": $0]) })).labelsHidden()
+                if AboutScreens.isForTesting {
+                    SettingRow(title: "Keep a log", detail: "Writes down the words it hears and what it does, in a file on that computer only.") {
+                        Toggle("", isOn: Binding(get: { director["keep_log"] as? Bool ?? false }, set: { change("set_director", ["keep_log": $0]) })).labelsHidden()
+                    }
                 }
             }.deskCard()
         }
@@ -69,11 +77,19 @@ struct OtherComputerDirector: View {
                        detail: reported ? nil : "Its microphones are listed once it has opened this workspace.") { change("set_band_sync", ["vocal_device_uid": $0]) }
                 let followed = (vocal["channels"] as? [NSNumber] ?? []).map(\.intValue)
                 let count = (inputs.first { $0["uid"] as? String == uid }?["input_channels"] as? NSNumber)?.intValue ?? 8
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: 6) {
+                let background = (vocal["background_channels"] as? [NSNumber] ?? []).map(\.intValue), control = (vocal["control_channels"] as? [NSNumber] ?? []).map(\.intValue)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), alignment: .leading)], alignment: .leading, spacing: 6) {
                     ForEach(1...max(1, count, followed.max() ?? 1), id: \.self) { number in
-                        Toggle("Channel \(number)", isOn: Binding(get: { followed.contains(number) }, set: { on in
-                            change("set_band_sync", ["vocal_channels": on ? followed + [number] : followed.filter { $0 != number }])
-                        })).checkboxToggle()
+                        HStack(spacing: 8) {
+                            Toggle("Channel \(number)", isOn: Binding(get: { followed.contains(number) }, set: { on in
+                                change("set_band_sync", ["vocal_channels": on ? followed + [number] : followed.filter { $0 != number }])
+                            })).checkboxToggle().frame(width: 96, alignment: .leading)
+                            if followed.contains(number) {
+                                MicrophoneRolePicker(role: control.contains(number) ? .control : background.contains(number) ? .background : .lead) {
+                                    change("set_band_sync", MicrophoneRolePicker.fields(number, $0, background: background, control: control))
+                                }
+                            }
+                        }
                     }
                 }.padding(.vertical, 4)
             }.deskCard()
@@ -91,6 +107,9 @@ struct OtherComputerDirector: View {
             }.deskCard()
         }
     }
+
+    /// One that was never chosen there is NVIDIA, which is what a computer starts with.
+    private static func engine(_ saved: String?) -> String { DirectorSetup.soundEngine(saved) == "apple" ? "apple" : "nemotron" }
 
     private func choice(_ title: String, _ value: String, _ options: [(String, String)], detail: String? = nil, _ set: @escaping (String) -> Void) -> some View {
         SettingRow(title: title, detail: detail) {

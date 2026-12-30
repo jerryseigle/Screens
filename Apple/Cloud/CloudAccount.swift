@@ -332,9 +332,9 @@ final class CloudAccount: ObservableObject {
     // MARK: Requests
 
     /// Asks the cloud for something as this computer.
-    func call(_ method: String, _ path: String, body: JSONRecord? = nil) async throws -> Any {
+    func call(_ method: String, _ path: String, body: JSONRecord? = nil, timeout: TimeInterval = 30) async throws -> Any {
         guard let pass, isSignedIn else { throw CloudError.signedOut }
-        return try await send(method, path, body: body, pass: pass)
+        return try await send(method, path, body: body, pass: pass, timeout: timeout)
     }
 
     /// A request as this computer, for media, which sends and receives files.
@@ -357,8 +357,8 @@ final class CloudAccount: ObservableObject {
         return request
     }
 
-    private func send(_ method: String, _ path: String, body: JSONRecord?, pass: String?) async throws -> Any {
-        var request = try Self.request(method, path, headers: ["content-type": "application/json"], timeout: 30, pass: pass)
+    private func send(_ method: String, _ path: String, body: JSONRecord?, pass: String?, timeout: TimeInterval = 30) async throws -> Any {
+        var request = try Self.request(method, path, headers: ["content-type": "application/json"], timeout: timeout, pass: pass)
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let data: Data, response: URLResponse
         do { (data, response) = try await URLSession.shared.data(for: request) } catch { throw CloudError.unreachable }

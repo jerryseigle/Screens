@@ -113,6 +113,7 @@ final class AskAI: ObservableObject {
         case .chatgpt: ChatGPTSignIn.shared.isSignedIn
         case .onDevice: OnDeviceAI.isReady
         case .local: true
+        case .premium: DirectorPremium.shared.answers
         default: service.key != nil
         }
     }
@@ -149,7 +150,7 @@ final class AskAI: ObservableObject {
             name = service.quick(among: offered)
         }
         guard let name else { throw StudioError("\(service.title) lists no models.") }
-        return AskAIConnection(service: service, model: name, address: address, pass: pass)
+        return AskAIConnection(service: service, model: name, address: address, pass: pass, isQuick: true)
     }
 
     /// Reads the models the service offers this person.
@@ -350,14 +351,14 @@ final class AskAI: ObservableObject {
         isListening = on
         guard on, let store else { return }
         // Only in the first moment after Screens opens isn't it known which engine can listen.
-        guard let engine = SpeechEngines.shared.pick?.kind else {
+        guard let engine = SpeechEngines.shared.pickHere?.kind else {
             Task { [weak self] in await SpeechEngines.shared.refresh(); if let self, self.isListening, self.listener == nil { self.listen(true) } }
             return
         }
         transcript = HeardTranscript()
         sent = 0
         let hints = store.service.items.map(\.title) + ["next slide", "chorus", "bridge", "clear", "Scripture"]
-        let listener = SpeechListener(key: "ask-ai", engine: engine, deviceUID: "", channel: 1, language: store.showSetup.band.language, hints: hints) { [weak self] in self?.hear($0) }
+        let listener = SpeechListener(key: "ask-ai", engine: engine, deviceUID: "", channels: [1], language: store.showSetup.band.language, hints: hints) { [weak self] in self?.hear($0) }
         self.listener = listener
         listener.onChange = { [weak self] in self?.listen(true) }
         listener.start { [weak self, weak listener] report in

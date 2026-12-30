@@ -55,8 +55,10 @@ final class DirectorMind: ObservableObject {
         }
     }
 
-    /// The AI that answers now, or nil when none is ready and the rules work alone.
+    /// The AI that answers now, or nil when none is ready and the rules work alone. Premium's while it works, and otherwise
+    /// the one chosen.
     var service: AskAIService? {
+        if DirectorPremium.shared.answers { return .premium }
         guard let service = picked, AskAI.shared.isReady(service) else { return nil }
         return service
     }
@@ -76,7 +78,7 @@ final class DirectorMind: ObservableObject {
         follow(store)
         let state = CommandField.structure([
             CommandField("service", "string", "Director's own choice of AI, or automatic for this computer's own AI, and the one Ask AI uses where there is none."),
-            CommandField("in_use", "string", "The AI that answers now, or empty while none is ready and the built-in rules work alone."),
+            CommandField("in_use", "string", "The AI that answers now, premium while Premium's does (get_director_premium), or empty while none is ready and the built-in rules work alone."),
             CommandField("services", "array", "Every AI with its service name, title and whether it is ready.", items: ["type": "object"]),
             CommandField("doing", "string", "What it said the speaker was doing with the last words it read, such as praying or directing.", required: false),
             CommandField("milliseconds", "integer", "How long the last answer took.", required: false), CommandField("issue", "string", "What went wrong last.", required: false)
@@ -155,12 +157,45 @@ final class DirectorMind: ObservableObject {
 
     /// A few words from the AI, as plain text, which is the quickest thing to ask of it. A small model follows worked
     /// examples far better than rules, so they are given as if it had already answered them.
-    func write(_ question: String, rule: String, examples: [(said: String, answer: String)] = [], limit: Int, _ service: AskAIService) async throws -> String {
+    func write(_ question: String, rule: String, examples: [(said: String, answer: String)] = [], limit: Int, _ service: AskAIService, model: String? = nil) async throws -> String {
         if service == .onDevice { return try await OnDeviceAI.write(question, instructions: rule, examples: examples, limit: limit) }
-        let connection = try await AskAI.shared.quickConnection(service, known: models[service.rawValue])
-        models[service.rawValue] = connection.model
         let shown = examples.isEmpty ? "" : "\n\nAnswer with nothing else, as in these examples:\n" + examples.map { $0.said + "\nAnswer: " + $0.answer }.joined(separator: "\n\n")
-        return try await connection.reply(to: [connection.said(question)], instructions: rule + shown, tools: []) { _ in }.text
+        return try await ask(question, instructions: rule + shown, service, model: model)
+    }
+
+    /// Premium goes through Screens Cloud, which has the key. Everything else is asked with the person's own sign-in or key.
+    private func ask(_ words: String, instructions: String, _ service: AskAIService, model: String? = nil) async throws -> String {
+        if service == .premium { return try await DirectorPremium.shared.answer(words, instructions: instructions) }
+        let connection = try await AskAI.shared.quickConnection(service, known: model ?? models[service.rawValue])
+        if model == nil { models[service.rawValue] = connection.model }
+        return try await connection.reply(to: [connection.said(words)], instructions: instructions, tools: []) { _ in }.text
+    }
+
+    /// Reads what was heard with the whole service in front of it, where the AI has room for that, and in small steps
+    /// otherwise. Either way what comes back passes the same gate before anything moves.
+    func read(_ question: Director.Question, _ service: AskAIService) async throws -> DirectorTalk.Reading {
+        guard service.readsWholeService else { return try await answer(question.said, question.moment, service) }
+        let reply = try await order(question.script, about: question.scene, service)
+        doing = reply.order.doing?.rawValue
+        return DirectorTalk.Reading(doing: Self.doing(reply.order.doing), steps: [reply.text], order: reply.order)
+    }
+
+    /// The one question, and the AI's line.
+    func order(_ script: ServiceScript, about moment: ServiceScript.Moment, _ service: AskAIService, model: String? = nil) async throws -> (order: ServiceScript.Order, text: String) {
+        // The script comes first and stays the same, so the service that answers keeps it and only reads the new words.
+        let reply = try await write(script.question(moment), rule: ServiceScript.rule + "\n\nTHE SERVICE\n" + script.text(fitting: 60_000), examples: script.examples(), limit: 14, service, model: model)
+        let line = reply.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return (ServiceScript.order(line), line)
+    }
+
+    private static func doing(_ doing: ServiceScript.Doing?) -> DirectorTalk.Doing {
+        switch doing {
+        case .singing: .singing
+        case .praying: .praying
+        case .preaching: .preaching
+        case .directing: .directing
+        case .reading, .talking, .announcing, nil: .talking
+        }
     }
 
     /// Reads talk: what the speaker is doing first, and then where to go if they are taking the service somewhere.
@@ -178,9 +213,14 @@ final class DirectorMind: ObservableObject {
 
     func nature(of part: DirectorTalk.Moment.Part) -> DirectorTalk.Moment.Nature? { DirectorTalk.nature(part) ?? natures[part.title + "\n" + part.firstWords + part.shows] }
 
+    /// Whether a part welcomes people, tells them news or does neither, for what a prayer finds on the screens.
+    private var purposes: [String: ServicePurpose] = [:]
+    func purpose(of item: ServiceItem) -> ServicePurpose? { ServicePurpose.plain(item) ?? purposes[Self.key(item)] }
+    private static func key(_ item: ServiceItem) -> String { item.title + "\n" + item.slides.prefix(3).map(\.text).joined(separator: "\n") }
+
     /// Reads the service ahead of time: what each part is for is asked once, while nothing is waiting for an answer.
-    func learn(_ parts: [DirectorTalk.Moment.Part]) {
-        guard !isLearning, service != nil, parts.contains(where: { nature(of: $0) == nil }) else { return }
+    func learn(_ parts: [DirectorTalk.Moment.Part], _ items: [ServiceItem] = [], pictures: SlidePictures = SlidePictures()) {
+        guard !isLearning, service != nil, parts.contains(where: { nature(of: $0) == nil }) || items.contains(where: { purpose(of: $0) == nil }) else { return }
         isLearning = true
         Task { [weak self] in
             for part in parts {
@@ -190,6 +230,16 @@ final class DirectorMind: ObservableObject {
                 guard let reply = try? await self.write(question.question, rule: question.rule, examples: question.examples, limit: question.limit, service) else { break }
                 self.natures[part.title + "\n" + part.firstWords + part.shows] = DirectorTalk.nature(reply)
             }
+            for (part, item) in zip(parts, items) {
+                guard let self, let service = self.service, self.purpose(of: item) == nil else { continue }
+                // A prayer, a sermon or a song is neither.
+                if let nature = self.nature(of: part), nature != .other { self.purposes[Self.key(item)] = .other; continue }
+                while self.isBusy { try? await Task.sleep(for: .seconds(0.3)) }
+                let question = ServicePurpose.question(item, pictures: pictures)
+                guard let reply = try? await self.write(question.question, rule: question.rule, examples: question.examples, limit: question.limit, service) else { break }
+                self.purposes[Self.key(item)] = ServicePurpose(reply: reply)
+            }
+            Director.shared.learned()
             self?.isLearning = false
         }
     }
@@ -231,7 +281,7 @@ final class DirectorMind: ObservableObject {
                 Director.shared.understood(call, question)
                 // It wasn't about this song, so it may be about the service, such as going to prayer.
                 if call == .nothing, let other = Director.shared.question(on: microphone, since: question.end, spoken: question.said) {
-                    Director.shared.understood(try await self.answer(other.said, other.moment, service), other)
+                    Director.shared.understood(try await self.read(other, service), other)
                 }
             } catch {
                 self.failed(error, microphone, from: start)
@@ -262,11 +312,9 @@ final class DirectorMind: ObservableObject {
         if service == .onDevice {
             (kind, part) = try await OnDeviceAI.songCall("Spoken words: " + said, parts: parts + ["none", "top"], instructions: instructions)
         } else {
-            let connection = try await AskAI.shared.quickConnection(service, known: models[service.rawValue])
-            models[service.rawValue] = connection.model
-            let reply = try await connection.reply(to: [connection.said("Spoken words: " + said)], instructions: instructions, tools: []) { _ in }
-            guard let start = reply.text.firstIndex(of: "{"), let end = reply.text.lastIndex(of: "}"), start < end,
-                  let json = try? JSONSerialization.jsonObject(with: Data(reply.text[start...end].utf8)) as? JSONRecord else { return .nothing }
+            let reply = try await ask("Spoken words: " + said, instructions: instructions, service)
+            guard let start = reply.firstIndex(of: "{"), let end = reply.lastIndex(of: "}"), start < end,
+                  let json = try? JSONSerialization.jsonObject(with: Data(reply[start...end].utf8)) as? JSONRecord else { return .nothing }
             (kind, part) = (json["kind"] as? String ?? "", json["part"] as? String ?? "none")
         }
         return Self.songCall(kind: kind, part: part, parts: parts, said: said)
@@ -286,14 +334,15 @@ final class DirectorMind: ObservableObject {
 
     // MARK: Checking what the rules spotted
 
-    /// Asks one short question about the one thing the rules spotted, ahead of anything else.
+    /// Asks about the one thing the rules spotted, ahead of anything else. An AI with room for the whole service gets that
+    /// with it, because it said no to what it would have known at once.
     func check(_ cue: ServiceCues.Cue, on microphone: Int) {
         guard isWorking, let service, let question = Director.shared.question(on: microphone, since: 0) else { return }
         let part = DirectorTalk.Moment.Part(number: cue.stop.item + 1, title: cue.stop.title, nature: cue.stop.nature), up = question.up, began = Date()
         let said = HeardWords.split(question.said).suffix(cue.kind == .prayer ? 22 : 16).joined(separator: " ")
         let request = switch cue.kind {
         case .title: DirectorTalk.isStarting(part, said)
-        case .prayer: DirectorTalk.isToGod(said)
+        case .prayer: PrayerWatch.isCalled(in: HeardWords.normalized(HeardWords.split(said))) ? DirectorTalk.isStarting(part, said) : DirectorTalk.isToGod(said)
         case .afterPrayer: DirectorTalk.hasBegun(part, "", .talking, said, question.moment)
         case .words(let line): DirectorTalk.areItsWords(.init(number: part.number, title: part.title, kind: .song), line, said, question.moment)
         }
@@ -302,8 +351,16 @@ final class DirectorMind: ObservableObject {
             defer { self?.checking -= 1 }
             guard let self else { return }
             do {
-                let reply = try await self.write(request.question, rule: request.rule, examples: request.examples, limit: request.limit, service)
-                let isIt = HeardWords.split(reply).first == "yes"
+                let isIt: Bool
+                if service.readsWholeService {
+                    var scene = question.scene
+                    scene.said = said
+                    scene.before = ""
+                    let order = try await self.order(question.script, about: scene, service).order
+                    isIt = question.script.confirms(order, item: cue.stop.itemID, slideID: cue.stop.slideID, isPrayer: cue.kind == .prayer, at: scene.up)
+                } else {
+                    isIt = HeardWords.split(try await self.write(request.question, rule: request.rule, examples: request.examples, limit: request.limit, service)).first == "yes"
+                }
                 self.took = Int(Date().timeIntervalSince(began) * 1000)
                 Director.shared.log(.heard, "“\(said)”: \(cue.why), \(cue.stop.title)? \(isIt ? "yes" : "no") (\(self.took ?? 0) ms)")
                 if isIt { Director.shared.confirmed(cue, on: microphone, up: up, askedAt: began) }
@@ -367,8 +424,8 @@ final class DirectorMind: ObservableObject {
         read[microphone] = question.end
         asked[microphone] = question.end
         do {
-            let answer = try await answer(question.said, question.moment, service)
-            if isCut, answer.answer.action == "none" { read[microphone] = question.end - 5 }
+            let answer = try await read(question, service)
+            if isCut, answer.answer.action == "none", answer.order.map({ $0.command == .stay }) ?? true { read[microphone] = question.end - 5 }
             took = Int(Date().timeIntervalSince(askedAt) * 1000)
             if problem != nil { problem = nil }
             failures = 0

@@ -92,6 +92,9 @@ enum ActionCatalog {
     /// Commands that would start a loop or need a person, so they cannot be steps.
     static let forbidden: Set<String> = ["run_commands", "revert_change"]
 
+    /// What Add action offers. Director's steps work without being offered while it isn't on screen.
+    static var offered: [Entry] { entries.filter { DirectorSetup.isOnScreen || !["set_director", "hold_director"].contains($0.command) } }
+
     static let entries: [Entry] = [
         Entry(command: "step_service_playback", title: "Next or previous slide", symbol: "forward.end", category: "Slides", subject: "action"),
         Entry(command: "take_service_slide", title: "Go to a slide", symbol: "rectangle.on.rectangle", category: "Slides", subject: "slide_id"),

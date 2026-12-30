@@ -62,7 +62,10 @@ enum DirectorTalk {
     typealias Ask = (Request) async throws -> String
 
     /// What the AI made of the words, and how it got there, for the log.
-    struct Reading { var doing: Doing; var answer = DirectorMindAnswer(); var steps: [String] = [] }
+    struct Reading { var doing: Doing; var answer = DirectorMindAnswer(); var steps: [String] = []
+        /// The one command of an AI that has read the whole service.
+        var order: ServiceScript.Order? = nil
+    }
 
     static func answer(_ said: String, _ moment: Moment, ask: Ask) async throws -> Reading {
         var steps: [String] = []
@@ -291,6 +294,8 @@ enum DirectorTalk {
         ("Communion", "come on do not be shy", .talking),
         ("Communion", "come on down to the front", .talking),
         ("Greeting", "get your bibles and go to the book of acts", .turning),
+        ("Greeting", "please stand for the reading of the word from ruth chapter one", .turning),
+        ("Greeting", "come on the bible declares in psalm one fifty let everything that has breath praise the lord", .mentioning),
         ("Dismissal", "the sign up table is outside by the front door", .talking),
         ("Offering", "you can send your offering from your phone", .talking),
         ("The Lost Son (sermon)", "the father is calling you to come back home", .preaching),

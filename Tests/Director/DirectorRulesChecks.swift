@@ -22,6 +22,7 @@ struct DirectorRulesChecks {
         var otherTranscript = HeardTranscript()
         var otherSaid: [String] = []
         var acts: [DirectorAction] = []
+        var lookUps: [[String]] = []
 
         /// One microphone, unless another is named.
         mutating func say(_ text: String, on voice: Int = 1, every pace: Double = 0.35) {
@@ -40,6 +41,7 @@ struct DirectorRulesChecks {
         mutating func wait(_ seconds: Double) { now += seconds; take(brain.tick(at: now)) }
 
         mutating func take(_ outcomes: [DirectorBrain.Outcome]) {
+            for case .lookUp(let words) in outcomes { lookUps.append(words) }
             for case .act(let action, _) in outcomes {
                 acts.append(action)
                 if case .slide(let id, let occurrence, _) = action { brain.moved(to: id, occurrence: occurrence, at: now) }
@@ -82,6 +84,8 @@ struct DirectorRulesChecks {
     static func main() throws {
         songs()
         keepingTime()
+        singingInTime()
+        readingAloud()
         signs()
         engines()
         let arguments = CommandLine.arguments
@@ -90,6 +94,9 @@ struct DirectorRulesChecks {
         let books = file.books.map { SpokenReference.Book(name: $0.name, code: $0.code, verses: $0.chapters.map(\.count)) }
         references(books)
         judging(books)
+        quoting(books)
+        readingInASermon(books)
+        correcting()
         noticing(books)
         finding(file)
         finish()
@@ -145,10 +152,27 @@ struct DirectorRulesChecks {
         room.take(room.brain.called(nil, during: 4, voice: 1, at: room.now))
         check(room.slides == ["v2a", "c1"], "one more time, said after the next section went up, goes back at once \(room.slides)")
 
+        // The same song with its chorus written out twice in a row.
+        room = Room()
+        room.brain.situation.live = .song
+        room.brain.hasAI = true
+        room.brain.follow("song") { finder(["v1a", "v1b", "c1", "c2", "c1", "c2", "b1", "b2"]) }
+        room.brain.moved(to: "c2", occurrence: 1)
+        on(&room)
+        room.take(room.brain.called(nil, during: 3, voice: 1, at: room.now)); to(&room, 4)
+        check(room.slides == ["c1#2"], "one more time, where the song repeats next anyway, goes on to that \(room.slides)")
+        room.take(room.brain.called(nil, during: 3, voice: 1, at: room.now))
+        check(room.slides == ["c1#2"], "and said once it is up, changes nothing \(room.slides)")
+
         room = autonomous(at: "c2")
         on(&room); to(&room, 4)
         room.take(room.brain.repeatSection(at: room.now))
         check(room.slides == ["v2a", "c1"], "a circling hand overrides the section that went up ahead \(room.slides)")
+        room = autonomous(at: "v2a")
+        on(&room)
+        room.take(room.brain.called("Verse 2", during: 4, voice: 1, at: room.now)); to(&room, 5); on(&room); to(&room, 6)
+        check(room.slides == ["v2b", "c1#2"], "a leader who names the section that is up isn't asking for it again \(room.slides)")
+
         room = autonomous(at: "c2")
         on(&room)
         room.take(room.brain.called("Bridge", during: 3, voice: 1, at: room.now)); room.take(room.brain.repeatSection(at: room.now))
@@ -417,6 +441,15 @@ struct DirectorRulesChecks {
         plate.brain.cues = ServiceCues(giving, books: books)
         plate.brain.knowledge = ServiceKnowledge(giving)
         plate.brain.hasAI = true
+        // Only one of these asks for the reading that comes next, whichever AI was asked.
+        for whole in [true, false] {
+            func goes(_ said: String) -> Bool {
+                var brain = plate.brain
+                return brain.understood(.place(itemID: giving[1].id, slideID: "Psalm 121-1", title: "Psalm 121"), sure: true, why: "", said: HeardWords.split(said), whole: whole, voice: 1, end: 9, at: plate.now).contains { if case .act = $0 { true } else { false } }
+            }
+            check(!goes("it is so good to see you this morning find a seat wherever you can") && !goes("let everybody give him some praise"), "people talking before a reading don't begin it")
+            check(goes("will you stand for the reading of the word") && goes("turn with me to the psalms") && goes("lift up mine eyes unto the hills"), "someone calling for it or reading it does")
+        }
         plate.say("we are going to worship now with our tithes and our offering")
         plate.say("i remember when we had nothing in the cupboard and somebody left groceries on the porch")
         plate.say("my father used to say you can not out give god and i did not believe him until i was forty")
@@ -431,6 +464,20 @@ struct DirectorRulesChecks {
         room.brain.knowledge = ServiceKnowledge(items)
         room.say("yes come on forever faithful forever near")
         check(room.acts.first.map { if case .place(_, let slide, _) = $0 { slide == "Song-4" } else { false } } == true, "a song is known by any of its lines \(room.acts)")
+        // The next song sung from its first word needs no AI. A few of its words in someone's talk do.
+        func before(_ said: String) -> Room {
+            var room = Room()
+            room.brain.situation.items = items.map { .init(id: $0.id, title: $0.title, kind: $0.kind) }
+            room.brain.situation.scope = .service
+            room.brain.situation.currentItemID = items[2].id
+            room.brain.situation.live = .other
+            room.brain.knowledge = ServiceKnowledge(items)
+            room.brain.hasAI = true
+            room.say(said)
+            return room
+        }
+        check(before("come on sing it with me morning breaks upon the quiet").acts.contains { if case .place(_, "Song-1", _) = $0 { true } else { false } }, "a song sung from its first word comes up at once")
+        check(before("this morning i was so quiet when i got up").acts.isEmpty, "a few of its words in someone's talk don't bring it")
         // The engine gives words late and says when they were sung.
         var late = HeardTranscript(); let now = Date()
         late.update(tail: ["so", "loved"], count: 2, at: now, ages: [2.5, 2])
@@ -449,6 +496,14 @@ struct DirectorRulesChecks {
         check(!hear("his father dug a well and my father drank from it and their father sold the land"), "a father in a story isn't prayed to")
         check(hear("father we thank you for this day and we bless your name"), "a prayer is known with no prayer slide up")
         check(!hear("so he went back to the house and he found the door open and the lamp was on and nobody was there to meet him at all that night when he came in"), "and is over when the talk goes on without a word to God")
+
+        // An AI is given a prayer a few words at a time, and a few words are easily taken for praise or talk.
+        watch.moved(toPrayer: true)
+        _ = hear("lord we thank you for this day", onPrayer: true)
+        for piece in ["today we are here to sing", "your praise we are here to", "shout and dance and"] { watch.read(isPraying: false, HeardWords.normalized(HeardWords.split(piece))) }
+        check(watch.isPraying, "a few words read as something else don't end a prayer")
+        for piece in ["you may all find your seats now and the ushers", "will come down the aisle and hand out the cards"] { watch.read(isPraying: false, HeardWords.normalized(HeardWords.split(piece))) }
+        check(!watch.isPraying, "but a prayer whose amen was missed is over after a few sentences of something else")
 
         func room(_ index: Int) -> Room {
             var room = Room()
@@ -480,23 +535,55 @@ struct DirectorRulesChecks {
 
     /// Which engine listens, from what was chosen and what the computer has.
     static func engines() {
-        check(SpeechEngines.pick(.automatic, [:]) == nil && SpeechEngines.pick(.classic, [:]) == nil, "nothing listens before the computer says which engines are ready")
-        check(SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])?.kind == .live, "the fastest one ready listens")
-        let waiting = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.automatic, [.classic: .ready, .live: .ready])
-        check(waiting?.kind == .classic && waiting != ready, "and takes over from the slower one when it is installed")
-        check(SpeechEngines.pick(.live, [.live: .needsInstall]) != SpeechEngines.pick(.live, [.live: .ready]), "the one chosen starts by itself once it is installed")
+        check(SpeechEngines.pick(.nemotron, [:]) == nil && SpeechEngines.pick(.apple, [:]) == nil, "nothing listens before the computer says which engines are ready")
+        check(SpeechEngines.pick(.apple, [.classic: .ready, .live: .ready])?.kind == .live, "Apple is its newer engine when that is ready")
+        let waiting = SpeechEngines.pick(.apple, [.classic: .ready, .live: .installing]), ready = SpeechEngines.pick(.apple, [.classic: .ready, .live: .ready])
+        check(waiting?.kind == .classic && waiting != ready, "and takes over from the older one when it is installed")
+        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .installing])?.kind == .live, "a service is still heard while NVIDIA downloads")
+        check(SpeechEngines.pick(.nemotron, [.live: .ready, .nemotron: .ready])?.kind == .nemotron, "and it listens once it is here")
+        check(SpeechEngines.pick(.nemotron, [.classic: .ready, .live: .ready, .nemotron: .unavailable])?.kind == .live, "where NVIDIA can't run, Apple listens")
+        let both: [SpeechEngineKind: SpeechEngines.Readiness] = [.classic: .ready, .live: .ready, .nemotron: .ready]
+        check([.needsPremium, .unavailable].allSatisfy { SpeechEngines.pick(.nemotron, both.merging([.elevenLabs: $0]) { $1 })?.kind == .nemotron && SpeechEngines.pick(.apple, both.merging([.elevenLabs: $0]) { $1 })?.kind == .live }, "while Premium is off or can't work, the engine chosen listens")
+        check(SpeechEngineChoice.allCases.allSatisfy { SpeechEngines.pick($0, both.merging([.elevenLabs: .ready]) { $1 })?.kind == .elevenLabs }, "and while it works, its own does, whatever was chosen")
+        check(SpeechEngineKind.allCases.filter(\.hearsOneFeed) == [.elevenLabs], "only the engine paid for by the minute is given one feed")
+        check(["live", "classic", "apple"].allSatisfy { SpeechEngineChoice(saved: $0) == .apple } && [nil, "automatic", "nemotron"].allSatisfy { SpeechEngineChoice(saved: $0) == (NemotronFiles.fitsThisComputer ? .nemotron : .apple) }, "a choice an earlier version saved still means the same, and NVIDIA is what a Mac starts with")
+        func answer(word: Float, nothing: Float) -> Int {
+            var scores = [Float](repeating: -20, count: NemotronEar.blank + 1)
+            (scores[7], scores[NemotronEar.blank]) = (word, nothing)
+            return scores.withUnsafeBufferPointer { NemotronEar.highest($0) }
+        }
+        check(answer(word: 4, nothing: 5) == 7 && answer(word: 4, nothing: 9) == NemotronEar.blank, "a word that is nearly as likely as nothing is taken, and silence stays silent")
+        var words = NemotronWords()
+        for (piece, end) in [("▁John", 1.0), ("▁3", 1.4), (":", 1.5), ("16", 1.6), (",", 1.7), ("▁wor", 2.0), ("ship", 2.2)] { words.add(piece, end: end) }
+        let heard = words.heard(now: 3)
+        check(heard.tail == ["john", "3", "16", "worship"] && heard.count == 4 && abs(heard.ages![3] - 0.8) < 0.001, "its pieces become words with their times \(heard)")
+        for index in 0..<200 { words.add("▁word\(index)", end: 3) }
+        check(words.heard(now: 3).count == 204, "and no word is lost from the count as old ones are forgotten")
     }
 
     /// A steady song whose words are heard badly: the beat says when the next slide comes.
     static func keepingTime() {
         var pace = SongPace(); let began = Date(timeIntervalSince1970: 1_000_000)
         func at(_ seconds: Double) -> Date { began.addingTimeInterval(seconds) }
-        for (entry, start) in [(0, 0.0), (1, 8), (2, 16)] {
-            pace.moved(to: entry, at: at(start + 0.5), onTime: false)
-            for word in [2, 5, 8] { pace.heard(entry, word: word, of: 10, at: at(start + Double(word) * 0.64)) }
+        func sing(_ entry: Int, _ start: Double, _ words: [Int] = [2, 5, 8], late: Double = 0.5) {
+            pace.moved(to: entry, at: at(start + late), onTime: false)
+            for word in words { pace.heard(entry, word: word, of: 10, at: at(start + Double(word) * 0.64)) }
         }
+        sing(0, 0); sing(1, 8)
+        check(pace.length == nil, "one line is no beat yet, because it may have been measured wrong")
+        sing(2, 16); sing(3, 24)
         check(pace.length.map { abs($0 - 8) < 0.3 } == true, "the length of a line is learned from when its words were sung \(pace.length ?? 0)")
-        check(pace.ends(10).map { abs($0.timeIntervalSince(at(24))) < 0.4 } == true, "the next slide is due when this line is over")
+        check(pace.ends(10).map { abs($0.timeIntervalSince(at(32))) < 0.4 } == true, "the next slide is due when this line is over")
+        sing(4, 32); sing(5, 53); sing(6, 61)
+        check(pace.length.map { abs($0 - 8) < 0.3 } == true, "a pause in the middle of the song doesn't change it \(pace.length ?? 0)")
+        pace = SongPace(); sing(0, 0); sing(1, 8); sing(2, 16); sing(3, 24)
+        pace.moved(to: 4, at: at(32), onTime: true)
+        pace.heard(4, word: 1, of: 10, at: at(36)); pace.heard(4, word: 4, of: 10, at: at(39.5))
+        check(pace.ends(10).map { $0 > at(41.5) } == true, "a line sung late isn't cut off, whatever the beat says")
+        pace = SongPace(); sing(0, 0); sing(1, 8); sing(2, 16); sing(3, 24); pace.moved(to: 4, at: at(31), onTime: true)
+        pace.isBefore(3, left: 4, at: at(33))
+        check(pace.ends(10).map { $0 > at(41) } == true, "while the voice is still on the slide before, this one's line hasn't begun")
+        pace = SongPace(); sing(0, 0); sing(1, 8); sing(2, 16)
         pace.moved(to: 3, at: at(24), onTime: true)
         check(pace.unheard == 1 && pace.ends(10).map { abs($0.timeIntervalSince(at(32))) < 0.4 } == true, "and the one after it, with no word heard")
         pace.moved(to: 4, at: at(32), onTime: true)
@@ -506,6 +593,257 @@ struct DirectorRulesChecks {
         var finder = finder(["v1a", "v1b", "c1", "c2"])
         finder.moved(to: 0, heard: 0)
         check(finder.finishOnTime()?.entry == 1 && finder.finishOnTime() == nil, "a slide is finished once")
+    }
+
+    /// The whole song, sung slowly, at a walking pace and fast, as an engine gives it: late, a few words missing or wrong,
+    /// some second lines left to the choir, a word of praise between lines, and the band playing before a verse. What
+    /// counts is whether each word was on the screen as it was sung.
+    static func singingInTime() {
+        for (pace, each) in [("slow", 16.0), ("medium", 9.5), ("fast", 5.5)] {
+            var seen = 0, sung = 0, early = 0, worst = 0.0
+            for time in 0..<4 {
+                var heard: [(at: Double, word: String)] = [], truth: [(at: Double, entry: Int)] = [], start = 3.0, count = time * 3
+                for (entry, id) in order.enumerated() {
+                    if entry == 4, time % 2 == 1 {
+                        // The band plays, and the leader talks over it.
+                        for (index, word) in ["come", "on", "somebody", "clap", "those", "hands"].enumerated() { heard.append((start + 1 + Double(index) * 0.4, word)) }
+                        start += each
+                    }
+                    for (line, text) in words(id).split(separator: "\n").enumerated() {
+                        let words = HeardWords.split(String(text)), begins = start + Double(line) * each / 2, step = each / 2 * 0.72 / Double(words.count)
+                        for (index, word) in words.enumerated() {
+                            count += 1
+                            let at = begins + Double(index) * step
+                            truth.append((at, entry))
+                            if line == 1, (entry + time) % 4 == 3 || count % 11 == 0 { continue }
+                            heard.append((at, count % 13 == 0 ? String(word.dropLast(2)) + "ow" : word))
+                        }
+                        if line == 0, (entry + time) % 3 == 0 { heard.append((begins + each / 2 * 0.85, "yes")) }
+                    }
+                    start += each
+                }
+                heard.sort { $0.at < $1.at }
+                var brain = DirectorBrain(), transcript = HeardTranscript(), said: [String] = [], up: [(at: Double, entry: Int)] = [(0, 0)]
+                let zero = Date(timeIntervalSince1970: 1_000_000), song = finder(order)
+                brain.situation.live = .song
+                brain.lag = DirectorBrain.untimedLag
+                brain.follow("song") { song }
+                brain.moved(to: order[0], occurrence: 1, at: zero)
+                func take(_ outcomes: [DirectorBrain.Outcome], _ at: Double) {
+                    for case .act(.slide(let id, let occurrence, _), _) in outcomes {
+                        brain.moved(to: id, occurrence: occurrence, at: zero.addingTimeInterval(at))
+                        up.append((at, song.entries.firstIndex { $0.slideID == id && $0.occurrence == occurrence }!))
+                    }
+                }
+                // The words come most of a second late, and changes that time brings happen between them.
+                for (index, word) in heard.enumerated() {
+                    var at = word.at + 0.6 + Double(index % 4) * 0.12
+                    let next = index + 1 < heard.count ? heard[index + 1].at + 0.6 + Double((index + 1) % 4) * 0.12 : at + each
+                    said.append(word.word)
+                    transcript.update(tail: said.suffix(40), count: said.count, at: zero.addingTimeInterval(at))
+                    take(brain.hear(transcript, at: zero.addingTimeInterval(at)), at)
+                    while let due = brain.due(1, after: transcript, at: zero.addingTimeInterval(at)) {
+                        at = max(at + 0.02, due.at.timeIntervalSince(zero))
+                        guard at < next else { break }
+                        let changes = brain.change(due, 1, after: transcript, at: zero.addingTimeInterval(at))
+                        if changes.isEmpty { break }
+                        take(changes, at)
+                    }
+                }
+                for word in truth where word.at > 4 {
+                    let on = [-0.4, 0.4].map { grace in up.last { $0.at <= word.at + grace }?.entry ?? 0 }
+                    sung += 1
+                    if on.contains(where: { song.entries[$0].words == song.entries[word.entry].words }) { seen += 1 }
+                    else if on[0] > word.entry { early += 1; worst = max(worst, word.at - (up.first { $0.entry > word.entry && $0.at > word.at - each }?.at ?? word.at)) }
+                }
+            }
+            let share = Double(seen) / Double(sung)
+            check(share > 0.88 && Double(early) / Double(sung) < 0.08, "in a \(pace) song \(Int(share * 100))% of the words are up as they are sung, and \(early) of \(sung) had their slide leave too soon \(String(format: "%.1f", worst))")
+        }
+    }
+
+    /// An engine takes its last words back while it corrects itself, which must not bring the slide before back.
+    static func correcting() {
+        var room = Room()
+        room.brain.situation.live = .song
+        room.brain.follow("song") { finder(song.map(\.0)) }
+        room.brain.moved(to: "v1a", occurrence: 1, at: room.now)
+        room.say("morning breaks upon the quiet hill every shadow learns to be still you have")
+        let before = room.slides
+        // It takes back what it had of the new slide, and more.
+        room.said.removeLast(3)
+        room.say("still")
+        check(before == ["v1b"] && room.slides == before, "words an engine takes back don't bring the slide before back \(room.slides)")
+        room.say("morning breaks upon the quiet hill every shadow learns")
+        check(room.slides.last == "v1a", "and singing it again does \(room.slides)")
+    }
+
+    /// A passage is shown when people are sent to it, and never because someone quoted it.
+    static func quoting(_ books: [SpokenReference.Book]) {
+        func item(_ id: String, _ kind: ItemKind, _ slides: [(String, String)] = [("Slide", "")]) -> ServiceItem {
+            ServiceItem(id: id, title: id, section: "", kind: kind, slides: slides.enumerated().map { StudioSlide(id: "\(id)-\($0.offset + 1)", label: $0.element.0, theme: .ink, objects: [SlideObject(text: $0.element.1)]) })
+        }
+        let items = [item("Welcome", .message), item("Time of Praise", .message), item("Morning Song", .song, song.map { ("", $0.1) }), item("Prayer", .message),
+                     item("Scripture Reading", .scripture, [("Ruth 1:16", "Intreat me not to leave thee, or to return from following after thee"), ("Ruth 1:17", "Where thou diest, will I die, and there will I be buried")]),
+                     item("Sermon", .message, [("Slide", "Come Home"), ("Slide", "Leave the field")])]
+        func room(_ index: Int, _ live: DirectorSituation.Live) -> Room {
+            var room = Room()
+            room.brain.situation.books = books
+            room.brain.situation.items = items.map { .init(id: $0.id, title: $0.title, kind: $0.kind) }
+            room.brain.situation.scope = .service
+            room.brain.situation.live = live
+            room.brain.situation.currentItemID = items[index].id
+            room.brain.cues = ServiceCues(items, books: books)
+            room.brain.knowledge = ServiceKnowledge(items)
+            room.brain.hasAI = true
+            room.brain.moved(to: items[index].slides[0].id, occurrence: 1, at: room.now)
+            return room
+        }
+        /// What comes up, straight away or once a card has waited.
+        func shown(_ said: [String], at index: Int = 1, _ live: DirectorSituation.Live = .other) -> [String] {
+            var room = room(index, live)
+            for text in said { room.say(text) }
+            room.wait(10)
+            return room.acts.compactMap { switch $0 { case .passage(let reference): reference.text; case .place(_, let slide, _): slide; default: nil } }
+        }
+        for said in ["come on the bible declares in psalm one hundred and four make a joyful noise all ye lands", "like it says in Isaiah forty verse thirty one they that wait upon the lord", "the bible says that we are a chosen nation",
+                     "if you read your bible you know what Romans eight and one says somebody say amen", "oh give thanks unto the lord for he is good Psalm one eighteen and one"] {
+            check(shown([said]).isEmpty, "quoting leaves the slide that belongs there: \(said.prefix(44)) \(shown([said]))")
+        }
+        for said in ["open your bibles up to Genesis one verse two", "well be reading this morning from Genesis one verse two", "open up your bibles and read with me Genesis one and two for it says", "stand for the reading of the word Genesis one verse two",
+                     "please meet me in Genesis one verse two", "Genesis one verse two lets read it together", "can you put Genesis one verse two on the screens"] {
+            check(shown([said]) == ["Genesis 1:2"], "people sent to a passage see it: \(said.prefix(44)) \(shown([said]))")
+        }
+        check(shown(["for the bible says in first Peter two and nine"], at: 5, .sermon) == ["1 Peter 2:9"], "a preacher only has to name it")
+        check(shown(["the bible says that we are a chosen nation a royal priesthood"], at: 5, .sermon).isEmpty, "and a verse preached from memory isn't one that was named")
+        check(shown(["yall ready for the word", "somebody give him a shout of praise in this place", "Luke chapter fifteen"], at: 3) == ["Luke 15"], "once it is time for the word, naming a book and chapter is enough")
+        check(shown(["please stand for the reading of our scripture it comes from Ruth one verses sixteen and seventeen"], at: 3) == ["Scripture Reading-1"], "the service's own reading is shown on its own slide")
+        check(shown(["this comes from Ruth one verse sixteen"], at: 3) == ["Scripture Reading-1"], "and naming it is enough when it comes next")
+        check(shown(["grab your bibles", "father we thank you lord we come before you for your word says in Isaiah forty verse thirty one"], at: 3).isEmpty, "a verse said to God in a prayer stays off the screens")
+
+        // A verse among a sermon's slides is followed by its words. An AI that hears "and she said" isn't asked for the next one.
+        var sermon = room(5, .sermon)
+        let point = PlaceFinder.Entry(slideID: "p", occurrence: 1, words: ["come", "home"])
+        let verse = PlaceFinder.Entry(slideID: "v", occurrence: 1, words: ["intreat", "me", "not", "to", "leave", "thee"], isRead: true)
+        sermon.brain.follow("sermon") { PlaceFinder(style: .points, entries: [point, verse]) }
+        sermon.brain.moved(to: "p", occurrence: 1, at: sermon.now)
+        let onPoint = sermon.brain.isWordForWord
+        sermon.brain.moved(to: "v", occurrence: 1, at: sermon.now)
+        check(!onPoint && sermon.brain.isWordForWord, "a verse in a sermon is followed word for word, and a point isn't")
+
+        // Told outright, before or after it was named.
+        check(shown(["like it says in Isaiah forty verse thirty one", "hallelujah", "put it on the screens for me"]) == ["Isaiah 40:31"], "told to put it on the screens, it goes up")
+        check(shown(["turn to Isaiah forty verse thirty one", "somebody give him praise", "put that back up on the screens for me"]) == ["Isaiah 40:31", "Isaiah 40:31"], "and goes back up when it was taken down")
+        check(shown(["Isaiah forty verse thirty one", "put that scripture up for me"], at: 2, .song) == ["Isaiah 40:31"], "even during a song")
+        check(shown(["turn off your phone screens and put your hands together"]).isEmpty, "a screen in someone's talk is no command")
+        check(shown(["like it says in Isaiah forty verse thirty one", "we will put the giving number on the screens for you"]).isEmpty, "nor is putting something else on them")
+        var one = room(1, .other)
+        one.say("they that wait upon the lord shall renew their strength put it on the screens for me")
+        check(one.lookUps.last?.contains("strength") == true && one.lookUps.last?.contains("screens") == false, "a verse that was quoted and not named is looked up \(one.lookUps)")
+
+        // The same goes for what an AI made of it.
+        func asked(_ said: String, at index: Int, _ live: DirectorSituation.Live, sending: Bool = false) -> Bool {
+            var room = room(index, live)
+            room.say(said)
+            let before = room.acts.count, reference = SpokenReference.all(in: HeardWords.split("first Peter two verse nine"), books: books)[0]
+            room.take(room.brain.understood(.passage(reference), sure: true, why: "", said: HeardWords.split(said), whole: true, isSending: sending, voice: 1, end: 90, at: room.now))
+            return room.acts.count > before
+        }
+        check(!asked("come on the bible says in Peter that we are a chosen nation", at: 1, .other) && !asked("the bible says we are a chosen nation", at: 5, .sermon), "an AI that knows where a verse is from doesn't show it")
+        check(asked("the bible says in Peter one that we are chosen", at: 5, .sermon) && asked("everybody find Peter for me chapter two", at: 1, .other, sending: true), "and shows one that was named by a preacher, or that people are sent to")
+    }
+
+    /// Verses on the Bible page. Someone who asked for one often reads only that and talks on.
+    /// A preacher names the chapter again and again, says a line twice and talks between the words. The verse stays until
+    /// it is read.
+    static func readingInASermon(_ books: [SpokenReference.Book]) {
+        let verses = ["And they lifted up their voice, and wept again: and Orpah kissed her mother in law; but Ruth clave unto her.",
+                      "And she said, Behold, thy sister in law is gone back unto her people, and unto her gods: return thou after thy sister in law.",
+                      "And Ruth said, Intreat me not to leave thee, or to return from following after thee: for whither thou goest, I will go.",
+                      "Where thou diest, will I die, and there will I be buried."]
+        let slides = [StudioSlide(id: "title", label: "Slide", theme: .ink, objects: [SlideObject(text: "Come Home")])]
+            + verses.enumerated().map { StudioSlide(id: "\($0 + 14)", label: "Ruth 1:\($0 + 14)", theme: .ink, objects: [SlideObject(text: $1), SlideObject(text: "Ruth 1:\($0 + 14) KJV")]) }
+        let sermon = ServiceItem(id: "Sermon", title: "Sermon", section: "", kind: .message, slides: slides)
+        let scripture = ServiceItem(id: "Reading", title: "Scripture Reading", section: "", kind: .scripture, slides: Array(slides.dropFirst()))
+        func room(_ item: ServiceItem, at slide: String) -> Room {
+            var room = Room()
+            room.brain.situation.books = books
+            room.brain.situation.items = [.init(id: item.id, title: item.title, kind: item.kind)]
+            room.brain.situation.scope = .service
+            room.brain.situation.live = item.kind == .message ? .sermon : .reading
+            room.brain.situation.currentItemID = item.id
+            room.brain.cues = ServiceCues([item], books: books)
+            room.brain.knowledge = ServiceKnowledge([item])
+            room.brain.follow("item") { PlaceFinder(style: item.kind == .message ? .points : .words, entries: PlaceFinder.entries(of: item, books: books)) }
+            room.brain.moved(to: slide, occurrence: 1, at: room.now)
+            return room
+        }
+        let first = "and they lifted up their voice and wept again and orpah kissed her mother in law but ruth clave unto her"
+        let second = "and she said behold thy sister in law is gone back unto her people and unto her gods return thou after thy sister in law"
+
+        var one = room(sermon, at: "title")
+        one.say("somebody help me Ruth chapter one"); one.say("grab your bibles and meet me in Ruth chapter one"); one.say("hallelujah Ruth chapter one trying to keep it together Ruth chapter number one will you read it")
+        check(one.slides == ["14"], "a chapter named again and again stays on its first verse \(one.slides)")
+        one.say("verse fourteen " + first)
+        check(one.slides == ["14"], "and through that verse \(one.slides)")
+        one.say("and she said behold")
+        check(one.slides == ["14", "15"], "the next comes as it is read, and the one that was named doesn't come back \(one.slides)")
+        one.say("i love it here in Ruth chapter one")
+        check(one.slides == ["14", "15"], "talk about the chapter stays where the reader is \(one.slides)")
+        check(!one.brain.isNew(SpokenReference.all(in: ["ruth", "1"], books: books)[0], said: ["here", "in", "ruth", "1"]), "and so does an AI that heard it named")
+        one.say("somebody say amen verse sixteen")
+        check(one.slides == ["14", "15", "16"], "a verse called by its number comes up \(one.slides)")
+        one.say("go back to verse fourteen")
+        check(one.slides == ["14", "15", "16", "14"], "and so does an earlier one \(one.slides)")
+
+        one = room(sermon, at: "14")
+        one.say(first + " and she said"); one.say("and she said behold and she said behold i said she said behold")
+        check(one.slides == ["15"], "a line said again and again stays on its verse \(one.slides)")
+        one = room(sermon, at: "14")
+        one.say("and they lifted up their voice and she and the lord is good and i said i said unto her she said thank you jesus")
+        check(one.slides.isEmpty, "talk in the middle of a verse leaves it up \(one.slides)")
+        one.say("and wept again and orpah kissed her mother in law but ruth clave")
+        check(one.slides.isEmpty, "until the reader has finished it \(one.slides)")
+        one.say("unto her and she said behold")
+        check(one.slides == ["15"], "and goes on to the next \(one.slides)")
+
+        one = room(scripture, at: "14")
+        one.say("our scripture comes from Ruth one verse fourteen Ruth one fourteen through seventeen")
+        check(one.slides.isEmpty, "the reference written under a verse isn't the end of it \(one.slides)")
+        one.say("and they lifted up their voice and they lifted up their voice and wept again and orpah kissed her mother in law but ruth")
+        check(one.slides.isEmpty, "a reading waits for its last words too \(one.slides)")
+        one.say("clave unto her"); one.say(second)
+        check(one.slides == ["15", "16"], "then follows them \(one.slides)")
+    }
+
+    static func readingAloud() {
+        let verses = ["The stream runs down beside the barley field and the reapers rest", "For the stream is deep and the barley is ready to be brought home", "Who shall carry the sheaves when the evening falls"]
+        func reading(readsOn: Bool, chosen: ClosedRange<Int> = 0...2) -> Room {
+            var room = Room()
+            room.brain.situation.live = .reading
+            var finder = PlaceFinder(style: .words, entries: verses.enumerated().map { .init(slideID: "\($0 + 1)", occurrence: 1, section: "chapter", words: HeardWords.normalized(HeardWords.split($1)), inOrder: chosen.contains($0)) })
+            finder.readsOn = readsOn
+            room.brain.follow("bible") { finder }
+            room.brain.moved(to: "1", occurrence: 1)
+            return room
+        }
+        var room = reading(readsOn: false)
+        room.say(verses[0]); room.say("the stream runs down beside the barley field for the stream is good somebody say so")
+        check(room.slides.isEmpty, "a verse stays up while its own words are said again and talked about \(room.slides)")
+        check(room.brain.sinceSlide(room.transcript, 1, most: 14).count == 14, "and those words are all about it")
+        room.say("for the stream is deep and the barley is")
+        check(room.slides == ["2"], "the next one comes when it is read \(room.slides)")
+        check(room.brain.sinceSlide(room.transcript, 1, most: 14).count < 13, "what was read before it came up is no reason to go back")
+        room.say("ready to be brought home")
+        check(room.slides == ["2", "3"], "and once they read on, each comes after the last word \(room.slides)")
+        room = reading(readsOn: false, chosen: 0...0)
+        room.say(verses[0]); room.say("for the stream is good and plenty is its name i came here to say so")
+        check(room.slides.isEmpty, "one verse that was asked for stays through talk that begins like the next \(room.slides)")
+        room.say("for the stream is deep and the barley is ready")
+        check(room.slides == ["2"], "and the next comes when it is read \(room.slides)")
+        room = reading(readsOn: true)
+        room.say(verses[0])
+        check(room.slides == ["2"], "in a range that was asked for the next verse follows the last word \(room.slides)")
     }
 
     static func finding(_ file: BibleFileContents) {

@@ -133,11 +133,11 @@ final class BandFollowing: ObservableObject {
         if engineChanges == nil {
             engineChanges = SpeechEngines.shared.changes.sink { [weak self] _ in if let self, let store = self.store { self.apply(store.showSetup.band) } }
         }
-        let engine = band.guideEnabled ? SpeechEngines.shared.pick : nil
+        let engine = band.guideEnabled ? SpeechEngines.shared.pickHere : nil
         let guideKey = engine.map { "\(band.guideDeviceUID)#\(band.guideChannel)#\(band.language)#\($0.kind)#\($0.state)" }
         if guideKey != guide?.key {
             guide?.stop()
-            guide = guideKey.map { SpeechListener(key: $0, engine: engine!.kind, deviceUID: band.guideDeviceUID, channel: band.guideChannel, language: band.language, hints: Self.sectionWords) { [weak self] in self?.heardGuide($0) } }
+            guide = guideKey.map { SpeechListener(key: $0, engine: engine!.kind, deviceUID: band.guideDeviceUID, channels: [band.guideChannel], language: band.language, hints: Self.sectionWords) { [weak self] in self?.heardGuide($0) } }
             guideHandled = 0
             if guide == nil { listening["guide"] = "Off" }
             guide?.start { [weak self] in self?.listening["guide"] = $0 }

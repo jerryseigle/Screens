@@ -95,7 +95,7 @@ struct WorkspaceRecordsChecks {
         ComputerSetups.devicesHere = ["audio": [mixer], "cameras": [JSONRecord]()]
         try on("CHURCH") {
             church = try WorkspaceRecords.apply(sent, to: church)
-            precondition(church.showSetup.director.enabled && church.showSetup.director.waitSeconds == 9 && church.showSetup.director.soundEngine == "classic", "Director is on at church.")
+            precondition(church.showSetup.director.enabled && church.showSetup.director.waitSeconds == 9 && church.showSetup.director.soundEngine == "apple", "Director is on at church.")
             precondition(church.showSetup.band.followedChannels == [5, 6] && church.showSetup.audio.musicLevel == 0.4, "With its microphones, and its own sound.")
         }
         let back = try on("CHURCH") { try WorkspaceRecords.make(from: church) }

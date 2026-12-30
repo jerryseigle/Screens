@@ -203,3 +203,10 @@ POSSIBILITY OF SUCH DAMAGE.
 NDI
 When this copy of Screens includes the NDI runtime, it is redistributed under the NDI SDK License Agreement.
 NDI® is a registered trademark of Vizrt NDI AB. See https://ndi.video for the NDI SDK and its license.
+
+
+NVIDIA Nemotron Speech Streaming
+When someone chooses it in Settings › Director › Sound Engine, Screens downloads this speech model to their computer. It isn't part of Screens.
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License.
+https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+The version for Apple's Neural Engine is by FluidInference: https://huggingface.co/FluidInference/nemotron-speech-streaming-en-0.6b-coreml

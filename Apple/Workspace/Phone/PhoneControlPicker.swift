@@ -17,7 +17,7 @@ struct PhoneControlPicker: View {
     private typealias Kind = PhoneLayout.ControlSection
 
     var body: some View {
-        let order = layout.controlsOrder.filter(isSetUp) + layout.controlsOrder.filter { !isSetUp($0) }
+        let order = layout.shownControls.filter(isSetUp) + layout.shownControls.filter { !isSetUp($0) }
         ScrollViewReader { row in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -109,9 +109,9 @@ struct PhoneControlsOrder: View {
     var body: some View {
         List {
             Section {
-                ForEach(layout.controlsOrder) { kind in Label(kind.title, systemImage: kind.symbol).foregroundStyle(Desk.primary) }
+                ForEach(layout.shownControls) { kind in Label(kind.title, systemImage: kind.symbol).foregroundStyle(Desk.primary) }
                     .onMove { from, to in
-                        var next = layout.controlsOrder
+                        var next = layout.shownControls
                         next.move(fromOffsets: from, toOffset: to)
                         run("set_phone_controls_order", ["order": next.map(\.rawValue)])
                     }

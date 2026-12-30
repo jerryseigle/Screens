@@ -5,7 +5,7 @@ import Foundation
 
 /// What Director heard, what it made of it and what it did, so a mistake in a service can be found and put right
 /// afterward. The last of it is kept in memory. With Keep a log on, each day is also written to a file on this computer,
-/// and it goes nowhere else.
+/// and it goes nowhere else. Only versions for testing have it (AboutScreens.isForTesting).
 @MainActor
 final class DirectorLog: ObservableObject {
     static let shared = DirectorLog()
@@ -15,7 +15,7 @@ final class DirectorLog: ObservableObject {
         let date: Date
         let kind: Kind
         let text: String
-        var record: JSONRecord { ["time": date.formatted(.iso8601), "kind": kind.rawValue, "text": text] }
+        var record: JSONRecord { ["time": date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)), "kind": kind.rawValue, "text": text] }
     }
 
     private(set) var lines: [Line] = []
@@ -44,6 +44,7 @@ final class DirectorLog: ObservableObject {
     }
 
     func register(in store: StudioStore) {
+        guard AboutScreens.isForTesting else { return }
         store.registerNativeTool(name: "get_director_log", description: "Read what Director heard, what it made of it, what it did and what the operator did instead, oldest first, to find out why it got something wrong. It covers this session; keep_log in set_director also writes each day to a file on that computer.",
                                  inputs: CommandField.structure([CommandField("limit", "integer", "How many of the newest lines. Defaults to 100.", required: false, min: 1, max: 1000)]),
                                  outputSchema: CommandField.structure([
@@ -73,10 +74,13 @@ final class DirectorLog: ObservableObject {
         write(line)
     }
 
+    /// Tenths of a second, because that is how close the engines are.
+    static func clock(_ date: Date) -> String { date.formatted(Date.FormatStyle().hour().minute().second().secondFraction(.fractional(1))) }
+
     private func write(_ line: Line) {
         let day = line.date.formatted(.iso8601.year().month().day()), file = Self.folder.appendingPathComponent("Director \(day).txt")
         let name = switch line.kind { case .service: "SERVICE"; case .heard: "HEARD"; case .did: "DID"; case .operatorDid: "YOU"; case .problem: "PROBLEM" }
-        let text = line.date.formatted(date: .omitted, time: .standard) + "  " + name.padding(toLength: 8, withPad: " ", startingAt: 0) + line.text + "\n"
+        let text = Self.clock(line.date) + "  " + name.padding(toLength: 8, withPad: " ", startingAt: 0) + line.text + "\n"
         do {
             if !FileManager.default.fileExists(atPath: file.path) {
                 try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)

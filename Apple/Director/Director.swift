@@ -32,6 +32,7 @@ final class Director: ObservableObject {
     /// Something the operator should know, such as a microphone that stopped.
     @Published private(set) var problem: String?
     @Published var finding: ScriptureFinding?
+    private let turns = MicrophoneTurns()
 
     private(set) weak var store: StudioStore?
     private var brain = DirectorBrain()
@@ -51,6 +52,12 @@ final class Director: ObservableObject {
     private var memory = ServiceMemory()
     /// What the images in the service say and show.
     private var pictures = SlidePictures()
+    /// The whole service written out, for an AI with room for it.
+    private var script = ServiceScript()
+    /// The service as it is read, with the words of its images.
+    private var readItems: [ServiceItem] = []
+    /// What stands in for an announcement while someone prays: a welcome, or nothing. It lasts until another slide is taken.
+    private var standIn: (welcome: String?, take: String?)?
     /// The part that is up, and how many words each microphone had heard when it came up.
     private var part: (id: String?, heard: [Voice: Int]) = (nil, [:])
     /// What Director last put up, so what the operator does instead can be told apart in the log.
@@ -58,8 +65,6 @@ final class Director: ObservableObject {
     private var lastSlide: String?
     private var knownBible = ""
     private var wasOn = false
-    /// Microphones whose engine says when each word was said.
-    private var timed: Set<Voice> = []
     private var books: [SpokenReference.Book] = []
     private(set) var verses: VerseFinder?
     private var versesFor: [String] = []
@@ -92,7 +97,7 @@ final class Director: ObservableObject {
             CommandField("decisions", "array", "What it did lately and why, newest first, with how many milliseconds each took.", items: ["type": "object"]),
             CommandField("can_undo", "boolean", "undo_director can put back what was up."), CommandField("issue", "string", "What needs attention.", required: false)
         ])
-        store.registerNativeTool(name: "get_director", description: "Read Director: its settings, what it hears, where it thinks the service is and how sure it is, the suggestion waiting for an answer, and what it did and why.",
+        store.registerNativeTool(name: "get_director", description: "Read Director: its settings, what it hears, where it thinks the service is and how sure it is, the suggestion waiting for an answer, and what it did and why. Director isn't in Settings, the menus or the Display panel for now, and these commands are how it is used; open_settings opens its page as sync.",
                                  inputs: CommandField.structure([]), outputSchema: state, readOnly: true) { [self] _ in record }
         store.registerNativeTool(name: "hold_director", description: "Hold what is up, so Director changes nothing until it is let go, as the Hold button does. It keeps listening.",
                                  inputs: CommandField.structure([CommandField("on", "boolean", "Hold, or let go.")]), outputSchema: state) { [self] args in
@@ -115,16 +120,102 @@ final class Director: ObservableObject {
         store.registerNativeTool(name: "give_director_words", description: "Give Director words as if it had heard them, to try what it would do without a microphone. It acts on them exactly as on real ones.",
                                  inputs: CommandField.structure([CommandField("text", "string", "The words."),
                                                                  CommandField("channel", "integer", "The input channel they came from. Defaults to the first it follows.", required: false, min: 1, max: 128)]), outputSchema: state) { [self] args in
-            let voice = (args["channel"] as? NSNumber)?.intValue ?? band.followedChannels.first ?? 1
+            let voice = (args["channel"] as? NSNumber)?.intValue ?? band.heardChannels.first ?? 1
             let before = transcripts[voice] ?? HeardTranscript()
             var said = before.words.map(\.text), count = before.total
             for word in HeardWords.split(args["text"] as? String ?? "") {
+                turns.level(band.role(of: voice), -10, seconds: 0.5)
                 said.append(word); count += 1
                 hear(SpeechHeard(tail: Array(said.suffix(60)), count: count), from: voice)
             }
             return record
         }
+        store.registerNativeAsyncTool(name: "try_director_words", description: "Ask an AI what it makes of some words with a slide of this service up, as Director would, and how long it takes. Nothing on the displays changes. Director's own rules may act sooner than the AI, or keep what it wants from happening.",
+                                      inputs: CommandField.structure([
+                                        CommandField("text", "string", "The words."),
+                                        CommandField("before", "string", "What was said just before them.", required: false),
+                                        CommandField("slide_id", "string", "The slide that is up. Defaults to the one that is up now.", required: false),
+                                        CommandField("ai", "string", "Which AI to ask. Defaults to the one Director uses.", required: false, choices: AskAIService.allCases.map(\.rawValue) + [AskAIService.premium.rawValue]),
+                                        CommandField("model", "string", "Which of its models. Defaults to its quick one.", required: false)
+                                      ]), outputSchema: CommandField.structure([
+                                        CommandField("ai", "string", "The AI that answered."), CommandField("answer", "string", "What it said, word for word, or step by step for an AI that is asked in steps."),
+                                        CommandField("doing", "string", "What it took the speaker to be doing."), CommandField("would", "string", "What it wants done: stay, next, back, clear, go or bible."),
+                                        CommandField("slide_id", "string", "The slide it wants up, for go.", required: false), CommandField("passage", "string", "The passage, for bible.", required: false),
+                                        CommandField("sure", "boolean", "Whether it was sure. When it isn't, Director asks on a card."), CommandField("milliseconds", "integer", "How long it took.")
+                                      ]), readOnly: true) { [weak self] args in
+            guard let self else { throw StudioError("Director isn't ready.") }
+            return try await self.tried(args)
+        }
         registerFinding(in: store, state: state)
+    }
+
+    /// Asks an AI about words without doing anything with its answer.
+    private func tried(_ args: JSONRecord) async throws -> JSONRecord {
+        guard let store else { throw StudioError("Director isn't ready.") }
+        let mind = DirectorMind.shared, said = HeardWords.split(args["text"] as? String ?? "")
+        guard !said.isEmpty else { throw StudioError("Give it some words.") }
+        guard let service = (args["ai"] as? String).flatMap(AskAIService.init(rawValue:)) ?? mind.service, AskAI.shared.isReady(service) else { throw StudioError("That AI isn't ready. Set it up in Settings › Director › AI Engine.") }
+        learnService(store)
+        let up = args["slide_id"] as? String ?? store.session.currentServicePlaybackSlideID
+        let index = up.flatMap { id in readItems.firstIndex { $0.slides.contains { $0.id == id } } }
+        guard up == nil || index != nil else { throw StudioError("That slide isn't in this service.") }
+        let words = said.joined(separator: " "), before = HeardWords.split(args["before"] as? String ?? "").joined(separator: " "), began = Date()
+        var result: JSONRecord = ["ai": service.rawValue]
+        var isBlessing = false
+        if service.readsWholeService {
+            let shown = Set(readItems.prefix((index ?? -1) + 1).flatMap { $0.slides.map(\.id) })
+            let reply = try await mind.order(script, about: .init(up: up, shown: shown, before: before, said: words), service, model: args["model"] as? String)
+            result["answer"] = reply.text
+            result["doing"] = reply.order.doing?.rawValue ?? ""
+            result["sure"] = reply.order.isSure
+            isBlessing = script.isBlessing(reply.order, said, at: up)
+            switch reply.order.command {
+            case .stay: result["would"] = "stay"
+            case .next: result["would"] = "next"
+            case .back: result["would"] = "back"
+            case .clear: result["would"] = "clear"
+            case .go(let name): result["would"] = "go"; result["slide_id"] = script.slide(name)?.slide.id
+            case .bible(let text): result["would"] = "bible"; result["passage"] = text
+            }
+        } else {
+            let parts = knowledge.parts.map { part in var part = part; part.nature = mind.nature(of: part); return part }, item = index.map { readItems[$0] }
+            let isTalked = item?.kind == .message || item?.kind == .announcement
+            let moment = DirectorTalk.Moment(now: index.map { parts[$0] }, others: parts.enumerated().filter { $0.offset != index }.map(\.element),
+                                             slides: isTalked ? item!.slides.map { slide in pictures.shows(slide).map { "image of " + $0 } ?? HeardWords.normalized(slide.text).prefix(12).joined(separator: " ") } : [], slide: item?.slides.firstIndex { $0.id == up },
+                                             places: knowledge.places(of: HeardWords.normalized(words), besides: index.map { $0 + 1 }), before: before)
+            let reading = try await mind.answer(words, moment, service), answer = reading.answer
+            result["answer"] = reading.steps.joined(separator: ", ")
+            result["doing"] = reading.doing.rawValue
+            result["sure"] = answer.action == "none" || answer.sure
+            switch answer.action {
+            case "next_slide": result["would"] = "next"
+            case "previous_slide", "go_back": result["would"] = "back"
+            case "passage", "bible": result["would"] = "bible"; result["passage"] = answer.target
+            case "item": result["would"] = "go"; result["slide_id"] = answer.slideID ?? Int(answer.target).flatMap { readItems.indices.contains($0 - 1) ? readItems[$0 - 1].firstPlayableSlide?.id : nil }
+            case "slide": result["would"] = "go"; result["slide_id"] = Int(answer.target).flatMap { number in item.flatMap { $0.slides.indices.contains(number - 1) ? $0.slides[number - 1].id : nil } }
+            default: result["would"] = "stay"
+            }
+        }
+        result["milliseconds"] = Int(Date().timeIntervalSince(began) * 1000)
+        // Where a prayer goes is the rules' to say, whichever AI heard it.
+        let isPrayer = (result["slide_id"] as? String).map { id in brain.cues.stops.first { $0.slideID == id }?.nature == .prayer } ?? false
+        if result["doing"] as? String == "praying", !isPrayer, !isBlessing, let index, let up {
+            let item = readItems[index], isNews = mind.purpose(of: item) == .news, isTalked = item.kind == .message || item.kind == .announcement
+            result["would"] = "stay"; result["slide_id"] = nil
+            if isTalked, PrayerWatch.signs(in: HeardWords.normalized(words)) >= 2 {
+                if let stop = brain.cues.prayer(from: up, isNews: isNews, shown: Set(readItems.prefix(index).flatMap { $0.slides.map(\.id) })) { result["would"] = "go"; result["slide_id"] = stop.slideID }
+                else if isNews, brain.cues.stops.first(where: { $0.slideID == up })?.nature != .prayer {
+                    if let welcome = ServicePurpose.welcome(in: readItems, purpose: mind.purpose) { result["would"] = "go"; result["slide_id"] = welcome.slide.id } else { result["would"] = "clear" }
+                }
+            }
+        }
+        // A song begins with its own words, or when someone calls for it.
+        if let id = result["slide_id"] as? String, let to = readItems.firstIndex(where: { $0.slides.contains { $0.id == id } }), to != index, readItems[to].kind == .song, service.readsWholeService, !knowledge.isSung(to + 1, in: said) { result["would"] = "stay"; result["slide_id"] = nil }
+        // Next out of a part has to be called for.
+        if result["would"] as? String == "next", result["doing"] as? String != "directing", script.isLast(up) { result["would"] = "stay" }
+        // A verse is followed by its words, so only the word itself goes on from it.
+        if result["would"] as? String == "next", brain.cues.stops.first(where: { $0.slideID == up })?.reference != nil, !HeardWords.split(words).contains("next") { result["would"] = "stay" }
+        return result
     }
 
     var record: JSONRecord {
@@ -164,7 +255,7 @@ final class Director: ObservableObject {
     /// Starts keeping in step with the settings, the service and what is live. Not used by the checks.
     func start(_ store: StudioStore) {
         self.store = store
-        Task { await SpeechEngines.shared.refresh() }
+        SpeechEngines.shared.start()
         engineChanges = SpeechEngines.shared.changes.sink { [weak self] _ in self?.apply() }
         observation = store.sessionChanges.throttle(for: .milliseconds(100), scheduler: RunLoop.main, latest: true).sink { [weak self] _ in
             self?.apply()
@@ -184,24 +275,35 @@ final class Director: ObservableObject {
     /// talking at once are never mixed into one.
     func apply() {
         let on = setup.enabled, language = band.language
-        if on != wasOn { wasOn = on; if on { brain.begin() } }
+        if on != wasOn { wasOn = on; if on { brain.begin(); turns.begin() } }
         // The checks give words themselves and never open a microphone.
         // Nothing is opened until the engine to use is known, so no microphone starts on the wrong one.
         let engine = SpeechEngines.shared.pick
-        let channels = (on || finding?.listens == true) && observation != nil && engine != nil ? band.followedChannels : []
+        let followed = (on || finding?.listens == true) && observation != nil && engine != nil ? band.heardChannels : []
+        let roles = Dictionary(grouping: band.heardChannels, by: band.role)
+        turns.hears(Set(roles.keys))
+        // An engine paid for by the minute has one listener for them all, which goes by the first one's number.
+        let channels = engine?.kind.hearsOneFeed == true ? Array(followed.prefix(1)) : followed, asOne = engine?.kind.hearsOneFeed == true ? followed : []
         for voice in Set(listeners.keys).union(channels).sorted() {
-            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)" : nil }
+            let key = engine.flatMap { channels.contains(voice) ? "\(band.vocalDeviceUID)#\(voice)#\(language)#\($0.kind)#\($0.state)#\(asOne.isEmpty ? [band.role(of: voice).rawValue] : asOne.map { "\($0) " + band.role(of: $0).rawValue })" : nil }
             guard listeners[voice]?.key != key else { continue }
             listeners[voice]?.stop()
             listeners[voice] = nil
             listening[voice] = nil
             transcripts[voice] = nil
             guard let key, let engine else { continue }
-            transcripts[voice] = HeardTranscript()
-            brain.startedListening(voice)
-            DirectorMind.shared.forget(voice)
-            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channel: voice, language: language, hints: hints) { [weak self] in self?.hear($0, from: voice) }
+            // With one feed, each kind of microphone's words go by the number of its first channel.
+            let heardAs = asOne.isEmpty ? [voice] : roles.values.compactMap(\.first)
+            for voice in heardAs {
+                transcripts[voice] = HeardTranscript()
+                brain.startedListening(voice)
+                DirectorMind.shared.forget(voice)
+            }
+            let listener = SpeechListener(key: key, engine: engine.kind, deviceUID: band.vocalDeviceUID, channels: asOne.isEmpty ? [voice] : asOne, language: language, hints: hints, roles: asOne.isEmpty ? [band.role(of: voice): [voice]] : roles, turns: turns) { [weak self] heard in
+                self?.hear(heard, from: heard.role.flatMap { roles[$0]?.first } ?? voice)
+            }
             listeners[voice] = listener
+            log(.service, "\(engine.kind.title) hears " + (asOne.isEmpty ? [voice] : asOne).map { "channel \($0) (\(band.role(of: $0).title))" }.joined(separator: ", "))
             listener.onChange = { [weak self] in self?.listenAgain() }
             listener.start { [weak self, weak listener] report in
                 guard let self, let listener, self.listeners[voice] === listener else { return }
@@ -229,25 +331,29 @@ final class Director: ObservableObject {
     }
 
     func hear(_ new: SpeechHeard, from voice: Voice) {
+        // A control room microphone does nothing yet (Jerry, December 2026).
+        guard band.role(of: voice) != .control else { return }
         let now = Date()
         var transcript = transcripts[voice] ?? HeardTranscript()
+        let before = transcript.total
         // The last minute is kept, in memory only, so Find Scripture can reach back to a reference that was missed.
         transcript.update(tail: new.tail, count: new.count, at: now, keeping: 60, ages: new.ages)
         transcripts[voice] = transcript
-        if new.ages != nil { timed.insert(voice) } else { timed.remove(voice) }
+        let role = band.role(of: voice), verdict = turns.words(transcript.total - before, from: role)
         let words = transcript.last(14).joined(separator: " ")
-        if heard != words { heard = words }
+        if verdict != .ignore, heard != words { heard = words }
         if finding?.listens == true { look(in: transcript) }
         guard setup.enabled else { return }
         sync()
+        guard verdict == .follow else { brain.skip(voice, to: transcript.total); DirectorMind.shared.forget(voice, to: transcript.total); return }
         guard !holding else { brain.skip(voice, to: transcript.total); DirectorMind.shared.forget(voice, to: transcript.total); return }
         // The rules act on what is plain as soon as it is heard. The AI understands the rest, so it is only asked where
         // the rules can't tell, and with no AI the rules carry on alone.
         brain.hasAI = DirectorMind.shared.isWorking
-        brain.lag = new.ages == nil ? 0.8 : 0
+        brain.lag = new.ages == nil ? DirectorBrain.untimedLag : 0
         take(brain.hear(transcript, voice: voice, at: now), heardAt: now, from: voice)
-        keepPace(transcript, voice)
-        lookUpReading(transcript)
+        keepPace(voice)
+        lookUpReading(transcript, voice)
         guard brain.hasAI else { return }
         if brain.situation.live == .song || brain.situation.live == .reading, !brain.isFollowing(voice, at: now, within: 3) { DirectorMind.shared.follow(voice) }
         readOn(voice)
@@ -310,7 +416,10 @@ final class Director: ObservableObject {
     // MARK: Understanding talk
 
     /// Something for the AI to read: the words and where the service is, and what must still be so when it answers.
-    struct Question { let said: String; let moment: DirectorTalk.Moment; let voice: Voice; let end: Int; let up: String?; let card: String?; let items: [DirectorSituation.Item]; let date: Date; let decided: UUID? }
+    struct Question { let said: String; let moment: DirectorTalk.Moment; let voice: Voice; let end: Int; let up: String?; let card: String?; let items: [DirectorSituation.Item]; let date: Date; let decided: UUID?
+        /// The same for an AI that reads the whole service.
+        let script: ServiceScript; let scene: ServiceScript.Moment
+    }
 
     var isUp: String? {
         guard let store else { return nil }
@@ -320,7 +429,11 @@ final class Director: ObservableObject {
     /// Whether what was just said is worth the AI's time. It answers one question at a time, so reading every sentence of a
     /// prayer or a story would keep it from the one that matters.
     func maySteer(_ transcript: HeardTranscript, since read: Int) -> Bool {
-        guard !brain.prayer.isPraying else { return false }
+        // Nothing said to God is a direction. Only when it sounds as if the prayer is over is the AI asked, because an amen
+        // is easily missed.
+        guard !brain.prayer.isPraying || PrayerWatch.isQuiet(HeardWords.normalized(transcript.last(15))) else { return false }
+        // One that answers in a moment and knows the whole service hears everything else.
+        if DirectorMind.shared.service?.readsWholeService == true { return true }
         let current = brain.situation.items.firstIndex { $0.id == brain.situation.currentItemID } ?? -1
         let coming = brain.cues.stops.filter { (current...current + 2).contains($0.item) && !brain.shown.contains($0.slideID) }.reduce(into: Set<String>()) { $0.formUnion($1.telling) }
         return DirectorJudge.maySteer(Array(transcript.last(min(30, max(0, transcript.total - read)))), coming: coming)
@@ -378,6 +491,12 @@ final class Director: ObservableObject {
         let situation = brain.situation, words = transcript.last(30)
         // The newest words are what count, however long ago it was last asked.
         var fresh = min(30, transcript.total - read)
+        // What the rules did something about is over, and so is what was said before the operator moved. A small AI would do
+        // it again. A suggestion that is waiting is judged by the words it came from.
+        if spoken == nil, card == nil {
+            fresh = min(fresh, transcript.total - min(brain.dealtWith(voice), transcript.total))
+            guard fresh > 0 else { return nil }
+        }
         // The end of the passage, still being read as the AI answered, isn't talk.
         if situation.live == .reading, spoken == nil, let finder = brain.finder {
             let said = HeardWords.normalized(Array(words.suffix(fresh))), read = finder.sung(said).prefix { $0 }.count
@@ -393,7 +512,21 @@ final class Director: ObservableObject {
                                          slides: isTalked ? slideWords() : [], slide: brain.finder?.current,
                                          places: setup.scope == .service ? knowledge.places(of: brain.cues.withoutShownTitles(transcript.last(min(16, max(0, transcript.total - (part.heard[voice] ?? 0)))), shown: brain.shown), besides: current.map { $0 + 1 }) : [],
                                          before: memory.before, lately: memory.lately)
-        return Question(said: spoken ?? words.suffix(fresh).joined(separator: " "), moment: moment, voice: voice, end: transcript.total, up: isUp, card: card?.id, items: items, date: Date(), decided: decisions.first?.id)
+        return Question(said: spoken ?? words.suffix(fresh).joined(separator: " "), moment: moment, voice: voice, end: transcript.total, up: isUp, card: card?.id, items: items, date: Date(), decided: decisions.first?.id,
+                        script: script, scene: scene(spoken, transcript, fresh: fresh, voice))
+    }
+
+    /// Where the service is, for an AI that has read all of it. What the rules already acted on is given as said before, so
+    /// it isn't done twice.
+    private func scene(_ spoken: String?, _ transcript: HeardTranscript, fresh: Int, _ voice: Voice) -> ServiceScript.Moment {
+        let count = spoken == nil ? min(fresh, max(1, transcript.total - min(brain.dealtWith(voice), transcript.total))) : 0
+        let words = transcript.last(count + 24), slide = store?.session.currentServicePlaybackSlideID
+        var scene = ServiceScript.Moment(up: slide, passage: brain.situation.live == .reading ? brain.situation.open.map { "\($0.book.name) \($0.chapter):\($0.verse)" } : nil, shown: brain.shown)
+        if let standIn { scene.waitingAt = slide; scene.up = standIn.welcome }
+        scene.said = spoken ?? words.suffix(count).joined(separator: " ")
+        scene.before = words.dropLast(count).joined(separator: " ")
+        scene.staysHere = setup.scope != .service
+        return scene
     }
 
     /// Each slide of what is up, for the AI: its words, or what its image shows.
@@ -418,6 +551,9 @@ final class Director: ObservableObject {
         if question.moment.now.map({ question.items[$0.number - 1].id }) == part.id { memory.add(reading.doing, question.said, at: Date()) }
         guard setup.enabled, !holding, Date().timeIntervalSince(question.date) < 8, isUp == question.up, decisions.first?.id == question.decided else { return }
         sync()
+        if question.moment.passage == nil { brain.read(isPraying: reading.doing == .praying && !(reading.order.map { question.script.isBlessing($0, HeardWords.split(question.said), at: question.scene.up) } ?? false), HeardWords.split(question.said), isAnnounced: reading.order.map { $0.doing == .directing && $0.isSure && $0.command != .stay || question.script.isBlessing($0, HeardWords.split(question.said), at: question.scene.up) } ?? false) }
+        if let order = reading.order { return obey(order, question) }
+        if reading.doing == .praying { return take(brain.prayed(HeardWords.split(question.said), voice: question.voice, end: question.end, at: Date()), heardAt: question.date) }
         let action: DirectorAction? = switch answer.action {
         case "passage": SpokenReference.all(in: HeardWords.split(answer.target), books: knownBooks()).last.map { .passage($0) }
         case "bible": books.first { HeardWords.split($0.name) == HeardWords.split(answer.target) }.map { .openBible(book: $0.name) }
@@ -436,59 +572,69 @@ final class Director: ObservableObject {
         default: nil
         }
         let now = Date()
-        if let action { take(brain.understood(action, sure: answer.sure, why: answer.why.isEmpty ? "understood from what was said" : answer.why, said: HeardWords.split(question.said), voice: question.voice, end: question.end, at: now), heardAt: question.date) }
+        if let action { take(brain.understood(action, sure: answer.sure, why: answer.why.isEmpty ? "understood from what was said" : answer.why, said: HeardWords.split(question.said), isSending: reading.doing == .turning || reading.doing == .directing, voice: question.voice, end: question.end, at: now), heardAt: question.date) }
         // It read the words behind the suggestion, and nobody asked for anything.
         else if answer.action == "none", let id = question.card { take(brain.leaveCard(id), heardAt: question.date) }
     }
 
-    /// In steady words, the change is timed to the end of the slide's last word, because the engine gives a word most of
-    /// a second after it is said.
-    private func keepPace(_ transcript: HeardTranscript, _ voice: Voice) {
-        // Another microphone's words don't stop the one being timed.
-        if pacing == voice { pace?.cancel() }
-        guard !holding else { return }
-        if let next = brain.nextLine(voice) { return changeOnTime(next, voice) }
-        guard let left = brain.wordsLeft(voice) else { return }
-        // Words come from the engine a few at a time, so the pace is taken over all of the last ones.
-        let recent = transcript.words.suffix(9).filter { Date().timeIntervalSince($0.at) < 8 }
-        // An engine that doesn't say when words were said is most of a second behind the voice.
-        let isTimed = timed.contains(voice)
-        guard recent.count >= 4, let first = recent.first, let last = recent.last else { return }
-        let gap = last.at.timeIntervalSince(first.at) / Double(recent.count - 1)
-        guard (0.1...1.4).contains(gap) else { return }
-        pace?.cancel()
-        pacing = voice
-        pace = Task { [weak self] in
-            // The next slide is there as the voice comes to the last word, so it can be read before it is sung.
-            let end = last.at.addingTimeInterval(gap * (Double(left) - 0.5) - (isTimed ? 0.2 : 0.8))
-            try? await Task.sleep(for: .seconds(max(0.02, end.timeIntervalSinceNow)))
-            guard let self, !Task.isCancelled, !self.holding, self.setup.enabled else { return }
-            self.take(self.brain.finishByPace(voice, at: Date()), heardAt: Date())
+    /// Does the one command of an AI that has read the whole service.
+    private func obey(_ order: ServiceScript.Order, _ question: Question) {
+        let now = Date(), said = HeardWords.split(question.said), current = brain.situation.currentItemID, isFollowed = brain.situation.live == .song || brain.situation.live == .reading
+        var action: DirectorAction?
+        switch order.command {
+        case .stay: break
+        // The words of a song or a reading are followed closer than any AI can answer. A reader who says "will you read it"
+        // isn't asking for the next verse.
+        case .next where brain.situation.live != .song && brain.isWordForWord: if said.contains("next") { action = .nextSlide }
+        // Only somebody calling for it takes Next out of a part. A part that has just finished is stayed on until the next begins.
+        case .next where order.doing == .directing || !(brain.isWordForWord || order.doing == .praying || question.script.isLast(question.scene.up)): action = .nextSlide
+        case .back where !(brain.isWordForWord && order.doing != .directing): action = .previousSlide
+        case .clear: action = .clearSlide
+        case .bible(let text):
+            let words = HeardWords.split(text)
+            if let reference = SpokenReference.all(in: words, books: knownBooks()).last { action = !brain.isNew(reference, said: said) ? nil : brain.place(of: reference) ?? (brain.situation.hasBible ? .passage(reference) : nil) }
+            else { action = books.first { HeardWords.split($0.name) == words }.map { .openBible(book: $0.name) } }
+        case .go(let name):
+            guard let to = question.script.slide(name) else { break }
+            if to.item.id != current { action = .place(itemID: to.item.id, slideID: to.slide.id, title: to.item.title); break }
+            // A song's own slides are the rules' to find, unless the leader called for one.
+            guard to.slide.id != question.scene.up, !(isFollowed && order.doing != .directing) else { break }
+            let at = brain.finder?.current ?? -1, entries = brain.finder?.entries ?? []
+            let entry = entries.enumerated().first { $0.offset > at && $0.element.slideID == to.slide.id }?.element ?? entries.first { $0.slideID == to.slide.id }
+            action = .slide(id: to.slide.id, occurrence: entry?.occurrence ?? 1, name: to.slide.section.isEmpty ? to.slide.words.split(separator: " ").prefix(6).joined(separator: " ") : to.slide.section)
+        case .next, .back: break
         }
+        if order.doing == .praying, !brain.situation.isGoingToPray(action, brain.cues), !question.script.isBlessing(order, said, at: question.scene.up) { return take(brain.prayed(said, voice: question.voice, end: question.end, at: now), heardAt: question.date) }
+        if let action { take(brain.understood(action, sure: order.isSure, why: "understood from what was said", said: said, whole: true, isSending: order.doing == .directing, voice: question.voice, end: question.end, at: now), heardAt: question.date) }
+        else if order.command == .stay, let id = question.card { take(brain.leaveCard(id), heardAt: question.date) }
     }
 
-    /// Puts the next slide of a song up a moment before its line begins, and then times the one after it.
-    private func changeOnTime(_ next: Date, _ voice: Voice) {
+    /// Waits for the change of slide that time brings, as the brain works it out from the words so far.
+    private func keepPace(_ voice: Voice) {
+        // Another microphone's words don't stop the one being timed.
+        if pacing == voice { pace?.cancel() }
+        guard !holding, let transcript = transcripts[voice], let due = brain.due(voice, after: transcript, at: Date()) else { return }
         pace?.cancel()
         pacing = voice
         pace = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0.02, next.timeIntervalSinceNow - 0.25)))
+            try? await Task.sleep(for: .seconds(max(0.02, due.at.timeIntervalSinceNow)))
             guard let self, !Task.isCancelled, !self.holding, self.setup.enabled, let transcript = self.transcripts[voice] else { return }
-            // Nobody is singing, so the band is playing or the song is over. The next words heard start it again.
-            guard let last = transcript.words.last, Date().timeIntervalSince(last.at) < max(3.5, (self.brain.pace.length ?? 5) * 0.8) else { return }
-            self.brain.onTime(true)
-            self.take(self.brain.finishOnTime(voice, at: Date()), heardAt: Date())
-            self.brain.onTime(false)
-            self.keepPace(transcript, voice)
+            let changes = self.brain.change(due, voice, after: transcript, at: Date())
+            guard !changes.isEmpty else { return }
+            self.take(changes, heardAt: Date())
+            // The one after it is timed from here.
+            self.keepPace(voice)
         }
     }
 
     /// Checks which verse is being read against every Bible here, because the reader's may not be the one on screen.
-    private func lookUpReading(_ transcript: HeardTranscript) {
+    private func lookUpReading(_ transcript: HeardTranscript, _ voice: Voice) {
         let waiting: SpokenReference? = if case .passage(let reference) = card?.action { reference } else { nil }
         guard !lookingUp, let verses, waiting != nil || brain.situation.live == .reading else { return }
         let near = waiting.map { ($0.book.code, $0.chapter) } ?? brain.situation.open.map { ($0.book.code, $0.chapter) }
-        let words = transcript.last(14)
+        // What was read before this verse came up was another verse, which would only be put back.
+        let words = waiting == nil ? brain.sinceSlide(transcript, voice, most: 14) : transcript.last(14)
+        guard words.count >= 4 else { return }
         lookingUp = true
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { verses.find(words, near: near.map { (code: $0.0, chapter: $0.1) }, limit: 1).first }.value
@@ -502,6 +648,17 @@ final class Director: ObservableObject {
                 let reference = SpokenReference(book: open.book, chapter: open.chapter, verse: found.verse, words: 0..<0)
                 self.take([.act(.passage(reference), why: "this verse is being read")], heardAt: Date())
             }
+        }
+    }
+
+    /// Finds the verse someone quoted before saying to put it on the screens. A verse it isn't sure of is left alone.
+    private func lookUpQuoted(_ words: [String], _ voice: Voice) {
+        guard let verses else { return }
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { verses.find(words, limit: 1).first }.value
+            guard let self, let found, !self.holding, self.setup.enabled, found.evidence > 6.5, found.lead > 0.8,
+                  let book = self.brain.situation.books.first(where: { $0.code == found.code }) else { return }
+            self.take(self.brain.found(SpokenReference(book: book, chapter: found.chapter, verse: found.verse, words: 0..<0), voice: voice, at: Date()), heardAt: Date())
         }
     }
 
@@ -530,6 +687,8 @@ final class Director: ObservableObject {
             next.scope = setup.scope
             next.waitSeconds = setup.waitSeconds
             next.sections = item.map(Self.parts) ?? []
+            if standIn?.take != position?.takeID { standIn = nil }
+            next.behindPrayer = ScriptureBrowser.shared.liveSlideID(in: store) == nil ? slideID.flatMap { behindPrayer($0, store) } : nil
             next.open = nil
             let browser = ScriptureBrowser.shared
             if let live = browser.liveSlideID(in: store) {
@@ -540,7 +699,8 @@ final class Director: ObservableObject {
                 }
                 brain.situation = next
                 let chapter = browser.chapter(in: store)
-                brain.follow("bible|\(browser.state.reference ?? "")|\(slides.count)|\(chapter.slides.first?.id ?? "")") { Self.reading(chapter) }
+                let isRange = browser.state.reference.flatMap { SpokenReference.all(in: HeardWords.split($0), books: books).first }.map { $0.endVerse != nil } ?? true
+                brain.follow("bible|\(browser.state.reference ?? "")|\(slides.count)|\(chapter.slides.first?.id ?? "")") { Self.reading(chapter, readsOn: isRange) }
                 brain.moved(to: live, occurrence: 1)
             } else if let item, let slideID {
                 next.live = switch item.kind {
@@ -551,7 +711,7 @@ final class Director: ObservableObject {
                 }
                 brain.situation = next
                 let points = item.kind == .message || item.kind == .announcement
-                brain.follow("item|\(item.id)|\(revision)") { PlaceFinder(style: points ? .points : .words, entries: Self.entries(of: pictures.read(item), books: books)) }
+                brain.follow("item|\(item.id)|\(revision)") { PlaceFinder(style: points ? .points : .words, entries: PlaceFinder.entries(of: pictures.read(item), books: books)) }
                 brain.moved(to: slideID, occurrence: position?.occurrence ?? 1)
             } else {
                 next.live = .nothing
@@ -576,18 +736,25 @@ final class Director: ObservableObject {
         }
     }
 
-    private func number(of item: ServiceItem, in store: StudioStore) -> Int { (store.service.items.firstIndex { $0.id == item.id } ?? -1) + 1 }
-
-    /// A sermon's verses are read word for word, and its points are talked about.
-    private static func entries(of item: ServiceItem, books: [SpokenReference.Book]) -> [PlaceFinder.Entry] {
-        var entries = PlaceFinder.entries(of: item)
-        guard item.kind == .message || item.kind == .announcement else { return entries }
-        for index in entries.indices {
-            guard let slide = item.slides.first(where: { $0.id == entries[index].slideID }) else { continue }
-            entries[index].isRead = entries[index].words.count >= 6 && !SpokenReference.all(in: HeardWords.split(slide.label), books: books).isEmpty
-        }
-        return entries
+    /// What an announcement that is up gives way to while someone prays: a welcome if the service has one, and otherwise only
+    /// the slide is cleared. Anything else that is up stays (Jerry, December 2026).
+    private func behindPrayer(_ slideID: String, _ store: StudioStore) -> DirectorAction? {
+        guard setup.scope == .service, standIn == nil, let item = readItems.first(where: { $0.slides.contains { $0.id == slideID } }), let slide = item.slides.first(where: { $0.id == slideID }),
+              DirectorMind.shared.purpose(of: item) == .news, !ServicePurpose.isWelcome(slide), !channels(of: slideID, store).isEmpty else { return nil }
+        guard let welcome = ServicePurpose.welcome(in: readItems, purpose: DirectorMind.shared.purpose) else { return .clearSlide }
+        return .standIn(slideID: welcome.slide.id, title: welcome.item.title)
     }
+
+    /// The layers the slide that is up is on. One that is only a picture has it on the Media layer, so that picture comes
+    /// down with the slide. Media that was playing before it stays.
+    private func channels(of slideID: String, _ store: StudioStore) -> [String] {
+        let outputs = store.ownOutputs.filter { $0.displayLook.followsService }
+        let slide = store.service.items.lazy.flatMap(\.slides).first { $0.id == slideID }
+        let isPicture = slide?.objects.allSatisfy { $0.hidden == true || ($0.text.isEmpty && $0.referencedMediaIDs.isEmpty) } ?? false
+        return (outputs.contains { $0.isActive(.slide) } ? ["slide"] : []) + (isPicture && outputs.contains { $0.isActive(.media) && $0.channels?.mediaSourceSlideID == slideID } ? ["media"] : [])
+    }
+
+    private func number(of item: ServiceItem, in store: StudioStore) -> Int { (store.service.items.firstIndex { $0.id == item.id } ?? -1) + 1 }
 
     private func name(of slideID: String, in store: StudioStore) -> String {
         guard let item = store.service.items.first(where: { $0.slides.contains { $0.id == slideID } }), let index = item.slides.firstIndex(where: { $0.id == slideID }) else { return "Scripture " + (ScriptureBrowser.shared.state.reference ?? "") }
@@ -601,7 +768,7 @@ final class Director: ObservableObject {
         log(.heard, "left \(action.title) alone: \(why)")
     }
 
-    func log(_ kind: DirectorLog.Line.Kind, _ text: String) { DirectorLog.shared.add(kind, text, writing: setup.keepsLog) }
+    func log(_ kind: DirectorLog.Line.Kind, _ text: String) { if AboutScreens.isForTesting { DirectorLog.shared.add(kind, text, writing: setup.keepsLog) } }
 
     /// The names of a presentation's sections, or its slides' labels where it has none.
     private static func parts(of item: ServiceItem) -> [String] {
@@ -611,14 +778,16 @@ final class Director: ObservableObject {
     }
 
     /// A chapter on the Bible page: the chosen passage plays through, and the rest is there when the reader goes on.
-    private static func reading(_ chapter: ScriptureBrowser.Chapter) -> PlaceFinder {
-        PlaceFinder(style: .words, entries: chapter.slides.enumerated().map { index, slide in
+    private static func reading(_ chapter: ScriptureBrowser.Chapter, readsOn: Bool) -> PlaceFinder {
+        var finder = PlaceFinder(style: .words, entries: chapter.slides.enumerated().map { index, slide in
             // Only the verse's own words: not its number, or a reference written beneath it.
             let object = slide.objects.first
             var text = object?.text ?? ""
             if let reference = object?.spans?.last { text = String(text.prefix(reference.start)) }
-            return .init(slideID: slide.id, occurrence: 1, section: "chapter", words: HeardWords.normalized(text).filter { Int($0) == nil }, text: text, inOrder: chapter.chosen.contains(index))
+            return .init(slideID: slide.id, occurrence: 1, section: "chapter", words: HeardWords.normalized(text).filter { Int($0) == nil }, text: text, inOrder: chapter.chosen.contains(index), isRead: true)
         })
+        finder.readsOn = readsOn
+        return finder
     }
 
     private func learnService(_ store: StudioStore) {
@@ -647,12 +816,34 @@ final class Director: ObservableObject {
             for reference in SpokenReference.all(in: HeardWords.split(said), books: brain.situation.books) { prepared.insert("\(reference.book.code) \(reference.chapter)") }
         }
         brain.situation.prepared = prepared
+        readItems = items
         knowledge = ServiceKnowledge(items, pictures: pictures)
         brain.cues = ServiceCues(items, books: brain.situation.books)
-        DirectorMind.shared.learn(knowledge.parts)
+        DirectorMind.shared.learn(knowledge.parts, items, pictures: pictures)
+        writeScript()
         log(.service, "read \(items.count) items: " + items.map(\.title).joined(separator: ", "))
         brain.knowledge = knowledge
         for listener in listeners.values { listener.expect(hints) }
+    }
+
+    private func writeScript() {
+        let mind = DirectorMind.shared, parts = knowledge.parts, items = readItems
+        script = ServiceScript(items, pictures: pictures) { index in
+            switch parts.indices.contains(index) ? mind.nature(of: parts[index]) : nil {
+            case .song: "song"
+            case .reading: "Bible reading"
+            case .prayer: "prayer"
+            case .sermon: "sermon"
+            case .other, nil: mind.purpose(of: items[index])?.words
+            }
+        }
+    }
+
+    /// The AI said what the parts of the service are for.
+    func learned() {
+        guard setup.enabled else { return }
+        writeScript()
+        sync()
     }
 
     /// More of the service's images have been read, so the service is read again with what they say.
@@ -692,9 +883,11 @@ final class Director: ObservableObject {
             case .act(let action, let why): act(action, why: why, heardAt: heardAt)
             // Having the chapter's slides made means showing one takes no time.
             case .prepare(let reference): if brain.situation.live != .reading, let store { _ = try? store.perform("get_scripture_passage", ["reference": reference.text]) }
+            case .lookUp(let words): lookUpQuoted(words, voice)
             case .check(let cue): DirectorMind.shared.check(cue, on: voice)
             case .leftAlone(let action, let why): logLeftAlone(action, why)
-            case .offered, .withdrawn: break
+            case .offered: if let card = brain.card { log(.heard, "asked whether to show \(card.action.title), because \(card.reasons.joined(separator: ", "))") }
+            case .withdrawn: if let card { log(.heard, "took the question about \(card.action.title) away" + (Date() >= card.decidesAt ? ", because nobody answered in \(Int(setup.waitSeconds)) seconds" : "")) }
             }
         }
         if card != brain.card { card = brain.card }
@@ -794,6 +987,15 @@ final class Director: ObservableObject {
             guard var first = entries.firstIndex(where: { $0.slideID == slideID && $0.occurrence == occurrence }) ?? entries.firstIndex(where: { $0.slideID == slideID }) else { return }
             while first > 0, entries[first - 1].section == entries[first].section { first -= 1 }
             try store.perform("take_service_slide", ["slide_id": entries[first].slideID, "occurrence": entries[first].occurrence])
+        case .standIn(let slideID, _):
+            try store.perform("take_service_slide", ["slide_id": slideID, "keep_place": true])
+            standIn = (slideID, store.session.servicePlayback?.takeID)
+        case .clearSlide:
+            guard let slideID = store.session.currentServicePlaybackSlideID else { return }
+            let channels = channels(of: slideID, store)
+            guard !channels.isEmpty else { return }
+            try store.perform("clear_service_layers", ["channels": channels])
+            standIn = (nil, store.session.servicePlayback?.takeID)
         case .undo: break
         }
     }

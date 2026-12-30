@@ -273,8 +273,6 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "presentation.clear_messages", menu: "Presentation", title: "Clear Messages", defaultKey: key("F5"), show: true),
         MenuCommand(id: "presentation.clear_to_logo", menu: "Presentation", title: "Clear to Logo", defaultKey: key("F6"), show: true),
         MenuCommand(id: "presentation.clear_selected_display", menu: "Presentation", title: "Clear Selected Display", defaultKey: nil, show: true),
-        MenuCommand(id: "presentation.director", menu: "Presentation", title: "Director", defaultKey: nil, show: true),
-        MenuCommand(id: "presentation.hold_director", menu: "Presentation", title: "Hold Director", defaultKey: nil, show: true),
         MenuCommand(id: "presentation.find_scripture", menu: "Presentation", title: "Find Scripture", defaultKey: key("F", "⌥⌘"), show: true),
         MenuCommand(id: "presentation.transitions", menu: "Presentation", title: "Transitions…", defaultKey: nil),
         MenuCommand(id: "presentation.song_tools", menu: "Presentation", title: "Song and Slide Tools…", defaultKey: key("T", "⇧⌘")),
@@ -286,7 +284,10 @@ final class KeyMappings: ObservableObject {
         MenuCommand(id: "displays.close_outputs", menu: "Displays", title: "Close Physical Outputs", defaultKey: key("D", "⌃⇧⌘")),
         MenuCommand(id: "window.display_panel", menu: "Window", title: "Detach or Attach Display Panel", defaultKey: nil),
         MenuCommand(id: "window.ask_ai", menu: "Window", title: "Detach or Attach Ask AI", defaultKey: nil)
-    ]
+    ] + (DirectorSetup.isOnScreen ? [
+        MenuCommand(id: "presentation.director", menu: "Presentation", title: "Director", defaultKey: nil, show: true),
+        MenuCommand(id: "presentation.hold_director", menu: "Presentation", title: "Hold Director", defaultKey: nil, show: true)
+    ] : [])
 
     /// Keys macOS keeps for itself: quitting, closing, hiding, minimizing, copy and paste, switching apps and
     /// screenshots, which the operator display must keep.

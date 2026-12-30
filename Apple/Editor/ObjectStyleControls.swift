@@ -219,7 +219,7 @@ struct ObjectStyleControls: View {
             if style.choice("scroll_direction", TextScrollDirection.none) != .none { number("px/s", "scroll_speed", "Scroll speed") }
         }
         StyleRow("Linked") {
-            choice(LinkedText.allCases, style.choice("linked_text", LinkedText.none), label: "Linked text", name: Self.linkTitle) {
+            choice(LinkedText.allCases.filter { $0.isOffered || $0 == style.choice("linked_text", LinkedText.none) }, style.choice("linked_text", LinkedText.none), label: "Linked text", name: Self.linkTitle) {
                 apply(["linked_text": $0.rawValue])
             }
         }

@@ -174,9 +174,9 @@ struct StepComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Menu {
-                ForEach(Array(Set(ActionCatalog.entries.map(\.category))).sorted(), id: \.self) { category in
+                ForEach(Array(Set(ActionCatalog.offered.map(\.category))).sorted(), id: \.self) { category in
                     Section(category) {
-                        ForEach(ActionCatalog.entries.filter { $0.category == category }, id: \.command) { option in
+                        ForEach(ActionCatalog.offered.filter { $0.category == category }, id: \.command) { option in
                             Button { set(["command": option.command]) } label: { Label(option.title, systemImage: option.symbol) }
                                 .labelStyle(.titleAndIcon)
                         }
