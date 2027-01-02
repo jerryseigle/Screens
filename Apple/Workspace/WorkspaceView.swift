@@ -107,7 +107,8 @@ struct WorkspaceView: View {
                 HStack(spacing: 0) {
                     let asks = askAI.visible && !askPlace.detached
                     let asksLeft = asks && askPlace.side == .left || askPlace.over == .left, asksRight = asks && askPlace.side == .right || askPlace.over == .right
-                    center.padding(.trailing, showsDisplays || displayPanel.overPlace || asksLeft || asksRight ? 0 : inset)
+                    let beside = showsDisplays || displayPanel.overPlace || asksLeft || asksRight
+                    center(besidePanel: beside).padding(.trailing, beside ? 0 : inset)
                     if asksLeft { askPanel(asks, width: size.width, inset: inset) }
                     if showsDisplays {
                         displays.frame(width: displayWidth * OperatorAppearance.shared.number(.outputWidth))
@@ -160,7 +161,9 @@ struct WorkspaceView: View {
         }
     }
 
-    private var center: some View {
+    /// The page with the Media bin and Controls. With a panel to its right, the bin keeps the same gap from it as the
+    /// other panels keep from each other.
+    private func center(besidePanel: Bool) -> some View {
         GeometryReader { area in
             let media = navigation.showsMediaInCenter
             let side = media && area.size.width >= 660
@@ -174,7 +177,7 @@ struct WorkspaceView: View {
                     if side {
                         MediaBrowser(store: store, horizontal: false, close: toggleMedia)
                             .frame(width: min(224, area.size.width * 0.28))
-                            .deskPanel().padding(.bottom, inset)
+                            .deskPanel().padding(.bottom, inset).padding(.trailing, besidePanel ? inset : 0)
                     }
                 }
                 if media && !side {
