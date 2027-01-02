@@ -6,7 +6,8 @@ products=${1:-"$PWD/build/mac/Build/Products/Debug"}
 products=$(cd "$products" && pwd)
 contents="$products/Screens.app/Contents"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/screens-command-check.XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+apart=$(mktemp -d "${TMPDIR:-/tmp}/second-copy.XXXXXX")
+trap 'rm -rf "$scratch" "$apart"' EXIT
 bundle="$scratch/CatalogAudit.app/Contents"
 mkdir -p "$bundle/MacOS"
 ln -s "$contents/Resources" "$bundle/Resources"
@@ -26,3 +27,7 @@ xcrun swiftc -parse-as-library -D SCREENS_COVERAGE_CHECK \
 # Then every control in the interface must lead to one of those commands.
 "$contents/MacOS/Screens" --list-commands > "$scratch/commands.json"
 python3 Scripts/check-control-commands.py "$scratch/commands.json"
+# A second copy of Screens must leave chatbot control as the operator set it. It connects in a folder of its own.
+xcrun swiftc -parse-as-library -I "$products" -F "$products" -Xlinker -rpath -Xlinker "$contents/MacOS" -Xlinker -rpath -Xlinker "$products" \
+    Tests/MCP/SecondCopyChecks.swift "$contents/MacOS/Screens.debug.dylib" -o "$scratch/SecondCopyChecks"
+"$scratch/SecondCopyChecks" "$apart" --screens-ui-test

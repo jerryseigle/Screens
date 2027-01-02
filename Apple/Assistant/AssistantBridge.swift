@@ -13,6 +13,10 @@ final class AssistantBridge: ObservableObject {
     private var socket: LocalAssistantSocket?
     private weak var store: StudioStore?
     private let preference = "screens.allowLocalAssistants"
+    /// Where the connection is kept. Only the checks use another folder, so they leave an open Screens alone.
+    private let directory: URL
+
+    init(directory: URL = LocalAssistantSocket.defaultDirectory) { self.directory = directory }
     #endif
 
     /// Why direct control can't be turned on here. Chatbot apps connect to a program on the same computer, and no
@@ -50,7 +54,7 @@ final class AssistantBridge: ObservableObject {
         problem = nil
         guard let store else { return }
         if enabled, socket == nil {
-            let endpoint = LocalAssistantSocket(store: store) { [weak self] count in self?.clientCount = count }
+            let endpoint = LocalAssistantSocket(store: store, directory: directory) { [weak self] count in self?.clientCount = count }
             do {
                 try endpoint.start()
                 socket = endpoint
@@ -65,7 +69,9 @@ final class AssistantBridge: ObservableObject {
             isEnabled = false
             configurationCopied = false
         }
-        ScreensPreferences.current.set(isEnabled, forKey: preference)
+        // What the operator chose is saved, even when it can't work right now. A second copy of Screens can't have the
+        // connection the first one holds, and both read this setting, so saving that failure would turn it off for both.
+        ScreensPreferences.current.set(enabled, forKey: preference)
     }
 
     var clientConfiguration: String {
