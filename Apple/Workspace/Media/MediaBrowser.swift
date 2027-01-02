@@ -174,6 +174,9 @@ struct MediaBrowser: View {
                     .foregroundStyle(playing ? Desk.primary : Desk.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(DeskTileButton())
+        .overlay(alignment: .topLeading) {
+            if let asset = store.service.media.first(where: { $0.id == used }), asset.isMovie { VideoLoopControl(asset: asset, place: .card, large: inPhoneTab, run: perform) }
+        }
         .accessibilityIdentifier("media-card-" + file.id)
         .accessibilityHint(file.kind == "sound" ? "Play in the music player" : "Play media on " + targetName)
         .help(file.kind == "sound" ? "Play " + file.name + " as music" : "Play " + file.name + " on " + targetName)
@@ -193,6 +196,10 @@ struct MediaBrowser: View {
                         Button("Insert slide after selection") { placeFile(file, at: .insert(item: item.id, before: next.id)) }
                     }
                     Button("Create slide from media") { placeFile(file, at: .append(item.id)) }
+                }
+                if let asset = store.service.media.first(where: { $0.id == MediaFolders.existingMediaID(for: file.url, in: store) }), asset.isMovie {
+                    VideoSoundMenu(asset: asset, run: perform)
+                    VideoLoopControl(asset: asset, place: .menu, run: perform)
                 }
             }
             Divider()
@@ -244,11 +251,22 @@ struct MediaBrowser: View {
                             .help(badge.help)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if case .asset(let asset) = entry, asset.isMovie, asset.adjustments?.soundChoice == .off {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(Desk.secondary)
+                            .padding(4).background(.black.opacity(0.45), in: Circle()).padding(3)
+                            .help("This video's sound is off. Right-click and choose Sound to turn it on.")
+                    }
+                }
                 .deskPreviewFrame(ring: playing ? Desk.live : nil, emphasized: playing, radius: cardRadius)
                 Label(entry.name, systemImage: entry.symbol).font(Desk.font(size: nameSize, weight: .medium)).lineLimit(1)
                     .foregroundStyle(playing ? Desk.primary : Desk.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(DeskTileButton())
+        .overlay(alignment: .topLeading) {
+            if case .asset(let asset) = entry, asset.isMovie { VideoLoopControl(asset: asset, place: .card, large: inPhoneTab, run: perform) }
+        }
         .accessibilityIdentifier("media-card-" + entry.id)
         .accessibilityValue(playing ? "Playing on " + (store.selectedOutput?.name ?? "selected display") : "")
         .accessibilityHint(browser.missingLinked.contains(entry.id) ? "Cannot be found. Right-click to find the moved video." : "Play media on " + targetName)
@@ -274,6 +292,10 @@ struct MediaBrowser: View {
             }
             if case .asset(let asset) = entry {
                 Button("Media transition…") { TransitionEditTarget.asset(asset.id).open(in: store) }
+                if asset.isMovie {
+                    VideoSoundMenu(asset: asset, run: perform)
+                    VideoLoopControl(asset: asset, place: .menu, run: perform)
+                }
                 if cloudMedia.state(of: asset) != "off" {
                     Toggle("Sync to Cloud", isOn: Binding(get: { asset.syncsToCloud }, set: { sync in
                         do { try store.perform("set_media_cloud_sync", ["media_id": asset.id, "sync": sync]) }

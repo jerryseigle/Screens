@@ -93,6 +93,53 @@ struct AutoOffChecks {
         precondition(seen5 != nil)
 
         let slide = store.service.items.flatMap(\.slides).first { !$0.text.isEmpty }!
+        // Words with no media of their own, so the video stays up behind them.
+        try store.perform("clear_slide_media", ["slide_id": slide.id])
+        func videoIsUp() -> Bool { store.outputs.first { $0.id == "main" }?.visibleMedia?.backgroundMedia?.id == loud }
+        // With nothing chosen for it, a video by itself is heard and one behind words isn't.
+        try store.perform("set_media_adjustments", ["media_id": loud, "reset": true])
+        try play(loud)
+        let alone = try await wait(on: false, upTo: 2)
+        precondition(alone != nil, "A movie nobody has changed is heard, and the mixer steps aside.")
+        try store.perform("show_slide", ["output_id": "main", "slide_id": slide.id])
+        let behind = try await wait(on: true, upTo: 2)
+        precondition(behind != nil && videoIsUp(), "Words over it turn it off, and the mixer comes back.")
+        try store.perform("clear_service_layers", ["output_id": "main", "channels": ["slide"]])
+        let after = try await wait(on: false, upTo: 2)
+        precondition(after == nil && videoIsUp(), "Clearing the words doesn't bring its sound back in the middle of a song.")
+        // By itself it plays once and stops, and words over it start it looping again.
+        func position() -> Double {
+            guard let cue = store.outputs.first(where: { $0.id == "main" })?.visibleMedia, let asset = cue.backgroundMedia else { return -1 }
+            return MovieFrames.shared.time(asset: asset, playbackID: cue.takeID)?.elapsed ?? -1
+        }
+        try clear()
+        try play(loud)
+        let started = try await wait(on: false, upTo: 2)
+        let finished = try await wait(on: true, upTo: 7)
+        precondition(started != nil && finished != nil, "A movie plays once, and the mixer comes back when it stops.")
+        let stopped = position()
+        try await Task.sleep(for: .seconds(1))
+        precondition(videoIsUp() && stopped > 3 && abs(position() - stopped) < 0.05, "It holds its last frame, at \(stopped) then \(position()).")
+        try store.perform("show_slide", ["output_id": "main", "slide_id": slide.id])
+        try await Task.sleep(for: .seconds(1.5))
+        let running = position()
+        precondition(running > 0.3 && running < 3, "Behind words it plays again, at \(running).")
+        try await Task.sleep(for: .seconds(4))
+        let around = position()
+        try await Task.sleep(for: .milliseconds(500))
+        precondition(position() != around, "It keeps looping behind words.")
+        try store.perform("set_media_adjustments", ["media_id": loud, "sound": "on"])
+        try store.perform("show_slide", ["output_id": "main", "slide_id": slide.id])
+        let always = try await wait(on: false, upTo: 2)
+        precondition(always != nil, "Always on plays behind words too.")
+        try clear()
+        let quiet = try await wait(on: true, upTo: 2)
+        precondition(quiet != nil)
+        try play(silent)
+        let soundless = try await wait(on: false, upTo: 2)
+        precondition(soundless == nil, "A movie with no sound in it leaves the mixer alone.")
+        try clear()
+
         let object = try store.perform("insert_slide_object", ["slide_id": slide.id, "kind": "video", "media_id": loud])["object_id"] as! String
         try store.perform("edit_slide_object", ["object_id": object, "video_sound": true])
         try store.perform("show_slide", ["output_id": "main", "slide_id": slide.id])

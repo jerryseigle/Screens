@@ -32,6 +32,7 @@ struct SlideMenuItems: View {
         Divider()
         SlideActionMenu(store: store, slide: slide, run: run)
         mediaMenu
+        if let movie = item.movie(on: slide, media: store.media(for: slide)) { VideoLoopControl(asset: movie, place: .slideMenu, run: { run($0, $1) }) }
         destinationMenu
         Divider()
         SlideSectionMenu(store: store, item: item, slide: slide, run: run)

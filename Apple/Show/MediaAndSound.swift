@@ -27,13 +27,28 @@ struct MediaAdjustments: Codable, Equatable {
     var trimStart = 0.0
     var trimEnd: Double?
     var rate = 1.0
-    /// The video's own sound, 0 to 1. Nil plays it silently, as backgrounds usually do.
+    /// How loud the video's own sound is, 0 to 1. Nil is full volume.
     var volume: Double?
+    /// When the video's own sound plays. Nil means nobody has chosen, which is automatic, unless a volume was saved
+    /// before this choice existed: then the sound was turned on for this video.
+    var sound: VideoSoundChoice?
     var ending = Ending.loop
+    /// Someone chose to loop this video. Services saved before there was a choice say loop for every video, so without
+    /// this a loop is automatic.
+    var loopChosen: Bool?
     /// Hide the jump at the loop point with a two-second crossfade, for footage made without a seamless loop.
     var softLoop = false
 
     var mediaScaling: MediaScaling { MediaScaling(rawValue: scaling) ?? .fill }
+    var soundChoice: VideoSoundChoice { sound ?? (volume == nil ? .automatic : volume == 0 ? .off : .on) }
+    var soundVolume: Double { volume ?? 1 }
+    var endingChoice: VideoEndingChoice {
+        switch ending {
+        case .loop: return loopChosen == true || softLoop ? .loop : .automatic
+        case .hold: return .hold
+        case .clear: return .clear
+        }
+    }
     var changesPicture: Bool { zoom != 1 || offsetX != 0 || offsetY != 0 || flipHorizontal || flipVertical || brightness != 0 || contrast != 1 || saturation != 1 || blur != 0 }
 
 
@@ -50,9 +65,10 @@ struct MediaAdjustments: Codable, Equatable {
         var result: JSONRecord = ["scaling": scaling, "zoom": zoom, "offset_x": offsetX, "offset_y": offsetY,
                                   "flip_horizontal": flipHorizontal, "flip_vertical": flipVertical, "brightness": brightness,
                                   "contrast": contrast, "saturation": saturation, "blur": blur, "trim_start": trimStart,
-                                  "rate": rate, "ending": ending.rawValue, "soft_loop": softLoop]
+                                  "rate": rate, "ending": endingChoice.rawValue, "soft_loop": softLoop]
         result["trim_end"] = trimEnd
-        result["volume"] = volume
+        result["sound"] = soundChoice.rawValue
+        result["volume"] = soundVolume
         return result
     }
 
@@ -70,8 +86,9 @@ struct MediaAdjustments: Codable, Equatable {
         CommandField("trim_start", "number", "Video in point in seconds.", required: false, min: 0, max: 36_000),
         CommandField("trim_end", "number", "Video out point in seconds. 0 plays to the end.", required: false, min: 0, max: 36_000),
         CommandField("rate", "number", "Speed: 0.5 is half speed.", required: false, min: 0.25, max: 4),
-        CommandField("volume", "number", "The video's own sound, 0 to 1. A negative number plays it silently.", required: false, min: -1, max: 1),
-        CommandField("ending", "string", "At the out point: loop, hold the last frame, or clear the Media layer.", required: false, choices: MediaAdjustments.Ending.allCases.map(\.rawValue)),
+        CommandField("sound", "string", "The video's own sound. automatic, the default, plays it while the video is by itself, like a movie, and keeps it off behind words; on always plays it; off never does.", required: false, choices: VideoSoundChoice.allCases.map(\.rawValue)),
+        CommandField("volume", "number", "How loud the video's own sound is, 0 to 1. Setting it turns on a sound that was off. A negative number turns the sound off.", required: false, min: -1, max: 1),
+        CommandField("ending", "string", "At the out point. automatic, the default, stops on the last frame when the video is by itself, like a movie, and loops it behind words; loop always loops; hold always stops on the last frame; clear clears the Media layer. A soft loop always loops.", required: false, choices: VideoEndingChoice.allCases.map(\.rawValue)),
         CommandField("soft_loop", "boolean", "Hide the loop point with a two-second crossfade.", required: false)
     ]
 
@@ -89,9 +106,30 @@ struct MediaAdjustments: Codable, Equatable {
         if let v = args.optionalNumber("trim_start") { trimStart = v }
         if let v = args.optionalNumber("trim_end") { trimEnd = v == 0 ? nil : v }
         if let v = args.optionalNumber("rate") { rate = v }
-        if let v = args.optionalNumber("volume") { volume = v < 0 ? nil : v }
-        if let v = args.optionalString("ending").flatMap(Ending.init(rawValue:)) { ending = v }
+        applySound(args)
+        if let v = args.optionalString("ending").flatMap(VideoEndingChoice.init(rawValue:)) {
+            ending = Ending(rawValue: v.rawValue) ?? .loop
+            loopChosen = v == .loop ? true : nil
+            // A soft loop is a loop, so choosing something else turns it off.
+            if v != .loop { softLoop = false }
+        }
         if let v = args.optionalFlag("soft_loop") { softLoop = v }
+    }
+
+    private mutating func applySound(_ args: CommandValues) {
+        let chosen = args.optionalString("sound").flatMap(VideoSoundChoice.init(rawValue:)), level = args.optionalNumber("volume")
+        guard chosen != nil || level != nil else { return }
+        var choice = chosen ?? soundChoice, loudness = soundVolume
+        if let level {
+            if level >= 0 { loudness = level }
+            if chosen == nil { choice = level < 0 ? .off : choice == .off ? .on : choice }
+        }
+        // Turning a sound on that was turned all the way down should be heard.
+        if choice != .off, level == nil, loudness == 0 { loudness = 1 }
+        // Earlier versions of Screens read only the volume, with none meaning silent, so each choice is saved in a way
+        // they play as closely as they can.
+        sound = choice == .automatic && loudness == 1 ? nil : choice
+        volume = choice == .off || sound == nil ? nil : loudness
     }
 }
 
@@ -211,6 +249,7 @@ extension ShowCommands {
             let id = state.session.service.media[index].id
             for output in state.session.outputs.indices {
                 if state.session.outputs[output].channels?.media?.backgroundMedia?.id == id { state.session.outputs[output].channels?.media?.backgroundMedia?.adjustments = updated }
+                if state.session.outputs[output].channels?.announcement?.backgroundMedia?.id == id { state.session.outputs[output].channels?.announcement?.backgroundMedia?.adjustments = updated }
                 if state.session.outputs[output].live?.backgroundMedia?.id == id { state.session.outputs[output].live?.backgroundMedia?.adjustments = updated }
             }
             return ["adjustments": adjustments.record]

@@ -22,7 +22,7 @@ extension EnvironmentValues {
 }
 
 /// How one video plays: its start and end points, speed, what it does at the end, and whether its sound is heard.
-/// Background media uses the defaults: from the start, looping, silent.
+/// A still poster uses the defaults: from the start, looping, silent.
 struct MoviePlayback: Equatable {
     var start = 0.0
     var end: Double?
@@ -30,6 +30,10 @@ struct MoviePlayback: Equatable {
     var loops = true
     /// The sound's volume, or nil to play silently.
     var volume: Float?
+    /// The sound plays only while the video is by itself on the displays, not behind words.
+    var quietBehindWords = false
+    /// The video stops at its end while it is by itself on the displays, and loops otherwise.
+    var stopsByItself = false
 
     static let background = MoviePlayback()
 
@@ -88,12 +92,19 @@ final class MovieFrames: ObservableObject {
             player.play()
         }
 
-        /// Speed and sound follow edits while the video plays. Start, end and looping apply from the next take.
+        /// Speed, sound and looping follow changes while the video plays, such as words appearing over it. Start and end
+        /// apply from the next take.
         func update(_ next: MoviePlayback) {
             guard next != options else { return }
             let rateChanged = next.rate != options.rate
             options.rate = next.rate
             options.volume = next.volume
+            options.loops = next.loops
+            if ended, next.loops {
+                ended = false
+                player.seek(to: options.startTime, toleranceBefore: .zero, toleranceAfter: .zero)
+                player.play()
+            }
             applySound()
             if rateChanged {
                 player.defaultRate = Float(next.rate)
@@ -180,6 +191,8 @@ final class MovieFrames: ObservableObject {
     private var playing: [String:Playback] = [:]
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var cleanup: Timer?
+    private var playRule = VideoPlayRule()
+    private var displays: AnyCancellable?
     private init() { posters.totalCostLimit = 32 * 1024 * 1024 }
 
     /// How far a playing video is and how long it runs, for stage countdowns.
@@ -203,6 +216,15 @@ final class MovieFrames: ObservableObject {
             quieting = nil
             if !playing.values.contains(where: \.audible) { soundPlaying = false }
         }
+    }
+
+    /// A video on the displays is by itself, not behind words, so unless someone chose otherwise it is heard and stops at
+    /// its end.
+    func playsByItself(_ takeID: String?) -> Bool {
+        if displays == nil {
+            displays = ScreensSessionAccess.store?.rawOutputChanges.sink { [weak self] in self?.playRule.follow($0) }
+        }
+        return playRule.playsByItself(takeID)
     }
 
     /// Applies a change of sound device or level to every playing video.
@@ -285,12 +307,16 @@ struct MovieBackdrop: View {
             TimelineView(.periodic(from: .now, by: 1/30)) { _ in picture(moving: true) }
         } else { picture(moving: play || capture) }
     }
-    /// A video live on another Mac is heard there, not here.
+    /// A video live on another Mac is heard there, not here, and one behind words stays quiet unless it was set to always play.
     private var options: MoviePlayback {
-        guard !here, playback.volume != nil, OtherMac.shared.mac != nil else { return playback }
-        var silent = playback
-        silent.volume = nil
-        return silent
+        let heardElsewhere = !here && OtherMac.shared.mac != nil
+        let byItself = (playback.quietBehindWords || playback.stopsByItself) && MovieFrames.shared.playsByItself(playbackID)
+        var settled = playback
+        settled.quietBehindWords = false
+        settled.stopsByItself = false
+        if heardElsewhere || playback.quietBehindWords && !byItself { settled.volume = nil }
+        if playback.stopsByItself { settled.loops = !byItself }
+        return settled
     }
     private var clockKey: String? {
         guard let objectKey else { return playbackID }
@@ -324,7 +350,9 @@ extension MediaAdjustments {
         result.end = trimEnd.flatMap { $0 > trimStart ? $0 : nil }
         result.rate = rate
         result.loops = ending == .loop
-        result.volume = volume.map(Float.init)
+        result.stopsByItself = endingChoice == .automatic
+        result.volume = soundChoice == .off ? nil : Float(soundVolume)
+        result.quietBehindWords = soundChoice == .automatic
         return result
     }
 }

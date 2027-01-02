@@ -18,6 +18,7 @@ struct ShowFeatureChecks {
         try checkChords()
         try checkOutputsAndStage()
         try checkControl()
+        try checkVideoSound()
         try checkMediaMusicAndBand()
         try checkLibraryAndChanges()
         try checkImports()
@@ -207,6 +208,106 @@ struct ShowFeatureChecks {
         try expect(store.showSetup.proPresenter.host == "10.0.0.2", "The ProPresenter address is saved.")
     }
 
+    /// A video plays its sound by itself and keeps it off behind words, until someone chooses for that video.
+    static func checkVideoSound() throws {
+        let store = StudioStore(storageURL: nil)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        try Data("not a real video".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var movie = MediaAsset(id: "movie-test", name: "Testimony", mimeType: "video/mp4", data: Data())
+        movie.path = file.path
+
+        func settings(_ args: JSONRecord) throws -> MediaAdjustments {
+            var next = movie.adjustments ?? MediaAdjustments()
+            next.apply(CommandValues(raw: args))
+            try next.validate()
+            return next
+        }
+        try expect(MediaAdjustments().soundChoice == .automatic && MediaAdjustments().soundVolume == 1, "A video nobody has changed plays its sound by itself.")
+        var saved = try JSONDecoder().decode(MediaAdjustments.self, from: JSONEncoder().encode(MediaAdjustments()))
+        try expect(saved.soundChoice == .automatic, "A service saved before the choice existed is automatic.")
+        saved.volume = 0.6
+        try expect(saved.soundChoice == .on && saved.soundVolume == 0.6, "A volume saved before the choice existed means the sound was turned on.")
+        movie.adjustments = try settings(["volume": -1])
+        try expect(movie.adjustments?.soundChoice == .off && movie.adjustments?.playback.volume == nil, "A negative volume turns the sound off and keeps it off.")
+        let reread = try JSONDecoder().decode(MediaAdjustments.self, from: JSONEncoder().encode(movie.adjustments!))
+        try expect(reread.soundChoice == .off, "Off is saved.")
+        movie.adjustments = try settings(["volume": 0.5])
+        try expect(movie.adjustments?.soundChoice == .on && movie.adjustments?.soundVolume == 0.5, "Setting a volume turns a sound back on.")
+        movie.adjustments = nil
+        movie.adjustments = try settings(["volume": 0.5])
+        try expect(movie.adjustments?.soundChoice == .automatic && movie.adjustments?.playback.volume == 0.5, "Turning a video down doesn't make it play behind words.")
+        movie.adjustments = try settings(["volume": 1])
+        try expect(movie.adjustments == MediaAdjustments(), "Back at full volume, nothing is left to save.")
+
+        movie.adjustments = nil
+        try expect(MediaAdjustments().endingChoice == .automatic && MediaAdjustments().playback.stopsByItself, "A video nobody has changed stops at its end by itself.")
+        try expect(try settings(["ending": "loop"]).endingChoice == .loop && !settings(["ending": "loop"]).playback.stopsByItself, "A chosen loop always loops.")
+        try expect(try settings(["ending": "hold"]).endingChoice == .hold && !settings(["ending": "hold"]).playback.loops, "Stop always stops.")
+        try expect(try settings(["soft_loop": true]).endingChoice == .loop, "A soft loop loops.")
+        movie.adjustments = try settings(["ending": "loop"])
+        try expect(try settings(["ending": "automatic"]) == MediaAdjustments(), "Back to automatic, nothing is left to save.")
+        let old = Data(String(decoding: try JSONEncoder().encode(MediaAdjustments()), as: UTF8.self).utf8)
+        try expect(try JSONDecoder().decode(MediaAdjustments.self, from: old).endingChoice == .automatic, "The loop every older service saved isn't a choice.")
+        movie.adjustments = nil
+
+        func words(_ text: String, kind: ItemKind = .scripture) -> LiveCue {
+            var cue = LiveCue(itemID: "i", itemTitle: "Item", slide: StudioSlide(label: "", theme: .ink, objects: [SlideObject(text: text)]), backgroundOnly: false)
+            cue.itemKind = kind
+            return cue
+        }
+        func playing(_ cue: LiveCue?) -> StudioOutput {
+            var output = store.outputs[0]
+            output.look = nil
+            output.live = cue
+            output.channels = OutputChannels(media: LiveCue(itemID: "m", itemTitle: "Movie", slide: StudioSlide(label: "", theme: .ink, objects: []), backgroundOnly: true, takeID: "take", backgroundMedia: movie))
+            return output
+        }
+        var rule = VideoPlayRule()
+        try expect(!rule.playsByItself("take") && !rule.playsByItself(nil), "A video that isn't on a display isn't heard.")
+        rule.follow([playing(nil)])
+        try expect(rule.playsByItself("take"), "A video by itself is heard.")
+        rule.follow([playing(words("  "))])
+        try expect(rule.playsByItself("take"), "A slide with no words leaves it on.")
+        var titled = playing(nil)
+        titled.channels?.message = "Parent of 42"
+        rule.follow([titled])
+        try expect(rule.playsByItself("take"), "A message to a parent doesn't silence a movie.")
+        var stage = playing(words("Notes"))
+        stage.look = OutputLook()
+        stage.look?.stageLayoutID = "stage"
+        rule.follow([playing(nil), stage])
+        try expect(rule.playsByItself("take"), "Words on a stage screen don't count.")
+        rule.follow([playing(nil), playing(words("The Lord is my shepherd"))])
+        try expect(!rule.playsByItself("take"), "Words over it on any audience display turn it off, once for all of them.")
+        rule.follow([playing(nil)])
+        try expect(!rule.playsByItself("take"), "Clearing the words doesn't start the background's sound.")
+        rule.follow([])
+        try expect(!rule.playsByItself("take"), "It keeps its answer while it fades out.")
+        var song = playing(nil)
+        song.channels?.media?.takeID = "song"
+        song.channels?.media?.itemKind = .song
+        rule.follow([song])
+        try expect(!rule.playsByItself("song"), "A song's own background is quiet on an instrumental slide.")
+        let movieSlide = StudioSlide(label: "Movie", theme: .ink, objects: [])
+        var movieItem = ServiceItem(title: "Movie", section: "", kind: .announcement, slides: [movieSlide])
+        try expect(movieItem.movie(on: movieSlide, media: movie) != nil && movieItem.movie(on: words("Hi").slide, media: movie) == nil,
+                   "Loop shows on a movie's slide, and not behind words.")
+        movieItem.kind = .song
+        try expect(movieItem.movie(on: movieSlide, media: movie) == nil, "A song's video always loops.")
+        var logo = playing(nil)
+        logo.channels?.media?.takeID = "logo"
+        logo.channels?.media?.itemID = LiveCue.logoItemID
+        rule.follow([logo])
+        try expect(!rule.playsByItself("logo"), "A video logo stays up quietly.")
+        var hidden = playing(words("Hidden"))
+        hidden.channels?.media?.takeID = "hidden"
+        hidden.look = OutputLook()
+        hidden.look?.visibleLayers.remove(.slide)
+        rule.follow([hidden])
+        try expect(rule.playsByItself("hidden"), "Words a display leaves out don't count.")
+    }
+
     static func checkMediaMusicAndBand() throws {
         let store = StudioStore(storageURL: nil)
         try store.perform("import_media", ["name": "Still", "mime_type": "image/png", "data": png().base64EncodedString()])
@@ -349,7 +450,9 @@ struct ShowFeatureChecks {
         let main = store.outputs[0].id
         let layout = try store.perform("create_lower_third", ["name": "Stream", "style": "bar", "output_id": main])["layout_id"] as! String
         let look = store.outputs[0].displayLook
-        try expect(look.themeOverrides["song"] == layout && look.themeOverrides["scripture"] == layout && look.themeID == nil
-                   && look.themeOverrides["announcement"] == nil && look.wordsOnlyForSongs, "A lower third is used for songs and Scripture only.")
+        let overrides: [String: String] = look.themeOverrides
+        let songsAndScripture: Bool = overrides == ["song": layout, "scripture": layout]
+        let nothingElse: Bool = look.themeID == nil
+        try expect(songsAndScripture && nothingElse && look.wordsOnlyForSongs, "A lower third is used for songs and Scripture only.")
     }
 }

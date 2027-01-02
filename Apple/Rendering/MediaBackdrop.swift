@@ -47,7 +47,7 @@ struct MediaBackdrop: View {
             let longestEdge = max(geometry.size.width, geometry.size.height) * scale
             let bucket = [320, 640, 1280, 2048, 4096].first { CGFloat($0) >= longestEdge } ?? 4096
             // A background uses the media's own adjustments; a video object keeps its object settings.
-            let adjust = objectKey == nil ? asset.adjustments : nil
+            let adjust = objectKey == nil ? asset.adjustments ?? MediaAdjustments() : nil
             let fit = adjust?.mediaScaling ?? scaling
             let play = adjust?.playback ?? playback
             ZStack {

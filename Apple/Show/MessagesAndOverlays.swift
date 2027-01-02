@@ -483,7 +483,7 @@ extension ShowCommands {
             guard let logo = state.session.showSetup.logo ?? ShowSetup.defaultLogo else { throw StudioError("Choose a logo first with set_logo.") }
             let indices = try state.session.targetOutputs(args.optionalString("output_id"))
             let slide = StudioSlide(label: logo.name, theme: .ink, objects: [], backgroundMediaID: logo.id)
-            let cue = LiveCue(itemID: "logo", itemTitle: "Logo", slide: slide, backgroundOnly: true, backgroundMedia: logo)
+            let cue = LiveCue(itemID: LiveCue.logoItemID, itemTitle: "Logo", slide: slide, backgroundOnly: true, backgroundMedia: logo)
             for index in indices {
                 for channel in LiveChannel.allCases { state.session.outputs[index].clear(channel) }
                 state.session.outputs[index].live = nil

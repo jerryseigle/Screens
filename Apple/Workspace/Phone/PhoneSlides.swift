@@ -79,6 +79,7 @@ struct PhoneSlides: View {
 
     private func tile(_ item: ServiceItem, _ entry: ArrangedSlide, cue: (title: String, color: Color, live: Bool)?, arranged: Bool) -> some View {
         let slide = item.slides[entry.slideIndex]
+        let movie = item.movie(on: slide, media: store.media(for: slide))
         return Button { takeSlide(slide, entry: entry, arranged: arranged, in: store, scope: playback.scope, run: run) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Color.black.aspectRatio(16 / 9, contentMode: .fit)
@@ -112,6 +113,7 @@ struct PhoneSlides: View {
             Toggle(isOn: Binding(get: { slide.isDisabled }, set: { run("edit_slide", ["slide_id": slide.id, "disabled": $0]) })) {
                 Label("Disable slide", systemImage: "eye.slash")
             }
+            if let movie { VideoLoopControl(asset: movie, place: .slideMenu, run: { run($0, $1) }) }
         }
     }
 }
